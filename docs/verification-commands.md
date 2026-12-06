@@ -117,6 +117,11 @@ queued or running for an older head; duplicate events for the same head queue wi
 canceling each other.
 `CI success` is the required check.
 
+On a failed full CI run, open the `CI success` job summary for failed tests and commands
+to repeat them. A backend test that passes its serial rerun is marked `flaky`. The
+original failure still fails CI. Download the JSON report with
+`gh run download <run-id> -n ci-failures`.
+
 Pull requests run `make ci-pr`: static checks, the backend core set and the
 import-selected tests, up to 30 backend and 25 frontend test files. When backend
 selection exceeds its cap or cannot classify the diff, `test-unit` runs the full

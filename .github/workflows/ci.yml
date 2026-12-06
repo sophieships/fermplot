@@ -301,6 +301,7 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
+      PYTEST_MARKERS: not integration and not performance and not synth
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -333,12 +334,25 @@ jobs:
         run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
       - name: Run unit tests
+        id: unit-tests
         env:
           CI_UNIT_WORKERS: "4"
           RATE_LIMIT_DATA: 2/minute
         run: >-
-          uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
-          tests -m "not integration and not performance and not synth"
+          uv run python -m pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
+          -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/backend.xml"
+          tests -m "$PYTEST_MARKERS"
+
+      - name: Rerun failed unit tests serially
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RATE_LIMIT_DATA: 2/minute
+        run: |
+          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml" "$RUNNER_TEMP/backend-selection.json"
+          uv run python -m pytest -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
+            --ci-rerun-from="$RUNNER_TEMP/backend-selection.json" --junitxml="$RUNNER_TEMP/backend-rerun.xml" \
+            tests -m "$PYTEST_MARKERS"
 
       - name: Validate production worker compose
         working-directory: .
@@ -381,8 +395,23 @@ jobs:
       - name: Wait for the backend dependency audit
         wait: audit
 
+      - name: Summarize unit test failures
+        id: failure-summary
+        if: failure()
+        run: >-
+          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml"
+          "$RUNNER_TEMP/backend-$GITHUB_RUN_ATTEMPT.json" --rerun "$RUNNER_TEMP/backend-rerun.xml"
+
+      - name: Upload unit test failure summary
+        if: failure() && steps.failure-summary.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-failures-backend
+          path: ${{ runner.temp }}/backend-${{ github.run_attempt }}.json
+          overwrite: true
+
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
-  # count in the matrix and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
+  # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
     name: Backend integration
     needs: detect-changes
@@ -406,6 +435,8 @@ jobs:
     env:
       CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
+      CI_SHARD: ${{ matrix.shard }}/8
+      PYTEST_MARKERS: integration and not scale and not conformance_sweep
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend-${{ matrix.shard }}
       RATE_LIMIT_UPLOAD: 100/minute
@@ -468,15 +499,32 @@ jobs:
           fi
 
       - name: Run integration tests
+        id: integration-tests
         env:
           CI_INTEGRATION_WORKERS: "3"
-          CI_SHARD: ${{ matrix.shard }}/${{ env.CI_SHARD_COUNT }}
           CI_SHARD_DURATIONS_OUT: ${{ runner.temp }}/integration-durations-${{ matrix.shard }}.json
           CI_SHARD_SPLIT_OUT: ${{ runner.temp }}/integration-split-${{ matrix.shard }}.json
         run: >-
-          uv run python -m app.db.test_database run -- uv run pytest
+          uv run python -m app.db.test_database run -- uv run python -m pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
-          tests -m "integration and not scale and not conformance_sweep"
+          -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/integration.xml"
+          tests -m "$PYTEST_MARKERS"
+
+      - name: Rerun failed integration tests serially
+        if: failure() && steps.integration-tests.outcome == 'failure'
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+          # The shard verification reads the original scientific evidence.
+          SCIENTIFIC_REGRESSION_OUTPUT: ${{ runner.temp }}/scientific-rerun
+        run: |
+          python3 ../scripts/ci_failure_summary.py report "backend-integration-$SHARD" \
+            "$RUNNER_TEMP/integration.xml" "$RUNNER_TEMP/integration-selection.json"
+          uv run python -m tests.scientific_regression.report prepare
+          uv run python -m app.db.test_database run -- uv run python -m pytest \
+            -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
+            --ci-rerun-from="$RUNNER_TEMP/integration-selection.json" --junitxml="$RUNNER_TEMP/integration-rerun.xml" \
+            tests -m "$PYTEST_MARKERS"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() && matrix.shard == 1 }}
@@ -513,6 +561,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Summarize integration test failures
+        id: failure-summary
+        if: failure()
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: >-
+          python3 ../scripts/ci_failure_summary.py report "backend-integration-$SHARD" "$RUNNER_TEMP/integration.xml"
+          "$RUNNER_TEMP/integration-$SHARD-$GITHUB_RUN_ATTEMPT.json" --rerun "$RUNNER_TEMP/integration-rerun.xml"
+
+      - name: Upload integration test failure summary
+        if: failure() && steps.failure-summary.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-failures-backend-integration-${{ matrix.shard }}
+          path: ${{ runner.temp }}/integration-${{ matrix.shard }}-${{ github.run_attempt }}.json
+          overwrite: true
+
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
@@ -544,7 +609,8 @@ jobs:
         background: true
         env:
           VITEST_MAX_WORKERS: "2"
-        run: bun run test:run
+        run: >-
+          bun run test:run --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
 
       - name: Lint
         run: bun run lint
@@ -563,6 +629,21 @@ jobs:
 
       - name: Wait for unit tests
         wait: unit-tests
+
+      - name: Summarize frontend test failures
+        id: failure-summary
+        if: failure()
+        run: >-
+          python3 ../scripts/ci_failure_summary.py report frontend "$RUNNER_TEMP/frontend.xml"
+          "$RUNNER_TEMP/frontend-$GITHUB_RUN_ATTEMPT.json"
+
+      - name: Upload frontend test failure summary
+        if: failure() && steps.failure-summary.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-failures-frontend
+          path: ${{ runner.temp }}/frontend-${{ github.run_attempt }}.json
+          overwrite: true
 
   browser-journey:
     name: Browser journey (production build)
@@ -815,6 +896,17 @@ jobs:
               });
               core.notice(`Main is green; closed #${issue.number}.`);
             }
+
+      - name: Checkout failure summary code
+        id: failure-summary-checkout
+        if: failure() && !cancelled()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Publish the CI test failure summary
+        if: failure() && !cancelled() && steps.failure-summary-checkout.outcome == 'success'
+        uses: ./.github/actions/ci-failure-summary
 
   # GitHub starts no workflow_run for a run the merge train dispatched, so a train's run
   # starts the train itself. It comes after `CI success` and is not one of its needs.
