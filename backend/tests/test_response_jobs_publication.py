@@ -17,6 +17,8 @@ from app.models.domain import (
     AnalysisRun,
     AuditLog,
     ExperimentResponseResult,
+    MeasurementType,
+    ProcessPhase,
 )
 from app.services import retained_execution, stored_channel_eligibility
 from app.services.scientific_methods import version_digest
@@ -24,6 +26,11 @@ from app.workers import job_queue, response_control
 from app.workers.job_queue import transact
 from tests.response_fixtures import (
     _activate_plan,
+    _experiment_with_runs,
+    _put_responses,
+    _recompute,
+    _spec,
+    _versions,
     claim_response,
     database_clock,
     publish_under_second_plan,
@@ -39,6 +46,7 @@ from tests.response_fixtures import (
 from tests.response_fixtures import (
     retained_study as retained_study,
 )
+from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
 pytestmark = pytest.mark.integration
 
@@ -115,6 +123,95 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     assert detail.json()["results"][0]["warnings"] == []
     assert _run(study, claim).code == "lease_lost"
     assert _published(study) == published
+
+
+def test_one_response_version_reports_the_missing_phase_without_fallback(
+    responses, guarded_database, tmp_path
+):
+    client, engine, _, catalogue = responses
+    experiment_id, _, _ = _experiment_with_runs(client, engine, runs=0)
+    with Session(engine) as db:
+        metric = db.get(MeasurementType, catalogue["metric_id"])
+        runs = []
+        for name in ("With phase", "Without phase"):
+            run = retained_run(
+                db, metric, name=name, experiment_id=experiment_id, hours_offset=10.0
+            )
+            attach_retained_source(db, run, tmp_path, quota=not runs)
+            runs.append(run.id)
+        db.add(
+            ProcessPhase(
+                run_id=runs[0], phase_type="capture", start_time_hours=10, end_time_hours=11
+            )
+        )
+        db.commit()
+
+    run_ids = [str(run_id) for run_id in runs]
+    _activate_plan(engine, catalogue, source_unit_ids=[catalogue["unit_id"]])
+    restricted = _spec(catalogue, "sample_mean:v1")
+    restricted["selection"] = {
+        "window": {
+            "kind": "phase",
+            "phase": {"policy": "unique_phase_type:v1", "phase_type": "capture"},
+        }
+    }
+    created = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Phase mean", "position": 1, "is_primary": True, "spec": restricted},
+                {"label": "Last", "position": 2, "spec": _spec(catalogue, "last:v1")},
+            ]
+        },
+    )
+    assert created.status_code == 200, created.text
+    definitions = _versions(client, experiment_id)
+
+    def publish(label, selected_runs):
+        version_id = definitions[label]["active_spec"]["id"]
+        admitted = _recompute(
+            client, experiment_id, {"run_ids": selected_runs, "spec_version_ids": [version_id]}
+        )
+        assert admitted.status_code == 202, admitted.text
+        for _ in selected_runs:
+            assert (
+                run_claimed(
+                    claim_response(engine),
+                    database_url=guarded_database.database_url,
+                    storage_root=tmp_path,
+                )
+                is None
+            )
+        return version_id
+
+    publish("Last", [run_ids[1]])
+    restricted_version_id = publish("Phase mean", run_ids)
+
+    matrix = client.get(f"/api/experiments/{experiment_id}/matrix")
+    assert matrix.status_code == 200, matrix.text
+    cells = {
+        (row["id"], cell["response_id"]): cell
+        for row in matrix.json()["rows"]
+        for cell in row["cells"]
+    }
+    assert cells[run_ids[1], definitions["Last"]["id"]]["scalar"]["value"] == 3
+    with_phase, without_phase = (
+        cells[run_id, definitions["Phase mean"]["id"]] for run_id in run_ids
+    )
+    assert (
+        with_phase["spec_version_id"] == without_phase["spec_version_id"] == restricted_version_id
+    )
+    assert with_phase["scalar"]["value"] == 2
+    assert (
+        without_phase["scalar"]["outcome"],
+        without_phase["scalar"]["reason"],
+        without_phase["scalar"]["value"],
+    ) == (
+        "missing",
+        "phase_missing",
+        None,
+    )
 
 
 def test_analysis_history_labels_and_groups_retained_response_executions(retained_study):

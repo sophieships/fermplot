@@ -47,6 +47,16 @@ def test_update_setting_returns_the_stored_value_and_description(admin_client):
         assert db.query(CommandReceipt).count() == 0
 
 
+def test_missing_default_timezone_uses_utc(admin_client):
+    with SessionLocal() as db:
+        db.execute(delete(SystemSetting).where(SystemSetting.key == "default_timezone"))
+        db.commit()
+
+    response = admin_client.get("/api/settings/timezone/default")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"timezone": "UTC"}
+
+
 def test_update_setting_records_the_admin_and_previous_value(requires_postgres, api_client):
     admin = commit_platform_admin("Platform Admin")
 

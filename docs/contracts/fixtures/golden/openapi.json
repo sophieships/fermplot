@@ -805,6 +805,142 @@
         "title": "AmbrUploadOptions",
         "type": "object"
       },
+      "AnalysisChoicesRead": {
+        "additionalProperties": false,
+        "description": "The full register and the vocabulary its rules can read.",
+        "properties": {
+          "choices": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "declaration": "#/components/schemas/DeclarationChoiceRead",
+                  "default": "#/components/schemas/DefaultChoiceRead",
+                  "guarantee": "#/components/schemas/GuaranteeChoiceRead"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GuaranteeChoiceRead"
+                },
+                {
+                  "$ref": "#/components/schemas/DefaultChoiceRead"
+                },
+                {
+                  "$ref": "#/components/schemas/DeclarationChoiceRead"
+                }
+              ]
+            },
+            "propertyNames": {
+              "enum": [
+                "analysis_scale",
+                "cohort_exclusion",
+                "compare_alignment",
+                "compare_at_time",
+                "compare_at_time_assay_tolerance",
+                "compare_at_time_reading_tolerance",
+                "compare_compatibility",
+                "compare_requested_unit",
+                "default_timezone",
+                "effects_model_terms",
+                "effects_outlier_test",
+                "effects_reference_level",
+                "effects_replicate_mean",
+                "effects_run_eligibility",
+                "effects_test_level_and_power",
+                "event_type",
+                "event_value_matching",
+                "event_value_tolerance",
+                "filter_coverage",
+                "growth_rate_window",
+                "kpi_aggregation",
+                "kpi_block",
+                "kpi_cohort",
+                "kpi_response",
+                "kpi_sample_role",
+                "one_definition_per_response",
+                "operation_mode",
+                "primary_response",
+                "quality_flag_severity",
+                "rate_fit",
+                "rate_input_basis",
+                "raw_reading_immutable",
+                "reading_quality_rules",
+                "response_acquisition",
+                "response_input",
+                "response_method",
+                "response_objective",
+                "response_output_unit",
+                "response_qualities",
+                "response_window",
+                "result_method_and_version",
+                "run_design",
+                "run_summary_statistic",
+                "run_time_origin",
+                "series_acquisition",
+                "series_metric_selection",
+                "series_overlays",
+                "series_phase_filter",
+                "series_point_budget",
+                "series_qualities",
+                "series_run_selection",
+                "series_time_range",
+                "technical_replicates_in_response",
+                "view_preserves_stored_numbers"
+              ]
+            },
+            "title": "Choices",
+            "type": "object"
+          },
+          "facts": {
+            "additionalProperties": {
+              "enum": [
+                "declared",
+                "recorded",
+                "observed"
+              ],
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "acquisition_eligibility",
+                "anchor_event_type",
+                "block_selection",
+                "comparison_series",
+                "declared_run_origin",
+                "design_blocks_and_factors",
+                "design_levels",
+                "effect_residuals",
+                "import_timezone_setting",
+                "event_selection",
+                "event_times",
+                "growth_readings",
+                "observation_times",
+                "quality_rule_configuration",
+                "reading_source_kind",
+                "replicate_membership",
+                "requested_comparison_time",
+                "response_scale",
+                "run_cohort_membership",
+                "run_origin_base",
+                "sample_role_selection"
+              ]
+            },
+            "title": "Facts",
+            "type": "object"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/ChoiceLabelsRead"
+          }
+        },
+        "required": [
+          "choices",
+          "facts",
+          "labels"
+        ],
+        "title": "AnalysisChoicesRead",
+        "type": "object"
+      },
       "AnalysisResultRead": {
         "description": "Persisted output from one analysis calculation.",
         "properties": {
@@ -5232,6 +5368,98 @@
         "title": "ChannelRulesApply",
         "type": "object"
       },
+      "ChoiceLabelsRead": {
+        "additionalProperties": false,
+        "description": "Display labels for the register vocabularies.",
+        "properties": {
+          "affects": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "response_results",
+                "effects_read",
+                "summary",
+                "board_figure",
+                "display"
+              ]
+            },
+            "title": "Affects",
+            "type": "object"
+          },
+          "facts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "acquisition_eligibility",
+                "anchor_event_type",
+                "block_selection",
+                "comparison_series",
+                "declared_run_origin",
+                "design_blocks_and_factors",
+                "design_levels",
+                "effect_residuals",
+                "import_timezone_setting",
+                "event_selection",
+                "event_times",
+                "growth_readings",
+                "observation_times",
+                "quality_rule_configuration",
+                "reading_source_kind",
+                "replicate_membership",
+                "requested_comparison_time",
+                "response_scale",
+                "run_cohort_membership",
+                "run_origin_base",
+                "sample_role_selection"
+              ]
+            },
+            "title": "Facts",
+            "type": "object"
+          },
+          "kinds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "guarantee",
+                "default",
+                "declaration"
+              ]
+            },
+            "title": "Kinds",
+            "type": "object"
+          },
+          "levels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "organisation",
+                "experiment",
+                "run",
+                "response",
+                "view"
+              ]
+            },
+            "title": "Levels",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kinds",
+          "levels",
+          "affects",
+          "facts"
+        ],
+        "title": "ChoiceLabelsRead",
+        "type": "object"
+      },
       "CitationNode-Input": {
         "additionalProperties": false,
         "description": "A citation to one frozen materialization the author wrote this text against.",
@@ -7244,6 +7472,178 @@
           "column_name"
         ],
         "title": "DataSourceColumnMetricRemapRequest",
+        "type": "object"
+      },
+      "DeclarationChoiceRead": {
+        "additionalProperties": false,
+        "description": "A choice that needs a fact supplied by a person or source.",
+        "properties": {
+          "affects": {
+            "items": {
+              "enum": [
+                "response_results",
+                "effects_read",
+                "summary",
+                "board_figure",
+                "display"
+              ],
+              "type": "string"
+            },
+            "title": "Affects",
+            "type": "array"
+          },
+          "kind": {
+            "const": "declaration",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "made_before_results": {
+            "title": "Made Before Results",
+            "type": "boolean"
+          },
+          "settable_at": {
+            "items": {
+              "enum": [
+                "organisation",
+                "experiment",
+                "run",
+                "response",
+                "view"
+              ],
+              "type": "string"
+            },
+            "title": "Settable At",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "settable_at",
+          "made_before_results",
+          "affects",
+          "kind"
+        ],
+        "title": "DeclarationChoiceRead",
+        "type": "object"
+      },
+      "DefaultChoiceRead": {
+        "additionalProperties": false,
+        "description": "A choice supplied by a versioned rule.",
+        "properties": {
+          "affects": {
+            "items": {
+              "enum": [
+                "response_results",
+                "effects_read",
+                "summary",
+                "board_figure",
+                "display"
+              ],
+              "type": "string"
+            },
+            "title": "Affects",
+            "type": "array"
+          },
+          "kind": {
+            "const": "default",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "made_before_results": {
+            "title": "Made Before Results",
+            "type": "boolean"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/DefaultRuleRead"
+          },
+          "settable_at": {
+            "items": {
+              "enum": [
+                "organisation",
+                "experiment",
+                "run",
+                "response",
+                "view"
+              ],
+              "type": "string"
+            },
+            "title": "Settable At",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "settable_at",
+          "made_before_results",
+          "affects",
+          "kind",
+          "rule"
+        ],
+        "title": "DefaultChoiceRead",
+        "type": "object"
+      },
+      "DefaultRuleRead": {
+        "additionalProperties": false,
+        "description": "The versioned reason and fact names for a default.",
+        "properties": {
+          "facts": {
+            "items": {
+              "enum": [
+                "acquisition_eligibility",
+                "anchor_event_type",
+                "block_selection",
+                "comparison_series",
+                "declared_run_origin",
+                "design_blocks_and_factors",
+                "design_levels",
+                "effect_residuals",
+                "import_timezone_setting",
+                "event_selection",
+                "event_times",
+                "growth_readings",
+                "observation_times",
+                "quality_rule_configuration",
+                "reading_source_kind",
+                "replicate_membership",
+                "requested_comparison_time",
+                "response_scale",
+                "run_cohort_membership",
+                "run_origin_base",
+                "sample_role_selection"
+              ],
+              "type": "string"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "reason",
+          "facts"
+        ],
+        "title": "DefaultRuleRead",
         "type": "object"
       },
       "DelegatedAuthority": {
@@ -11517,6 +11917,62 @@
           "search_nonpositive_excluded"
         ],
         "title": "GrowthSuggestionRead",
+        "type": "object"
+      },
+      "GuaranteeChoiceRead": {
+        "additionalProperties": false,
+        "description": "A fixed rule that protects the meaning of a result.",
+        "properties": {
+          "affects": {
+            "items": {
+              "enum": [
+                "response_results",
+                "effects_read",
+                "summary",
+                "board_figure",
+                "display"
+              ],
+              "type": "string"
+            },
+            "title": "Affects",
+            "type": "array"
+          },
+          "kind": {
+            "const": "guarantee",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "made_before_results": {
+            "title": "Made Before Results",
+            "type": "boolean"
+          },
+          "settable_at": {
+            "items": {
+              "enum": [
+                "organisation",
+                "experiment",
+                "run",
+                "response",
+                "view"
+              ],
+              "type": "string"
+            },
+            "title": "Settable At",
+            "type": "array"
+          }
+        },
+        "required": [
+          "label",
+          "settable_at",
+          "made_before_results",
+          "affects",
+          "kind"
+        ],
+        "title": "GuaranteeChoiceRead",
         "type": "object"
       },
       "HeadingNode-Input": {
@@ -36834,6 +37290,72 @@
         "summary": "Get Activity",
         "tags": [
           "activity"
+        ]
+      }
+    },
+    "/api/analysis-choices": {
+      "get": {
+        "description": "Return the global analysis choice register and its fact vocabulary.",
+        "operationId": "list_analysis_choices_api_analysis_choices_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChoicesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Analysis Choices",
+        "tags": [
+          "analysis-choices"
         ]
       }
     },

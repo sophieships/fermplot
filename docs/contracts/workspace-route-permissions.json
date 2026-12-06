@@ -55,6 +55,7 @@
   "GET /api/units": "authenticated",
   "GET /api/units/{unit_id}": "authenticated",
   "PUT /api/units/{unit_id}": "platform_admin",
+  "GET /api/analysis-choices": "authenticated",
   "GET /api/settings": "authenticated",
   "GET /api/settings/timezone/default": "authenticated",
   "GET /api/settings/{key}": "authenticated",

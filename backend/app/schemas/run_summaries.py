@@ -1,6 +1,6 @@
 """Pydantic schemas for the runs list summary: quality, trend and metric columns."""
 
-from typing import Literal, Optional
+from typing import Literal, NamedTuple, Optional
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,13 @@ RunSummaryUnavailableReason = Literal[
 MAX_SUMMARY_RUNS = 50
 MAX_SUMMARY_COLUMNS = 6
 SPARKLINE_MAX_POINTS = 40
+
+
+class RunSummaryColumnSelection(NamedTuple):
+    """The metric and aggregation parsed from a run-list summary column."""
+
+    code: str
+    aggregation: RunSummaryAggregation
 
 
 class RunSummaryQuality(BaseModel):

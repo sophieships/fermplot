@@ -36,6 +36,28 @@ def _assert_refused(client, experiment_id, catalogue, response, pointer, code):
     assert client.get(f"/api/experiments/{experiment_id}/responses").json()["responses"] == []
 
 
+def test_new_responses_default_to_descriptive_raw_and_non_primary(responses):
+    client, engine, _, catalogue = responses
+    experiment_id, _, _ = _experiment_with_runs(client, engine, runs=1)
+    created = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [
+                {"label": "Product", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
+                {"label": "Acetate", "position": 2, "spec": _spec(catalogue)},
+            ]
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    listed = client.get(f"/api/experiments/{experiment_id}/responses").json()["responses"]
+    response = next(item for item in listed if item["label"] == "Acetate")
+    assert response["objective"] == "descriptive"
+    assert response["analysis_scale"] == "raw"
+    assert response["is_primary"] is False
+
+
 @pytest.mark.parametrize(
     ("objective", "pointer", "code"),
     [

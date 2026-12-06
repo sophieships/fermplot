@@ -77,12 +77,8 @@ def _metric_codes(fixture):
 
 def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
     codes = _metric_codes(queries)
-    legacy = queries.client.post(
-        "/api/runs/compare", json=_compare_body(queries, codes, max_points_per_series=1000)
-    )
-    typed = queries.client.post(
-        "/api/scientific-queries", json=_series_body(queries, point_budget=1000)
-    )
+    legacy = queries.client.post("/api/runs/compare", json=_compare_body(queries, codes))
+    typed = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert legacy.status_code == 200, legacy.text
     assert typed.status_code == 200, typed.text
     legacy_body, typed_body = legacy.json(), typed.json()
@@ -93,7 +89,8 @@ def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
         str(run_id) for run_id in queries.run_ids
     ]
     assert all(item["view"]["frame"] == "run_relative" for item in typed_body["runs"])
-    assert typed_body["point_budget"] == 1000
+    assert typed_body["point_budget"] == legacy_body["request"]["max_points_per_series"] == 1000
+    assert typed_body["quality_filter"] == legacy_body["quality_filter"] == ["good", "suspect"]
     assert typed_body["reduction_algorithm"] == "minmax"
     assert typed_body["discovered_series"] == len(legacy_body["series"]) == 4
 

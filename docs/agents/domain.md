@@ -5,7 +5,7 @@ which document holds which type of fact.
 
 ## Before exploring, read these
 
-- **`GLOSSARY.md`** at the repo root: the words of the lab domain.
+- **`GLOSSARY.md`** and **`docs/glossary/`** hold the words of the lab domain.
 - **`docs/architecture.md`**: how the parts connect. Each part links to its contract and
   its ADR.
 - **`docs/contracts/`**: the rule as it is now. Read the contract for the area you are
@@ -15,7 +15,7 @@ which document holds which type of fact.
 
 ## Use the glossary's vocabulary
 
-Use the terms from `GLOSSARY.md` whenever you name a domain concept. This includes
+Use the terms from `GLOSSARY.md` and `docs/glossary/` whenever you name a domain concept. This includes
 issue titles, proposals, hypotheses and test names. Skip the words the glossary lists
 after _Avoid_ for that concept.
 
