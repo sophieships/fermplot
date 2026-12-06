@@ -67,6 +67,46 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
 
     assert refitted["outcome"] == "fitted"
     assert refitted["inputs_digest"] != fitted["inputs_digest"]
+    updated = next(
+        unit for unit in refitted["fit"]["units"] if unit["run_ids"] == [str(study.run_ids[0])]
+    )
+    assert updated["response"] == 5.0
+
+
+@pytest.mark.parametrize("study", ["quadratic"], indirect=True)
+def test_fitted_responses_join_to_their_planned_levels_blocks_and_center_points(study):
+    design = study.client.get(study.root + "/design-units").json()["units"]
+    by_position = {unit["position"]: unit["id"] for unit in design}
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": by_position[1], "block_label": "B1"},
+                {"id": by_position[3], "block_label": "B1", "design_role": "center_point"},
+            ]
+        },
+    )
+    study.refresh(study.run_ids)
+
+    fit = study.effects()["fit"]
+    points = {point["unit_id"]: point for point in fit["design_points"]}
+    plotted = {
+        unit["run_ids"][0]: (
+            points[unit["unit_id"]]["levels"],
+            points[unit["unit_id"]]["block"],
+            points[unit["unit_id"]]["center"],
+            unit["response"],
+        )
+        for unit in fit["units"]
+    }
+    first, second, center, fourth = map(str, study.run_ids)
+    assert plotted == {
+        first: (["2"], "B1", False, 3.0),
+        second: (["10"], None, False, 3.0),
+        center: (["6"], "B1", True, 3.0),
+        fourth: (["2"], None, False, 3.0),
+    }
 
 
 @pytest.mark.parametrize("refresh_status", ["needed", "running"])

@@ -1,4 +1,18 @@
-import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
+
+export const factorialDesignPoints: EffectsFit['design_points'] = Array.from(
+  { length: 17 },
+  (_, index) => {
+    const levels = [index & 4 ? '37' : '30', index & 2 ? '0.5' : '0.1'];
+    return {
+      unit_id: `U${String(index + 1).padStart(2, '0')}`,
+      block: index < 8 ? 'B1' : 'B2',
+      center: false,
+      levels,
+      coded: levels,
+    };
+  }
+);
 
 export const testLevelChoice: ResponseEffects['choices'][number] = {
   key: 'effects_test_level_and_power',
@@ -42,7 +56,8 @@ export const logResponse: ResponseEffects = {
       Temperature: { kind: 'categorical' },
       IPTG: { kind: 'categorical' },
     },
-    design_points: [],
+    numeric_factor_units: { Temperature: '°C' },
+    design_points: factorialDesignPoints,
     residual_sd: 0.04865401042647669,
     residual_df: 11,
     residual_sum_of_squares: 0.02603934003637673,
@@ -119,6 +134,7 @@ export const logResponse: ResponseEffects = {
         high: 6.822360371601854,
       },
     ],
+    interaction_means: [],
     margins: [
       {
         factor: null,

@@ -13,8 +13,9 @@ import { countLabel } from '@/lib/count-label';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { compareLevelOrder, type LevelOrder } from '@/lib/level-order';
-import { type NiceAxisExtent, niceExtent, numericExtent } from '@/lib/numeric-extent';
+import type { NiceAxisExtent } from '@/lib/numeric-extent';
 import { blockLabel, SAMPLE_ROLE_LABELS } from '@/lib/results-display';
+import { coincidentPointOffset, plotExtent } from './factor-plot';
 import { type FactorUnitLabels, factorUnitLabel } from './factor-unit-label';
 
 const SYMBOLS = ['circle', 'rect', 'triangle', 'diamond', 'roundRect', 'pin'] as const;
@@ -114,14 +115,6 @@ export interface SummaryPlotPanel {
   means: FactorValueSummary[];
 }
 
-function plotExtent(values: number[]): NiceAxisExtent | null {
-  const extent = numericExtent(values);
-  if (!extent) return null;
-  const [low, high] = extent;
-  const pad = (high - low || Math.abs(low) || 1) * 0.08;
-  return niceExtent([low - pad, high + pad]);
-}
-
 export function summaryPlotModel(
   response: ResponseSummary,
   runs: readonly SummaryRunContext[],
@@ -219,9 +212,7 @@ export function summaryPlotModel(
                 ? Number(point.primary.value_numeric)
                 : point.primary.value_categorical!
               : categories[0],
-            offset:
-              (ids.indexOf(point.run_id) - (ids.length - 1) / 2) *
-              Math.min(4, 40 / Math.max(1, ids.length - 1)),
+            offset: coincidentPointOffset(ids.indexOf(point.run_id), ids.length),
             level: levelMap.get(options.second_factor_id ? levelKey(point.secondary) : 'runs')!,
           };
         }),

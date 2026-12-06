@@ -37,6 +37,27 @@ def test_numeric_center_runs_stay_in_the_fit(prepared_studies):
     )
 
 
+def test_interaction_means_predict_unrun_numeric_pairs_with_pointwise_intervals(prepared_studies):
+    titer = prepared_studies.response("Titer")
+    runs = _square(prepared_studies, titer, ("2", "3", "center_point"))
+    fit = _fitted(prepared_studies, titer, runs, (replace(A, kind="numeric"), B)).fit
+
+    (interaction,) = fit.interaction_means
+    assert interaction.factors == ["A", "B"]
+    assert [(cell.levels, cell.units, cell.run) for cell in interaction.cells] == [
+        (["1", "1"], 2, True),
+        (["1", "3"], 2, True),
+        (["2", "1"], 0, False),
+        (["2", "3"], 1, True),
+        (["3", "1"], 2, True),
+        (["3", "3"], 2, True),
+    ]
+    predicted = interaction.cells[2]
+    assert (predicted.estimate, predicted.low, predicted.high) == pytest.approx(
+        (4.65, 3.805, 5.495), abs=0.001
+    )
+
+
 def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepared_studies):
     inputs = _fixture("F")["inputs"]
     factors = [ActiveFactor(uuid4(), factor["name"], 1, "numeric") for factor in inputs["factors"]]

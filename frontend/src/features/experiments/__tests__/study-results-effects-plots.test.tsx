@@ -1,0 +1,113 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import * as echarts from 'echarts/core';
+import { SVGRenderer } from 'echarts/renderers';
+import { expect, it, vi } from 'vitest';
+import { renderAt } from '@/__tests__/memory-router';
+import { EffectsView } from '../components/results-effects';
+import { effectsPayload } from './study-effects-fixtures';
+
+vi.mock('@/hooks/use-analysis-choices', () => ({
+  useAnalysisChoices: () => ({ data: undefined }),
+}));
+
+vi.mock('@/components/charts/echart', () => ({
+  EChart: ({ option }: { option: echarts.EChartsCoreOption }) => {
+    echarts.use([SVGRenderer]);
+    const chart = echarts.init(null, undefined, {
+      renderer: 'svg',
+      ssr: true,
+      width: 520,
+      height: 240,
+    });
+    try {
+      chart.setOption(option);
+      return <div dangerouslySetInnerHTML={{ __html: chart.renderToSVGString() }} />;
+    } finally {
+      chart.dispose();
+    }
+  },
+}));
+
+const panel = (response: string) =>
+  within(screen.getByRole('region', { name: `Effects of ${response}` }));
+const chart = async (heading: string, response = 'Titer') =>
+  within(await panel(response).findByRole('region', { name: heading })).getByRole('img');
+
+function plottedResponses() {
+  const effects = structuredClone(effectsPayload);
+  effects.responses = effects.responses.slice(0, 2);
+  return effects;
+}
+
+it('draws every fitted unit on each factor axis, offsets ties, and marks the center point and log scale', async () => {
+  const effects = plottedResponses();
+  const fit = effects.responses[0].fit!;
+  fit.design_points[3].center = true;
+  fit.units[1].response = 4.1;
+
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  for (const factor of ['Temperature', 'IPTG']) {
+    const svg = await chart(`Raw responses by ${factor}`);
+    expect(svg).toHaveAccessibleName(/16 fitted units, 1 center point/);
+    const dots = [...svg.querySelectorAll('path[fill="blue"]')];
+    expect(dots).toHaveLength(15);
+    expect(dots[0].getAttribute('transform')).not.toBe(dots[1].getAttribute('transform'));
+    expect(svg.querySelectorAll('path[fill="green"]')).toHaveLength(1);
+  }
+  expect(await chart('Raw responses by Temperature')).toHaveTextContent('Temperature (°C)');
+  expect(await chart('Raw responses by IPTG')).toHaveTextContent('0.1 0.5');
+  expect(await chart('Raw responses by Temperature', 'Titer (log)')).toHaveTextContent(
+    'natural log'
+  );
+});
+
+it('draws a line per second-factor level with intervals and a hollow predicted point', async () => {
+  const effects = plottedResponses();
+  const fit = effects.responses[0].fit!;
+  fit.factor_coding.Temperature = {
+    kind: 'numeric',
+    center: '33.5',
+    half_range: '3.5',
+    unit: '°C',
+  };
+  Object.assign(fit.cells[2], { run: false, units: 0 });
+  fit.interaction_means = [{ factors: ['Temperature', 'IPTG'], cells: fit.cells }];
+  fit.cells = [];
+
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  const interaction = await panel('Titer').findByRole('region', {
+    name: 'Temperature × IPTG interaction',
+  });
+  expect(within(interaction).getByText('IPTG 0.1')).toBeVisible();
+  expect(within(interaction).getByText('IPTG 0.5')).toBeVisible();
+  expect(within(interaction).getByText('Predicted, not run')).toBeVisible();
+  const svg = within(interaction).getByRole('img');
+  expect(svg.querySelectorAll('path[stroke-width="2"][fill="none"]')).toHaveLength(2);
+  expect(svg.querySelectorAll('path[stroke-opacity="0.7"]')).toHaveLength(4);
+  expect(svg.querySelectorAll('path[fill="white"][stroke="blue"]')).toHaveLength(1);
+});
+
+it('draws one marginal mean with an interval per level of each factor', async () => {
+  await renderAt('/', <EffectsView effects={plottedResponses()} />);
+
+  for (const factor of ['Temperature', 'IPTG']) {
+    const svg = await chart(`Main effect of ${factor}`);
+    expect(svg).toHaveTextContent('Mean (g/L)');
+    expect(svg.querySelectorAll('path[fill="blue"][stroke="blue"]')).toHaveLength(2);
+    expect(svg.querySelectorAll('path[stroke-opacity="0.7"]')).toHaveLength(2);
+  }
+});
+
+it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
+  await renderAt('/', <EffectsView effects={effectsPayload} />);
+
+  expect(screen.queryByRole('img')).toBeNull();
+  await userEvent.click(panel('Titer').getByText('Plots'));
+  expect(
+    await panel('Titer').findByRole('heading', { name: 'Raw responses by Temperature' })
+  ).toBeVisible();
+  expect(panel('Titer (log)').queryByRole('img')).toBeNull();
+});

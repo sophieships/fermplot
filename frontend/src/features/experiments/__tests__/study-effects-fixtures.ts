@@ -1,6 +1,6 @@
 import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 
-import { logResponse, testLevelChoice } from './study-effects-log-fixtures';
+import { factorialDesignPoints, logResponse, testLevelChoice } from './study-effects-log-fixtures';
 
 export const effectsPayload: StudyEffectsRead = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
@@ -57,7 +57,8 @@ export const effectsPayload: StudyEffectsRead = {
           Temperature: { kind: 'categorical' },
           IPTG: { kind: 'categorical' },
         },
-        design_points: [],
+        numeric_factor_units: { Temperature: '°C' },
+        design_points: factorialDesignPoints,
         residual_sd: 0.23452078799117165,
         residual_df: 11,
         residual_sum_of_squares: 0.6050000000000009,
@@ -134,6 +135,7 @@ export const effectsPayload: StudyEffectsRead = {
             high: 6.733088387049765,
           },
         ],
+        interaction_means: [],
         margins: [
           {
             factor: null,

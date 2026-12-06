@@ -21,6 +21,7 @@ import { processStatusMeta } from '@/lib/status';
 import { formatPValue } from '../lib/effects-display';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { FitChecksDetail } from './results-effects-fit-checks';
+import { ResultsEffectsPlots } from './results-effects-plots';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -402,9 +403,11 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
 function ResponsePanel({
   response,
   register,
+  plotsOpen,
 }: {
   response: ResponseEffects;
   register?: AnalysisChoicesRead;
+  plotsOpen: boolean;
 }) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
@@ -437,6 +440,14 @@ function ResponsePanel({
           analysisPlanRevision={response.analysis_plan_revision}
         />
       )}
+      {response.outcome === 'fitted' && response.fit && (
+        <ResultsEffectsPlots
+          fit={response.fit}
+          label={response.label}
+          unit={response.output_unit?.symbol}
+          defaultOpen={plotsOpen}
+        />
+      )}
     </section>
   );
 }
@@ -455,7 +466,12 @@ export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
         <LoadError error={register.error} onRetry={() => void register.refetch()} />
       )}
       {effects.responses.map((response) => (
-        <ResponsePanel key={response.response_id} response={response} register={register.data} />
+        <ResponsePanel
+          key={response.response_id}
+          response={response}
+          register={register.data}
+          plotsOpen={effects.responses.length <= 3}
+        />
       ))}
     </div>
   );

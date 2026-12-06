@@ -9614,6 +9614,10 @@
             ],
             "title": "Block"
           },
+          "center": {
+            "title": "Center",
+            "type": "boolean"
+          },
           "coded": {
             "items": {
               "anyOf": [
@@ -9643,6 +9647,7 @@
         "required": [
           "unit_id",
           "block",
+          "center",
           "levels",
           "coded"
         ],
@@ -9828,6 +9833,13 @@
           "fit_checks": {
             "$ref": "#/components/schemas/EffectsFitChecks"
           },
+          "interaction_means": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsInteractionMeans"
+            },
+            "title": "Interaction Means",
+            "type": "array"
+          },
           "left_out": {
             "items": {
               "$ref": "#/components/schemas/EffectsLeftOut"
@@ -9848,6 +9860,20 @@
           "model_version": {
             "title": "Model Version",
             "type": "integer"
+          },
+          "numeric_factor_units": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Numeric Factor Units",
+            "type": "object"
           },
           "omitted_interactions": {
             "items": {
@@ -9942,6 +9968,7 @@
           "screening",
           "factors",
           "factor_coding",
+          "numeric_factor_units",
           "design_points",
           "residual_sd",
           "residual_df",
@@ -9949,6 +9976,7 @@
           "terms",
           "omitted_interactions",
           "cells",
+          "interaction_means",
           "margins",
           "effects",
           "units",
@@ -10059,6 +10087,34 @@
           "curvature"
         ],
         "title": "EffectsFitChecks",
+        "type": "object"
+      },
+      "EffectsInteractionMeans": {
+        "additionalProperties": false,
+        "description": "Means at each pair of factor levels, averaged over the other factors and blocks.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "cells"
+        ],
+        "title": "EffectsInteractionMeans",
         "type": "object"
       },
       "EffectsLeftOut": {

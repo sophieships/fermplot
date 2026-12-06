@@ -81,6 +81,15 @@ class EffectsMargin(ClosedStrict):
     high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
+class EffectsInteractionMeans(ClosedStrict):
+    """Means at each pair of factor levels, averaged over the other factors and blocks."""
+
+    factors: Annotated[list[str], NotAChoice("Names the two factors in the plot.")] = Field(
+        min_length=2, max_length=2
+    )
+    cells: list[EffectsCell]
+
+
 class EffectsEffect(ClosedStrict):
     """One level's margin against the reference level's, with its resolution and power."""
 
@@ -221,6 +230,7 @@ class EffectsDesignPoint(ClosedStrict):
 
     unit_id: Annotated[str, NotAChoice("Identifies the design unit.")]
     block: Annotated[str | None, NotAChoice("Reports the design unit's declared block.")]
+    center: Annotated[bool, NotAChoice("Reports the design unit's center point designation.")]
     levels: Annotated[list[str], NotAChoice("Reports planned levels in factor order.")]
     coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
 
@@ -300,6 +310,9 @@ class EffectsFit(ClosedStrict):
     factor_coding: dict[
         str, Annotated[EffectsNumericCoding | EffectsCategoricalCoding, Field(discriminator="kind")]
     ]
+    numeric_factor_units: Annotated[
+        dict[str, str | None], NotAChoice("Reports units of declared numeric factors.")
+    ]
     design_points: list[EffectsDesignPoint]
     residual_sd: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
@@ -311,6 +324,7 @@ class EffectsFit(ClosedStrict):
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
     cells: list[EffectsCell]
+    interaction_means: list[EffectsInteractionMeans]
     margins: list[EffectsMargin]
     effects: list[EffectsEffect]
     units: list[EffectsUnit]

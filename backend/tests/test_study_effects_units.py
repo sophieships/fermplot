@@ -6,10 +6,9 @@ from uuid import uuid4
 
 import pytest
 
-from app.services import study_effects as effects_model
-from app.services import study_effects_read
+from app.services import study_effects_cell_means, study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import STUDY_MODEL_VERSION, Scale, StudyUnit, fit_study_effects
 from app.services.study_effects_ols import EffectsOLS
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
@@ -388,7 +387,7 @@ def test_fitted_responses_share_one_cell_budget(prepared_studies, monkeypatch):
         for dose, value in (("1", 8.0), ("1", 12.0), ("2", 12.0), ("2", 16.0))
     ]
     study = prepared_studies.study([titer, acetate], runs)
-    cell_mean = effects_model.CellMean
+    cell_mean = study_effects_cell_means.CellMean
     predicted = []
 
     def record_prediction(*args):
@@ -396,7 +395,7 @@ def test_fitted_responses_share_one_cell_budget(prepared_studies, monkeypatch):
         predicted.append(cell.levels)
         return cell
 
-    monkeypatch.setattr(effects_model, "CellMean", record_prediction)
+    monkeypatch.setattr(study_effects_cell_means, "CellMean", record_prediction)
     monkeypatch.setattr(study_effects_read, "PREPARED_BYTES", 200)
     with pytest.raises(ExperimentRefused) as refused:
         study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
@@ -488,9 +487,7 @@ def test_the_digest_names_the_factor_versions(prepared_studies, titer, blocked):
 
 def test_the_digest_names_the_model_version(prepared_studies, titer, blocked, monkeypatch):
     before = _digest(prepared_studies, titer, blocked)
-    monkeypatch.setattr(
-        study_effects_read, "STUDY_MODEL_VERSION", effects_model.STUDY_MODEL_VERSION + 1
-    )
+    monkeypatch.setattr(study_effects_read, "STUDY_MODEL_VERSION", STUDY_MODEL_VERSION + 1)
 
     assert _digest(prepared_studies, titer, blocked) != before
 

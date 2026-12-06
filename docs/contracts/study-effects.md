@@ -120,6 +120,13 @@ factors has one overall cell with an empty level list. On the analysis scale the
 value times the standard error. When no fitted unit sits in a cell, it is an extrapolation
 from the fitted terms, with `run: false` in the read and “Predicted, not run” in the tab.
 
+**Interaction means.** For every pair of factors, the model estimates the mean at
+each pair of planned levels, averaging the other factors and blocks with equal weight.
+The read reports a pointwise interval and the number of fitted units at those two
+levels. A pair with no fitted unit has `run: false`. When the pair is exactly the set
+of categorical-coded factors, the tab uses the existing cell means. The read supplies
+the remaining pairs in `interaction_means`.
+
 **Margins.** For each level of the block and of each factor, its estimated marginal mean:
 the model's estimate averaged over a grid of every block and every level of every other
 factor, each grid point weighted equally, however many units sit at it. A cell with many
@@ -138,9 +145,11 @@ effect is that weighted average and not the difference in any one cell.
 
 **Coding and design points.** The fit reports each factor's coding. Numeric coding includes
 the center and half-range as decimal strings and the planned unit symbol, or null for a
-dimensionless factor. Each admitted design point has a unit ID, a block, and planned and
-coded coordinates in factor order. Numeric coded coordinates are numbers and categorical
-coordinates are their level text. Points include units with missing responses.
+dimensionless factor. Each admitted design point has a unit ID, a block, planned and
+coded coordinates in factor order, and its center point designation. Numeric coded
+coordinates are numbers and categorical coordinates are their level text. Points
+include units with missing responses. The fit also lists the planned unit of every
+declared numeric factor in `numeric_factor_units`, regardless of coding.
 
 **Units.** The units used, each with its response on the analysis scale, the number of
 values averaged and its internally standardized residual; and the units left out and
@@ -239,9 +248,9 @@ payload bound a `413`, as for the summary. The result carries the experiment's
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
 
-Before predicting cell means for a fit, the read checks the product of the categorical
-factor level counts against a shared cell budget. The budget is the 5 MiB prepared-payload limit
-divided by the minimum JSON size of a cell for that number of factors, rounded down.
+Before predicting cell and interaction means for a fit, the read checks the total
+number of cells across those grids against a shared cell budget. The budget is the
+5 MiB prepared-payload limit divided by the minimum JSON size of a cell, rounded down.
 Each fitted response uses part of the budget. A grid that exceeds the remaining budget
 refuses the read as `413 prepared_payload_too_large`. The complete serialized response
 must also fit within 5 MiB.
@@ -356,6 +365,14 @@ reasons, and available refresh status.
 Log-scale effects are shown as ratios.
 The Choices disclosure shows the plan revision when available, along with choice
 labels, values, and origins.
+The Plots disclosure below each fit shows the fitted units by factor, with points at
+the same level offset horizontally and center points marked. Declared numeric factors use
+natural units and categorical factors use categories. The raw response plot uses the
+analysis scale and labels log values as natural logs. Interaction plots draw a line
+per level of the second factor and mark predictions for unrun combinations with
+hollow points. Main-effect plots show the factor margins. Mean plots use the reported
+pointwise intervals and show geometric means for log-scale fits. Plots start collapsed
+when the read includes more than three responses.
 
 ## Evidence
 
