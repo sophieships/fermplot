@@ -58,6 +58,7 @@ class DeclarationChoiceRead(_ChoiceRead):
     """A choice that needs a fact supplied by a person or source."""
 
     kind: Literal["declaration"]
+    rule: DefaultRuleRead | None = Field(default=None, exclude_if=lambda rule: rule is None)
 
 
 AnalysisChoiceRead = Annotated[
@@ -109,6 +110,7 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "effect_residuals": "Effects model residuals",
         "import_timezone_setting": "Import time zone setting",
         "event_selection": "Event matching direction",
+        "event_source_label": "Event source label",
         "event_times": "Recorded event times",
         "growth_readings": "Growth readings",
         "observation_times": "Observation times",

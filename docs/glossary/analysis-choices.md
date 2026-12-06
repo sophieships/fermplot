@@ -15,3 +15,16 @@ run when the scientist supplies no time window.
 **Declaration**:
 A fact a person or source supplies because fermPlot cannot determine it from the run
 record. For example, a scientist names the metric that measures the response.
+
+**Event kind**:
+A stable catalog code for the meaning of a recorded run event.
+Unassigned means the source label has no applicable classification.
+
+**Source label**:
+The event name as recorded by the person or source that supplied it.
+
+**Operation mode**:
+The declared operating regime of a run, such as batch or perfusion.
+
+**Trigger**:
+The time or measured criterion that prompted a transfer or induction.

@@ -62,8 +62,15 @@ from app.schemas.retained_inputs import RetainedNumber, RetainedObservation, Ret
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
-from app.services import channel_cells, completion_responses, prepared_study, retained_channels
+from app.services import (
+    channel_cells,
+    completion_responses,
+    prepared_study,
+    retained_channels,
+    retained_records,
+)
 from app.services import retained_execution as execution
+from app.services import retained_publication as publishing
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
@@ -137,7 +144,7 @@ def test_retained_version_refuses_boolean():
 
 
 def test_resolver_exclusions_publish_as_canonical_analysis_warnings():
-    warnings = execution.resolver_exclusion_warnings(
+    warnings = publishing.resolver_exclusion_warnings(
         {"observation_withheld": 2, "source_unit_assumed": 0, "evidence_unresolved": 1}
     )
 
@@ -160,7 +167,7 @@ def test_resolver_exclusions_publish_as_canonical_analysis_warnings():
             "detail": {"reason": "observation_withheld", "count": 2},
         },
     ]
-    assert execution.resolver_exclusion_warnings({}) == []
+    assert publishing.resolver_exclusion_warnings({}) == []
 
 
 @pytest.mark.integration
@@ -229,7 +236,7 @@ def test_publication_failure_never_leaves_partial_history(scalar_fixture, monkey
         def reject_audit(*args, **kwargs):
             raise RuntimeError("synthetic audit failure")
 
-        monkeypatch.setattr(execution, "log_event", reject_audit)
+        monkeypatch.setattr(publishing, "log_event", reject_audit)
     elif failure == "authority":
         with Session(fixture.engine) as db:
             db.get(User, fixture.actor.id).is_active = False
@@ -257,17 +264,17 @@ def test_publication_context_cannot_cross_sessions_or_transactions(scalar_fixtur
         fixture.root, tuple(fixture.root / item.storage_key for item in prepared.file_proofs)
     ):
         with Session(fixture.engine) as first, first.begin():
-            publication = execution.begin_retained_publication(
+            publication = publishing.begin_retained_publication(
                 first, fixture.actor, prepared, storage_root=fixture.root
             )
             with Session(fixture.engine) as other, other.begin():
                 with pytest.raises(ValueError, match="another or inactive"):
-                    execution.publish_retained_scalar(
+                    publishing.publish_retained_scalar(
                         other, publication, guard, audit=AuditContext.test(fixture.actor)
                     )
             first.rollback()
             with pytest.raises(ValueError, match="another or inactive"):
-                execution.publish_retained_scalar(
+                publishing.publish_retained_scalar(
                     first, publication, guard, audit=AuditContext.test(fixture.actor)
                 )
 
@@ -733,9 +740,9 @@ def retained_matrix(scalar_fixture, monkeypatch):
     def no_evaluation(*_args, **_kwargs):
         pytest.fail("Prepared reads cannot evaluate or traverse retained input files")
 
-    authenticate_files = execution.assert_retained_file_unchanged
+    authenticate_files = publishing.assert_retained_file_unchanged
     monkeypatch.setattr(execution, "evaluate", no_evaluation)
-    monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
+    monkeypatch.setattr(publishing, "assert_retained_file_unchanged", no_evaluation)
 
     def read(summary=False):
         event.listen(fixture.engine, "before_cursor_execute", reject_observations)
@@ -900,11 +907,11 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(
         with retained_file_exclusion(fixture.root, contested_files):
             with Session(fixture.engine) as other, other.begin():
                 other.execute(text("SET LOCAL lock_timeout = '250ms'"))
-                publication = execution.begin_retained_publication(
+                publication = publishing.begin_retained_publication(
                     other, fixture.actor, contested, storage_root=fixture.root
                 )
                 with pytest.raises(DBAPIError) as caught:
-                    execution.publish_retained_scalar(
+                    publishing.publish_retained_scalar(
                         other, publication, contested_guard, audit=AuditContext.test(fixture.actor)
                     )
                 assert "from runs" in caught.value.statement.lower()
@@ -1138,11 +1145,11 @@ def test_republished_and_stale_values_preserve_completion_history(
     frozen_symbol = cell.evidence.output_unit.symbol
     reopened = _transition(client, experiment_id, {"action": "reopen", "reason": "Continue"})
     assert reopened.status_code == 200, reopened.text
-    monkeypatch.setattr(execution, "assert_retained_file_unchanged", authenticate_files)
+    monkeypatch.setattr(publishing, "assert_retained_file_unchanged", authenticate_files)
     try:
         republished = publish(fixture, contested, contested_guard)
     finally:
-        monkeypatch.setattr(execution, "assert_retained_file_unchanged", no_evaluation)
+        monkeypatch.setattr(publishing, "assert_retained_file_unchanged", no_evaluation)
     with Session(fixture.engine) as db:
         pointer = db.query(ExperimentResponseResult).filter_by(experiment_id=experiment_id).one()
         pointer.analysis_run_id = republished.execution_id
@@ -1511,17 +1518,19 @@ def test_the_interactive_budget_actually_bounds_the_preview_transaction(
 
 @pytest.mark.integration
 @pytest.mark.parametrize(
-    ("limit", "ceiling", "refusal"),
+    ("module", "limit", "ceiling", "refusal"),
     [
-        pytest.param("MAX_CHUNK_BYTES", 8, "retained_record_limit", id="provenance-record"),
-        pytest.param("MAX_CONTEXT_BYTES", 16, "retained_context_limit", id="context"),
+        pytest.param(
+            retained_records, "MAX_CHUNK_BYTES", 8, "retained_record_limit", id="provenance-record"
+        ),
+        pytest.param(execution, "MAX_CONTEXT_BYTES", 16, "retained_context_limit", id="context"),
     ],
 )
 def test_a_preview_refuses_an_oversized_input_exactly_as_the_durable_path_does(
-    scalar_fixture, monkeypatch, limit, ceiling, refusal
+    scalar_fixture, monkeypatch, module, limit, ceiling, refusal
 ):
     """Preview keeps no evidence, but it must not admit inputs the durable path refuses."""
-    monkeypatch.setattr(execution, limit, ceiling)
+    monkeypatch.setattr(module, limit, ceiling)
     with pytest.raises(RetainedStorageError) as previewed:
         preview(scalar_fixture)
     with pytest.raises(RetainedStorageError) as published:
@@ -1541,7 +1550,7 @@ def test_a_preview_cannot_succeed_where_the_durable_chunk_ceiling_refuses(
     own eligible-row cap. What must hold is that it never returns a scalar for an input
     the durable path refuses on that ceiling.
     """
-    monkeypatch.setattr(execution._ChunkWriter, "append", _refuse_after_one_chunk())
+    monkeypatch.setattr(publishing._ChunkWriter, "append", _refuse_after_one_chunk())
     with pytest.raises(RetainedStorageError, match="retained_chunk_limit"):
         retained(scalar_fixture)
     monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 1)
@@ -1550,7 +1559,7 @@ def test_a_preview_cannot_succeed_where_the_durable_chunk_ceiling_refuses(
 
 
 def _refuse_after_one_chunk():
-    original = execution._ChunkWriter.append
+    original = publishing._ChunkWriter.append
 
     def append(self, record):
         if len(self.chunks) >= 1:
@@ -1651,14 +1660,14 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
     result = RetainedScalarResult.from_result(
         evaluate(
             spec,
-            execution._input(
+            retained_records._input(
                 run_id,
                 spec,
                 SimpleNamespace(id=acquisition_id),
                 None,
                 None,
                 RetainedWindow(kind="all"),
-                (execution._observation(record) for record in records),
+                (retained_records._observation(record) for record in records),
             ),
         )
     )

@@ -27,8 +27,10 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.experiment_responses import SystemRefreshRequest
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.system_commands import execute_system_command
 from app.workers import job_queue, job_threads
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind
@@ -392,6 +394,19 @@ def publish_next_response(study):
     assert claim is not None
     assert run_claimed(claim, database_url=study.database_url, storage_root=study.root) is None
     return claim
+
+
+def system_refresh(study, *, cause, selection=None):
+    """Run the bounded system command for a retained study."""
+    with Session(study.engine) as db:
+        return execute_system_command(
+            db,
+            workspace_id=DEVELOPMENT_SANDBOX_ID,
+            experiment_id=study.experiment_id,
+            refresh=SystemRefreshRequest(
+                **(study.selection if selection is None else selection), cause=cause
+            ),
+        )
 
 
 def retained_allowance(engine, storage_root) -> None:

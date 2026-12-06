@@ -166,7 +166,7 @@ def test_a_semicolon_export_reads_its_decimal_commas_and_its_declared_german_dat
     assert run_data_admission(client, ingest_env, run_id)[1] == [("ph", "reported_unit_missing", 2)]
     (source,) = _sources(run_id)
     assert (source.parser_version, source.timestamp_policy, source.interpretation_timezone) == (
-        "fermplot_table_v1",
+        "fermplot_table_v2",
         "declared_format_v1",
         "Europe/Berlin",
     )
@@ -185,6 +185,7 @@ def test_a_preamble_and_a_units_row_are_skipped_and_the_units_read_from_their_ro
     assert _records(detail["id"]) == [
         (6, "DO", 50.0, "%", None),
         (6, "Temperature", 37.0, "°C", None),
+        (7, "DO", None, "%", None),
         (7, "Temperature", 37.2, "°C", None),
         (8, "DO", 48.0, "%", None),
         (8, "Temperature", 37.4, "°C", None),
@@ -205,7 +206,7 @@ def test_a_preamble_and_a_units_row_are_skipped_and_the_units_read_from_their_ro
         detail["step_details"]["parse"]["rows_parsed"],
     ) == (
         9,
-        5,
+        6,
     )
 
 

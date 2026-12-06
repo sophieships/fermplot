@@ -25,6 +25,7 @@ import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
+import { useRunFactCatalog } from '../hooks/use-run-fact-catalog';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
@@ -76,6 +77,8 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
 export function OverviewTab({ run }: { run: RunDetail }) {
   const [provenanceOpen, setProvenanceOpen] = useState(false);
   const metadata = run.metadata;
+  const modes = useRunFactCatalog('operationModes', Boolean(run.operation_mode));
+  const modeLabel = modes.data?.find((row) => row.code === run.operation_mode)?.label;
   const corpusDetails = CORPUS_DETAILS.map(
     ([key, label]) => [label, corpusValue(metadata, key)] as const
   );
@@ -131,6 +134,12 @@ export function OverviewTab({ run }: { run: RunDetail }) {
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Strain</dt>
               <dd className={detailValueClassName}>{run.strain ?? '--'}</dd>
+            </div>
+            <div className={detailItemClassName}>
+              <dt className={detailLabelClassName}>Operation mode</dt>
+              <dd className={detailValueClassName}>
+                {modeLabel ?? run.operation_mode ?? 'Not declared'}
+              </dd>
             </div>
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Start time</dt>

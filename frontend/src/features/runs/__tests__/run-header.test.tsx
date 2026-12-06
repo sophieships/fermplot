@@ -13,6 +13,8 @@ const relativeRun: RunDetail = {
   server_release: null,
   timezone: null,
   organism: null,
+  operation_mode: null,
+  operation_mode_origin: null,
   strain: null,
   experiment_id: null,
   id: 'run-relative',

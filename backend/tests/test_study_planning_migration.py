@@ -15,8 +15,8 @@ from app.models.domain import (
     FactorDefinitionVersion,
 )
 from tests.migration_fixtures import _alembic, _refused, prepared_target
-from tests.migration_fixtures import design as design
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+from tests.study_design_fixtures import design as design
 
 pytestmark = pytest.mark.integration
 

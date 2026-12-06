@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ReferenceRun } from '@/lib/api/endpoints/experiment-actions';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type {
@@ -29,6 +30,7 @@ import {
   freshnessDetail,
   jobFailureText,
   SAMPLE_ROLE_LABELS,
+  valueChangeDetail,
 } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import type { MatrixSort, MatrixValueFilter } from '@/lib/validation/prepared-study.schema';
@@ -46,11 +48,13 @@ const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
 function MatrixCell({
   cell,
+  completed,
   updated,
   onHistory,
   historyLabel,
 }: {
   cell: PreparedCell;
+  completed: boolean;
   updated?: boolean;
   onHistory?: () => void;
   historyLabel?: string;
@@ -63,6 +67,18 @@ function MatrixCell({
     <td className="group max-w-56 px-3 py-2 align-top">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono tabular-nums">{display.text}</span>
+        {cell.value_change && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Badge variant="outline" tabIndex={0} className="min-h-6">
+                Changed
+              </Badge>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-72" sideOffset={4}>
+              {valueChangeDetail(cell.value_change)}
+            </TooltipContent>
+          </Tooltip>
+        )}
         {cell.freshness !== 'current' && (
           <Badge variant="outline" title={freshness}>
             {Object.hasOwn(FRESHNESS_LABELS, cell.freshness)
@@ -70,7 +86,9 @@ function MatrixCell({
               : 'Unknown freshness'}
           </Badge>
         )}
-        {cell.latest_job && cell.latest_job.state !== 'succeeded' && (
+        {completed && cell.refresh?.status === 'running' ? (
+          <Badge variant="outline">Recomputing</Badge>
+        ) : cell.latest_job && cell.latest_job.state !== 'succeeded' ? (
           <Badge
             variant="outline"
             title={
@@ -81,7 +99,7 @@ function MatrixCell({
           >
             {processStatusMeta(cell.latest_job.state).label}
           </Badge>
-        )}
+        ) : null}
         {onHistory && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -571,6 +589,7 @@ export function MatrixReferenceChooser({
 export function MatrixTable({
   study,
   selection,
+  completed = false,
   label = 'Response results',
   factorUnits = {},
   selectedRunIds = [],
@@ -581,6 +600,7 @@ export function MatrixTable({
 }: {
   study: PreparedStudy;
   selection: MatrixSelection;
+  completed?: boolean;
   factorUnits?: FactorUnitLabels;
   label?: string;
   selectedRunIds?: readonly string[];
@@ -727,6 +747,7 @@ export function MatrixTable({
                     <MatrixCell
                       key={response.id}
                       cell={cell}
+                      completed={completed}
                       updated={updatedCells?.has(`${row.id}:${response.id}`)}
                       onHistory={onHistory ? () => onHistory(row, response) : undefined}
                       historyLabel={`History and changes for ${row.name}, ${response.label}`}

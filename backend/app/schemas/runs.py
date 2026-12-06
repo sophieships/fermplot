@@ -42,6 +42,7 @@ from app.schemas.common import (
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
 from app.schemas.organisms import OrganismCode
+from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import (
     EventAlignment,
@@ -130,7 +131,7 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v4"
+RUN_DETAIL_REPRESENTATION = "run-detail-v5"
 
 
 class OrganismRef(BaseModel):
@@ -162,6 +163,8 @@ class RunDetail(ResponseModel):
     duration_hours: Optional[FiniteFloat] = Field(default=None, ge=0)
     organism: Optional[OrganismRef] = None
     strain: Optional[str] = None
+    operation_mode: str | None = None
+    operation_mode_origin: OperationModeOrigin | None = None
     run_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     experiment_id: Optional[str] = None
     created_at: datetime
@@ -748,6 +751,14 @@ class RunEventSummary(ResponseModel):
     created_by: Optional[str] = None
 
 
+class ClassifiedRunEventRead(RunEventSummary):
+    """An event on the run detail page with its kind, origin, and optional trigger."""
+
+    event_kind: str
+    kind_origin: EventKindOrigin
+    trigger: EventTrigger | None = None
+
+
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
@@ -772,7 +783,7 @@ class RunEventsResponse(BaseModel):
     """List of events for a run."""
 
     run_id: str
-    events: list[RunEventSummary]
+    events: list[ClassifiedRunEventRead]
     total: int
 
 

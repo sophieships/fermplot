@@ -96,6 +96,15 @@ A response keeps a stable identity. Its numerical content is an immutable
 its digest, the method, the metric and the output identity. A changed specification
 creates the next version.
 
+For a supplied event window, response authoring refuses `unique_event_type:v1` with
+`422 design_validation_failed` and item code `event_type_selector_retired`, naming
+`unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit
+bindings require `event_kind` and give `event_kind_required` when omitted or
+`event_kind_mismatch` when it differs from the event's current kind. An event outside
+the workspace or the bound run gives a generic 404. Preview applies the same checks
+and returns the issue code and pointer directly. Edits that omit the specification
+can keep a stored label selector or a stored event binding without a kind.
+
 A batch that changes the experiment advances each affected revision once:
 
 - A label or position edit advances only `record_revision`.
@@ -159,23 +168,30 @@ credential that the shared authority helper read. The database keeps all of thes
 
 System refresh accepts the same bounded run and spec version selection as explicit
 recompute, plus a cause identifying the triggering change. It runs under the
-experiment lock in editable experiments. It queues stale published results on their
-current spec version. A definition edit, a matching live or canceled job, or a
-failure tied to the inputs prevents system admission for that pair.
+experiment lock in planned, active and completed experiments. It skips archived and
+legacy experiments, archived runs, removed references and retired responses.
 
-The system retries authority, capability, and certain worker and storage failures.
-For a storage refusal, the recorded reason must identify contention, a lost or
-reused reservation, or a file or source change. Input limits, deadline failures,
-and internal errors require a person's retry or changed inputs.
+The system queues only cells with a published result that is stale for
+`method_changed`, `resolver_changed`, `catalogue_changed`, `plan_changed` or
+`run_changed`. The result must use the newest spec version of its response and the
+active plan must admit that version. The system skips cells with `spec_changed` and
+pairs with a matching live or canceled job.
 
-Each system job gets one claim. A pair can use three attempts for the same inputs.
-Jobs that end because a worker stops or loses its lease do not count toward the
-cap. A person can retry after the cap. Changed inputs start a new budget.
+The same retry rules apply in editable and completed experiments. The system retries
+a matching system job when its authority or capability returns. It also retries
+worker interruptions, contention, `fence_missing` and `publication_fence_failed`.
+A storage refusal qualifies when its reason identifies contention, a lost or reused
+reservation, or a file or source change. Other failures, including input limits,
+deadlines and internal errors, wait for a person's retry or changed inputs.
 
-The receipt key includes the cause, the selection, each pair's current dependencies
-and its most recent matching failed job, if any. A new failure gives a retry a new
-key. Repeating the same request against the same dependencies and failure history
-replays the receipt.
+Each system job gets one claim. The system spends up to three attempts per pair for
+the same inputs. A worker stop, expired lease or lost lease spends no attempt.
+Changed inputs start a new budget.
+
+The receipt key includes the cause, selection and each eligible pair's current
+dependencies. For each pair it also includes a matching live job from a person or
+the most recent matching failed system job. The end of the person's job or a new
+system failure lets the system check the pair again with the same cause.
 
 ## Automatic refresh
 
@@ -183,6 +199,9 @@ When a scientist opens an editable analysis, the screen may ask for a bounded re
 through `POST /api/experiments/{experiment_id}/responses/refresh`. Reads stay read-only;
 the refresh is a separate scientist command. It keeps the command, visibility,
 capability, idempotency and experiment precondition rules of recompute.
+A person's refresh of a completed experiment gives `409 experiment_not_editable`.
+In a completed experiment, the matrix shows the matching system job's refresh
+state and labels the cell `Recomputing` while that job runs.
 
 fermPlot derives each pair's dependencies from the effective specification, the run's
 data revision, the catalog epoch, the plan, the evaluator and the resolver. Under the
@@ -263,10 +282,13 @@ an owner that lost its claim, or whose body outlived its lease, publishes nothin
 retired response refuses with `response_retired`, a newer version with
 `spec_version_stale` and a different plan with `plan_changed`.
 
-A job creates or moves the pointer only while the experiment is editable. It also needs the
-newest version, the current plan, matching run and catalog generations and current
-membership. A job that finishes after the experiment completes can succeed and retain its
-result in history. The table keeps the previous pointer, if it has one.
+A job can create or move the pointer in a planned or active experiment.
+Only a job with the system credential can do so in a completed experiment.
+The database checks the experiment status and job credential on pointer insert and
+update. The job also needs the newest version, the current plan, matching run and
+catalog generations and current membership. A person's job that finishes after
+completion can succeed and retain its result in history. The table keeps the previous
+pointer, if it has one.
 
 The worker sets the pointer's `published_at` from the database clock after
 it checks that the job can publish. The database trigger refuses a move to an older version, data
@@ -279,6 +301,16 @@ conditions. Its job is `running` or `succeeded`, and the pointer names the activ
 while the job runs. A valid older result stays in history with a `succeeded` job. A failed
 refresh leaves the earlier pointer. Completion pins, report edition pins and earlier executions never
 change. Admission order is the job's `enqueue_order`, never a transaction start time.
+
+When a pointer moves within the same spec version, the worker compares the outcome,
+reason and exact retained value. If any differ, it appends an immutable value change in
+the same transaction. The row records both outcomes, job and result identities, the
+release tag and the time. Each changed evaluator or resolver digest gives `release`.
+A changed catalog epoch gives `catalogue`, a plan registration or digest gives `plan`,
+and a run data revision gives `data`. A change can have several causes. The worker
+refuses to move the pointer when the outcomes differ under identical pins. It writes
+no change for a first result, a new spec version or an equal outcome, reason and value.
+Deleting the experiment deletes its change records by cascade.
 
 Each audit entry that a job writes carries `request_id` `worker:<job id>`. It also carries
 the job's `principal_id` and `receipt_id`: the principal and the command receipt that
@@ -372,10 +404,18 @@ catalog epoch and the active plan id and digest. `stale_reasons`
 artifact judges its cells with it ([artifacts](artifacts.md)). An experiment context or name
 edit never makes an unchanged number stale.
 
+Reclassifying a run event advances the run's data revision and marks its published
+cells stale with `run_changed`. Recomputing an explicit event window whose bound event
+has another kind publishes a current `missing` result with `event_kind_mismatch`.
+
 The immutable scalar outcome and the frozen labels of the consumed output and
 acquisition stay separate from freshness and from the latest job state. A retained
 payload that fermPlot cannot use shows as unavailable, never as a `missing` response
 result. This read does not verify file integrity.
+
+The live matrix returns the latest recorded `value_change` for each cell that has one.
+The Changed mark gives both recorded outcomes, the causes and the date. An equal
+re-evaluation leaves the mark in place. Earlier frozen payloads omit the field.
 
 Prepared cells, history entries and released previews carry `rate_interval`, the
 [derived rate interval](scientific-specifications.md#windowed-rates-and-separate-input-basis-2026-09-19)
@@ -518,7 +558,8 @@ generic 404, and `total` still describes the whole filtered scope.
 
 An acquisition row records an identity. It claims nothing about metric, quality, unit or
 scientific eligibility. The page shows the known native-origin fields and the declared
-instrument, channel and technical replicate labels as stored. An event can lack an
+instrument, channel and technical replicate labels as stored. Each event row includes
+its catalog kind beside its source label. An event can lack an
 instant, and a phase bound can be open or tied to an event. The read uses no chart points,
 observations, calculated durations, metadata blobs, event resolution, file walks or
 evaluator.
@@ -696,6 +737,8 @@ limit they give `413 response_history_too_large`.
 The entry whose result the cell's pointer names carries `publication`. Its
 `freshness_reasons` are those that `stale_reasons` gives the table's cell. Every other
 entry has `publication` null. A published result is current only when it has no reason.
+An entry that produced a recorded change carries `value_change` even after a later
+execution takes the pointer.
 
 ## Unsaved-definition preview
 

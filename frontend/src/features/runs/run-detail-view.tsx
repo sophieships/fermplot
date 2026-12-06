@@ -84,6 +84,7 @@ export default function RunDetailView() {
       <RunTabs
         run={run}
         activeTab={activeTab}
+        workspaceRole={workspaceRole}
         onTabChange={selectTab}
         events={chartEvents.data}
         onRunDataChanged={refreshData}

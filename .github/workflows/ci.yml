@@ -58,6 +58,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
+      integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
       # Set only on a merge-train probe (test_files not empty).
       probe: ${{ steps.probe.outputs.probe }}
       probe_lanes: ${{ steps.probe.outputs.lanes }}
@@ -186,6 +187,28 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
+      - name: Choose the integration durations run
+        id: integration-durations
+        if: steps.mode.outputs.mode == 'full'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const runs = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
+              ...context.repo, workflow_id: 'ci.yml', event: 'workflow_dispatch', status: 'success', per_page: 100,
+            });
+            for await (const { data } of runs) {
+              for (const run of data) {
+                if (!run.head_branch?.startsWith('train/')) continue;
+                const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                  ...context.repo, run_id: run.id, per_page: 100,
+                });
+                if (artifacts.some(({ name, expired }) => name.startsWith('integration-durations-') && !expired)) {
+                  core.setOutput('run_id', String(run.id));
+                  return;
+                }
+              }
+            }
+
       - name: Plain-language documents
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
         run: make ci-doc-style
@@ -278,6 +301,7 @@ jobs:
     # (eralchemy2 -> pygraphviz) fail to build without libgraphviz-dev on the runner.
     env:
       UV_NO_SYNC: "1"
+      PYTEST_MARKERS: not integration and not performance and not synth
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,12 +334,25 @@ jobs:
         run: make ci-security "AUDIT_REQUIREMENTS=$RUNNER_TEMP/requirements.txt"
 
       - name: Run unit tests
+        id: unit-tests
         env:
           CI_UNIT_WORKERS: "4"
           RATE_LIMIT_DATA: 2/minute
         run: >-
-          uv run pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
-          tests -m "not integration and not performance and not synth"
+          uv run python -m pytest -n "$CI_UNIT_WORKERS" --dist=worksteal --durations=20
+          -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/backend.xml"
+          tests -m "$PYTEST_MARKERS"
+
+      - name: Rerun failed unit tests serially
+        if: failure() && steps.unit-tests.outcome == 'failure'
+        continue-on-error: true
+        env:
+          RATE_LIMIT_DATA: 2/minute
+        run: |
+          python3 ../scripts/ci_failure_summary.py report backend "$RUNNER_TEMP/backend.xml" "$RUNNER_TEMP/backend-selection.json"
+          uv run python -m pytest -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
+            --ci-rerun-from="$RUNNER_TEMP/backend-selection.json" --junitxml="$RUNNER_TEMP/backend-rerun.xml" \
+            tests -m "$PYTEST_MARKERS"
 
       - name: Validate production worker compose
         working-directory: .
@@ -358,8 +395,16 @@ jobs:
       - name: Wait for the backend dependency audit
         wait: audit
 
+      - name: Report unit test failures
+        if: failure()
+        uses: ./.github/actions/ci-failure-report
+        with:
+          job: backend
+          junit: ${{ runner.temp }}/backend.xml
+          rerun: ${{ runner.temp }}/backend-rerun.xml
+
   # Whole test files split into balanced shards by tests/ci_shards.py. Change the shard
-  # count in the matrix and CI_SHARD together, and the budgets in .repo-gates.toml.
+  # count in the matrix, CI_SHARD and CI_SHARD_COUNT together, and the budgets in .repo-gates.toml.
   backend-integration:
     name: Backend integration
     needs: detect-changes
@@ -368,6 +413,9 @@ jobs:
       needs.detect-changes.outputs.probe != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -378,7 +426,10 @@ jobs:
     services:
       postgres: *ci-postgres
     env:
+      CI_SHARD_COUNT: &integration-shard-count "8"
       UV_NO_SYNC: "1"
+      CI_SHARD: ${{ matrix.shard }}/8
+      PYTEST_MARKERS: integration and not scale and not conformance_sweep
       SCIENTIFIC_REGRESSION_OUTPUT: ${{ github.workspace }}/.scientific-regression
       SCIENTIFIC_REGRESSION_INVOCATION: ${{ github.run_id }}-${{ github.run_attempt }}-backend-${{ matrix.shard }}
       RATE_LIMIT_UPLOAD: 100/minute
@@ -418,15 +469,55 @@ jobs:
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
 
+      - name: Download integration durations
+        id: integration-durations
+        if: needs.detect-changes.outputs.integration_durations_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: integration-durations-*
+          path: ${{ runner.temp }}/integration-durations
+          merge-multiple: true
+          run-id: ${{ needs.detect-changes.outputs.integration_durations_run }}
+          github-token: ${{ github.token }}
+
+      - name: Merge integration durations
+        if: steps.integration-durations.outcome == 'success'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          records=("$RUNNER_TEMP"/integration-durations/integration-durations-*.json)
+          if (( ${#records[@]} )); then
+            uv run python -m tests.ci_shards merge "${records[@]}"
+          fi
+
       - name: Run integration tests
+        id: integration-tests
         env:
           CI_INTEGRATION_WORKERS: "3"
-          CI_SHARD: ${{ matrix.shard }}/8
           CI_SHARD_DURATIONS_OUT: ${{ runner.temp }}/integration-durations-${{ matrix.shard }}.json
+          CI_SHARD_SPLIT_OUT: ${{ runner.temp }}/integration-split-${{ matrix.shard }}.json
         run: >-
-          uv run python -m app.db.test_database run -- uv run pytest
+          uv run python -m app.db.test_database run -- uv run python -m pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
-          tests -m "integration and not scale and not conformance_sweep"
+          -p tests.ci_rerun -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/integration.xml"
+          tests -m "$PYTEST_MARKERS"
+
+      - name: Rerun failed integration tests serially
+        if: failure() && steps.integration-tests.outcome == 'failure'
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+          # The shard verification reads the original scientific evidence.
+          SCIENTIFIC_REGRESSION_OUTPUT: ${{ runner.temp }}/scientific-rerun
+        run: |
+          python3 ../scripts/ci_failure_summary.py report "backend-integration-$SHARD" \
+            "$RUNNER_TEMP/integration.xml" "$RUNNER_TEMP/integration-selection.json"
+          uv run python -m tests.scientific_regression.report prepare
+          uv run python -m app.db.test_database run -- uv run python -m pytest \
+            -n 0 -p tests.ci_rerun -o junit_family=xunit1 \
+            --ci-rerun-from="$RUNNER_TEMP/integration-selection.json" --junitxml="$RUNNER_TEMP/integration-rerun.xml" \
+            tests -m "$PYTEST_MARKERS"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() && matrix.shard == 1 }}
@@ -442,6 +533,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Upload shard split
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-split-${{ matrix.shard }}
+          path: ${{ runner.temp }}/integration-split-${{ matrix.shard }}.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
       - name: Upload scientific comparison artifacts
         if: failure() && matrix.shard == 1
         continue-on-error: true
@@ -452,6 +553,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
+
+      - name: Report integration test failures
+        if: failure()
+        uses: ./.github/actions/ci-failure-report
+        with:
+          job: backend-integration-${{ matrix.shard }}
+          junit: ${{ runner.temp }}/integration.xml
+          rerun: ${{ runner.temp }}/integration-rerun.xml
 
   frontend:
     name: Frontend (lint, typecheck, unit tests, build)
@@ -484,7 +593,8 @@ jobs:
         background: true
         env:
           VITEST_MAX_WORKERS: "2"
-        run: bun run test:run
+        run: >-
+          bun run test:run --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/frontend.xml"
 
       - name: Lint
         run: bun run lint
@@ -503,6 +613,13 @@ jobs:
 
       - name: Wait for unit tests
         wait: unit-tests
+
+      - name: Report frontend test failures
+        if: failure()
+        uses: ./.github/actions/ci-failure-report
+        with:
+          job: frontend
+          junit: ${{ runner.temp }}/frontend.xml
 
   browser-journey:
     name: Browser journey (production build)
@@ -652,6 +769,14 @@ jobs:
       contents: read
       issues: write
     steps:
+      - name: Checkout the CI scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions
+            scripts
+
       - name: Fail if change detection did not succeed
         if: needs.detect-changes.result != 'success'
         env:
@@ -693,6 +818,17 @@ jobs:
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
 
+      - name: Require identical integration splits
+        if: always() && needs.backend-integration.result != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CI_SHARD_COUNT: *integration-shard-count
+        shell: bash
+        run: |
+          gh run download "$GITHUB_RUN_ID" -p 'integration-split-*' -D "$RUNNER_TEMP/integration-splits"
+          python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
+
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
       - name: Close the main-red issue
@@ -725,6 +861,10 @@ jobs:
               });
               core.notice(`Main is green; closed #${issue.number}.`);
             }
+
+      - name: Publish the CI test failure summary
+        if: failure() && !cancelled()
+        uses: ./.github/actions/ci-failure-summary
 
   # GitHub starts no workflow_run for a run the merge train dispatched, so a train's run
   # starts the train itself. It comes after `CI success` and is not one of its needs.

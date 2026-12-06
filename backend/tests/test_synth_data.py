@@ -286,7 +286,6 @@ def test_read_manifest_rejects_invalid_vocabulary(tmp_path, read_manifest):
 def test_read_manifest_accepts_production_transition_types(tmp_path, event_type):
     from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
     from app.db.corpus.manifest import SyntheticRunManifest
-    from app.db.corpus.studies import EventWindow
 
     entry = _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")[0]
     entry["events"][0]["event_type"] = event_type
@@ -300,7 +299,6 @@ def test_read_manifest_accepts_production_transition_types(tmp_path, event_type)
     manifest.write_text(validated.model_dump_json() + "\n")
 
     assert _read_corpus_manifest(manifest)[0]["events"][0]["event_type"] == event_type
-    assert EventWindow(kind="event", event_type=event_type).event_type == event_type
 
 
 @pytest.mark.parametrize(

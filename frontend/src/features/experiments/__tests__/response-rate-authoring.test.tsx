@@ -8,7 +8,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { ResponseSpecFields } from '../components/response-spec-fields';
-import { type SpecDraft, specDraft } from '../lib/response-drafts';
+import { type SpecDraft, specDraft } from '../lib/response-spec-drafts';
 import { ids } from './study-results-fixtures';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));

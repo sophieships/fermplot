@@ -6,10 +6,15 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.clock import utc_now
+from app.core.commands import assert_record_revision
+from app.core.run_event_limits import TRIGGER_EVENT_KINDS
 from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
 from app.core.state_machine import MoveRefused
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Organism, ProcessPhase, Run, RunEvent, TargetType
+from app.models.run_events import EventKind, OperationMode
+from app.schemas.run_facts import RunEventUpdate, RunOperationModeUpdate
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -210,6 +215,8 @@ def create_run_event(
         after={
             "run_id": str(run.id),
             "event_type": event.event_type,
+            "event_kind": db_event.event_kind,
+            "kind_origin": db_event.kind_origin,
             "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
         },
         workspace_id=run.workspace_id,
@@ -409,3 +416,109 @@ def update_run_phase(
         record_revision=data_revision,
         context_revision=None,
     )
+
+
+def _event_for_run(db: Session, run_id: UUID, event_id: UUID) -> RunEvent:
+    event = db.get(RunEvent, event_id)
+    if event is None or event.run_id != run_id:
+        raise workspace_not_found()
+    return event
+
+
+def visible_event(db: Session, workspace_id: UUID, run_id: UUID, *, event_id: UUID) -> RunEvent:
+    """Return an event of the visible run, or the generic not-found refusal."""
+    visible_run(db, workspace_id, run_id)
+    return _event_for_run(db, run_id, event_id)
+
+
+def _require_active_code(
+    db: Session, model: type[EventKind] | type[OperationMode], code: str, refusal: str
+) -> None:
+    row = db.get(model, code, with_for_update={"read": True})
+    if row is None or row.retired_at is not None:
+        raise Refusal(RefusalKind.INVALID, refusal, code_value=code)
+
+
+def _person_origin(context: CommandContext) -> dict[str, str]:
+    return {
+        "kind": "person",
+        "actor": context.audit.actor_name,
+        "principal_id": str(context.actor.id),
+        "at": utc_now().isoformat(),
+    }
+
+
+def declare_event_kind(
+    db: Session, context: CommandContext, run_id: UUID, event_id: UUID, update: RunEventUpdate
+) -> CommandResult:
+    """Set an event's kind and trigger and publish its revised run data."""
+    run = locked_run(db, context, run_id)
+    event = _event_for_run(db, run.id, event_id)
+    assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
+    _require_active_code(db, EventKind, update.event_kind, "event_kind_unavailable")
+    if update.trigger is not None and update.event_kind not in TRIGGER_EVENT_KINDS:
+        raise Refusal(RefusalKind.INVALID, "event_trigger_not_allowed")
+
+    before = {
+        "event_kind": event.event_kind,
+        "trigger": event.trigger,
+        "kind_origin": event.kind_origin,
+    }
+    after = update.model_dump(mode="json")
+    after["kind_origin"] = event.kind_origin
+    revision = run.data_revision
+    if before != after or event.kind_origin["kind"] != "person":
+        after["kind_origin"] = _person_origin(context)
+        event.event_kind = update.event_kind
+        event.trigger = after["trigger"]
+        event.kind_origin = after["kind_origin"]
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN_EVENT,
+            target_id=str(event.id),
+            before=before,
+            after=after,
+            workspace_id=run.workspace_id,
+        )
+        revision = _bump(db, run)
+    return CommandResult(
+        status_code=200,
+        result_kind="run_event",
+        result_id=event.id,
+        record_revision=revision,
+        context_revision=None,
+    )
+
+
+def declare_operation_mode(
+    db: Session, context: CommandContext, run_id: UUID, update: RunOperationModeUpdate
+) -> CommandResult:
+    """Set or clear the run's operation mode and record the person who did so."""
+    run = locked_run(db, context, run_id)
+    assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
+    mode = update.operation_mode
+    if mode is not None:
+        _require_active_code(db, OperationMode, mode, "operation_mode_unavailable")
+    before = {
+        "operation_mode": run.operation_mode,
+        "operation_mode_origin": run.operation_mode_origin,
+    }
+    if mode != run.operation_mode or (run.operation_mode_origin or {}).get("kind") != "person":
+        run.operation_mode = mode
+        run.operation_mode_origin = _person_origin(context)
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id=str(run.id),
+            before=before,
+            after={"operation_mode": mode, "operation_mode_origin": run.operation_mode_origin},
+            workspace_id=run.workspace_id,
+        )
+        db.flush()
+        _bump(db, run)
+        db.refresh(run)
+    return _run_result(run)

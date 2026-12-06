@@ -10,6 +10,8 @@
   "GET /api/metric-types/{metric_id}/quality-rules": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/units": {"scope": "global", "owner": "unit catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/units/{unit_id}": {"scope": "global", "owner": "unit catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "GET /api/event-kinds": {"scope": "global", "owner": "event kind catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "GET /api/operation-modes": {"scope": "global", "owner": "operation mode catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-choices": {"scope": "global", "owner": "analysis choice register", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-conventions": {"scope": "global", "owner": "analysis conventions", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-conventions/{version}": {"scope": "global", "owner": "analysis conventions", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},

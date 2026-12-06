@@ -20,7 +20,7 @@ import {
 } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { FRESHNESS_REASON_LABELS, scalarDisplay } from '@/lib/results-display';
+import { FRESHNESS_REASON_LABELS, scalarDisplay, valueChangeDetail } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass } from '../lib/design-utils';
@@ -261,6 +261,11 @@ export function ResponseHistory({
                       {entries.map((entry) => (
                         <li key={entry.analysis_run_id} className="rounded-md border p-3 text-sm">
                           <p>{executionLabel(entry)}</p>
+                          {entry.value_change && (
+                            <p className="text-muted-foreground mt-1 text-xs">
+                              Changed · {valueChangeDetail(entry.value_change)}
+                            </p>
+                          )}
                           <p className="text-muted-foreground mt-1 font-mono text-xs break-all">
                             Execution {entry.analysis_run_id}
                           </p>

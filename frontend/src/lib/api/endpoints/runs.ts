@@ -38,6 +38,9 @@ export type RunComparisonWarningCode = RunComparisonWarning['code'];
 export type RunQualityExclusion = Schemas['RunQualityExclusion'];
 export type RunEligibilityExclusion = Schemas['RunEligibilityExclusion'];
 export type RunEventSummary = Schemas['RunEventSummary'];
+export type ClassifiedRunEvent = Schemas['ClassifiedRunEventRead'];
+export type RunEventUpdate = Schemas['RunEventUpdate'];
+export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];
 export type RunEventsResponse = Schemas['RunEventsResponse'];
 export type ProcessPhase = Schemas['ProcessPhaseRead'];
 export type RunDataResponse = Schemas['RunDataResponse'];
@@ -120,6 +123,10 @@ export interface RunDataParams {
   metrics?: readonly [string, ...string[]];
   start_hours?: number;
   end_hours?: number;
+}
+
+function runFactHeaders(runId: string, revision: DataRevision, key: string) {
+  return { 'If-Match': `"run:${runId}:${revision}"`, 'Idempotency-Key': key };
 }
 
 export const runsAPI = {
@@ -205,6 +212,37 @@ export const runsAPI = {
       { params: { path: { run_id: runId } } },
       config
     ),
+
+  eventKinds: (config: RequestConfig = {}) => openapiRequest('get', '/api/event-kinds', {}, config),
+
+  operationModes: (config: RequestConfig = {}) =>
+    openapiRequest('get', '/api/operation-modes', {}, config),
+
+  updateEvent: (
+    runId: string,
+    eventId: string,
+    body: RunEventUpdate,
+    revision: DataRevision,
+    key: string
+  ) =>
+    openapiRequest('patch', '/api/runs/{run_id}/events/{event_id}', {
+      params: {
+        path: { run_id: runId, event_id: eventId },
+        header: runFactHeaders(runId, revision, key),
+      },
+      body,
+    }),
+
+  updateOperationMode: (
+    runId: string,
+    body: RunOperationModeUpdate,
+    revision: DataRevision,
+    key: string
+  ) =>
+    openapiRequest('put', '/api/runs/{run_id}/operation-mode', {
+      params: { path: { run_id: runId }, header: runFactHeaders(runId, revision, key) },
+      body,
+    }),
 
   acquisitions: (
     runId: string,

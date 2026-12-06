@@ -30,6 +30,11 @@ vi.mock(
         })),
         getEvents: state.getEvents,
         growthSuggestion: state.growthSuggestion,
+        operationModes: vi
+          .fn<typeof runsAPI.operationModes>()
+          .mockResolvedValue([
+            { code: 'fed_batch', label: 'Fed-batch', aliases: [], position: 2, retired_at: null },
+          ]),
         getData: vi.fn<typeof runsAPI.getData>(() => new Promise(() => {})),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
@@ -60,6 +65,8 @@ function run(hasData = true): RunDetail {
     run_end_ts_utc: null,
     duration_hours: null,
     organism: null,
+    operation_mode: null,
+    operation_mode_origin: null,
     strain: null,
     experiment_id: null,
     id: runId,
@@ -209,6 +216,14 @@ describe('run detail tab addressing', () => {
         {
           id: 'event-1',
           event_type: 'Feed started',
+          event_kind: 'unassigned',
+          kind_origin: {
+            kind: 'default_rule',
+            rule_id: 'event_kind_from_label',
+            version: 1,
+            source_label: 'Feed started',
+          },
+          trigger: null,
           description: null,
           created_by: null,
           event_ts_utc: '2026-08-17T02:00:00Z',
@@ -462,6 +477,7 @@ describe('run detail overview corpus details', () => {
   it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
     state.get.mockResolvedValue({
       ...run(),
+      operation_mode: 'fed_batch',
       metadata: {
         ...CORPUS_METADATA,
         synthetic: true,
@@ -476,8 +492,9 @@ describe('run detail overview corpus details', () => {
     await renderOverview();
     await screen.findByTestId('run-detail-title');
 
+    await screen.findByText('Fed-batch');
     expect(detailEntries()).toEqual(
-      expect.arrayContaining(['Synthetic: Yes', 'Operation mode: fed_batch'])
+      expect.arrayContaining(['Synthetic: Yes', 'Operation mode: Fed-batch'])
     );
     const provenance = screen.getByRole('button', { name: 'Provenance' });
     expect(provenance).toHaveAttribute('aria-expanded', 'false');

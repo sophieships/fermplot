@@ -39,7 +39,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.prepared_study import _treatment_id
 from app.services.response_jobs import job_request_hash
 from app.services.retained_backup import CopiedFile, file_sha256, write_file_inventory
-from app.services.retained_execution import _ChunkWriter, _root_digest
+from app.services.retained_publication import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,

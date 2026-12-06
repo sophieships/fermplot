@@ -36,6 +36,7 @@ const ReasonCodeSchema = z.enum([
   'event_repeated',
   'event_untimed',
   'event_binding_missing',
+  'event_kind_mismatch',
   'native_time_frame_incompatible',
   'no_eligible_observations',
   'no_candidate_within_tolerance',
@@ -406,6 +407,19 @@ export const PreparedCellSchema = z.object({
       dependency_digest: DigestSchema,
       status: PreparedRefreshStatusSchema,
       job_id: UuidSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  value_change: z
+    .object({
+      previous_outcome: OutcomeSchema,
+      previous_value: z.number().finite().nullable(),
+      previous_reason: ReasonCodeSchema.nullable(),
+      new_outcome: OutcomeSchema,
+      new_value: z.number().finite().nullable(),
+      new_reason: ReasonCodeSchema.nullable(),
+      causes: z.array(z.enum(['release', 'catalogue', 'plan', 'data'])).min(1),
+      created_at: z.string(),
     })
     .nullable()
     .optional(),

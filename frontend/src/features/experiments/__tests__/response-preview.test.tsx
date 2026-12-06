@@ -16,7 +16,8 @@ import { RunStatus } from '@/lib/run-status';
 import type { Outcome, ReasonCode } from '@/lib/validation/prepared-study.schema';
 import { PREVIEW_TOTAL_SECONDS } from '@/lib/validation/response-preview.schema';
 import { ResponseEditor } from '../components/response-editor';
-import type { MetricChoice, ResponseDraft, SpecDraft } from '../lib/response-drafts';
+import type { ResponseDraft } from '../lib/response-drafts';
+import type { MetricChoice, SpecDraft } from '../lib/response-spec-drafts';
 
 vi.mock(
   '@/lib/api/endpoints/response-preview',
@@ -98,8 +99,8 @@ const spec: SpecDraft = {
   phasePolicy: 'unique_type',
   phaseType: '',
   phaseBindings: [],
-  eventPolicy: 'unique_type',
-  eventType: '',
+  eventPolicy: 'unique_kind',
+  eventKind: '',
   eventBindings: [],
   includeSuspect: false,
   eventSelection: 'nearest',

@@ -84,6 +84,7 @@ class ReasonCode(StrEnum):
     EVENT_REPEATED = "event_repeated"
     EVENT_UNTIMED = "event_untimed"
     EVENT_BINDING_MISSING = "event_binding_missing"
+    EVENT_KIND_MISMATCH = "event_kind_mismatch"
     NATIVE_TIME_FRAME_INCOMPATIBLE = "native_time_frame_incompatible"
     NO_ELIGIBLE_OBSERVATIONS = "no_eligible_observations"
     NO_CANDIDATE_WITHIN_TOLERANCE = "no_candidate_within_tolerance"
@@ -108,6 +109,7 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.EVENT_REPEATED: Outcome.AMBIGUOUS,
     ReasonCode.EVENT_UNTIMED: Outcome.INCOMPATIBLE,
     ReasonCode.EVENT_BINDING_MISSING: Outcome.INCOMPATIBLE,
+    ReasonCode.EVENT_KIND_MISMATCH: Outcome.MISSING,
     ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE: Outcome.INCOMPATIBLE,
     ReasonCode.NO_ELIGIBLE_OBSERVATIONS: Outcome.MISSING,
     ReasonCode.NO_CANDIDATE_WITHIN_TOLERANCE: Outcome.MISSING,
@@ -140,6 +142,7 @@ EVENT_REASONS = frozenset(
         ReasonCode.EVENT_REPEATED,
         ReasonCode.EVENT_UNTIMED,
         ReasonCode.EVENT_BINDING_MISSING,
+        ReasonCode.EVENT_KIND_MISMATCH,
         ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE,
     }
 )

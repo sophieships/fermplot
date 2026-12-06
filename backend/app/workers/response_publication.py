@@ -12,35 +12,58 @@ import threading
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import require_capability_enabled
 from app.core.clock import database_now
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState
+from app.core.release import running_release
 from app.core.response_job_status import ResponseFailureCode
 from app.models.domain import (
+    AnalysisResult,
     AuditAction,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
+    ExperimentResponseValueChange,
     Job,
     ResponseJob,
+    ScientificInputManifest,
     TargetType,
+    experiment_editable,
 )
+from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.auth import Principal
+from app.schemas.prepared_study import FreshnessReason
+from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.retained_execution import PublishedScalarExecution
+from app.services.response_dependencies import (
+    CurrentCellInputs,
+    consumed_dependencies,
+    stale_reasons,
+)
+from app.services.result_values import same_value
+from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_run import response_run_state
 
 BACKEND_APPLICATION_PREFIX = "fermplot-response"
+
+_CHANGE_CAUSE: dict[FreshnessReason, ValueChangeCause] = {
+    "method_changed": "release",
+    "resolver_changed": "release",
+    "catalogue_changed": "catalogue",
+    "plan_changed": "plan",
+    "run_changed": "data",
+}
 
 
 @dataclass(frozen=True)
@@ -81,7 +104,7 @@ class ResponseGuard(ClaimGuard):
         self.subject: ResponseJob | None = None
         self.pointer: ExperimentResponseResult | None = None
         self.member = False
-        self.editable = False
+        self.experiment_status: str
 
     def fence_publication(self, db: Session) -> None:
         """Lock response, job, subject, pointer and plan; refuse a claim that may not publish.
@@ -117,10 +140,77 @@ class ResponseGuard(ClaimGuard):
             )
             .with_for_update()
         ).scalar_one_or_none()
-        self.editable, self.member = response_run_state(db, self.subject)
+        self.experiment_status, self.member = response_run_state(db, self.subject)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != self.subject.plan_registration_id:
             raise JobRefused(ResponseFailureCode.PLAN_CHANGED)
+
+
+def _record_value_change(
+    db: Session,
+    pointer: ExperimentResponseResult,
+    subject: ResponseJob,
+    published: PublishedScalarExecution,
+) -> None:
+    if pointer.spec_version_id != subject.spec_version_id:
+        return
+    manifest = ScientificInputManifest
+    scalar, resolver = db.execute(
+        select(
+            AnalysisResult.scalar_outputs, manifest.context["resolver_implementation_digest"].astext
+        )
+        .join_from(
+            AnalysisResult,
+            manifest,
+            and_(
+                manifest.id == pointer.input_manifest_id,
+                manifest.workspace_id == pointer.workspace_id,
+            ),
+        )
+        .where(AnalysisResult.id == pointer.analysis_result_id)
+    ).one()
+    previous = RetainedScalarResult.model_validate_json(
+        canonical_bytes(scalar, ASCII_COMPACT_FINITE)
+    )
+    if same_value(previous, published.scalar):
+        return
+    reasons = stale_reasons(
+        consumed_dependencies(pointer, resolver),
+        CurrentCellInputs(
+            spec_version_id=subject.spec_version_id,
+            spec_version=pointer.spec_version,
+            method=subject.method,
+            run_data_revision=int(published.run_revision),
+            catalogue_epoch=published.catalog_epoch,
+            plan_registration_id=subject.plan_registration_id,
+            plan_digest=subject.plan_digest,
+            evaluator_implementation_digest=published.scalar.implementation_digest,
+            resolver_implementation_digest=published.resolver_implementation_digest,
+        ),
+    )
+    causes = list(dict.fromkeys(_CHANGE_CAUSE[reason] for reason in reasons))
+    if not causes:
+        raise ValueError("Retained response value changed without a changed input pin")
+    db.add(
+        ExperimentResponseValueChange(
+            workspace_id=pointer.workspace_id,
+            experiment_id=pointer.experiment_id,
+            response_id=pointer.response_id,
+            run_id=pointer.run_id,
+            previous_job_id=pointer.job_id,
+            previous_result_id=pointer.analysis_result_id,
+            new_job_id=subject.id,
+            new_result_id=published.result_id,
+            previous_outcome=previous.outcome,
+            previous_value=previous.value,
+            previous_reason=previous.reason,
+            new_outcome=published.scalar.outcome,
+            new_value=published.scalar.value,
+            new_reason=published.scalar.reason,
+            causes=causes,
+            release=running_release(),
+        )
+    )
 
 
 def _advance_pointer(
@@ -131,7 +221,12 @@ def _advance_pointer(
     published: PublishedScalarExecution,
 ) -> bool:
     pointer = guard.pointer
-    if not (published.generation_matches and guard.member and guard.editable):
+    allowed = (
+        experiment_allows_system_refresh(guard.experiment_status)
+        if job.credential_kind == "system"
+        else experiment_editable(guard.experiment_status)
+    )
+    if not (published.generation_matches and guard.member and allowed):
         return False
     version = db.get_one(ExperimentResponseSpecVersion, subject.spec_version_id)
     if pointer is not None:
@@ -150,6 +245,7 @@ def _advance_pointer(
             and published.catalog_epoch >= pointer.catalogue_epoch
         ):
             return False
+        _record_value_change(db, pointer, subject, published)
     else:
         pointer = ExperimentResponseResult(
             id=uuid4(),

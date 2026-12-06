@@ -699,6 +699,7 @@ class TestRunEndpointsWithMocks:
             "tags",
         ):
             setattr(run, field, run.run_metadata.get(field))
+        run.operation_mode_origin = None
         run.strain = overrides.get("strain")
         run.experiment_id = overrides.get("experiment_id", uuid4())
         run.created_at = overrides.get("created_at", datetime.now(timezone.utc))
@@ -786,6 +787,14 @@ class TestRunEndpointsWithMocks:
         event = MagicMock()
         event.id = overrides.get("id", uuid4())
         event.event_type = overrides.get("event_type", "inoculation")
+        event.event_kind = event.event_type
+        event.kind_origin = {
+            "kind": "default_rule",
+            "rule_id": "event_kind_from_label",
+            "version": 1,
+            "source_label": event.event_type,
+        }
+        event.trigger = None
         event.event_ts_utc = overrides.get("event_ts_utc", datetime.now(timezone.utc))
         event.time_source = overrides.get("time_source", "manual")
         event.description = overrides.get("description", "Event description")
@@ -2025,6 +2034,8 @@ def _stored_run(**overrides):
         "duration_hours": None,
         "organism": None,
         "strain": None,
+        "operation_mode": None,
+        "operation_mode_origin": None,
         "run_metadata": {"program": "alpha"},
         "created_at": now,
         "updated_at": now,

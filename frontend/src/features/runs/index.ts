@@ -1,1 +1,2 @@
 export { MetricPresetControl } from './components/metric-preset-control';
+export { useRunFactCatalog } from './hooks/use-run-fact-catalog';

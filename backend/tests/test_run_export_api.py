@@ -71,6 +71,8 @@ def _run():
         duration_hours=None,
         organism=None,
         strain=None,
+        operation_mode=None,
+        operation_mode_origin=None,
         run_metadata=None,
         experiment_id=None,
         created_at=NOW,

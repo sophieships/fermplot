@@ -40,6 +40,8 @@ export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail 
     run_end_ts_utc: null,
     duration_hours: null,
     organism: null,
+    operation_mode: null,
+    operation_mode_origin: null,
     strain: null,
     experiment_id: null,
     id: 'run-1',
