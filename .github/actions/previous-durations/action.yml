@@ -1,0 +1,55 @@
+name: Previous integration durations
+description: >-
+  Find the newest green merge-train run that kept its shard durations, download them once,
+  and pass them on as this run's previous-integration-durations artifact
+outputs:
+  run_id:
+    description: The train run the durations come from; empty when none was found
+    value: ${{ steps.choose.outputs.run_id }}
+runs:
+  using: composite
+  steps:
+    - name: Choose the integration durations run
+      id: choose
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const runs = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
+            ...context.repo, workflow_id: 'ci.yml', event: 'workflow_dispatch', status: 'success', per_page: 100,
+          });
+          for await (const { data } of runs) {
+            for (const run of data) {
+              if (!run.head_branch?.startsWith('train/')) continue;
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                ...context.repo, run_id: run.id, per_page: 100,
+              });
+              if (artifacts.some(({ name, expired }) => name.startsWith('integration-durations-') && !expired)) {
+                core.setOutput('run_id', String(run.id));
+                return;
+              }
+            }
+          }
+
+    # A download from another run spends the repository's hourly API calls, and a shard
+    # downloading this run's artifact spends none.
+    - name: Download the integration durations
+      id: download
+      if: steps.choose.outputs.run_id != ''
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: integration-durations-*
+        path: ${{ runner.temp }}/integration-durations
+        merge-multiple: true
+        run-id: ${{ steps.choose.outputs.run_id }}
+        github-token: ${{ github.token }}
+
+    - name: Pass the integration durations to the shards
+      if: steps.download.outcome == 'success'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: previous-integration-durations
+        path: ${{ runner.temp }}/integration-durations
+        if-no-files-found: ignore
+        retention-days: 1

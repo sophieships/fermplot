@@ -157,27 +157,10 @@ jobs:
         if: steps.live.outputs.active == 'true'
         run: python3 scripts/test_changed.py --github --mode | tee -a "$GITHUB_OUTPUT"
 
-      - name: Choose the integration durations run
+      - name: Previous integration durations
         id: integration-durations
         if: steps.mode.outputs.mode == 'full'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const runs = github.paginate.iterator(github.rest.actions.listWorkflowRuns, {
-              ...context.repo, workflow_id: 'ci.yml', event: 'workflow_dispatch', status: 'success', per_page: 100,
-            });
-            for await (const { data } of runs) {
-              for (const run of data) {
-                if (!run.head_branch?.startsWith('train/')) continue;
-                const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
-                  ...context.repo, run_id: run.id, per_page: 100,
-                });
-                if (artifacts.some(({ name, expired }) => name.startsWith('integration-durations-') && !expired)) {
-                  core.setOutput('run_id', String(run.id));
-                  return;
-                }
-              }
-            }
+        uses: ./.github/actions/previous-durations
 
       - name: Plain-language documents
         if: steps.mode.outputs.mode == 'full' && steps.probe.outputs.probe != 'true'
@@ -406,9 +389,6 @@ jobs:
       needs.detect-changes.outputs.probe != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -468,11 +448,8 @@ jobs:
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: integration-durations-*
+          name: previous-integration-durations
           path: ${{ runner.temp }}/integration-durations
-          merge-multiple: true
-          run-id: ${{ needs.detect-changes.outputs.integration_durations_run }}
-          github-token: ${{ github.token }}
 
       - name: Merge integration durations
         if: steps.integration-durations.outcome == 'success'
@@ -812,16 +789,18 @@ jobs:
             for (const job of bad) core.error(`${job.name}: ${job.status} ${job.conclusion ?? ''}`);
             if (bad.length) core.setFailed(`${bad.length} matrix job(s) did not succeed.`);
 
+      - name: Download the integration splits
+        if: always() && needs.backend-integration.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: integration-split-*
+          path: ${{ runner.temp }}/integration-splits
+
       - name: Require identical integration splits
         if: always() && needs.backend-integration.result != 'skipped'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
           CI_SHARD_COUNT: *integration-shard-count
-        shell: bash
-        run: |
-          gh run download "$GITHUB_RUN_ID" -p 'integration-split-*' -D "$RUNNER_TEMP/integration-splits"
-          python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
+        run: python3 scripts/check_integration_splits.py "$RUNNER_TEMP/integration-splits" "$CI_SHARD_COUNT"
 
       # ci-recovery.yml opens a main-red issue when a main run fails twice. Closing it is
       # bookkeeping, so an API error here must not turn a green main red.
