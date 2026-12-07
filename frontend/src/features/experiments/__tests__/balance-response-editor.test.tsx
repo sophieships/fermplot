@@ -126,8 +126,6 @@ it('offers the served amount methods and filters role pickers before saving a v2
       "Leave empty when the run's solutions record this feed."
     )
   ).toBeVisible();
-  expect(screen.queryByRole('button', { name: /Preview/ })).not.toBeInTheDocument();
-
   await pickMetric(user, 'Concentration', /^Glucose\b/i);
   expect(metricSearch.mock.lastCall?.[0].get('quantity_kind')).toBe('concentration');
   expect(within(roleField('Concentration')).getByLabelText('Source')).toHaveValue('assay_results');

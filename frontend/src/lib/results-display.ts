@@ -13,18 +13,9 @@ import type {
 type BalanceResult = components['schemas']['RetainedBalanceResult'];
 type DisplayedBalance = Pick<
   BalanceResult,
-  | 'schema_version'
-  | 'outcome'
-  | 'value'
-  | 'unit'
-  | 'basis'
-  | 'bounds'
-  | 'reason'
-  | 'missing_terms'
-  | 'role'
-  | 'time_hours'
->;
-type ReasonCode = components['schemas']['ReasonCode'];
+  'outcome' | 'value' | 'unit' | 'basis' | 'reason' | 'missing_terms' | 'role' | 'time_hours'
+> & { bounds: Pick<NonNullable<BalanceResult['bounds']>, 'lower' | 'upper'> | null };
+type ReasonCode = components['schemas']['ReasonCode'] | 'balance_role_invalid';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -50,6 +41,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
 };
 
 const REASON_LABELS: Record<ReasonCode, string> = {
+  balance_role_invalid: 'the input does not meet the requirements for this role',
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -268,7 +260,7 @@ export function cellDisplay(cell: {
   unavailable_reason?: PreparedCell['unavailable_reason'];
   scalar:
     | Pick<components['schemas']['RetainedScalarResult'], 'outcome' | 'reason' | 'value'>
-    | DisplayedBalance
+    | (DisplayedBalance & Pick<BalanceResult, 'schema_version'>)
     | null;
   evidence: {
     output_unit: { symbol: string } | null;

@@ -64,6 +64,15 @@ export function ResponseEditor({
         const balanceOption = balanceMethods.find(({ method }) => method === balance?.method);
         const chooseBalance = (option: BalanceMethodOption) =>
           update(draft.key, { balance: changeBalanceMethod(balance ?? balanceDraft(), option) });
+        const previewProps = {
+          experimentId,
+          id,
+          draftKey: draft.key,
+          disabled:
+            disabled || (preview.request.busy && preview.request.requested?.owner !== draft.key),
+          preview,
+          onReload,
+        };
         return (
           <fieldset key={draft.key} className="rounded-md border bg-card p-4" disabled={disabled}>
             <legend className="px-1 text-sm font-medium">
@@ -226,41 +235,53 @@ export function ResponseEditor({
                 </div>
                 {balance ? (
                   balanceOption && (
-                    <BalanceSpecFields
-                      experimentId={experimentId}
-                      id={id}
-                      draft={balance}
-                      option={balanceOption}
-                      disabled={disabled}
-                      roleErrors={roleDiagnostics.filter(
-                        (error) => error.label === draft.label.trim()
-                      )}
-                      onChange={(balance) => update(draft.key, { balance })}
-                      methodField={
-                        <ResponseMethodSelect
-                          id={id}
-                          value={balanceOption.method}
-                          rateAvailable={metrics.some(
-                            ({ id, rate_choices }) =>
-                              id === draft.spec.metricId && Boolean(rate_choices?.length)
-                          )}
-                          balanceMethods={balanceMethods}
-                          disabled={disabled}
-                          onChange={(value) => {
-                            const option = balanceMethods.find(({ method }) => method === value);
-                            if (option) chooseBalance(option);
-                            else
-                              update(draft.key, {
-                                balance: null,
-                                spec: changeScalarMethod(
-                                  draft.spec,
-                                  MethodNameSchema.parse(value),
-                                  metrics.find(({ id }) => id === draft.spec.metricId)
-                                ),
-                              });
-                          }}
-                        />
-                      }
+                    <ResponsePreviewControl
+                      {...previewProps}
+                      balance={{
+                        draft: balance,
+                        option: balanceOption,
+                        renderFields: (previewOutcome) => (
+                          <BalanceSpecFields
+                            experimentId={experimentId}
+                            id={id}
+                            draft={balance}
+                            option={balanceOption}
+                            disabled={disabled}
+                            previewOutcome={previewOutcome}
+                            roleErrors={roleDiagnostics.filter(
+                              (error) => error.label === draft.label.trim()
+                            )}
+                            onChange={(balance) => update(draft.key, { balance })}
+                            methodField={
+                              <ResponseMethodSelect
+                                id={id}
+                                value={balanceOption.method}
+                                rateAvailable={metrics.some(
+                                  ({ id, rate_choices }) =>
+                                    id === draft.spec.metricId && Boolean(rate_choices?.length)
+                                )}
+                                balanceMethods={balanceMethods}
+                                disabled={disabled}
+                                onChange={(value) => {
+                                  const option = balanceMethods.find(
+                                    ({ method }) => method === value
+                                  );
+                                  if (option) chooseBalance(option);
+                                  else
+                                    update(draft.key, {
+                                      balance: null,
+                                      spec: changeScalarMethod(
+                                        draft.spec,
+                                        MethodNameSchema.parse(value),
+                                        metrics.find(({ id }) => id === draft.spec.metricId)
+                                      ),
+                                    });
+                                }}
+                              />
+                            }
+                          />
+                        ),
+                      }}
                     />
                   )
                 ) : (
@@ -275,18 +296,7 @@ export function ResponseEditor({
                       onChange={(spec) => update(draft.key, { spec })}
                       balances={{ methods: balanceMethods, onSelect: chooseBalance }}
                     />
-                    <ResponsePreviewControl
-                      experimentId={experimentId}
-                      id={id}
-                      draftKey={draft.key}
-                      spec={draft.spec}
-                      disabled={
-                        disabled ||
-                        (preview.request.busy && preview.request.requested?.owner !== draft.key)
-                      }
-                      preview={preview}
-                      onReload={onReload}
-                    />
+                    <ResponsePreviewControl {...previewProps} spec={draft.spec} />
                   </>
                 )}
               </div>

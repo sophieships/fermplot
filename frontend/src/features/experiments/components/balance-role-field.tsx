@@ -25,6 +25,7 @@ export function BalanceRoleField({
   species,
   disabled,
   filterPending,
+  previewOutcome,
   errors,
   onChange,
 }: {
@@ -36,6 +37,7 @@ export function BalanceRoleField({
   species?: string;
   disabled: boolean;
   filterPending: boolean;
+  previewOutcome?: string;
   errors: readonly string[];
   onChange: (input: ResponseInputDraft | undefined) => void;
 }) {
@@ -152,6 +154,11 @@ export function BalanceRoleField({
           {error}
         </p>
       ))}
+      {previewOutcome && (
+        <p role="status" className="text-sm">
+          {previewOutcome}
+        </p>
+      )}
     </fieldset>
   );
 }

@@ -16,6 +16,7 @@ export function BalanceSpecFields({
   option,
   draft,
   disabled,
+  previewOutcome,
   roleErrors,
   onChange,
 }: {
@@ -25,6 +26,7 @@ export function BalanceSpecFields({
   option: BalanceMethodOption;
   draft: BalanceDraft;
   disabled: boolean;
+  previewOutcome: { role: BalanceRole; text: string } | null;
   roleErrors: readonly { role: BalanceRole; message: string }[];
   onChange: (draft: BalanceDraft) => void;
 }) {
@@ -95,6 +97,7 @@ export function BalanceSpecFields({
             filterPending={
               !role.species && Boolean(resolvedPair && draft.inputs[resolvedPair] && !pairedMetric)
             }
+            previewOutcome={previewOutcome?.role === role.role ? previewOutcome.text : undefined}
             errors={roleErrors
               .filter((error) => error.role === role.role)
               .map((error) => error.message)}

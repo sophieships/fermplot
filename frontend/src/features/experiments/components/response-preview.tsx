@@ -1,18 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useWhileCurrent } from '@/hooks/use-matching-preview';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { ResponsePreview } from '@/lib/api/endpoints/response-preview';
-import { reasonLabel, scalarDisplay } from '@/lib/results-display';
+import { BALANCE_ROLE_LABELS, type BalanceRole, isBalanceRole } from '@/lib/balance-role-labels';
+import { balanceDisplay, reasonLabel, scalarDisplay } from '@/lib/results-display';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
+import { type BalanceDraft, buildBalanceSpec } from '../lib/balance-drafts';
 import { designSelectClass } from '../lib/design-utils';
 import {
   ACCOUNTING_LABELS,
@@ -21,6 +24,7 @@ import {
   sourceSummary,
 } from '../lib/preview-display';
 import { buildSpec, rateAuthoringError, type SpecDraft } from '../lib/response-spec-drafts';
+import { BalancePreviewFacts } from './balance-preview-facts';
 import { RateEvidence } from './rate-evidence';
 import { InputPages } from './response-bindings-editor';
 
@@ -110,27 +114,31 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
  * The preview area for one response draft. The result belongs to the draft and run it names, so
  * a changed specification or a different run discards it rather than restating a stale value.
  */
-export function ResponsePreviewControl({
-  experimentId,
-  id,
-  draftKey,
-  spec,
-  disabled,
-  preview,
-  onReload,
-}: {
-  experimentId: string;
-  id: string;
-  draftKey: string;
-  spec: SpecDraft;
-  disabled: boolean;
-  preview: ResponsePreviewState;
-  onReload: () => void;
-}) {
+export function ResponsePreviewControl(
+  props: {
+    experimentId: string;
+    id: string;
+    draftKey: string;
+    disabled: boolean;
+    preview: ResponsePreviewState;
+    onReload: () => void;
+  } & (
+    | { spec: SpecDraft; balance?: never }
+    | {
+        spec?: never;
+        balance: {
+          draft: BalanceDraft;
+          option: BalanceMethodOption;
+          renderFields: (outcome: { role: BalanceRole; text: string } | null) => ReactNode;
+        };
+      }
+  )
+) {
+  const { experimentId, id, draftKey, spec, balance, disabled, preview, onReload } = props;
   const metrics = useSelectedMetrics(
-    spec.method === 'rate:v1' && spec.metricId ? [spec.metricId] : []
+    spec?.method === 'rate:v1' && spec.metricId ? [spec.metricId] : []
   );
-  const rateError = rateAuthoringError(spec, metrics.data);
+  const rateError = spec && rateAuthoringError(spec, metrics.data);
   const [runId, setRunId] = useState('');
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
@@ -147,14 +155,39 @@ export function ResponsePreviewControl({
   );
   const page = !runs.error && !runs.isFetching && !disabled ? runs.data : undefined;
   const run = page?.runs.find((row) => row.id === runId);
-  const built = buildSpec(spec);
+  const built = balance ? buildBalanceSpec(balance.draft, [balance.option]) : buildSpec(spec);
   const { request } = preview;
   const shown = useWhileCurrent(
     request,
     runId && built.ok ? { runId, spec: built.spec } : null,
     draftKey
   );
-  return (
+  const result = shown.result?.preview;
+  const balanceResult = result?.kind === 'balance_response_preview' ? result.result : null;
+  const role = balanceResult?.role;
+  const labeledRole = role && isBalanceRole(role) ? BALANCE_ROLE_LABELS[role] : role;
+  const display =
+    balance && balanceResult
+      ? balanceDisplay({
+          ...balanceResult,
+          unit: balance.option.unit,
+          basis: balance.option.basis,
+          role: labeledRole ?? null,
+          missing_terms: [],
+        })
+      : null;
+  const roleOutcome =
+    display &&
+    display.outcome !== 'value' &&
+    role &&
+    isBalanceRole(role) &&
+    balance?.option.roles.some((option) => option.role === role)
+      ? {
+          role,
+          text: `${BALANCE_ROLE_LABELS[role]} — ${display.text}${display.detail ? ` · ${display.detail}` : ''}`,
+        }
+      : null;
+  const control = (
     <section aria-label="Preview on a run" className="space-y-3 rounded-md border p-3">
       <h3 className="text-sm font-medium">Preview on a run</h3>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -221,7 +254,7 @@ export function ResponsePreviewControl({
           {rateError}
         </p>
       )}
-      {!built.ok && (
+      {!built.ok && (!balance || run) && (
         <ul role="alert" className="list-disc space-y-1 pl-5 text-sm">
           {built.errors.map((message) => (
             <li key={message}>{message}</li>
@@ -271,7 +304,14 @@ export function ResponsePreviewControl({
           )}
         </p>
       )}
-      {shown.result?.preview && (
+      {balance && balanceResult && (
+        <BalancePreviewFacts
+          result={balanceResult}
+          display={roleOutcome ? null : display}
+          unit={balance.option.unit}
+        />
+      )}
+      {result?.kind === 'response_preview' && (
         <section
           aria-label="Preview result"
           className="border-primary space-y-3 rounded-md border-2 p-3"
@@ -282,13 +322,21 @@ export function ResponsePreviewControl({
               Computed from current data for {run ? runLabel(run) : 'the chosen run'}.
             </p>
           </div>
-          <PreviewFacts preview={shown.result.preview} />
+          <PreviewFacts preview={result} />
           <dl className="text-muted-foreground space-y-1 text-xs break-all">
             <dt>Approved plan registration</dt>
-            <dd className="font-mono">{shown.result.preview.plan_registration_id}</dd>
+            <dd className="font-mono">{result.plan_registration_id}</dd>
           </dl>
         </section>
       )}
     </section>
+  );
+  return balance ? (
+    <>
+      {balance.renderFields(roleOutcome)}
+      {control}
+    </>
+  ) : (
+    control
   );
 }
