@@ -149,12 +149,14 @@ function changedSpec(
 ): ScientificSpecV1 | ScientificSpecV2Input | undefined {
   const original = draft.original?.active_spec.spec;
   if (draft.balance) {
+    const unchecked = buildBalanceSpec(draft.balance, balanceMethods);
+    if (unchecked.ok && original?.schema_version === 2 && sameBalanceSpec(original, unchecked.spec))
+      return;
     const built = buildBalanceSpec(draft.balance, balanceMethods, closureCatalog);
     if (!built.ok) {
       errors.push(...built.errors);
       return;
     }
-    if (original?.schema_version === 2 && sameBalanceSpec(original, built.spec)) return;
     const window = built.spec.selection?.window;
     if (window?.kind === 'event_span') {
       for (const boundary of [window.start, window.end]) checkEventAuthoring(boundary, errors);

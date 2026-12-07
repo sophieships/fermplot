@@ -48,7 +48,11 @@ const species: Pick<Species, 'code' | 'name' | 'formula'>[] = [
   { code: 'unknown_material', name: 'Unknown material', formula: null },
 ];
 
-async function setup(responses: ResponseDefinition[] = [], refusal?: Response) {
+async function setup(
+  responses: ResponseDefinition[] = [],
+  refusal?: Response,
+  catalogue: typeof species = species
+) {
   let revision = '1';
   const put = vi.fn<(body: unknown, tag: string | null) => void>();
   const post = vi.fn<(body: unknown) => void>();
@@ -60,7 +64,7 @@ async function setup(responses: ResponseDefinition[] = [], refusal?: Response) {
       case '/api/units':
         return jsonResponse([]);
       case '/api/species': {
-        const rows = species.filter(({ code }) => code === searchParams.get('name'));
+        const rows = catalogue.filter(({ code }) => code === searchParams.get('name'));
         return jsonResponse({ species: rows, total: rows.length, limit: 50, offset: 0 });
       }
       case '/api/metric-types/selected':
@@ -297,6 +301,22 @@ it('shows stored entry details and saves a label change without a new spec', asy
   await editClosure(user);
   expect(screen.queryByLabelText('Oxygen absent')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Carbon dioxide absent')).not.toBeInTheDocument();
+  await user.clear(screen.getByLabelText('Label'));
+  await user.type(screen.getByLabelText('Label'), 'Carbon balance');
+  await user.click(save());
+  await screen.findByText('Response changes saved.');
+  expect(put).toHaveBeenCalledWith(
+    { responses: [{ id: storedClosure.id, label: 'Carbon balance' }] },
+    etag
+  );
+});
+
+it('saves a label change on a stored closure whose species has since lost its formula', async () => {
+  const withoutGlucoseFormula = species.map((row) =>
+    row.code === 'glucose' ? { ...row, formula: null } : row
+  );
+  const { user, put } = await setup([storedClosure], undefined, withoutGlucoseFormula);
+  await editClosure(user);
   await user.clear(screen.getByLabelText('Label'));
   await user.type(screen.getByLabelText('Label'), 'Carbon balance');
   await user.click(save());
