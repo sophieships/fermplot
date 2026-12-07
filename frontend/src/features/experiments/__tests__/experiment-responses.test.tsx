@@ -230,22 +230,32 @@ describe('Responses section', () => {
     expect(screen.queryByText('1 / 12 active')).not.toBeInTheDocument();
   });
 
-  it('lists a stored balance definition and keeps it out of the scalar editor', async () => {
+  it('lists a balance and still opens the scalar editor', async () => {
     const snapshot = page();
     vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
       ...snapshot,
       data: {
         ...snapshot.data,
-        responses: [yieldResponseDefinition(metric, unit)],
+        responses: [
+          definition,
+          { ...yieldResponseDefinition(metric, unit), position: 2, is_primary: false },
+        ],
+        total: 2,
       },
     });
     await render();
     const row = await screen.findByRole('row', { name: /Yield/ });
-    expect(row).toHaveTextContent('Yield of Titer, Metric unavailable, every observation, in g/g');
+    expect(row).toHaveTextContent('in g/g');
     expect(row).toHaveTextContent('Method not runnable');
     await userEvent.click(within(row).getByText('Definition details'));
     expect(within(row).getByText('formed_concentration · Titer')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit response Yield' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit all active' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Add response' }));
+    const [existing, added] = screen.getAllByLabelText('Label');
+    expect(existing).toHaveValue('Peak titer');
+    expect(existing).toBeEnabled();
+    expect(added).toHaveValue('');
   });
 
   it('sends only a changed label when the original has padded spec and decimal strings', async () => {

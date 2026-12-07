@@ -260,8 +260,9 @@ function ResponsesPanel({
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
   const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
-  const editableRows = activeRows.filter(supportsResponseEditing);
-  const canEditActive = editableRows.length === activeRows.length;
+  const scalarRows = activeRows.filter((row) => !('inputs' in row.active_spec));
+  const editableRows = scalarRows.filter(supportsResponseEditing);
+  const canEditActive = editableRows.length === scalarRows.length;
   const locked = editing || Boolean(command.pending);
   function begin(rows: ResponseDraft[]) {
     if (!snapshot) return;
@@ -355,7 +356,7 @@ function ResponsesPanel({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!activeRows.length || !catalogReady || !canEditActive}
+                    disabled={!scalarRows.length || !catalogReady || !canEditActive}
                     onClick={() => begin(editableRows.map((row) => responseDraft(row)))}
                   >
                     Edit all active
