@@ -529,6 +529,8 @@ above. The clock rules and `duplicate_timestamp` do not apply: samples come in a
   trimmed code holds at most 100 characters, the width of a sample's code.
 - Every read row's time cell is read. A value cell whose time cell is missing refuses
   with `time_missing`.
+- A samples profile can map one column each to `aliquot`, `injection`, and `repeat`.
+  The values apply to all of the row's analyte cells and use the assay CSV repeat rules.
 - More than 2,000,000 assay rows refuse (`bound` `records`).
 - An analyte text cell whose first character after whitespace is `<` or `≤` states a
   reporting bound the true value is below, and `>` or `≥` one it is above. The text
@@ -542,7 +544,7 @@ A row's `row_number` is its one-based physical line or sheet row, `sample_code` 
 trimmed code, `analyte` the column's metric, `unit` the unit above and `source_field`
 the header text. A timestamp gives `sample_ts_utc`, `sample_ts_raw`, `timestamp_timezone` and
 `source_offset`; an elapsed time gives `sample_time_hours`. The assay pipeline then
-refuses a repeated sample and analyte, and a sample whose fields disagree across its
+refuses duplicate repeat identities, and a sample whose fields disagree across its
 rows, as it does a plain assay CSV.
 
 ### Refusals

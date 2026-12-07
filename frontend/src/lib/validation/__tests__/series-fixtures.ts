@@ -86,6 +86,9 @@ export const fixtureRunReadFields = {
 };
 
 export const fixtureAssayReadFields = {
+  aliquot: null,
+  injection: null,
+  repeat_ordinal: null,
   data_source_id: null,
   measurement_type_version: null,
   unit_id: null,

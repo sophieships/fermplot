@@ -31,11 +31,14 @@ const NativeOriginSchema = z.discriminatedUnion('kind', [
     data_source_id: UuidSchema,
   }),
   z.object({ schema_version: z.literal(1), kind: z.literal('sample_collection') }),
-  z.object({
-    schema_version: z.literal(1),
-    kind: z.literal('manual_entry'),
-    entry_id: UuidSchema,
-  }),
+  z
+    .object({
+      schema_version: z.literal(1),
+      kind: z.literal('manual_entry'),
+      entry_id: UuidSchema.nullish(),
+      assay_set: z.object({ measurement_type_id: UuidSchema, method: z.string() }).nullish(),
+    })
+    .refine(({ entry_id, assay_set }) => (entry_id == null) !== (assay_set == null)),
 ]);
 
 export const ObservationOriginSchema = z.discriminatedUnion('kind', [
@@ -50,6 +53,9 @@ export const ObservationOriginSchema = z.discriminatedUnion('kind', [
     data_source_id: UuidSchema,
     sample_id: UuidSchema,
     measurement_type_id: UuidSchema,
+    aliquot: z.string().min(1).max(255).nullish(),
+    injection: z.string().min(1).max(255).nullish(),
+    repeat_ordinal: z.number().int().min(1).max(2_147_483_647).nullish(),
   }),
   z.object({ kind: z.literal('manual_entry'), entry_id: UuidSchema }),
 ]);

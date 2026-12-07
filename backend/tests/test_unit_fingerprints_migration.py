@@ -19,7 +19,6 @@ from app.models.domain import (
     Unit,
     Workspace,
 )
-from app.services.acquisitions import create_manual_acquisition
 from app.services.scientific_catalog import _conversion_trees
 from app.services.scientific_eligibility import (
     EVIDENCE_KEY,
@@ -30,7 +29,10 @@ from app.services.scientific_eligibility import (
 )
 from tests.channel_eligibility_fixtures import measurement_ineligibility_reason
 from tests.migration_fixtures import _alembic, prepared_target
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    establish_scientific_read_fixture,
+    legacy_manual_acquisition,
+)
 
 pytestmark = pytest.mark.integration
 PREVIOUS = "set_based_inputs_20261014_01"
@@ -174,7 +176,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
             db.execute(insert(Sample).values(id=sample_id, run_id=run.id, sample_code="migration"))
             for ordinal in range(4):
                 identity = uuid4()
-                acquisition = create_manual_acquisition(db, run=run, entry_id=identity)
+                acquisition = legacy_manual_acquisition(db, run=run, entry_id=identity)
                 result = AssayResult(
                     id=identity,
                     sample_id=sample_id,

@@ -56,6 +56,10 @@ def assay_result_origin(
     source_id: UUID | str,
     sample_id: UUID | str,
     measurement_type_id: UUID | str,
+    *,
+    aliquot: str | None,
+    injection: str | None,
+    repeat_ordinal: int | None,
 ) -> dict:
     """Return the logical origin enforced by the long-assay parser's uniqueness rule."""
     return {
@@ -63,6 +67,15 @@ def assay_result_origin(
         "data_source_id": str(source_id),
         "sample_id": str(sample_id),
         "measurement_type_id": str(measurement_type_id),
+        **{
+            key: value
+            for key, value in (
+                ("aliquot", aliquot),
+                ("injection", injection),
+                ("repeat_ordinal", repeat_ordinal),
+            )
+            if value is not None
+        },
     }
 
 
@@ -190,19 +203,38 @@ def ensure_source_segment(
     return segment
 
 
-def create_manual_acquisition(
+def manual_assay_method_key(method: str | None) -> str:
+    """Match manual assay methods without regard to case or surrounding whitespace."""
+    return (method or "").strip().casefold()
+
+
+def ensure_manual_acquisition(
     db: Session,
     *,
     run: Run,
-    entry_id: UUID,
+    measurement_type_id: UUID,
+    method: str | None,
 ) -> Acquisition:
-    """Record one manual assay entry as its own acquisition without a fabricated source."""
+    """Find or create the metric and method set on the caller's locked run."""
+    assay_set = {
+        "measurement_type_id": str(measurement_type_id),
+        "method": manual_assay_method_key(method),
+    }
+    existing = db.scalar(
+        select(Acquisition).where(
+            Acquisition.run_id == run.id,
+            Acquisition.native_origin.has_key("assay_set"),
+            Acquisition.native_origin["assay_set"] == assay_set,
+        )
+    )
+    if existing is not None:
+        return existing
     acquisition = Acquisition(
         id=uuid4(),
         workspace_id=run.workspace_id,
         run_id=run.id,
         source_kind="assay",
-        native_origin={"schema_version": 1, "kind": "manual_entry", "entry_id": str(entry_id)},
+        native_origin={"schema_version": 1, "kind": "manual_entry", "assay_set": assay_set},
         identity_status="recorded",
     )
     db.add(acquisition)

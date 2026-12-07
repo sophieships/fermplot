@@ -7,7 +7,14 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from app.core.assay_rows import AssayCSVError, AssayParseResult, ParsedAssayRow
+from app.core.assay_rows import (
+    AssayCSVError,
+    AssayParseResult,
+    ParsedAssayRow,
+    RepeatIdentity,
+    read_repeat_label,
+    read_repeat_ordinal,
+)
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -26,6 +33,7 @@ from app.core.withdrawal_kinds import (
 )
 from app.kernel.refusals import CodedError
 from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, StorageTemperature
+from app.services.assay_failure_messages import duplicate_assay_message
 from app.services.assay_sample_metadata import validate_sample_metadata
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
@@ -222,6 +230,23 @@ def _parse_quality(row: dict[str, str], columns: set[str], row_number: int) -> s
     return raw
 
 
+def _parse_repeat(row: dict[str, str], row_number: int) -> RepeatIdentity:
+    field = "aliquot"
+    try:
+        aliquot = read_repeat_label(row.get(field, ""))
+        field = "injection"
+        injection = read_repeat_label(row.get(field, ""))
+        field = "repeat"
+        ordinal = read_repeat_ordinal(row.get(field, ""))
+    except ValueError as exc:
+        raw = row[field]
+        raise AssayCSVError(
+            f"Row {row_number}: {field} {raw!r} {exc}",
+            context={"row": row_number, "field": field, "value": raw},
+        ) from exc
+    return aliquot, injection, ordinal
+
+
 def _parse_row(
     row: dict[str, str],
     columns: set[str],
@@ -249,6 +274,7 @@ def _parse_row(
         source_offset,
     ) = _parse_time_anchor(row, columns, row_number, interpretation)
 
+    aliquot, injection, ordinal = _parse_repeat(row, row_number)
     return ParsedAssayRow(
         row_number=row_number,
         sample_code=sample_code,
@@ -266,6 +292,9 @@ def _parse_row(
         withdrawal_kind=_parse_kind(row.get("withdrawal_kind", ""), row_number),
         storage_condition=_parse_storage(row, row_number),
         method=_optional(row.get("method", "")),
+        aliquot=aliquot,
+        injection=injection,
+        repeat_ordinal=ordinal,
         preparation=_optional(row.get("preparation", "")),
         dilution_factor=_parse_dilution(row, columns, row_number),
         deviation_note=_optional(row.get("deviation_note", "")),
@@ -339,18 +368,16 @@ def _rows_from_records(
 
 
 def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
-    """Refuse a read with no result, a repeated sample/analyte or conflicting sample fields."""
+    """Refuse an empty read, indistinguishable results, or conflicting sample fields."""
     if not rows:
         raise AssayCSVError("Assay CSV contains no data rows")
-    seen_results: dict[tuple[str, str], int] = {}
+    seen_results: dict[tuple[str, str, RepeatIdentity], int] = {}
     for row in rows:
-        identity = (row.sample_code, row.analyte)
+        identity = (row.sample_code, row.analyte, row.repeat_identity)
         if identity in seen_results:
             previous_row = seen_results[identity]
             raise AssayCSVError(
-                f"Rows {previous_row} and {row.row_number}: sample {row.sample_code!r} "
-                f"repeats analyte {row.analyte!r}; only one result per sample/analyte "
-                "per generation is supported, including different methods or preparations",
+                duplicate_assay_message(previous_row, row.row_number, row.analyte, row.sample_code),
                 code="assay_duplicate_result",
                 context={
                     "row": row.row_number,

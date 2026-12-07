@@ -260,7 +260,11 @@ def _acquisitions(
         ),
         (
             native["kind"].astext == "manual_entry",
-            func.jsonb_build_object(*common, "entry_id", native["entry_id"]),
+            func.jsonb_strip_nulls(
+                func.jsonb_build_object(
+                    *common, "entry_id", native["entry_id"], "assay_set", native["assay_set"]
+                )
+            ),
         ),
         else_=func.jsonb_build_object(*common),
     )

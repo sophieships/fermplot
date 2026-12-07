@@ -11,6 +11,29 @@ from app.core.withdrawal_kinds import WithdrawalKind
 from app.kernel.refusals import CodedError
 
 Censoring = Literal["left", "right"]
+RepeatIdentity = tuple[str | None, str | None, int | None]
+REPEAT_LABEL_LIMIT = 255
+MAX_REPEAT_ORDINAL = 2_147_483_647
+
+
+def read_repeat_label(raw: str) -> str | None:
+    """Read a bounded aliquot or injection label."""
+    label = raw.strip()
+    if len(label) > REPEAT_LABEL_LIMIT or "\x00" in label:
+        raise ValueError(f"must be a label of at most {REPEAT_LABEL_LIMIT} characters without NUL")
+    return label or None
+
+
+def read_repeat_ordinal(raw: str) -> int | None:
+    """Read a positive integer repeat number, or None for a blank cell."""
+    digits = raw.strip()
+    if not digits:
+        return None
+    if digits.isascii() and digits.isdecimal():
+        digits = digits.lstrip("0")
+        if 0 < len(digits) <= 10 and int(digits) <= MAX_REPEAT_ORDINAL:
+            return int(digits)
+    raise ValueError(f"must be an integer from 1 to {MAX_REPEAT_ORDINAL}")
 
 
 class AssayCSVError(CodedError, ValueError):
@@ -53,6 +76,14 @@ class ParsedAssayRow:
     quality: str = "good"
     source_field: str = "value"
     measured_at: datetime | None = None
+    aliquot: str | None = None
+    injection: str | None = None
+    repeat_ordinal: int | None = None
+
+    @property
+    def repeat_identity(self) -> RepeatIdentity:
+        """Return the labels and ordinal that distinguish readings of this assay."""
+        return self.aliquot, self.injection, self.repeat_ordinal
 
 
 @dataclass(frozen=True)

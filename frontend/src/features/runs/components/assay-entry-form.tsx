@@ -116,6 +116,7 @@ export function AssayEntryForm({
   const unitSymbol = chosenUnitSymbol ?? canonicalUnitSymbol ?? '';
 
   function chooseAnalyte(metric: MetricListItem) {
+    setDuplicate(null);
     setAnalyte(metric);
     setChosenUnitSymbol(null);
   }
@@ -153,9 +154,9 @@ export function AssayEntryForm({
     return receipt.result.id;
   }
 
-  function submit() {
+  function submit(addRepeat = false) {
     setMessage(null);
-    setDuplicate(null);
+    if (!addRepeat) setDuplicate(null);
     if (!sampleCode.trim()) {
       setError('Sample code is required.');
       return;
@@ -204,6 +205,7 @@ export function AssayEntryForm({
       unit_symbol: unitSymbol,
       value_numeric: numericValue,
       quality,
+      ...(addRepeat && { add_repeat: true }),
     };
     if (method.trim()) payload.method = method.trim();
     if (preparation.trim()) payload.preparation = preparation.trim();
@@ -216,6 +218,7 @@ export function AssayEntryForm({
       .then((sampleId) => (sampleId ? command.createAssayResult(sampleId, payload) : null))
       .then((receipt) => {
         if (!receipt) return;
+        setDuplicate(null);
         resetValueFields();
         setMessage('Assay result saved.');
         return onCreated(receipt.result.data_revision);
@@ -236,7 +239,10 @@ export function AssayEntryForm({
             <Input
               id="assay-sample-code"
               value={sampleCode}
-              onChange={(event) => setSampleCode(event.target.value)}
+              onChange={(event) => {
+                setDuplicate(null);
+                setSampleCode(event.target.value);
+              }}
               placeholder="e.g. S-001"
             />
           </div>
@@ -318,7 +324,10 @@ export function AssayEntryForm({
               id="assay-method"
               placeholder="e.g. HPLC"
               value={method}
-              onChange={(event) => setMethod(event.target.value)}
+              onChange={(event) => {
+                setDuplicate(null);
+                setMethod(event.target.value);
+              }}
             />
           </div>
           <div className="space-y-2">
@@ -352,7 +361,7 @@ export function AssayEntryForm({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={submit} disabled={submitting}>
+          <Button onClick={() => submit()} disabled={submitting}>
             <IconDeviceFloppy className="mr-2 size-4" />
             Save assay result
           </Button>
@@ -362,17 +371,22 @@ export function AssayEntryForm({
             </p>
           )}
           {duplicate && (
-            <DuplicateAssayCorrection
-              runId={runId}
-              resultId={duplicate.resultId}
-              sampleCode={duplicate.sampleCode}
-              onCorrected={(revision) => {
-                setDuplicate(null);
-                command.reset();
-                resetValueFields();
-                void onCreated(revision);
-              }}
-            />
+            <>
+              <Button variant="outline" onClick={() => submit(true)} disabled={submitting}>
+                Add a repeat
+              </Button>
+              <DuplicateAssayCorrection
+                runId={runId}
+                resultId={duplicate.resultId}
+                sampleCode={duplicate.sampleCode}
+                onCorrected={(revision) => {
+                  setDuplicate(null);
+                  command.reset();
+                  resetValueFields();
+                  void onCreated(revision);
+                }}
+              />
+            </>
           )}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </div>

@@ -28,6 +28,7 @@ from app.schemas.samples import (
     SampleCorrectRequest,
     SampleCreateRequest,
 )
+from app.services.acquisitions import manual_assay_method_key
 from app.services.assay_reads import assay_value_snapshot
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -220,7 +221,7 @@ def _assay_catalogue(db: Session, epoch: int) -> tuple[UnitResolver, UnitFingerp
 def _refuse_duplicate_manual_assay(
     db: Session, sample: Sample, metric_id: UUID, method: str | None
 ) -> None:
-    normalized_method = (method or "").strip().casefold()
+    normalized_method = manual_assay_method_key(method)
     candidates = (
         db.query(AssayResult.id, AssayResult.method)
         .filter(
@@ -235,7 +236,7 @@ def _refuse_duplicate_manual_assay(
         .order_by(AssayResult.created_at, AssayResult.id)
     )
     for result_id, stored_method in candidates:
-        if (stored_method or "").strip().casefold() == normalized_method:
+        if manual_assay_method_key(stored_method) == normalized_method:
             raise Refusal(
                 RefusalKind.CONFLICT,
                 ASSAY_RESULT_EXISTS,
@@ -259,7 +260,8 @@ def create_assay_result(
     run = locked_run(db, context, sample.run_id)
     catalogue_epoch = read_catalog_epoch(db)
     metric = _measurement_type(db, payload.measurement_type_code)
-    _refuse_duplicate_manual_assay(db, sample, metric.id, payload.method)
+    if not payload.add_repeat:
+        _refuse_duplicate_manual_assay(db, sample, metric.id, payload.method)
     resolver, fingerprints = _assay_catalogue(db, catalogue_epoch)
     unit = _unit(
         metric,

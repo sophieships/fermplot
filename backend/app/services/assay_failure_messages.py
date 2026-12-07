@@ -49,6 +49,16 @@ def _unit_incompatible_message(detail: Mapping[str, object]) -> str:
     )
 
 
+def duplicate_assay_message(
+    previous_row: object, row: object, analyte: object, sample_code: object
+) -> str:
+    """Explain which rows occupy the same assay repeat identity."""
+    return (
+        f"Rows {previous_row} and {row} repeat {analyte} for sample {sample_code}. "
+        "Their aliquot, injection, and repeat values are the same."
+    )
+
+
 def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     """Name the rows an assay refusal came from, when it recorded them."""
     if code == "assay_unit_incompatible":
@@ -56,10 +66,11 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     if code == "assay_corrected_result_conflict":
         return corrected_assay_conflict_message(detail.get("corrected_results"))
     if code == "assay_duplicate_result" and detail.get("previous_row") is not None:
-        return (
-            f"Rows {detail.get('previous_row')} and {detail.get('row')} repeat "
-            f"{detail.get('analyte')} for sample {detail.get('sample_code')}. "
-            "Only one result per sample/analyte is supported, including different methods."
+        return duplicate_assay_message(
+            detail.get("previous_row"),
+            detail.get("row"),
+            detail.get("analyte"),
+            detail.get("sample_code"),
         )
     if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
         existing = detail.get("existing_source_ids")

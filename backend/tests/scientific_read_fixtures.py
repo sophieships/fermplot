@@ -29,6 +29,21 @@ from app.services.measurement_channels import write_generation_channels
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
+def legacy_manual_acquisition(db: Session, *, run: Run, entry_id: UUID) -> Acquisition:
+    """Store a historical manual entry with its original per-entry acquisition."""
+    acquisition = Acquisition(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        source_kind="assay",
+        identity_status="recorded",
+        native_origin={"schema_version": 1, "kind": "manual_entry", "entry_id": str(entry_id)},
+    )
+    db.add(acquisition)
+    db.flush()
+    return acquisition
+
+
 def unavailable_condition(value_numeric, value_text=None) -> str | None:
     """Name why a reading has no finite number, or None for a finite one."""
     # A finite row leaves the column to its server default so the fixture still loads at

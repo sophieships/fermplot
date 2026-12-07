@@ -3455,12 +3455,38 @@
       },
       "AssayObservationOrigin": {
         "additionalProperties": false,
-        "description": "The source/sample/metric tuple proved by a historical or long-assay import.",
+        "description": "The source, sample, metric and any repeat identity proved by an assay import.",
         "properties": {
+          "aliquot": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliquot"
+          },
           "data_source_id": {
             "format": "uuid",
             "title": "Data Source Id",
             "type": "string"
+          },
+          "injection": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Injection"
           },
           "kind": {
             "const": "assay_result",
@@ -3471,6 +3497,19 @@
             "format": "uuid",
             "title": "Measurement Type Id",
             "type": "string"
+          },
+          "repeat_ordinal": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Ordinal"
           },
           "sample_id": {
             "format": "uuid",
@@ -3635,6 +3674,11 @@
       "AssayResultCreateRequest": {
         "description": "Request body for one offline assay result; exactly one value field and one unit selector.",
         "properties": {
+          "add_repeat": {
+            "default": false,
+            "title": "Add Repeat",
+            "type": "boolean"
+          },
           "dilution_factor": {
             "anyOf": [
               {
@@ -3857,6 +3901,17 @@
             ],
             "title": "Acquisition Source Segment Id"
           },
+          "aliquot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliquot"
+          },
           "canonical_status": {
             "enum": [
               "converted",
@@ -3958,6 +4013,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "injection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Injection"
           },
           "measurement_id": {
             "anyOf": [
@@ -4069,6 +4135,18 @@
             ],
             "title": "Quality",
             "type": "string"
+          },
+          "repeat_ordinal": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Ordinal"
           },
           "run_id": {
             "format": "uuid",
@@ -4187,6 +4265,9 @@
           "value_text",
           "value_json",
           "method",
+          "aliquot",
+          "injection",
+          "repeat_ordinal",
           "preparation",
           "dilution_factor",
           "quality",
@@ -16253,6 +16334,27 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "ManualAssaySet": {
+        "additionalProperties": false,
+        "description": "The metric and method that identify a run's manual assay acquisition.",
+        "properties": {
+          "measurement_type_id": {
+            "format": "uuid",
+            "title": "Measurement Type Id",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "measurement_type_id",
+          "method"
+        ],
+        "title": "ManualAssaySet",
+        "type": "object"
+      },
       "ManualObservationOrigin": {
         "additionalProperties": false,
         "description": "A stable manual entry independent of generated measurement IDs.",
@@ -16277,12 +16379,29 @@
       },
       "ManualOrigin": {
         "additionalProperties": false,
-        "description": "One manual assay entry without a fabricated source file.",
+        "description": "The identity of a manual assay set or a historical individual entry.",
         "properties": {
+          "assay_set": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualAssaySet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "entry_id": {
-            "format": "uuid",
-            "title": "Entry Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
           },
           "kind": {
             "const": "manual_entry",
@@ -16297,8 +16416,7 @@
         },
         "required": [
           "schema_version",
-          "kind",
-          "entry_id"
+          "kind"
         ],
         "title": "ManualOrigin",
         "type": "object"

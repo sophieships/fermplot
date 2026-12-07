@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from math import isfinite
-from typing import Any
+from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
-from app.core.assay_rows import ParsedAssayRow
+from app.core.assay_rows import ParsedAssayRow, read_repeat_label, read_repeat_ordinal
 from app.core.layout_profile.cells import CellRejected, When, is_missing
 from app.core.layout_profile.columns import (
     AnalyteColumn,
@@ -50,6 +50,7 @@ from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, Storag
 # The width of samples.sample_code; app.core does not import the models.
 SAMPLE_CODE_CHARS = 100
 _ML_PER_UNIT = {"L": 1000.0, "mL": 1.0, "uL": 0.001, "µL": 0.001, "μL": 0.001}
+_RepeatValue = TypeVar("_RepeatValue", str, int)
 
 
 class _SampleExecution(_Execution):
@@ -80,6 +81,10 @@ class _SampleExecution(_Execution):
         self.volume_position = next(iter(profile.positions("sample_volume")), None)
         self.kind_position = next(iter(profile.positions("withdrawal_kind")), None)
         self.storage_position = next(iter(profile.positions("sample_storage")), None)
+        self.repeat_positions = {
+            role: next(iter(profile.positions(role)), None)
+            for role in ("aliquot", "injection", "repeat")
+        }
         self.volume_factor = 1.0
         if self.volume_position is not None:
             column = profile.columns[self.volume_position]
@@ -150,6 +155,9 @@ class _SampleExecution(_Execution):
         volume = self._sample_volume(index, cells)
         kind = self._withdrawal_kind(index, cells)
         storage = self._storage_condition(index, cells)
+        aliquot = self._repeat_cell(index, cells, "aliquot", read_repeat_label)
+        injection = self._repeat_cell(index, cells, "injection", read_repeat_label)
+        ordinal = self._repeat_cell(index, cells, "repeat", read_repeat_ordinal)
         for position, (metric, unit) in self.analytes.items():
             cell = cells[position]
             text = cell_text(cell)
@@ -193,6 +201,9 @@ class _SampleExecution(_Execution):
                 volume_ml=volume,
                 withdrawal_kind=kind,
                 storage_condition=storage,
+                aliquot=aliquot,
+                injection=injection,
+                repeat_ordinal=ordinal,
             )
             if isinstance(when, ParsedTimestamp):
                 row.sample_ts_utc = when.utc
@@ -202,6 +213,24 @@ class _SampleExecution(_Execution):
             else:
                 row.sample_time_hours = when
             self.rows.append(row)
+
+    def _repeat_cell(
+        self,
+        index: int,
+        cells: Sequence[Cell],
+        role: str,
+        reader: Callable[[str], _RepeatValue | None],
+    ) -> _RepeatValue | None:
+        position = self.repeat_positions[role]
+        if position is None:
+            return None
+        text = cell_text(cells[position])
+        if is_missing(text, self.missing):
+            return None
+        try:
+            return reader(text)
+        except ValueError as exc:
+            raise self._refuse("assay_csv_invalid", str(exc), index, position, text, role) from exc
 
     def _sample_volume(self, index: int, cells: Sequence[Cell]) -> float | None:
         position = self.volume_position

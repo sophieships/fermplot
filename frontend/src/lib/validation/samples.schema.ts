@@ -39,6 +39,7 @@ export const AssayResultCreateRequestSchema = z
     value_text: z.string().nullable().optional(),
     value_json: ValueJsonSchema.nullable().optional(),
     method: z.string().nullable().optional(),
+    add_repeat: z.boolean().optional(),
     preparation: z.string().nullable().optional(),
     dilution_factor: z.number().positive().nullable().optional(),
     quality: QualitySchema.default('good'),

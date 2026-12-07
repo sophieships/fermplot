@@ -21,7 +21,6 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.acquisitions import create_manual_acquisition
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -29,6 +28,7 @@ from app.services.scientific_eligibility import record_assay_unit_evidence
 from tests.response_fixtures import claim_response, release_claim, run_claimed
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.scientific_read_fixtures import legacy_manual_acquisition
 from tests.test_response_history import _admit
 from tests.test_response_history import history_fixture as history_fixture
 
@@ -86,7 +86,7 @@ def test_an_assay_attempt_reserves_no_less_than_its_chunks_store(scalar_fixture)
                 id=identity,
                 run_id=run.id,
                 sample_id=sample.id,
-                acquisition_id=create_manual_acquisition(db, run=run, entry_id=identity).id,
+                acquisition_id=legacy_manual_acquisition(db, run=run, entry_id=identity).id,
                 observation_origin={"kind": "manual_entry", "entry_id": str(identity)},
                 measurement_type_id=metric.id,
                 measurement_type_version=metric.current_version,

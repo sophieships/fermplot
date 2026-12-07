@@ -438,7 +438,7 @@ def test_duplicate_sample_analyte_is_rejected_with_both_rows(method, write_csv):
     assert error.value.code == "assay_duplicate_result"
     assert error.value.context["row"] == 3
     assert error.value.context["previous_row"] == 2
-    assert "one result per sample/analyte" in str(error.value)
+    assert "Their aliquot, injection, and repeat values are the same." in str(error.value)
 
 
 def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
