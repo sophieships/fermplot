@@ -52,8 +52,10 @@ def test_scalar_response_bytes_survive_downgrade_and_upgrade(responses, guarded_
 
 
 @pytest.fixture
-def stored_definitions(responses):
+def stored_definitions(responses, guarded_database):
     client, engine, _, catalogue = responses
+    migration = _alembic(guarded_database, "downgrade", _REVISION)
+    assert migration.returncode == 0, migration.stderr
     experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
     with Session(engine) as db:
         metric = db.scalar(

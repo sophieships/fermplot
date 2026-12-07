@@ -29,12 +29,6 @@ class BalancePreviewRequest(Closed):
     spec: ScientificSpecV2
 
 
-class UnavailableResponsePreview(BalancePreviewRequest):
-    """The definition and reason when a preview has no runnable method."""
-
-    unavailable_reason: Literal["method_not_runnable"]
-
-
 class ResponsePreview(ClosedStrict, ResponseModel):
     """Uncommitted scalar evidence with real input identities and no domain result IDs.
 

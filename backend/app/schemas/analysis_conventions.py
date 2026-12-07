@@ -7,7 +7,7 @@ from typing import Annotated
 from pydantic import Field
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict, ResponseModel
+from app.schemas.common import ClosedStrict, FiniteNumber, ResponseModel
 
 
 @choice_bearing()
@@ -19,6 +19,9 @@ class AnalysisConventionsV1(ClosedStrict):
     )
     confidence_level: float = Field(ge=0.95, le=0.95)
     power: float = Field(ge=0.80, le=0.80)
+    repeat_relative_difference: FiniteNumber | None = Field(
+        default=None, ge=0, exclude_if=lambda v: v is None
+    )
 
     @property
     def test_level(self) -> float:

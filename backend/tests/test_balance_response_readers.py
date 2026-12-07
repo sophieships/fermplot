@@ -189,7 +189,7 @@ def test_completion_and_capture_keep_the_scalar_and_record_the_balance_refusal(m
     assert _get(study, f"/effects/captures/{capture['id']}")["response"] == effect_before
 
 
-def test_preview_keeps_scalar_science_and_returns_the_unavailable_balance(
+def test_preview_keeps_scalar_science_and_resolves_balance_inputs_without_a_job(
     mixed, scalar_fixture, monkeypatch
 ):
     study, scalar, add_balance = mixed
@@ -210,9 +210,9 @@ def test_preview_keeps_scalar_science_and_returns_the_unavailable_balance(
     after = preview(spec, runnable=True)
     assert before["snapshot"]["result"] == after["snapshot"]["result"]
     jobs = _rows(study.engine, PreviewJob)
-    blocked = preview(balance, runnable=False)
-    assert blocked["unavailable_reason"] == "method_not_runnable"
-    assert blocked["spec"]["calculation"]["method"] == "net_formation:v1"
+    prepared = preview(balance, runnable=False)
+    assert prepared["snapshot"]["spec"]["calculation"]["method"] == "net_formation:v1"
+    assert prepared["snapshot"]["inputs"]["concentration"]["reason"] == "acquisition_none_eligible"
     assert _rows(study.engine, PreviewJob) == jobs
 
 

@@ -461,6 +461,7 @@ def test_release_recomputes_completed_result_and_preserves_completion_pins(
         )
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_downgrade_discards_the_checkpoint_and_reupgrade_seeds_a_sweep(
     retained_study, guarded_database
 ):
@@ -482,6 +483,7 @@ def test_downgrade_discards_the_checkpoint_and_reupgrade_seeds_a_sweep(
 
 
 @pytest.mark.core
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_digest_migration_keeps_evidence_and_recomputes_legacy_results_once(
     retained_study, guarded_database
 ):

@@ -48,11 +48,15 @@ from app.schemas.scientific_specs import (
     EventSpanWindow,
     EventWindow,
     ScientificSpecV1,
+    SpecInput,
+    SpecOutput,
+    SpecSelection,
     TiterPartner,
     Window,
     evaluator_input_basis,
 )
 from app.schemas.series import AcquisitionRead, ObservationOrigin
+from app.services.balance_clock import balance_hours
 from app.services.catalogue_readiness import _chain_identity
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.retained_storage import RetainedStorageError
@@ -67,6 +71,21 @@ from app.services.unit_conversion import normalize_value, units_share_dimension
 
 MAX_RECORD_BYTES = 4 * 1024**2
 ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedInputView:
+    """One named balance input through the retained acquisition and conversion boundary."""
+
+    key: str
+    input: SpecInput
+    selection: SpecSelection
+    basis: SpecOutput
+    root_factor: Fraction | None = None
+    allow_left_censored: bool = False
+
+
+type InputView = ScientificSpecV1 | RetainedInputView
 
 
 def bounded_json(
@@ -105,7 +124,7 @@ def select_acquisition(
     db: Session,
     workspace_id: UUID,
     run_id: UUID,
-    spec: ScientificSpecV1,
+    spec: InputView,
     count: int,
     sole: UUID | None,
 ) -> tuple[AcquisitionRead | None, ReasonCode | None, int]:
@@ -298,7 +317,7 @@ def _resolve_event_span(
 
 
 def output_reason(
-    spec: ScientificSpecV1,
+    spec: InputView,
     approval: PilotMetricApproval,
     units: dict[UUID, Unit],
     rate_relation: RateUnitPin | None = None,
@@ -306,8 +325,9 @@ def output_reason(
     metric: MeasurementType,
 ) -> ReasonCode | None:
     """Check output identity before converting any finite candidate."""
-    basis = evaluator_input_basis(spec)
-    if spec.calculation.method == "rate:v1":
+    balance = isinstance(spec, RetainedInputView)
+    basis = spec.basis if balance else evaluator_input_basis(spec)
+    if not balance and spec.calculation.method == "rate:v1":
         rate = matching_rate_approval(spec, approval)
         if rate is None or rate_relation is None:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
@@ -322,7 +342,9 @@ def output_reason(
     canonical = units.get(approval.canonical_unit_id)
     if target is None or canonical is None:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
-    titer = spec.input.titer_basis
+    if balance and spec.root_factor is not None:
+        return None
+    titer = None if balance else spec.input.titer_basis
     if titer is not None and metric.quantity_kind != titer:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     if titer in {"concentration", "cell_content", "mass_fraction"}:
@@ -357,7 +379,7 @@ class RecordContext:
 
     acquisition: AcquisitionRead | None
     context_unresolved: bool
-    spec: ScientificSpecV1
+    spec: InputView
     units: dict
     run: Any
     checkpoint: Callable[[], None]
@@ -388,9 +410,10 @@ class RecordContext:
             exclusion = "acquisition_not_selected"
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
-        if exclusion is None and censored:
+        balance = isinstance(self.spec, RetainedInputView)
+        if exclusion is None and censored and not fields.get("censoring"):
             exclusion = RESULT_CENSORED
-        basis = evaluator_input_basis(self.spec)
+        basis = self.spec.basis if balance else evaluator_input_basis(self.spec)
         titer_partner: TiterPartner | None = fields.pop("titer_partner", None)
         converted = value
         overflow = False
@@ -400,16 +423,22 @@ class RecordContext:
             and math.isfinite(value)
             and not basis.dimensionless
         ):
-            if titer_partner is None and self.spec.input.density_kg_per_l is not None:
+            if (
+                not balance
+                and titer_partner is None
+                and self.spec.input.density_kg_per_l is not None
+            ):
                 titer_partner = TiterPartner(
                     sample_id=fields["sample_id"],
                     sample_code=None,
                     value=self.spec.input.density_kg_per_l,
                 )
             try:
-                factor = None
+                factor = self.spec.root_factor if balance else None
                 if titer_partner is not None and titer_partner.value is not None:
-                    scale = 10 if self.spec.input.titer_basis == "mass_fraction" else 1
+                    scale = (
+                        10 if not balance and self.spec.input.titer_basis == "mass_fraction" else 1
+                    )
                     factor = Fraction(titer_partner.value) * scale
                 if titer_partner is None or factor is not None:
                     converted = normalize_value(
@@ -422,7 +451,12 @@ class RecordContext:
                 overflow = True
         evaluation_time = native
         frame = self.acquisition.native_origin.kind if self.acquisition else None
-        if (
+        if balance:
+            physical = frame in {"absolute_utc", "sample_collection", "manual_entry"}
+            origin_ts = self.run.origin_ts_utc if physical else None
+            evaluation_time = balance_hours(native, timestamp, origin_ts)
+            fields["input_key"] = self.spec.key
+        elif (
             frame in {"absolute_utc", "sample_collection"}
             and self.spec.selection.window.kind in {"phase", "event", "event_span"}
             and self.run.origin_ts_utc is not None

@@ -254,6 +254,7 @@ def test_refresh_visibility_and_disabled_capability_do_not_enqueue(responses, mo
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_again(
     responses, guarded_database
 ):

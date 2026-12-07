@@ -14,7 +14,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import Measurement, MeasurementNormalized, Run, Unit
 from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from tests.analysis_plan_fixtures import insert_convention_version_two
+from tests.analysis_plan_fixtures import insert_convention_version_three
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER_USER_ID
@@ -215,7 +215,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
 
     fitted = study.effects()
 
-    assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 1)
+    assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 2)
     assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
     assert fitted["fit"]["effects"][0]["adjustment"] == "pointwise"
     register = study.client.get("/api/analysis-choices").json()["choices"]
@@ -240,7 +240,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
         },
         "non_default": False,
     }
-    assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 1}
+    assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 2}
     assert choices["effects_test_level_and_power"]["value"] == {"test_level": 0.05, "power": 0.80}
     assert choices["effects_lack_of_fit"]["origin"]["rule_id"] == (
         "pure_error_from_repeated_design_points"
@@ -324,17 +324,17 @@ def test_the_digest_tracks_plan_revisions_and_adopted_conventions(study):
     first = study.effects()
     assert study.effects()["inputs_digest"] == first["inputs_digest"]
 
-    insert_convention_version_two(study.engine)
+    insert_convention_version_three(study.engine)
     assert study.effects() == first
     document = {"schema_version": 1, "primary_question": "best_condition"}
     study.write("PUT", "/analysis-plan", {"document": document})
     revised = study.effects()
-    assert (revised["analysis_plan_revision"], revised["convention_version"]) == (2, 1)
+    assert (revised["analysis_plan_revision"], revised["convention_version"]) == (2, 2)
     assert revised["inputs_digest"] != first["inputs_digest"]
 
-    study.write("PUT", "/analysis-plan", {"document": document, "convention_version": 2})
+    study.write("PUT", "/analysis-plan", {"document": document, "convention_version": 3})
     adopted = study.effects()
-    assert (adopted["analysis_plan_revision"], adopted["convention_version"]) == (3, 2)
+    assert (adopted["analysis_plan_revision"], adopted["convention_version"]) == (3, 3)
     assert adopted["inputs_digest"] != revised["inputs_digest"]
     assert adopted["fit"] == revised["fit"] == first["fit"]
     assert next(
@@ -343,7 +343,7 @@ def test_the_digest_tracks_plan_revisions_and_adopted_conventions(study):
         if choice["key"] == "effects_test_level_and_power"
     ) == {
         "kind": "convention",
-        "version": 2,
+        "version": 3,
     }
 
 
@@ -395,7 +395,7 @@ def test_the_digest_follows_replicate_declarations_and_run_revisions_but_not_lab
     assert (fitted["outcome"], relabelled["outcome"]) == ("fitted", "fitted")
     assert relabelled["inputs_digest"] == fitted["inputs_digest"]
     assert undeclared["refusal"]["reason"] == "undeclared_replicates"
-    assert (undeclared["analysis_plan_revision"], undeclared["convention_version"]) == (1, 1)
+    assert (undeclared["analysis_plan_revision"], undeclared["convention_version"]) == (1, 2)
     assert undeclared["inputs_digest"] != fitted["inputs_digest"]
     assert redeclared["inputs_digest"] == fitted["inputs_digest"]
 

@@ -17,7 +17,7 @@ from app.models.domain import (
     FactorDefinitionVersion,
     Workspace,
 )
-from tests.analysis_plan_fixtures import insert_convention_version_two
+from tests.analysis_plan_fixtures import insert_convention_version_three
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import (
     _binding_command,
@@ -102,17 +102,17 @@ def test_first_design_edit_pins_the_current_convention(planning):
     assert first["first_use_operation"] == "experiment.factors.edit"
     assert first["actor_principal_id"] == str(actor.id)
 
-    insert_convention_version_two(engine)
+    insert_convention_version_three(engine)
     current = _new_experiment(client)
     assert _read(client, current)["revisions"] == []
     edited = _design_edit(client, current, "factors", FACTORS)
     assert edited.status_code == 200, edited.text
-    assert _read(client, current)["current"]["convention_version"] == 2
+    assert _read(client, current)["current"]["convention_version"] == 3
     edited = _design_edit(client, old, "design-units", CONTROL)
     assert edited.status_code == 200, edited.text
     old_analysis_plan = _read(client, old)
-    assert old_analysis_plan["current_convention_version"] == 2
-    assert old_analysis_plan["current"]["convention_version"] == 1
+    assert old_analysis_plan["current_convention_version"] == 3
+    assert old_analysis_plan["current"]["convention_version"] == 2
     assert old_analysis_plan["total"] == 1
 
 
@@ -183,7 +183,7 @@ def test_design_and_lifecycle_commands_pin_on_first_use(planning, command):
         result = _transition(client, experiment_id, {"action": "start"})
     assert result.status_code == 200, result.text
     first = _read(client, experiment_id)["current"]
-    assert first["revision"] == first["convention_version"] == 1
+    assert (first["revision"], first["convention_version"]) == (1, 2)
     assert first["first_use_operation"] == f"experiment.{command}"
     if source_id is not None:
         source_first = _read(client, source_id)["current"]
@@ -198,7 +198,7 @@ def test_response_write_pins_and_the_required_question_clears_when_saved(respons
     assert edited.status_code == 200, edited.text
     initial = _read(client, experiment_id)
     assert initial["current"]["first_use_operation"] == "experiment.responses.write"
-    assert initial["current"]["revision"] == initial["current"]["convention_version"] == 1
+    assert (initial["current"]["revision"], initial["current"]["convention_version"]) == (1, 2)
     assert initial["missing_declarations"] == []
 
     units = _design_edit(client, experiment_id, "design-units", CONTROL)
@@ -220,15 +220,15 @@ def test_first_revision_and_duplicate_keep_separate_pins_and_history(planning):
     assert history["revisions"][1]["first_use_operation"] == "experiment.analysis_plan.revise"
     assert history["revisions"][1]["document"] == EMPTY
 
-    insert_convention_version_two(engine)
+    insert_convention_version_three(engine)
     duplicated = _duplicate_command(client, source, {"name": "Copied design"})
     assert duplicated.status_code == 201, duplicated.text
     destination = duplicated.json()["result"]["id"]
     copy = _read(client, destination)["current"]
     assert copy["id"] != history["current"]["id"]
-    assert (copy["revision"], copy["convention_version"], copy["document"]) == (1, 2, BEST)
+    assert (copy["revision"], copy["convention_version"], copy["document"]) == (1, 3, BEST)
     assert copy["first_use_operation"] == "experiment.duplicate"
-    assert _read(client, source)["current"]["convention_version"] == 1
+    assert _read(client, source)["current"]["convention_version"] == 2
 
     page = _read(client, source, limit=1, offset=1)
     assert (page["total"], page["limit"], page["offset"]) == (2, 1, 1)
@@ -279,15 +279,15 @@ def test_revisions_mark_published_results_corrections_and_convention_adoption(re
     assert row["actor_principal_id"] == str(study.principal_id)
 
     publish_under_second_plan(study)
-    insert_convention_version_two(study.engine)
-    refused = _revise(client, experiment_id, DIFFERENCE, convention_version=1)
+    insert_convention_version_three(study.engine)
+    refused = _revise(client, experiment_id, DIFFERENCE, convention_version=2)
     assert refused.status_code == 422
     assert refused.json()["detail"]["code"] == "analysis_convention_version_not_current"
-    adopted = _revise(client, experiment_id, DIFFERENCE, convention_version=2)
+    adopted = _revise(client, experiment_id, DIFFERENCE, convention_version=3)
     assert adopted.status_code == 200, adopted.text
     row = _read(client, experiment_id)["current"]
     assert row["revision"] == 4 and row["after_results"] and not row["correction"]
-    assert row["changed_fields"] == [{"path": "/convention_version", "before": 1, "after": 2}]
+    assert row["changed_fields"] == [{"path": "/convention_version", "before": 2, "after": 3}]
     evidence = row["results_evidence"][study.response_id]
     assert evidence["result_count"] == 1
 
@@ -303,8 +303,8 @@ def test_revisions_mark_published_results_corrections_and_convention_adoption(re
             )
         ).one()
         assert change.before_snapshot is not None
-        assert change.before_snapshot["analysis_plan"]["convention_version"] == 1
-        assert change.after_snapshot["analysis_plan"]["convention_version"] == 2
+        assert change.before_snapshot["analysis_plan"]["convention_version"] == 2
+        assert change.after_snapshot["analysis_plan"]["convention_version"] == 3
 
 
 @pytest.mark.parametrize("pinned", [False, True])

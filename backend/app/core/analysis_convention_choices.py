@@ -6,6 +6,7 @@ from typing import Literal
 from app.core.analysis_choice_types import ChoiceEntry, ChoiceLevel
 
 ConventionChoiceKey = Literal[
+    "balance_repeat_advisory",
     "default_timezone",
     "quality_flag_severity",
     "raw_reading_immutable",
@@ -16,6 +17,13 @@ _FIXED: frozenset[ChoiceLevel] = frozenset()
 _ORGANIZATION: frozenset[ChoiceLevel] = frozenset({"organisation"})
 
 CONVENTION_CHOICES: Mapping[ConventionChoiceKey, ChoiceEntry] = {
+    "balance_repeat_advisory": ChoiceEntry(
+        "declaration",
+        "Assay repeat advisory threshold",
+        _ORGANIZATION,
+        frozenset({"response_results"}),
+        schema_paths=("AnalysisConventionsV1.repeat_relative_difference",),
+    ),
     "default_timezone": ChoiceEntry.default(
         "Default import time zone",
         _ORGANIZATION,

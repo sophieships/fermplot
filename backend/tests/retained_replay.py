@@ -1,4 +1,4 @@
-"""Replay retained scalar evidence for tests and the restore rehearsal."""
+"""Replay retained input evidence for tests and the restore rehearsal."""
 
 from __future__ import annotations
 
@@ -23,10 +23,12 @@ from app.models.domain import (
     AnalysisRun,
     ScientificBlob,
     ScientificInputManifest,
+    ScientificManifestAcquisition,
     ScientificManifestChunk,
     ScientificManifestSource,
 )
 from app.schemas.auth import Principal
+from app.schemas.retained_balance import BalanceManifestContext
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
     RetainedManifestContext,
@@ -35,6 +37,8 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedSourceReference,
 )
+from app.services.retained_balance import BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+from app.services.retained_balance_observations import balance_input, balance_observation
 from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.retained_input_files import (
     CHUNK_FORMAT_VERSION,
@@ -66,16 +70,21 @@ def _load_retained_execution(db, workspace_id, execution_id):
     ).one_or_none()
     if row is None:
         raise workspace_not_found()
+    return _load_retained_graph(db, workspace_id, row.input_manifest_id)
+
+
+def _load_retained_graph(db, workspace_id, manifest_id):
     manifest = db.scalar(
         select(ScientificInputManifest).where(
-            ScientificInputManifest.id == row.input_manifest_id,
+            ScientificInputManifest.id == manifest_id,
             ScientificInputManifest.workspace_id == workspace_id,
         )
     )
     if manifest is None:
         raise RetainedStorageError("retained_manifest_missing")
     try:
-        context = RetainedManifestContext.model_validate_json(json.dumps(manifest.context))
+        model = BalanceManifestContext if manifest.schema_version == 2 else RetainedManifestContext
+        context = model.model_validate_json(json.dumps(manifest.context))
     except ValidationError:
         raise RetainedStorageError("retained_manifest_encoding") from None
     chunk_rows = db.execute(
@@ -136,6 +145,21 @@ def _load_retained_execution(db, workspace_id, execution_id):
         raise RetainedStorageError("retained_manifest_graph_mismatch")
     if _root_digest(context, chunks, sources) != manifest.root_sha256:
         raise RetainedStorageError("retained_manifest_digest_mismatch")
+    if isinstance(context, BalanceManifestContext):
+        pins = dict(
+            db.execute(
+                select(
+                    ScientificManifestAcquisition.input_key,
+                    ScientificManifestAcquisition.acquisition_id,
+                ).where(ScientificManifestAcquisition.manifest_id == manifest.id)
+            )
+            .tuples()
+            .all()
+        )
+        if pins != {
+            key: info.acquisition.id for key, info in context.inputs.items() if info.acquisition
+        }:
+            raise RetainedStorageError("retained_manifest_graph_mismatch")
     return context, chunks, sources, formats
 
 
@@ -178,6 +202,7 @@ def replay_retained_scalar(
     with storage_transaction(bind) as db:
         assert_live_workspace_authority(db, actor, "viewer")
         context, chunks, sources, formats = _load_retained_execution(db, workspace_id, execution_id)
+    assert isinstance(context, RetainedManifestContext)
     if (
         context.runtime_python != platform.python_version()
         or context.runtime_implementation != platform.python_implementation()
@@ -234,3 +259,58 @@ def replay_retained_scalar(
     with storage_transaction(bind) as db:
         assert_live_workspace_authority(db, actor, "viewer")
     return result
+
+
+def replay_retained_balance(
+    bind: Engine,
+    actor: Principal,
+    manifest_id: UUID,
+    *,
+    storage_root: Path,
+    checkpoint: Callable[[], None],
+):
+    """Recover each named input from authenticated chunks and the frozen snapshot."""
+    workspace_id = active_workspace(actor).id
+    with storage_transaction(bind) as db:
+        assert_live_workspace_authority(db, actor, "viewer")
+        context, chunks, sources, formats = _load_retained_graph(db, workspace_id, manifest_id)
+    if (
+        not isinstance(context, BalanceManifestContext)
+        or context.resolver_implementation_digest != BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+        or context.runtime_python != platform.python_version()
+        or context.runtime_implementation != platform.python_implementation()
+    ):
+        raise RetainedStorageError("retained_implementation_unavailable")
+    counts = {key: Counter() for key in context.inputs}
+    selected = Counter()
+    observations = {key: [] for key in context.inputs}
+    paths = tuple(storage_root / item.storage_key for item in (*chunks, *sources))
+    with retained_file_exclusion(storage_root, paths):
+        for item in (*sources, *chunks):
+            proof = verify_retained_file(
+                storage_root, item.storage_key, item.sha256, checkpoint=checkpoint
+            )
+            if proof.byte_length != item.byte_length:
+                raise RetainedStorageError("retained_file_size_mismatch")
+        for chunk, version in zip(chunks, formats, strict=True):
+            for record in _chunk_records(storage_root, chunk, checkpoint, version):
+                if not isinstance(record, RetainedObservation):
+                    continue
+                key = record.input_key
+                if key not in observations:
+                    raise RetainedStorageError("retained_replay_mismatch")
+                selected[key] += 1
+                if record.exclusion:
+                    counts[key][record.exclusion] += 1
+                else:
+                    observations[key].append(balance_observation(record))
+    if any(
+        selected[key] != info.selected_count or dict(counts[key]) != info.resolver_exclusions
+        for key, info in context.inputs.items()
+    ):
+        raise RetainedStorageError("retained_replay_mismatch")
+    with storage_transaction(bind) as db:
+        assert_live_workspace_authority(db, actor, "viewer")
+    return context, {
+        key: balance_input(context, key, tuple(records)) for key, records in observations.items()
+    }

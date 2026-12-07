@@ -112,6 +112,7 @@ def test_upgrade_drops_derived_metrics_and_legacy_runs_and_keeps_scalar_results(
         engine.dispose()
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_a_response_job_naming_a_legacy_run_blocks_the_upgrade(
     responses, guarded_database, migrated_engine
 ):

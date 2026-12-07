@@ -122,6 +122,7 @@ def _matrix_values(matrix):
 
 
 @pytest.mark.core
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
     snapshot_id, completion_digest, _, _ = frozen_evidence
     path = f"/api/experiments/{study.experiment_id}"
@@ -154,6 +155,7 @@ def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
         ]
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_legacy_edition_reads_and_passes_strict_restore_validation(study, frozen_evidence):
     _, _, publication_id, publication_hash = frozen_evidence
     detail = study.client.get(f"/api/report-publications/{publication_id}")

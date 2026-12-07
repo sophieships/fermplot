@@ -171,6 +171,9 @@ class RetainedObservation(_RetainedModel):
     unit_evidence: dict[str, JsonValue] | None
     unit_review: dict[str, JsonValue] | None
     titer_partner: TiterPartner | None = Field(default=None, exclude_if=lambda value: value is None)
+    input_key: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    sample_code: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    censoring: Literal["left"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _output_requires_resolution(self) -> Self:

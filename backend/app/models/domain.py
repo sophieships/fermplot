@@ -524,6 +524,9 @@ from app.models.retained import (
 from app.models.retained import (
     UploadCleanupFailure as UploadCleanupFailure,
 )
+from app.models.retained_balance import (
+    ScientificManifestAcquisition as ScientificManifestAcquisition,
+)
 from app.models.run_calibrations import RunCalibration as RunCalibration
 from app.models.run_events import EventKind as EventKind
 from app.models.run_events import OperationMode as OperationMode

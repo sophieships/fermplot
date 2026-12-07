@@ -951,6 +951,18 @@
             "title": "Power",
             "type": "number"
           },
+          "repeat_relative_difference": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Relative Difference"
+          },
           "schema_version": {
             "maximum": 1.0,
             "minimum": 1.0,
@@ -4492,6 +4504,181 @@
         "title": "BalanceCalculation",
         "type": "object"
       },
+      "BalanceInputSnapshot": {
+        "additionalProperties": false,
+        "description": "The acquisition, conversion and accounting for one input key.",
+        "properties": {
+          "acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acquisition_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "basis_unit_id": {
+            "format": "uuid",
+            "title": "Basis Unit Id",
+            "type": "string"
+          },
+          "clock_alignment": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clock Alignment"
+          },
+          "conversion_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversion Factor"
+          },
+          "eligible_acquisition_count": {
+            "title": "Eligible Acquisition Count",
+            "type": "integer"
+          },
+          "metric": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metric",
+            "type": "object"
+          },
+          "output_unit_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/RetainedPlanIdentity"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeat_disagreements": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RetainedRepeatDisagreement"
+            },
+            "title": "Repeat Disagreements",
+            "type": "array"
+          },
+          "repeat_groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RetainedRepeatGroup"
+            },
+            "title": "Repeat Groups",
+            "type": "array"
+          },
+          "repeated_time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeated Time Hours"
+          },
+          "resolver_exclusions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "acquisition_unresolved",
+                "metric_identity_unresolved",
+                "observation_withheld",
+                "evidence_unresolved",
+                "unit_provenance_missing",
+                "metric_lineage_mismatch",
+                "unit_lineage_mismatch",
+                "mapping_unconfirmed",
+                "reported_unit_unresolved",
+                "reported_unit_incompatible",
+                "reported_unit_missing",
+                "canonical_unit_missing",
+                "source_unit_assumed",
+                "unit_evidence_unreviewed",
+                "gas_flow_unchecked",
+                "source_unit_not_approved",
+                "log_unit_incompatible",
+                "canonical_unit_mismatch",
+                "retained_source_unavailable",
+                "projection_alias",
+                "acquisition_not_selected",
+                "context_unconsumed",
+                "observation_origin_unresolved",
+                "result_censored"
+              ]
+            },
+            "title": "Resolver Exclusions",
+            "type": "object"
+          },
+          "selected_count": {
+            "title": "Selected Count",
+            "type": "integer"
+          },
+          "window": {
+            "$ref": "#/components/schemas/RetainedWindow"
+          }
+        },
+        "required": [
+          "plan",
+          "metric",
+          "basis_unit_id",
+          "conversion_factor",
+          "acquisition",
+          "acquisition_reason",
+          "eligible_acquisition_count",
+          "output_unit_reason",
+          "window",
+          "clock_alignment",
+          "selected_count",
+          "resolver_exclusions"
+        ],
+        "title": "BalanceInputSnapshot",
+        "type": "object"
+      },
       "BalanceParameters": {
         "additionalProperties": false,
         "description": "The widest gap between consecutive online readings a value or an integral spans.",
@@ -4525,6 +4712,43 @@
           "spec"
         ],
         "title": "BalancePreviewRequest",
+        "type": "object"
+      },
+      "BalanceResponsePreview": {
+        "additionalProperties": false,
+        "description": "Resolved balance inputs returned without a computed balance result.",
+        "properties": {
+          "committed": {
+            "const": false,
+            "default": false,
+            "title": "Committed",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "balance_response_preview",
+            "default": "balance_response_preview",
+            "title": "Kind",
+            "type": "string"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/BalanceSnapshotContext"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ScalarSourceEvidence"
+            },
+            "maxItems": 1024,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "committed",
+          "snapshot",
+          "sources"
+        ],
+        "title": "BalanceResponsePreview",
         "type": "object"
       },
       "BalanceSelection-Input": {
@@ -4638,6 +4862,152 @@
           "missing_policy"
         ],
         "title": "BalanceSelection",
+        "type": "object"
+      },
+      "BalanceSnapshotContext": {
+        "additionalProperties": false,
+        "description": "Detached balance input evidence taken in a single read snapshot.",
+        "properties": {
+          "catalogue_epoch": {
+            "title": "Catalogue Epoch",
+            "type": "integer"
+          },
+          "catalogue_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Catalogue Fingerprint",
+            "type": "string"
+          },
+          "convention": {
+            "$ref": "#/components/schemas/AnalysisConventionsV1"
+          },
+          "convention_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Convention Digest",
+            "type": "string"
+          },
+          "convention_version": {
+            "title": "Convention Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BalanceInputSnapshot"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "resolver_implementation_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Resolver Implementation Digest",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_origin_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declared",
+                  "derived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Origin Kind"
+          },
+          "run_origin_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Origin Ts Utc"
+          },
+          "run_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Run Revision",
+            "type": "string"
+          },
+          "runtime_implementation": {
+            "title": "Runtime Implementation",
+            "type": "string"
+          },
+          "runtime_python": {
+            "title": "Runtime Python",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 2,
+            "default": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "selected_count": {
+            "maximum": 25000000.0,
+            "minimum": 0.0,
+            "title": "Selected Count",
+            "type": "integer"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          },
+          "spec_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Version Id"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/RetainedUnit"
+            },
+            "title": "Units",
+            "type": "array"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "workspace_id",
+          "run_id",
+          "run_revision",
+          "run_origin_ts_utc",
+          "run_origin_kind",
+          "catalogue_fingerprint",
+          "catalogue_epoch",
+          "spec",
+          "spec_version_id",
+          "units",
+          "inputs",
+          "convention_version",
+          "convention",
+          "convention_digest",
+          "selected_count",
+          "runtime_python",
+          "runtime_implementation",
+          "resolver_implementation_digest"
+        ],
+        "title": "BalanceSnapshotContext",
         "type": "object"
       },
       "BatchFileRead": {
@@ -20463,6 +20833,18 @@
             "title": "Rationale",
             "type": "string"
           },
+          "repeat_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repeat Limit"
+          },
           "source_unit_ids": {
             "items": {
               "format": "uuid",
@@ -27925,6 +28307,134 @@
           "actual_end_hours"
         ],
         "title": "RetainedRateFitV1",
+        "type": "object"
+      },
+      "RetainedRepeatDisagreement": {
+        "additionalProperties": false,
+        "description": "A repeat group whose relative spread exceeded its applicable threshold.",
+        "properties": {
+          "level": {
+            "enum": [
+              "injections",
+              "aliquots",
+              "samples"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/RetainedRepeatReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "relative_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Spread"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "withheld": {
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "time_hours",
+          "level",
+          "relative_spread",
+          "withheld",
+          "readings"
+        ],
+        "title": "RetainedRepeatDisagreement",
+        "type": "object"
+      },
+      "RetainedRepeatGroup": {
+        "additionalProperties": false,
+        "description": "One pooled assay point and all its contributing readings.",
+        "properties": {
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/RetainedRepeatReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time_hours",
+          "value",
+          "readings"
+        ],
+        "title": "RetainedRepeatGroup",
+        "type": "object"
+      },
+      "RetainedRepeatReading": {
+        "additionalProperties": false,
+        "description": "One reading used to compare or pool assay repeats.",
+        "properties": {
+          "aliquot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aliquot"
+          },
+          "assay_result_id": {
+            "format": "uuid",
+            "title": "Assay Result Id",
+            "type": "string"
+          },
+          "injection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Injection"
+          },
+          "sample_code": {
+            "title": "Sample Code",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "assay_result_id",
+          "sample_code",
+          "aliquot",
+          "injection",
+          "value"
+        ],
+        "title": "RetainedRepeatReading",
         "type": "object"
       },
       "RetainedScalarResult": {
@@ -41804,32 +42314,6 @@
           "carbon_dioxide_release"
         ],
         "title": "TotalsGas",
-        "type": "object"
-      },
-      "UnavailableResponsePreview": {
-        "additionalProperties": false,
-        "description": "The definition and reason when a preview has no runnable method.",
-        "properties": {
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV2-Output"
-          },
-          "unavailable_reason": {
-            "const": "method_not_runnable",
-            "title": "Unavailable Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "run_id",
-          "spec",
-          "unavailable_reason"
-        ],
-        "title": "UnavailableResponsePreview",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {
@@ -60335,7 +60819,7 @@
                       "$ref": "#/components/schemas/ResponsePreview"
                     },
                     {
-                      "$ref": "#/components/schemas/UnavailableResponsePreview"
+                      "$ref": "#/components/schemas/BalanceResponsePreview"
                     }
                   ],
                   "title": "Response Preview Experiment Response"

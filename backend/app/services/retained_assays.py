@@ -14,12 +14,14 @@ from app.core.quantity_kinds import PAIRED_TITER_PARTNER_UNITS, TITER_MASS_CONCE
 from app.models.domain import Acquisition, AssayResult, MeasurementType, Run, Sample
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.retained_inputs import RetainedNumber, RetainedObservation
-from app.schemas.scientific_specs import ScientificSpecV1, TiterPartner
+from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, TiterPartner
 from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import (
     MAX_RECORD_BYTES,
     ORIGIN_ADAPTER,
+    InputView,
     RecordContext,
+    RetainedInputView,
     bounded_json,
     eligibility,
     titer_unit,
@@ -30,7 +32,7 @@ from app.services.unit_conversion import normalize_value, units_share_dimension
 
 
 def assay_query(
-    workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, unit_fingerprints: dict[str, str]
+    workspace_id: UUID, run_id: UUID, given: SpecInput, unit_fingerprints: dict[str, str]
 ) -> Subquery:
     """Select every assay result of the metric independently of quality and numeric availability."""
     model = AssayResult
@@ -57,8 +59,8 @@ def assay_query(
         else_=null(),
     )
     scope = [Run.workspace_id == workspace_id, model.run_id == run_id]
-    if spec.input.assay_method is not None:
-        scope.append(model.method == spec.input.assay_method)
+    if given.assay_method is not None:
+        scope.append(model.method == given.assay_method)
     proof = func.jsonb_build_object(
         "origin",
         model.observation_origin,
@@ -132,7 +134,7 @@ def assay_query(
             size.label("proof_size"),
         )
         .select_from(join)
-        .where(*scope, model.measurement_type_id == spec.input.metric_id)
+        .where(*scope, model.measurement_type_id == given.metric_id)
         .subquery()
     )
 
@@ -176,15 +178,16 @@ class AssayInputs:
         db: Session,
         workspace_id: UUID,
         run_id: UUID,
-        spec: ScientificSpecV1,
+        spec: InputView,
         unit_fingerprints: dict[str, str],
         partner: tuple[MeasurementType, PilotMetricApproval] | None = None,
     ) -> None:
         self._db = db
-        self._base = assay_query(workspace_id, run_id, spec, unit_fingerprints)
+        self._base = assay_query(workspace_id, run_id, spec.input, unit_fingerprints)
+        self._balance = isinstance(spec, RetainedInputView)
         self._reason = null()
         self._partner_symbol = None
-        if spec.input.titer_basis is not None and spec.input.density_kg_per_l is None:
+        if isinstance(spec, ScientificSpecV1) and spec.input.density_kg_per_l is None:
             self._partner_symbol = PAIRED_TITER_PARTNER_UNITS.get(spec.input.titer_basis)
         self._partner = None
         if self._partner_symbol and partner is not None:
@@ -196,7 +199,7 @@ class AssayInputs:
                 assay_query(
                     workspace_id,
                     run_id,
-                    spec.model_copy(update={"input": partner_input}),
+                    partner_input,
                     unit_fingerprints,
                 ),
                 approval,
@@ -250,7 +253,7 @@ class AssayInputs:
         varying = (
             base.c.proof_size + text_bytes(base.c.assay_method) + text_bytes(base.c.unit_resolution)
         )
-        if self._partner_symbol is not None:
+        if self._partner_symbol is not None or self._balance:
             varying += text_bytes(base.c.sample_code) + 48
         results, size = self._db.execute(
             select(func.count(), func.coalesce(func.sum(varying), 0)).select_from(base)
@@ -367,6 +370,12 @@ class AssayInputs:
                     native=row.native_time,
                     timestamp=row.timestamp,
                     censored=row.censoring is not None,
+                    censoring="left"
+                    if isinstance(context.spec, RetainedInputView)
+                    and context.spec.allow_left_censored
+                    and row.censoring == "left"
+                    else None,
+                    sample_code=row.sample_code if self._balance else None,
                     titer_partner=self._partner_evidence(row, context),
                     assay_result_id=row.assay_result_id,
                     acquisition_id=row.acquisition_id,

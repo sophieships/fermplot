@@ -43,7 +43,7 @@ from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvide
 from app.services.command_transactions import CommandBusyError
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.response_preview import request_digest
+from app.services.response_preview import request_digest, storage_refusal_code
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import release_job
@@ -57,19 +57,6 @@ from app.workers.job_queue import JobClaim, JobRefused, transact
 
 logger = logging.getLogger(__name__)
 BACKEND_APPLICATION_PREFIX = "fermplot-response-preview"
-PREVIEW_STORAGE_REFUSALS = {
-    "retained_observation_limit": "preview_input_limit",
-    "retained_snapshot_timeout": "preview_deadline_exceeded",
-    "retained_context_limit": "preview_payload_too_large",
-    "retained_record_limit": "preview_payload_too_large",
-    "retained_source_limit": "preview_payload_too_large",
-    "retained_catalogue_unapproved": "preview_catalogue_changed",
-}
-
-
-def storage_refusal_code(error: RetainedStorageError) -> str:
-    """Map a shared-core storage refusal onto its closed preview code."""
-    return PREVIEW_STORAGE_REFUSALS.get(str(error), "preview_internal_error")
 
 
 def _input_digest(selected_count: int, sources: Iterable[ScalarSourceEvidence]) -> str:

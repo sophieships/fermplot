@@ -32,6 +32,7 @@ def _state(engine):
 
 
 @pytest.mark.parametrize("skipped", [False, True])
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_downgrade_refuses_only_while_a_recompute_batch_skipped_a_pair(
     responses,
     guarded_database,
@@ -43,13 +44,14 @@ def test_downgrade_refuses_only_while_a_recompute_batch_skipped_a_pair(
     experiment_id, selection, _ = _titer_selection(client, engine, catalogue)
     for _ in range(2 if skipped else 1):
         assert _recompute(client, experiment_id, selection).status_code == 202
-    head, batches = _state(engine)
+    _, batches = _state(engine)
     assert batches == ([("recompute", 2), ("recompute", 0)] if skipped else [("recompute", 2)])
     # The response job kind revision refuses to downgrade while any response job exists.
     with migrated_engine.begin() as connection:
         connection.execute(text("DELETE FROM response_jobs"))
         connection.execute(text("DELETE FROM jobs WHERE kind = 'response'"))
     remove_analysis_plans_for_historical_fixture(guarded_database)
+    head, _ = _state(engine)
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     if skipped:
         assert downgraded.returncode != 0

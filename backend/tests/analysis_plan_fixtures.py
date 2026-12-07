@@ -17,12 +17,12 @@ from tests.retained_execution_fixtures import attach_retained_source, retained_r
 from tests.test_study_effects_reference import _fixture
 
 
-def insert_convention_version_two(engine):
+def insert_convention_version_three(engine):
     with engine.begin() as connection:
         connection.exec_driver_sql("""
             INSERT INTO analysis_convention_versions (version, document, document_digest, reason, actor_name)
-            SELECT 2, document, document_digest, 'Reviewed again', 'Reviewer'
-            FROM analysis_convention_versions WHERE version = 1
+            SELECT 3, document, document_digest, 'Reviewed again', 'Reviewer'
+            FROM analysis_convention_versions WHERE version = 2
         """)
 
 

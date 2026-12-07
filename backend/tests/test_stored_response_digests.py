@@ -5,16 +5,45 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_inputs import ScalarSourceEvidence
+from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import SourceCellOrigin
 from app.services import response_history
 from app.services.response_dependencies import ResponseDependencies
+from app.services.response_input_digests import plan_approval_digest
 from app.services.retained_records import _observation as observation_of
 from app.workers.preview_control import _context_digest as preview_context_digest
 from app.workers.preview_control import _input_digest as preview_input_digest
 from tests.test_stored_digests import IDENTITY, _Document, _observation
 
 pytestmark = pytest.mark.core
+
+
+@pytest.mark.parametrize(
+    ("limit", "expected"),
+    [
+        (None, "25e20fe839fc8aea682067fbe2227a4a125c7e7940efebcf5bf56e46e243c65b"),
+        (0.10, "78ff432c6e00f2427ee24aa8213031243abb8550b0bcd4106fbcaa38847b6d5e"),
+    ],
+)
+def test_a_metric_approval_digest_changes_only_with_a_declared_repeat_limit(limit, expected):
+    approval = PilotMetricApproval(
+        metric_id=IDENTITY,
+        canonical_unit_id=IDENTITY,
+        source_unit_ids=[IDENTITY],
+        absent_unit="withhold",
+        rationale="Reviewed method",
+        repeat_limit=limit,
+    )
+    spec = ScientificSpecV1.model_validate(
+        {
+            "input": {"metric_id": IDENTITY, "source_kind": "assay_results"},
+            "calculation": {"method": "sample_mean:v1"},
+            "output": {"unit_id": IDENTITY},
+        }
+    )
+    assert plan_approval_digest(spec, approval, None) == expected
 
 
 def test_a_response_dependency_identity_is_unchanged():

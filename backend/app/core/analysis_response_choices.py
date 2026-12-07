@@ -110,6 +110,8 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
         schema_paths=(
             f"{_SPEC}.calculation[rate:v1].parameters.input_basis.unit_id",
             f"{_SPEC}.calculation[rate:v1].parameters.input_basis.dimensionless",
+            "PilotMetricApproval.rate_approvals.input_basis.unit_id",
+            "PilotMetricApproval.rate_approvals.input_basis.dimensionless",
         ),
     ),
     "response_acquisition": ChoiceEntry.default(

@@ -126,7 +126,7 @@ def test_destination_upload_pins_when_worker_binds_the_run(planning, monkeypatch
     analysis_plan = client.get(analysis_plan_path).json()
     assert analysis_plan["total"] == 1
     assert analysis_plan["current"]["revision"] == 1
-    assert analysis_plan["current"]["convention_version"] == 1
+    assert analysis_plan["current"]["convention_version"] == 2
     assert analysis_plan["current"]["first_use_operation"] == "experiments.upload_destination"
 
 

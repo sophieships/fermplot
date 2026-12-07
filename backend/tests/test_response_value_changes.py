@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_bytes
-from app.db.workspace_readiness import REQUIRED_REVISION
 from app.models.domain import (
     ExperimentResponseValueChange,
     Measurement,
@@ -302,6 +301,7 @@ def test_empty_change_table_downgrades_and_upgrades_again(guarded_database, migr
         assert row_count == 0
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_populated_change_table_refuses_downgrade_and_keeps_immutable_rows(
     retained_study, release, guarded_database
 ):
@@ -310,6 +310,8 @@ def test_populated_change_table_refuses_downgrade_and_keeps_immutable_rows(
     release(4.5)
     _recalculate(study)
     [before] = _changes(study)
+    with study.engine.connect() as connection:
+        starting_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
 
     downgraded = _alembic(guarded_database, "downgrade", "system_publication_20261206_01")
     assert downgraded.returncode != 0
@@ -320,7 +322,7 @@ def test_populated_change_table_refuses_downgrade_and_keeps_immutable_rows(
     )
     with study.engine.connect() as connection:
         assert (
-            connection.scalar(text("SELECT version_num FROM alembic_version")) == REQUIRED_REVISION
+            connection.scalar(text("SELECT version_num FROM alembic_version")) == starting_revision
         )
     [after] = _changes(study)
     assert (after.id, after.created_at, after.causes, after.new_value) == (

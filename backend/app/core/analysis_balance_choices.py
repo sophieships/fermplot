@@ -41,6 +41,7 @@ BalanceChoiceKey = Literal[
     "specific_rate_direction",
     "specific_rate_knots",
     "balance_repeat_mean",
+    "balance_repeat_limit",
 ]
 
 _FIXED: frozenset[ChoiceLevel] = frozenset()
@@ -66,6 +67,13 @@ _GAS_INPUT_FIELDS = (
 )
 
 BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
+    "balance_repeat_limit": ChoiceEntry(
+        "declaration",
+        "Assay repeat acceptance limit",
+        frozenset({"organisation"}),
+        frozenset({"response_results"}),
+        schema_paths=("PilotMetricApproval.repeat_limit",),
+    ),
     "balance_repeat_mean": ChoiceEntry.default(
         "Average balance assay repeats",
         _FIXED,

@@ -68,6 +68,7 @@ def _cancel(study, job_id) -> None:
     assert cancelled.status_code == 200, cancelled.text
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_an_earlier_admission_takes_the_pointer_only_while_it_runs_under_the_active_plan(
     retained_study, guarded_database, migrated_engine, version_1_chunks
 ):

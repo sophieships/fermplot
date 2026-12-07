@@ -27,8 +27,8 @@ def test_downgrade_preserves_convention_history_beyond_the_seed(guarded_database
                 text("""
                 INSERT INTO analysis_convention_versions
                     (version, document, document_digest, reason, actor_name)
-                SELECT 2, document, document_digest, 'Approved again', 'Test reviewer'
-                FROM analysis_convention_versions WHERE version = 1
+                SELECT 3, document, document_digest, 'Approved again', 'Test reviewer'
+                FROM analysis_convention_versions WHERE version = 2
             """)
             )
 
@@ -38,7 +38,7 @@ def test_downgrade_preserves_convention_history_beyond_the_seed(guarded_database
         with engine.connect() as connection:
             assert (
                 connection.scalar(
-                    text("SELECT reason FROM analysis_convention_versions WHERE version = 2")
+                    text("SELECT reason FROM analysis_convention_versions WHERE version = 3")
                 )
                 == "Approved again"
             )

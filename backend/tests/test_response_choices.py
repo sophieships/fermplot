@@ -107,7 +107,7 @@ def test_rate_definition_and_published_result_retain_choice_origins(
             }
         ],
     }
-    assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 1}
+    assert choices["effects_test_level_and_power"]["origin"] == {"kind": "convention", "version": 2}
     assert choices["effects_test_level_and_power"]["value"] == {"test_level": 0.05, "power": 0.80}
     with Session(fixture.engine) as db:
         manifest = db.get_one(ScientificInputManifest, UUID(entry["input_manifest_id"]))
