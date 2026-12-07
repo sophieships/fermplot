@@ -247,7 +247,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 | `control_revision` | a job or control row: jobs (response jobs and artifact materializations among them), the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([jobs](jobs.md), [scientific response jobs](scientific-response-jobs.md)) |
 | `result_record_revision` | a command receipt | never; it records the result's `record_revision` when the command committed |
 | `run_revision` | a retained input snapshot (`ScalarSnapshotContext`) | never; it records the run's `data_revision` the snapshot read |
-| `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_study.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |
+| `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_cells.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |
 | `schema_revision` | a database identity in retained backup, restore and storage measurements | never; it records the database's Alembic `version_num` |
 
 ## State vocabularies

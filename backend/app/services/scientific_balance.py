@@ -1,15 +1,14 @@
 """Evaluate balance quantities of an open reactor from one resolved input per role.
 
-The arithmetic is ``reactor_balance``'s and the growth fit is ``rate:v1``'s. This module
-sorts every input's observations into the evaluator's buckets, hands the included ones to
-the balance and turns its refusals into no-result reasons of the same name
+The arithmetic is ``reactor_balance``'s and the growth fit is ``rate:v1``'s. The evaluator
+reduces admitted observations and turns balance refusals into no-result reasons of the same name
 (``docs/contracts/scientific-specifications.md``, "Balance quantities on several inputs").
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 from uuid import UUID
@@ -23,19 +22,11 @@ from app.schemas.balance_specs import (
     BalanceRole,
     ScientificSpecV2,
     SpecificRateCalculation,
-    entry_key,
-    optical_density_keys,
-    spec_inputs,
 )
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
+from app.services import scientific_balance_admission
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
-from app.services.reactor_inputs import (
-    Withdrawals,
-    biomass_from_optical_density,
-    classify_balance_observations,
-    optical_density_stand_downs,
-)
+from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import (
     MeasuredVolume,
     OpeningContext,
@@ -47,27 +38,13 @@ from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_balance_bounds import reduce_bounded
 from app.services.scientific_balance_results import (
     NO_CALIBRATIONS,
-    BalanceReason,
     BalanceReduction,
     BalanceResult,
-    CensoredAssay,
     IntervalCovers,
     IntervalWithheld,
     refused,
 )
-from app.services.scientific_methods import (
-    REASON_OUTCOME,
-    UNIT_REASONS,
-    ObservationAccounting,
-    Outcome,
-    RateFit,
-    RateObservationAccounting,
-    ReasonCode,
-    ResolvedInterval,
-    RunEvaluationInput,
-    Unresolved,
-    input_context_reason,
-)
+from app.services.scientific_methods import Outcome, RateFit, RunEvaluationInput
 from app.services.scientific_specific_rates import reduce_specific_rate
 
 
@@ -170,166 +147,6 @@ BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
 }
 
 
-def _context_reason(
-    spec_input: SpecInput,
-    window: Window,
-    key: str,
-    run_input: RunEvaluationInput,
-    *,
-    allows_dimensionless: bool,
-) -> ReasonCode | None:
-    unit = run_input.values_unit_id
-    if unit is None and not allows_dimensionless:
-        raise ValueError(f"{key} values are in the input's basis, never dimensionless")
-    if isinstance(unit, Unresolved) and unit.reason not in UNIT_REASONS:
-        raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
-    context = input_context_reason(spec_input, window, run_input)
-    return unit.reason if isinstance(unit, Unresolved) else context
-
-
-def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tuple[float, float]:
-    window = spec.selection.window
-    if isinstance(window, AllWindow):
-        return -math.inf, math.inf
-    if isinstance(window, IntervalWindow):
-        return window.start_hours, window.end_hours
-    instances = {run_input.window_instance for run_input in inputs}
-    if len(instances) != 1:
-        raise ValueError("every input of one run carries the same phase instance")
-    (instance,) = instances
-    assert isinstance(instance, ResolvedInterval), "checked by input_context_reason"
-    return instance.start_hours, instance.end_hours
-
-
-@dataclass(frozen=True, slots=True)
-class Admitted:
-    """The balance's input series and the bounds of its selected window."""
-
-    result: BalanceResult
-    series: Mapping[str, Series]
-    bounds: tuple[float, float]
-    censored_assays: tuple[CensoredAssay, ...]
-
-
-def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) -> UUID:
-    """Return the run every input belongs to.
-
-    Raises:
-        ValueError: the inputs are not exactly the spec's, or belong to several runs.
-    """
-    if inputs.keys() != spec_inputs(spec).keys():
-        raise ValueError("the inputs are exactly the spec's roles and entry inputs")
-    run_ids = {run_input.run_id for run_input in inputs.values()}
-    if len(run_ids) != 1:
-        raise ValueError("every input belongs to one run")
-    return run_ids.pop()
-
-
-def admit_inputs(
-    result: BalanceResult,
-    spec: ScientificSpecV2,
-    inputs: Mapping[str, RunEvaluationInput],
-    *,
-    offline: Collection[str],
-    unused: Collection[str] = (),
-    dimensionless: Collection[str] = (),
-    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
-    logged: str | None = None,
-    opening_hours: float | None = None,
-    censored_role: str | None = None,
-) -> BalanceResult | Admitted:
-    """Bucket every input's observations and return the readings the balance reads.
-
-    ``result`` is the method's empty result on the run of ``one_run``. A contributing input
-    with unresolved context returns it with that reason and role before bucketing.
-    A contributing non-finite reading returns it with every input's buckets.
-    An ``unused`` input still supplies context for caller-error checks and buckets for
-    a resolved acquisition. An optical density input being read needs a calibration
-    before context is checked. Its included readings become broth concentrations.
-    The alternate biomass input keeps empty buckets. Every input except an
-    ``offline`` one keeps the readings that bracket the window.
-
-    Raises:
-        ValueError: a dimensioned input's values are dimensionless, its unit holds a
-            reason of another slot, an observation is from another acquisition, or the
-            inputs carry different phase instances.
-    """
-    specified = spec_inputs(spec)
-    result = replace(
-        result,
-        accounting={
-            key: RateObservationAccounting() if key == logged else ObservationAccounting()
-            for key in specified
-        },
-    )
-    pairs = optical_density_keys(spec)
-    down = optical_density_stand_downs(pairs, inputs)
-    active = {key: given for key, given in specified.items() if key not in down}
-    used: dict[str, RunCalibrationRead] = {}
-    for key in pairs:
-        if key in active and key not in unused:
-            calibration = calibrations.get(specified[key].metric_id)
-            if calibration is None:
-                return replace(
-                    result,
-                    outcome=Outcome.MISSING,
-                    reason=BalanceReason.CALIBRATION_MISSING,
-                    role=key,
-                )
-            used[key] = calibration
-    for key, spec_input in active.items():
-        reason = _context_reason(
-            spec_input,
-            spec.selection.window,
-            key,
-            inputs[key],
-            allows_dimensionless=key in dimensionless,
-        )
-        if reason is not None and key not in unused:
-            return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
-
-    bounds = _bounds(spec, [inputs[key] for key in active])
-    if opening_hours is not None:
-        bounds = (min(opening_hours, bounds[1]), bounds[1])
-    quality = frozenset(spec.selection.quality)
-    accounting = dict(result.accounting)
-    series: dict[str, Series] = {}
-    censored_assays: tuple[CensoredAssay, ...] = ()
-    unassayed_delivery = {
-        entry_key(index, "delivered")
-        for index, entry in enumerate(spec.species)
-        if entry.sort == "unassayed" and "delivered" in entry.inputs
-    }
-    for key in active:
-        run_input = inputs[key]
-        if key in unused and isinstance(run_input.acquisition, Unresolved):
-            continue
-        observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
-        accounting[key], points, censored = classify_balance_observations(
-            run_input,
-            quality,
-            observation_bounds,
-            online=key not in offline,
-            logged=key == logged,
-            allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
-        )
-        if key in unused:
-            continue
-        if key in used:
-            points = biomass_from_optical_density(points, used[key])
-        series[pairs.get(key, key)] = Series.from_points(points)
-        if censored:
-            censored_assays = censored
-    result = replace(result, accounting=accounting, calibrations=used)
-    non_finite = next(
-        (key for key in active if key not in unused and accounting[key].non_finite), None
-    )
-    if non_finite is not None:
-        reason = ReasonCode.NON_FINITE_VALUE
-        return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)
-    return Admitted(result, series, bounds, censored_assays)
-
-
 def _record(
     series: Mapping[str, Series],
     opening: OpeningContext | None,
@@ -405,7 +222,7 @@ def evaluate_balance(
     definition = BALANCE_METHODS[method]
     keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
     empty = BalanceResult(
-        run_id=one_run(spec, keyed),
+        run_id=scientific_balance_admission.one_run(spec, keyed),
         method=method,
         outcome=Outcome.MISSING,
         accounting={},
@@ -442,7 +259,7 @@ def evaluate_balance(
     if opening is not None and opening.run_id != empty.run_id:
         raise ValueError("the opening context belongs to another run")
     names = {opening_role: formation_species} if opening_role and formation_species else {}
-    admitted = admit_inputs(
+    admitted = scientific_balance_admission.admit_inputs(
         empty,
         spec,
         keyed,
