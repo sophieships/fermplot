@@ -237,7 +237,6 @@ def _simulated_best_criticals(
     opponents = [np.flatnonzero(errors[i] > 0) for i in controls]
     inverse_errors = [1 / errors[i, rivals] for i, rivals in zip(controls, opponents, strict=True)]
 
-    # Leave room to merge each new chunk with the retained upper tail.
     position = (_SIMULATION_DRAWS - 1) * target
     fraction = position % 1
     chunk = _draw_chunk(len(rows))
@@ -312,8 +311,9 @@ class ComparisonCriticals:
         self.df = df
         self.alpha = alpha
         self._budget = budget if budget is not None else ComparisonBudget()
-        self._remaining = min(self._budget.remaining, _RESPONSE_BUDGET)
+        self._cost = 0
         self._spent = 0
+        self._read_unbounded = False
         self._admitted: set[_CacheKey] = set()
         self._fallback: dict[CriticalFamily, tuple[np.ndarray, bool]] = {}
         self._shared: dict[CriticalFamily, tuple[np.ndarray, list[int]]] = {}
@@ -336,14 +336,26 @@ class ComparisonCriticals:
 
     def _reserve(self, family: CriticalFamily, cost: int) -> bool:
         key = self._key(family)
-        if key in self._budget.families or key in self._admitted:
+        if key in self._admitted:
             return True
-        if cost > self._remaining:
+        if self._cost + cost > _RESPONSE_BUDGET:
             return False
-        self._remaining -= cost
-        self._spent += cost
+        charged = key not in self._budget.families
+        if charged and not self._read_unbounded and self._spent + cost > self._budget.remaining:
+            return False
+        self._cost += cost
+        self._spent += cost if charged else 0
         self._admitted.add(key)
         return True
+
+    def _fits_response(self, trial: Callable[[], bool]) -> bool:
+        state = self._cost, self._spent, set(self._admitted), dict(self._fallback)
+        self._read_unbounded = True
+        try:
+            return trial()
+        finally:
+            self._read_unbounded = False
+            self._cost, self._spent, self._admitted, self._fallback = state
 
     def charge_response(self) -> None:
         """Charge a response only after all its families have been admitted."""
@@ -390,10 +402,14 @@ class ComparisonCriticals:
         return family
 
     def admit_hsu(self, shapes: Iterable[np.ndarray], rows: np.ndarray) -> HsuFamilies | None:
-        """Admit individual small families or one simulation for the wider fallback controls."""
+        """Integrate each small control family the response can afford, else share a simulation."""
+        shapes = list(shapes)
+        integrate = len(rows) - 1 <= _INTEGRATION_LIMIT and self._fits_response(
+            lambda: all(self.admit(shape, one_sided=True) is not None for shape in shapes)
+        )
         families = []
         for shape in shapes:
-            if len(rows) - 1 <= _INTEGRATION_LIMIT:
+            if integrate:
                 family = self.admit(shape, one_sided=True)
                 if family is None:
                     return None

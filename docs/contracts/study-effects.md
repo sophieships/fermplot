@@ -317,8 +317,10 @@ use the same univariate or quadrature calculation as the two-sided case.
 [Dunnett (1955), *Journal of the American Statistical Association*
 50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
 Through eight levels, remaining controls use the one-sided form of the same seeded
-integration or singular-matrix simulation as Dunnett. Above eight levels, the remaining
-controls use one shared simulation per factor. Draw the standardized level means on the
+integration or singular-matrix simulation as Dunnett, when those families fit within the
+response's own 3,600 units. Otherwise, and above eight levels, the remaining controls use
+one shared simulation per factor. The choice depends only on the response, never on
+what other responses in the read have used. Draw the standardized level means on the
 eigen-directions of their correlation matrix above 10⁻¹² of the largest eigenvalue.
 Use 2¹⁸ scrambled Sobol draws (seed 0), with the same residual chi scale for all controls
 within a draw. For each control, the quantile is over the maximum of the standardized
@@ -354,15 +356,17 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-Each response may use 3,600 comparison units, and the read 10,800 units in all, so a
-read spends at most about three responses' worth of critical-value work. The read admits
-responses in response order, charging each distinct set of loadings or matrix digest,
-residual degrees of freedom, test level, and sidedness once. A response whose families
-exceed its own limit or what the read has left returns `comparison_family_too_large`
-before computing comparison critical values. Its families use none of the budget, so
-later responses can still use it. Cache hits
-carry the same charge as cold calculations. The read retains the values it has used
-for reuse across its responses.
+A response's families may cost 3,600 comparison units, counting families it shares
+with earlier responses. The read admits responses in response order and charges each
+distinct family once, up to 10,800 units in all. A family is a set of loadings or a
+matrix digest, a Tukey–Kramer level count, or a shared Hsu simulation, each with its
+residual degrees of freedom, test level, and sidedness. A response whose families exceed
+its own limit or what the read has left returns `comparison_family_too_large` before
+computing comparison critical values. Its families use none of the budget, so later
+responses can still use it. A response that a full read refuses for want of read budget
+can therefore be fitted in a read that requests fewer responses. Cache hits carry the
+same charge as cold calculations. The read retains the values it has used for reuse
+across its responses.
 
 Product-form charges scale with the number of distinct loadings times the number of
 normal quadrature panels, doubled for two-sided comparisons and again below five

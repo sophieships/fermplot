@@ -4,7 +4,64 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_t, studentized_range
 
+from app.core.response_objective import ResponseObjective
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_critical_values import ComparisonBudget, ComparisonCriticals
+from app.services.study_effects_matrix import Refusal, RefusalReason
+
+
+def _unbalanced_two_factor_hsu(levels, budget=None):
+    rng = np.random.default_rng(levels * 10 + 2)
+    units = [
+        StudyUnit(
+            f"u{u}",
+            "1",
+            {name: f"{name}{int(rng.integers(levels))}" for name in "AB"},
+            (float(rng.normal()),),
+            True,
+        )
+        for u in range(levels * levels * 2)
+    ]
+    units += [
+        StudyUnit(
+            f"fill-{name}{level}",
+            "1",
+            {other: f"{name}{level}" if other == name else f"{other}0" for other in "AB"},
+            (float(rng.normal()),),
+            True,
+        )
+        for name in "AB"
+        for level in range(levels)
+    ]
+    return fit_study_effects(
+        units,
+        ("A", "B"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="main_effects",
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE, budget=budget),
+    )
+
+
+def test_two_five_level_hsu_factors_fit_within_the_response_limit():
+    fit = _unbalanced_two_factor_hsu(5)
+
+    assert isinstance(fit, StudyEffects)
+    assert {effect.factor for effect in fit.effects if effect.adjustment == "hsu"} == {"A", "B"}
+
+
+def test_a_short_read_budget_refuses_a_response_instead_of_changing_its_critical_values():
+    alone = _unbalanced_two_factor_hsu(5)
+    after_others = _unbalanced_two_factor_hsu(5, ComparisonBudget(remaining=2_500))
+    short = _unbalanced_two_factor_hsu(5, ComparisonBudget(remaining=1_000))
+
+    assert isinstance(alone, StudyEffects)
+    assert isinstance(after_others, StudyEffects)
+    assert after_others.effects == alone.effects
+    assert isinstance(short, Refusal)
+    assert short.reason == RefusalReason.COMPARISON_FAMILY_TOO_LARGE
 
 
 def test_an_expensive_product_family_is_refused():
