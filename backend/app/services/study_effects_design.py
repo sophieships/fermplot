@@ -207,8 +207,8 @@ class EffectsDesign:
         """Name a model variable, with no name for the block."""
         return None if variable < self.offset else self.factors[variable - self.offset]
 
-    def row(self, fixed: Mapping[int, Level], *, through: int | None = None) -> np.ndarray:
-        """Build a row with unfixed variables averaged equally over their planned levels."""
+    def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
+        """Build a row from levels or numeric codes, averaging unfixed variables equally."""
 
         def basis(variable: int, power: int = 1) -> tuple[float, ...]:
             levels = self.variables[variable]
@@ -217,7 +217,8 @@ class EffectsDesign:
                     return (math.fsum(code**power for code in codes.values()) / len(codes),)
                 level = fixed[variable]
                 assert level is not None
-                return (codes[level] ** power,)
+                code = codes[level] if isinstance(level, str) else level
+                return (code**power,)
             if variable not in fixed:
                 return (1 / len(levels),) * (len(levels) - 1)
             return tuple(float(fixed[variable] == level) for level in levels[1:])

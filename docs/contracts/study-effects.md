@@ -337,6 +337,59 @@ exponentiates the detection threshold and detectable effect. The test detects a 
 above the threshold or below its reciprocal. The neutral endpoint for a Hsu interval
 is one. The residual figures are in natural-log units.
 
+## Predictions and supported region
+
+The prediction module uses the fitted model of one response. The experiment read
+does not yet show predictions. The next step adds them to the read.
+
+A setting gives one planned level or coded numeric value per factor. The estimate
+weights each block equally, following the same marginal mean convention as the
+Effects margins. When the scientist names a block, the estimate is for that block.
+[Searle, Speed, and Milliken (1980), *The American Statistician* 34:216–221](https://doi.org/10.1080/00031305.1980.10483031).
+
+Let `x` be the row used for the estimate, `X` the fitted design matrix, and
+`h = x (XᵀX)⁻¹ xᵀ` the setting's leverage. With residual standard deviation `s`,
+the confidence interval uses standard error `s √h`. The two-sided prediction
+interval for the mean of `m` independent new units uses `s √(h + 1/m)`.
+Both use the two-tailed Student's `t` critical value at the fitted test level and
+residual degrees of freedom. The one-sided bounds use the one-tail critical value
+and `s √(h + 1)` for one new unit. With the version 1 convention, each interval
+and each one-sided bound is at 95%. For a log response, the estimate and every
+endpoint are exponentiated. The mean of `m` confirmation units on the log scale
+therefore reports as a geometric mean. For a unit that groups several runs, the
+prediction is for the grouped unit.
+[Montgomery, Peck, and Vining, *Introduction to Linear Regression Analysis*, chapter 3](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
+[Montgomery, *Design and Analysis of Experiments*, chapter 10](https://www.wiley.com/en-us/design-and-analysis-of-experiments-10th-edition-p-9781119492443).
+
+Each prediction gives a support result using only units that supplied the fitted
+response. The numeric ranges are the lowest and highest fitted levels, including
+axial levels. Categorical combinations must occur among the fitted units. A setting
+outside a numeric range or with a missing categorical combination names the
+affected factors. Inside those ranges and combinations, a setting is supported when
+`h ≤ h_max × (1 + 10⁻⁹)`, where `h_max` is the largest fitted unit leverage. A setting
+above that bound reports hidden extrapolation with `h` and `h_max`. A supported
+setting is tested if a fitted unit has the same categorical levels and each numeric
+coordinate is within `10⁻⁹` coded units. Otherwise it reports “Within tested ranges.
+Combination untested.” This same support rule constrains the search for a predicted
+optimum. [Montgomery, Peck, and Vining, section 3.9](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
+
+A limit verdict carries the bounds for one new unit from the prediction shown.
+An upper limit passes when the one-sided upper bound is below it and fails when
+the one-sided lower bound is at or above it. A lower limit passes when the lower
+bound is above it and fails when the upper bound is at or below it. A range passes
+when both ends of the two-sided prediction interval are strictly inside. It fails
+when the upper end is at or below the low limit or the lower end is at or above the
+high limit. Every other verdict is unknown.
+
+The block warning applies when the largest difference between block margins on the
+analysis scale exceeds `s`. It gives the difference in response units for a raw
+response or the ratio `exp(high − low)` for a log response, using the highest and
+lowest log margins. It also gives the analysis-scale difference as a multiple of `s`.
+The multiple is infinite when `s` is zero and the margins differ. The prediction
+interval uses the fitted residual variation. The
+[prediction reference cases](../evidence/2026-12-07-effects-reference-predictions.md)
+include a lost corner, unequal block sizes, and the mean of three confirmation runs.
+
 ## A residual of zero
 
 Arithmetic leaves rounding error where the model reproduces the data, and a ratio of two
