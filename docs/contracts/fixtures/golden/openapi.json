@@ -55054,7 +55054,9 @@
                                       "analysis_plan_correction_evidence_required",
                                       "analysis_plan_duplicate_factor_coding",
                                       "analysis_plan_equivalence_target_invalid",
-                                      "analysis_plan_number_coding_invalid"
+                                      "analysis_plan_number_coding_invalid",
+                                      "analysis_plan_response_limit_invalid",
+                                      "analysis_plan_retired_response_declaration"
                                     ]
                                   }
                                 }
@@ -55166,6 +55168,66 @@
                             "factor_id",
                             "level",
                             "reference_level",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_response_limit_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_retired_response_declaration",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "path",
                             "message"
                           ],
                           "type": "object"
