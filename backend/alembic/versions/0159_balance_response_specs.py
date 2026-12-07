@@ -35,7 +35,9 @@ def upgrade() -> None:
         _OUTPUT,
         _VERSIONS,
         f"{_SCALAR_OUTPUT} "
-        "OR (spec->>'schema_version' IS NOT DISTINCT FROM '2' AND NOT output_dimensionless)",
+        "OR (spec->>'schema_version' IS NOT DISTINCT FROM '2' AND NOT output_dimensionless "
+        "AND (spec #>> '{calculation,method}' IN ("
+        "'growth_rate_on_amounts:v1', 'specific_rate:v1', 'mean_specific_rate:v1')) IS TRUE)",
     )
     op.create_unique_constraint("uq_response_spec_version_workspace", _VERSIONS, ["id", "workspace_id"])
     op.create_table(
@@ -61,6 +63,13 @@ def upgrade() -> None:
         CREATE FUNCTION public.fermplot_guard_response_spec_metric() RETURNS trigger
         LANGUAGE plpgsql AS $$
         BEGIN
+            IF TG_OP = 'INSERT' AND EXISTS (
+                SELECT 1 FROM public.experiment_response_spec_versions
+                WHERE id = NEW.spec_version_id AND spec->>'schema_version' = '2'
+                    AND xmin = pg_current_xact_id()::xid
+            ) THEN
+                RETURN NEW;
+            END IF;
             IF TG_OP = 'DELETE' AND NOT EXISTS (
                 SELECT 1 FROM public.experiment_response_spec_versions WHERE id = OLD.spec_version_id
             ) THEN
@@ -69,7 +78,7 @@ def upgrade() -> None:
             RAISE EXCEPTION 'response specification metrics are immutable' USING ERRCODE = '23514';
         END $$;
         CREATE TRIGGER trg_response_spec_metrics_immutable
-        BEFORE UPDATE OR DELETE ON public.experiment_response_spec_metrics
+        BEFORE INSERT OR UPDATE OR DELETE ON public.experiment_response_spec_metrics
         FOR EACH ROW EXECUTE FUNCTION public.fermplot_guard_response_spec_metric();
     """)
 

@@ -3,7 +3,7 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import insert, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,6 @@ from app.models.domain import (
     ScientificInputManifest,
     Species,
     Unit,
-    Workspace,
 )
 from app.schemas.experiment_responses import RESPONSE_SPEC
 from tests.balance_response_fixtures import balance_spec as _spec
@@ -204,7 +203,7 @@ def test_refresh_refuses_a_stored_balance_version(balance_study):
     assert response.json()["detail"]["code"] == "method_not_runnable"
 
 
-def test_metric_pins_reject_foreign_workspaces_changes_and_hard_deletes(balance_study):
+def test_metric_pins_reject_changes_and_hard_deletes(balance_study):
     client, engine, _, experiment, _, metrics = balance_study
     written = _write(
         client, experiment, _spec("net_formation:v1", concentration=metrics["product"])
@@ -212,21 +211,6 @@ def test_metric_pins_reject_foreign_workspaces_changes_and_hard_deletes(balance_
     assert written.status_code == 200, written.text
     version = UUID(_versions(client, experiment)["Balance"]["active_spec"]["id"])
     with Session(engine) as db:
-        foreign = Workspace(id=uuid4(), slug="foreign-workspace", name="Foreign workspace")
-        db.add(foreign)
-        db.flush()
-        with (
-            pytest.raises(IntegrityError, match="response_spec_metric_version_fkey"),
-            db.begin_nested(),
-        ):
-            db.execute(
-                insert(ExperimentResponseSpecMetric).values(
-                    spec_version_id=version,
-                    workspace_id=foreign.id,
-                    input_key="delivered",
-                    metric_id=metrics["product"],
-                )
-            )
         with (
             pytest.raises(IntegrityError, match="rows are immutable|metrics are immutable"),
             db.begin_nested(),

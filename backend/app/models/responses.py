@@ -336,7 +336,9 @@ class ExperimentResponseSpecVersion(Base):
         ),
         CheckConstraint(
             "(output_unit_id IS NULL) = output_dimensionless "
-            "OR (spec->>'schema_version' IS NOT DISTINCT FROM '2' AND NOT output_dimensionless)",
+            "OR (spec->>'schema_version' IS NOT DISTINCT FROM '2' AND NOT output_dimensionless "
+            "AND (spec #>> '{calculation,method}' IN ("
+            "'growth_rate_on_amounts:v1', 'specific_rate:v1', 'mean_specific_rate:v1')) IS TRUE)",
             name="chk_experiment_response_spec_versions_output_identity",
         ),
         CheckConstraint(
