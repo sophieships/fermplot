@@ -23,8 +23,10 @@ from app.services.reactor_record import (
     RateDeliveryEvidence,
     ReactorRecord,
     Series,
+    SolutionDelivery,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import RefusalReason
 from app.services.reactor_vessel import BalanceRefused, integrate_feed_rate
 from app.services.scientific_balance_results import CensoredAssay
 from app.services.scientific_methods import (
@@ -43,8 +45,6 @@ from app.services.solution_strengths import (
     Strengths,
 )
 from app.services.unit_conversion import conversion_root, normalize_value
-
-BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
 _logger = logging.getLogger(__name__)
@@ -208,9 +208,12 @@ class BottleReversal(CodedError, ValueError):
     """A bottle gained at least the stated resolution between declared changes."""
 
     def __init__(self, solution: str, time_hours: float, size_g: float) -> None:
+        self.solution = solution
+        self.time_hours = time_hours
+        self.size_g = size_g
         super().__init__(
             f"Bottle scale for {solution!r} gained {size_g:g} g at {time_hours:g} h",
-            code=BOTTLE_REVERSAL,
+            code=RefusalReason.BOTTLE_REVERSAL,
             context={"solution": solution, "time_hours": time_hours, "size_g": size_g},
         )
 
@@ -274,7 +277,9 @@ def delivery(
                 series, basis, record, max_bracket_gap_hours=max_bracket_gap_hours
             )
         except BalanceRefused as error:
-            raise BalanceRefused(replace(error.refusal, solution=declaration.name)) from error
+            raise BalanceRefused(
+                replace(error.refusal, solution=f"solutions.{declaration.name}")
+            ) from error
         evidence = RateDeliveryEvidence(declaration.name, basis, initial_volume)
         return Delivery(declaration.name, amount, rate.weighed, evidence)
     match kind:
@@ -344,14 +349,21 @@ def _sum_deliveries(species: str, contributions: Sequence[tuple[Delivery, float]
 
 def delivered_species(
     deliveries: Sequence[Delivery], strengths: Mapping[str, Strengths]
-) -> dict[str, Series]:
-    """Return cumulative grams per species, summing its deliveries on their shared span."""
+) -> dict[str, SolutionDelivery]:
+    """Return each species' cumulative grams on the shared span and its source channels."""
     by_species: defaultdict[str, list[tuple[Delivery, float]]] = defaultdict(list)
     for item in deliveries:
         recipe = strengths_on_basis(item.solution, item.weighed, strengths[item.solution])
         for species, strength in recipe.items():
             by_species[species].append((item, strength))
-    return {species: _sum_deliveries(species, parts) for species, parts in by_species.items()}
+    return {
+        species: SolutionDelivery(
+            _sum_deliveries(species, parts),
+            {f"solutions.{item.solution}": item.amount for item, _ in parts},
+            tuple(item.rate_evidence for item, _ in parts if item.rate_evidence is not None),
+        )
+        for species, parts in by_species.items()
+    }
 
 
 def amount_basis(unit: Unit) -> bool | None:

@@ -57,6 +57,7 @@ class MassClosure:
     measured_end_mass_g: float
     withdrawal_source: WithdrawalSource
     volume_source: VolumeSource
+    missing_outflow_terms: tuple[str, ...] = ()
     calculated_end_mass_g: float = field(init=False)
     closure: float = field(init=False)
     unaccounted_g: float = field(init=False)
@@ -88,7 +89,8 @@ class MassClosure:
                 name
                 for name, grams in ((OXYGEN, uptake), (CARBON_DIOXIDE, release))
                 if grams is None
-            ),
+            )
+            + self.missing_outflow_terms,
         )
         object.__setattr__(
             self, "coverage", Coverage.PARTIAL if self.missing_terms else Coverage.COMPLETE
@@ -237,6 +239,7 @@ def mass_closure(
         measured_end_mass_g=measured_end_mass,
         withdrawal_source=record.withdrawal_source,
         volume_source=volume.source,
+        missing_outflow_terms=record.missing_outflow_terms,
     )
 
 

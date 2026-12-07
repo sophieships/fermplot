@@ -23,7 +23,6 @@ from app.services.reactor_record import (
     VolumeReading,
     WithdrawalSource,
 )
-from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
     ObservationAccounting,
@@ -44,6 +43,7 @@ from tests.scientific_balance_fixtures import (
     UNIT,
     YIELD,
     balance_spec,
+    evaluate_fixture,
 )
 from tests.scientific_balance_fixtures import (
     balance_value as _value,
@@ -80,7 +80,7 @@ def test_growth_on_amounts_recovers_exponential_growth_with_two_listed_draws():
         "concentration": _input(_points(range(5), lambda t: 2.0 * math.exp(0.3 * t))),
     }
     draws = Withdrawals(WithdrawalSource.SAMPLES, ((1, 0.10), (3, 0.38)))
-    result = evaluate_balance(balance_spec(GROWTH, inputs), inputs, withdrawals=draws)
+    result = evaluate_fixture(balance_spec(GROWTH, inputs), inputs, withdrawals=draws)
     assert _value(result) == pytest.approx(0.3, abs=1e-9)
 
 
@@ -329,7 +329,7 @@ def test_net_formation_bounds_substrate_consumption_with_a_censored_residual():
             [(0, 10), Observation("residual", ACQUISITION, "good", 2, 5, censoring="left")]
         ),
     }
-    result = evaluate_balance(
+    result = evaluate_fixture(
         balance_spec(NET, inputs, gap=5),
         inputs,
         opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
@@ -378,13 +378,13 @@ def test_every_input_accounts_for_every_observation_in_evaluator_order():
     ]
     result = _evaluate(
         GROWTH,
-        _vessel() | {"concentration": concentration},
+        _vessel(sampled=lambda _: 0) | {"concentration": concentration},
         {"kind": "interval", "start_hours": 2.5, "end_hours": 7.5},
     )
 
     assert _value(result) == pytest.approx(1, rel=1e-12)
     assert result.accounting == {
-        "volume": ObservationAccounting(outside_window=4, included=7),
+        "sampled_volume": ObservationAccounting(outside_window=4, included=7),
         "concentration": RateObservationAccounting(
             quality_excluded=1,
             missing_value=2,
@@ -395,15 +395,17 @@ def test_every_input_accounts_for_every_observation_in_evaluator_order():
         ),
     }
     assert result.accounting["concentration"].total == len(concentration)
-    assert list(result.accounting) == ["volume", "concentration"]
+    assert list(result.accounting) == ["sampled_volume", "concentration"]
 
 
 def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
     result = _evaluate(
         NET,
-        _vessel() | {"concentration": _points(HOURS, lambda t: 1 + t)},
+        _vessel(sampled=lambda _: 0) | {"concentration": _points(HOURS, lambda t: 1 + t)},
         {"kind": "interval", "start_hours": 2, "end_hours": 8},
         inoculation=2,
     )
     assert _value(result) == pytest.approx(2 * (9 - 3), rel=1e-12)
-    assert result.accounting["volume"] == ObservationAccounting(outside_window=4, included=7)
+    assert result.accounting["sampled_volume"] == ObservationAccounting(
+        outside_window=4, included=7
+    )

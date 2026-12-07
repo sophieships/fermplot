@@ -142,6 +142,14 @@ def conversion_rule_identity(from_unit: Unit, to_unit: Unit) -> str:
     return f"{_chain_identity(from_unit)}|{_chain_identity(to_unit)}"
 
 
+def conversion_coefficients(from_unit: Unit, to_unit: Unit) -> tuple[Fraction, Fraction]:
+    """Return the exact factor and offset of a conversion between compatible units."""
+    if not units_share_dimension(from_unit, to_unit):
+        raise ValueError(f"Unit '{from_unit.symbol}' is not convertible to '{to_unit.symbol}'")
+    offset = _from_root(_to_root(Fraction(0), from_unit), to_unit)
+    return _from_root(_to_root(Fraction(1), from_unit), to_unit) - offset, offset
+
+
 def _convert_value(
     value: float, from_unit: Unit, to_unit: Unit, root_factor: Fraction | None
 ) -> float:

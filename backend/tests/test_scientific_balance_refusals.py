@@ -8,7 +8,6 @@ import math
 import pytest
 
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
     ObservationAccounting,
@@ -28,6 +27,7 @@ from tests.scientific_balance_fixtures import (
     PHASE_WINDOW,
     RUN,
     YIELD,
+    evaluate_fixture,
 )
 from tests.scientific_balance_fixtures import (
     balance_spec as _spec,
@@ -276,27 +276,28 @@ def test_unresolved_context_of_any_input_refuses_with_that_input_and_reads_nothi
     instance = ResolvedInterval(PHASE, 0, 10) if window else None
     inputs = {
         "volume": _input(_points(HOURS, lambda t: 2.0), instance=instance),
+        "sampled_volume": _input(_points(HOURS, lambda _: 0), instance=instance),
         "concentration": _input(concentration, **{"instance": instance, field: unresolved}),
     }
     result = _evaluate(GROWTH, inputs, window)
     assert (result.reason, result.role) == (unresolved.reason, "concentration")
     assert result.accounting == {
-        "volume": ObservationAccounting(),
+        "sampled_volume": ObservationAccounting(),
         "concentration": RateObservationAccounting(),
     }
 
 
 def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
-    growth = _vessel() | {"concentration": _points(HOURS, math.exp)}
+    growth = _vessel(sampled=lambda _: 0) | {"concentration": _points(HOURS, math.exp)}
     spec = _spec(GROWTH, growth)
     with pytest.raises(ValueError, match="roles"):
-        evaluate_balance(spec, {"volume": _input(growth["volume"])})
+        evaluate_fixture(spec, {"sampled_volume": _input(growth["sampled_volume"])})
     concentration = _input(growth["concentration"])
-    for volume, reason in (
-        (_input(growth["volume"], run=OTHER_RUN), "belongs to one run"),
-        (_input(growth["volume"], unit=None, dimensionless=True), "dimensionless"),
+    for sampled, reason in (
+        (_input(growth["sampled_volume"], run=OTHER_RUN), "belongs to one run"),
+        (_input(growth["sampled_volume"], unit=None, dimensionless=True), "dimensionless"),
         (
-            _input(growth["volume"], unit=Unresolved(ReasonCode.PHASE_MISSING)),
+            _input(growth["sampled_volume"], unit=Unresolved(ReasonCode.PHASE_MISSING)),
             "reason for values_unit_id",
         ),
         (
@@ -315,13 +316,15 @@ def test_inputs_that_contradict_the_spec_or_each_other_are_caller_defects():
         ),
     ):
         with pytest.raises(ValueError, match=reason):
-            evaluate_balance(spec, {"concentration": concentration, "volume": volume})
+            evaluate_fixture(spec, {"concentration": concentration, "sampled_volume": sampled})
     phase_spec = _spec(GROWTH, growth, PHASE_WINDOW)
     with pytest.raises(ValueError, match="phase instance"):
-        evaluate_balance(
+        evaluate_fixture(
             phase_spec,
             {
-                "volume": _input(growth["volume"], instance=ResolvedInterval(PHASE, 0, 10)),
+                "sampled_volume": _input(
+                    growth["sampled_volume"], instance=ResolvedInterval(PHASE, 0, 10)
+                ),
                 "concentration": _input(
                     growth["concentration"], instance=ResolvedInterval(PHASE, 0, 9)
                 ),

@@ -14,16 +14,17 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Acquisition, Run, Sample, Unit
+from app.models.domain import Acquisition, MeasurementType, Run, Sample, Unit
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
 from app.schemas.series import AcquisitionRead
 from app.services.reactor_balance import species_balances
 from app.services.reactor_inputs import sample_withdrawals
-from app.services.reactor_reading import linear
 from app.services.reactor_record import DensitySeries, ReactorRecord, Series, WeightOverDensity
 from app.services.reactor_refusals import Refusal
 from app.services.retained_records import resolved_window_instance
 from app.services.retained_snapshot import resolve_window
+from app.services.run_balance_inputs import load_run_facts
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from tests.pilot_fedbatch.forward import CASE, FIXTURE
@@ -321,23 +322,9 @@ def test_a_cumulative_sampling_channel_and_sample_list_cannot_both_enter_a_recor
 
 def _pilot_balance_inputs(client, db, run_id, channels, assays):
     samples = listed(client, run_id, "samples")
-    density = _assay_series(samples, assays, "broth_density")
-    mass = _series(channels["vessel_weight"])
-    volume = [
-        (t, w / linear(density, t)) for t, w in zip(mass.times_hours, mass.values, strict=True)
-    ]
     hours = {sample["id"]: sample["sample_time_hours"] for sample in samples}
 
-    channel = channels["vessel_weight"][0]
-    acq = channel.acquisition_id
-    inputs = {
-        "volume": (
-            {"metric_id": channel.measurement_type_id, "source_kind": "measurements"},
-            ResolvedAcquisition(acq),
-            db.scalar(select(Unit.id).where(Unit.symbol == "L")),
-            [Observation(str(i), acq, "good", v, t) for i, (t, v) in enumerate(volume)],
-        )
-    }
+    inputs = {}
     feed = channels["pilot_feed_total"][0]
     glucose_g_per_ml = CASE["streams"]["feed"]["glucose_g_per_l"] / 1000
     feed_total = _series(channels["pilot_feed_total"])
@@ -400,9 +387,32 @@ def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
     run_uuid = UUID(run_id)
     with Session(engine) as db:
         run = db.get_one(Run, run_uuid)
-        samples = db.scalars(select(Sample).where(Sample.run_id == run_uuid)).all()
-        withdrawals = sample_withdrawals(samples, has_sampled_volume=False)
         sources = _pilot_balance_inputs(client, db, run_id, channels, assays)
+        mass_id = channels["vessel_weight"][0].measurement_type_id
+        density_id = db.scalar(
+            select(MeasurementType.id).where(MeasurementType.code == "broth_density")
+        )
+        assert density_id is not None
+        declared = client.put(
+            f"/api/runs/{run_id}/volume-source",
+            json={
+                "source": "weight_over_density",
+                "broth_mass_tared": True,
+                "metric_id": str(mass_id),
+                "density": {"form": "series", "metric_id": str(density_id)},
+            },
+            headers=keyed({}),
+        )
+        assert declared.status_code == 200, declared.text
+        facts = load_run_facts(db, run_uuid)
+        volume_channels = {
+            mass_id: _series(channels["vessel_weight"]),
+            density_id: _assay_series(listed(client, run_id, "samples"), assays, "broth_density"),
+        }
+        identities = {}
+        for ref, *_ in sources.values():
+            metric = db.get_one(MeasurementType, ref["metric_id"])
+            identities[metric.id] = MetricIdentity(metric.quantity_kind, metric.species)
         rates: tuple[tuple[str, str, str | None, dict[BalanceRole, str]], ...] = (
             ("mu", "growth_rate_on_amounts:v1", None, {"concentration": "biomass"}),
             ("qp", "specific_rate:v1", "formation", {"species": "product", "biomass": "biomass"}),
@@ -429,7 +439,6 @@ def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
         )
         for name, method, direction, roles in rates:
             supplied = {role: sources[source] for role, source in roles.items()}
-            supplied["volume"] = sources["volume"]
             parameters = {"max_bracket_gap_hours": 1 / 30}
             if direction is not None:
                 parameters["direction"] = direction
@@ -473,7 +482,9 @@ def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
                 inputs[role] = RunEvaluationInput(
                     run_uuid, acq, unit, observations, resolved_window_instance(window)
                 )
-            results[name] = evaluate_balance(spec, inputs, withdrawals=withdrawals)
+            results[name] = evaluate_balance(
+                spec, inputs, identities, facts=facts, channels=volume_channels
+            )
 
     assert results["mu"].value == pytest.approx(TRUTH["mu"], rel=TOLERANCES["mu"]["truth_relative"])
     qp = results["qp"].value

@@ -12,13 +12,24 @@ from app.schemas.run_solutions import (
     BottleScale,
     RunSolutionDeclare,
     SolutionLineDeclaration,
+    SolutionNotBuilt,
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
 from app.schemas.run_volumes import DensityFromConstant
+from app.services.solution_strengths import SolutionRefused
 from app.services.species import SpeciesNumbers, numbers
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
+
+
+def solution_not_built(error: SolutionRefused | Refusal) -> SolutionNotBuilt:
+    """Return the stable reason and explanation of a recipe build failure."""
+    if isinstance(error, SolutionRefused):
+        return SolutionNotBuilt(code=error.code, message=str(error))
+    detail = error.detail
+    assert isinstance(detail, dict)
+    return SolutionNotBuilt(code=str(detail["code"]), message=str(error.__cause__ or error))
 
 
 def locked_solutions(db: Session, run: Run) -> dict[UUID, RunSolution]:

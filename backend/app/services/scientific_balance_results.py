@@ -15,6 +15,7 @@ from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure
+from app.services.reactor_record import ReactorRecord, WithdrawalSource
 from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -24,6 +25,7 @@ from app.services.scientific_methods import (
     RateFitEvidence,
     ReasonCode,
 )
+from app.services.solution_strengths import SOLUTION_DELIVERIES_DISJOINT
 
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
@@ -96,6 +98,8 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NON_POSITIVE_OUTLET_INERT: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_INPUT: Outcome.INCOMPATIBLE,
     RefusalReason.END_MASS_NOT_INDEPENDENT: Outcome.INCOMPATIBLE,
+    RefusalReason.BOTTLE_REVERSAL: Outcome.INCOMPATIBLE,
+    RefusalReason.DELIVERED_TWICE: Outcome.AMBIGUOUS,
     RefusalReason.REPEATED_TIME: Outcome.AMBIGUOUS,
 }
 
@@ -140,7 +144,7 @@ class BalanceResult:
     outcome: Outcome | BalanceOutcome
     accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
-    reason: ReasonCode | RefusalReason | BalanceReason | None = None
+    reason: ReasonCode | RefusalReason | BalanceReason | str | None = None
     role: str | None = None
     time_hours: float | None = None
     segment_start_hours: float | None = None
@@ -163,23 +167,52 @@ class BalanceResult:
     inoculation_event_count: int | None = None
     bounds: CensoredBounds | None = None
     display_value: float | None = None
+    withdrawal_source: WithdrawalSource | None = None
+    ignored_delivered_species: tuple[str, ...] = ()
+    operation_mode: str | None = None
+    sources: tuple[str, ...] = ()
+    solution: str | None = None
+    size_g: float | None = None
+
+
+def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:
+    """Attach the run's withdrawal source and the delivered species outside the spec."""
+    return replace(
+        result,
+        withdrawal_source=record.withdrawal_source,
+        ignored_delivered_species=record.ignored_delivered_species,
+    )
 
 
 def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:
     """Return the result as the no-result reason of a balance refusal of the same name."""
+    reason = refusal.reason
+    if isinstance(reason, RefusalReason):
+        outcome = _REFUSAL_OUTCOME[reason]
+    else:
+        outcome = (
+            Outcome.MISSING if reason == SOLUTION_DELIVERIES_DISJOINT else Outcome.INCOMPATIBLE
+        )
     return replace(
         result,
-        outcome=_REFUSAL_OUTCOME[refusal.reason],
-        reason=refusal.reason,
-        role=role,
+        outcome=outcome,
+        reason=reason,
+        role=refusal.solution or (refusal.sources[0] if refusal.sources else role),
         time_hours=refusal.time_hours,
         segment_start_hours=refusal.segment_start_hours,
         segment_end_hours=refusal.segment_end_hours,
         species=(
             refusal.species
             if refusal.reason
-            in {RefusalReason.OPENING_AMOUNT_MISSING, RefusalReason.INOCULATION_EVENT_MISSING}
+            in {
+                RefusalReason.OPENING_AMOUNT_MISSING,
+                RefusalReason.INOCULATION_EVENT_MISSING,
+                RefusalReason.DELIVERED_TWICE,
+            }
             else None
         ),
         inoculation_event_count=refusal.inoculation_event_count,
+        sources=refusal.sources,
+        solution=refusal.solution,
+        size_g=refusal.size_g,
     )

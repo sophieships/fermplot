@@ -34,6 +34,7 @@ from scripts.analysis_scoring.columns import (
     SAMPLED_VOLUME,
     VOLUME,
     ScoringMetrics,
+    vessel_facts,
 )
 from scripts.analysis_scoring.corpus import CorpusRun
 
@@ -93,8 +94,8 @@ class ClosureSpec:
             code: SpeciesIdentity(formula, "not_known") for code, formula in _GAS_SPECIES.items()
         }
         volume_readings = run.channels.get(VOLUME)
-        volume = self.metrics.add("volume", None, volume_readings)
-        inputs = {"volume": volume}
+        self.facts, self.channels = vessel_facts(run)
+        inputs = {}
         if SAMPLED_VOLUME in run.channels:
             sampled = run.channels[SAMPLED_VOLUME]
             inputs["sampled_volume"] = self.metrics.add(
@@ -144,5 +145,10 @@ class ClosureSpec:
     def evaluate(self) -> BalanceResult:
         """Return ``closure:v1`` on the run's readings."""
         return evaluate_closure(
-            self.spec, self.metrics.inputs(self.spec), self.metrics.identities, self.species
+            self.spec,
+            self.metrics.inputs(self.spec),
+            self.metrics.identities,
+            self.species,
+            facts=self.facts,
+            channels=self.channels,
         )

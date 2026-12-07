@@ -27,9 +27,9 @@ from app.services.reactor_gas_record import (
 )
 from app.services.reactor_record import Series
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
-from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import Outcome
 from tests import scientific_closure_fixtures as closure
+from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
 
 OXYGEN_G_PER_MOL = molar_mass(read_formula("O2", FormulaKind.MOLECULAR))
 CARBON_DIOXIDE_G_PER_MOL = molar_mass(read_formula("CO2", FormulaKind.MOLECULAR))
@@ -229,7 +229,7 @@ def test_carbon_integrates_a_ramp_at_shared_liquid_times(
         payload["selection"]["window"] = window
         payload["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
     spec = ScientificSpecV2.model_validate(payload)
-    result = evaluate_closure(
+    result = evaluate_closure_fixture(
         spec, closure.run_inputs(run, points), closure.IDENTITIES, closure.SPECIES
     )
 

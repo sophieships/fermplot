@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from app.core.opening_amount_rules import (
     OPENING_ASSAY_MAX_HOURS,
@@ -62,7 +63,7 @@ class _Species:
         fraction = record.liquid_fractions.get(species)
         self.fraction = distinct(fraction, Channel.LIQUID_FRACTION, species)
         self.feed = distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
-        self.rate_delivery = record.rate_deliveries.get(species)
+        self.solution_delivery = record.solution_deliveries.get(species)
         self.removed = distinct(record.removed_g.get(species), Channel.REMOVED, species)
 
     def in_broth(self, time: float) -> float:
@@ -77,10 +78,17 @@ class _Species:
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
         before, during = self._delivered(self.feed, start, end)
-        if self.rate_delivery is not None:
-            rate_before, rate_during = self._delivered(self.rate_delivery.grams, start, end)
-            before += rate_before
-            during += rate_during
+        if (solution := self.solution_delivery) is not None:
+            for name, channel in solution.channels.items():
+                try:
+                    distinct(channel, Channel.DELIVERED, self.species)
+                    self._delivered(channel, start, end)
+                except BalanceRefused as error:
+                    raise BalanceRefused(replace(error.refusal, solution=name)) from error
+            solution_before = linear(solution.grams, start)
+            solution_during = linear(solution.grams, end) - solution_before
+            before += solution_before
+            during += solution_during
         return before, during
 
     def _delivered(
@@ -174,7 +182,9 @@ class _Species:
                 or (self.vessel.rebuilt is not None and correction is None)
                 else None
             ),
-            rate_delivery_evidence=self.rate_delivery.evidence if self.rate_delivery else (),
+            rate_delivery_evidence=self.solution_delivery.evidence
+            if self.solution_delivery
+            else (),
         )
 
 
@@ -220,18 +230,26 @@ def _first_supply(reader: _Species, inoculation: float) -> float | None:
     charges = reader.vessel.record.charges_g.get(reader.species, ())
     if any(grams > 0 for _, grams in charges):
         return None
-    rate = reader.rate_delivery
-    feeds = (reader.feed, rate.grams) if rate is not None else (reader.feed,)
+    solution = reader.solution_delivery
+    feeds = [(reader.feed, {})]
+    if solution is not None:
+        feeds.append((solution.grams, solution.channels))
     first = []
-    for feed in feeds:
+    for feed, channels in feeds:
         if isinstance(feed, Series):
             if not feed.times_hours or feed.times_hours[0] > inoculation or feed.values[0] != 0:
                 return None
-            amounts = zip(feed.times_hours[:-1], feed.values[1:], strict=True)
+            amounts = zip(feed.times_hours[:-1], feed.times_hours[1:], feed.values[1:], strict=True)
         else:
-            amounts = iter(feed or ())
-        for time, grams in amounts:
-            check_step(time, grams, Channel.DELIVERED, reader.species)
+            amounts = ((time, time, grams) for time, grams in feed or ())
+        for time, read_at, grams in amounts:
+            try:
+                check_step(time, grams, Channel.DELIVERED, reader.species)
+            except BalanceRefused as error:
+                if not channels:
+                    raise
+                name = min(channels, key=lambda name: linear(channels[name], read_at))
+                raise BalanceRefused(replace(error.refusal, solution=name)) from error
             if grams > 0:
                 first.append(time)
                 break

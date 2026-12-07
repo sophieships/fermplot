@@ -380,7 +380,7 @@ def element_closure(
         for name, (grams, mol) in weighed.left_out.items()
     ]
     minor = [line for line in lines if line.share_of_in < _MINOR_SHARE]
-    missing = closure.missing(absent)
+    missing = closure.missing(absent) + record.missing_outflow_terms
     return ElementClosure(
         element=element,
         start_hours=first.start_hours,

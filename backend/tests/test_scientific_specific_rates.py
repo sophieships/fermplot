@@ -5,9 +5,8 @@ import pytest
 from app.schemas.balance_specs import BalanceRole
 from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import WithdrawalSource
-from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import Observation
-from tests.scientific_balance_fixtures import ACQUISITION, balance_spec, run_input
+from tests.scientific_balance_fixtures import ACQUISITION, balance_spec, evaluate_fixture, run_input
 from tests.scientific_balance_fixtures import balance_value as _value
 from tests.scientific_balance_fixtures import evaluate_run as _evaluate
 
@@ -76,7 +75,7 @@ def test_specific_rate_exposure_follows_the_lower_volume_after_a_sample():
     inputs = {role: run_input(series) for role, series in points.items()}
     spec = balance_spec("mean_specific_rate:v1", inputs, gap=2, direction="formation")
     sample = Withdrawals(WithdrawalSource.SAMPLES, ((1, 0.5),))
-    result = evaluate_balance(spec, inputs, withdrawals=sample)
+    result = evaluate_fixture(spec, inputs, withdrawals=sample)
     assert _value(result) == pytest.approx(
         (4.0 * 0.5 + 1.0 * 0.5) / (1 * (4.0 + 4.0) / 2 + 1 * (4.0 + 2.0) / 2 + 2 * (2.0 + 2.0) / 2)
     )

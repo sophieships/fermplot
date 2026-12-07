@@ -12,7 +12,7 @@ from app.services.reactor_balance import species_balance
 from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Refusal
-from app.services.run_balance_inputs import with_run_balance_inputs
+from app.services.run_balance_inputs import apply_run_facts, load_run_facts
 from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
 
 pytestmark = pytest.mark.integration
@@ -102,10 +102,9 @@ def test_feed_rate_contributes_to_formation(
     assert stored.json()["solutions"][0]["declaration"]["rate_basis"] == basis
 
     with SessionLocal() as db:
-        record = with_run_balance_inputs(
-            db,
-            run_id,
+        record = apply_run_facts(
             ReactorRecord(None, {"glucose": Series([1, 11], [2, 5])}),
+            load_run_facts(db, run_id),
             {
                 metrics["vessel_volume"]: Series([0, 1, 11], [1, 1.5, 1.8]),
                 metrics[code]: Series([1, 6, 11], [rate, rate, rate]),
@@ -150,10 +149,9 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
     assert declared.status_code == 201, declared.text
 
     with SessionLocal() as db:
-        result = with_run_balance_inputs(
-            db,
-            run_id,
+        result = apply_run_facts(
             ReactorRecord(None, {}),
+            load_run_facts(db, run_id),
             {
                 metrics["vessel_volume"]: Series([1, 11], [1.5, 1.8]),
                 metrics[code]: Series([1, 6, 11], [2, 2, 2]),
@@ -165,7 +163,7 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
     assert (result.reason, result.channel, result.solution) == (
         "bracket_too_wide",
         "volume",
-        "Pump A",
+        "solutions.Pump A",
     )
     assert (result.segment_start_hours, result.segment_end_hours) == (1, 11)
 
@@ -179,10 +177,9 @@ def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client,
     with SessionLocal() as db:
         db.execute(delete(RunEvent).where(RunEvent.run_id == run_id))
         db.commit()
-        result = with_run_balance_inputs(
-            db,
-            run_id,
+        result = apply_run_facts(
             ReactorRecord(None, {}),
+            load_run_facts(db, run_id),
             {metrics[code]: Series([1, 6, 11], [2, 2, 2])},
             assay_origins={},
             max_bracket_gap_hours=6,
@@ -191,6 +188,6 @@ def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client,
     assert (result.reason, result.run_id, result.solution, result.inoculation_event_count) == (
         "inoculation_event_missing",
         run_id,
-        "Pump A",
+        "solutions.Pump A",
         0,
     )

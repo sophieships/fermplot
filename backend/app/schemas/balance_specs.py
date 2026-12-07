@@ -51,12 +51,12 @@ BalanceWindow = Annotated[
 ]
 
 _REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
-    "net_formation:v1": frozenset({"volume", "concentration"}),
-    "yield:v1": frozenset({"volume", "formed_concentration", "consumed_concentration"}),
-    "growth_rate_on_amounts:v1": frozenset({"volume", "concentration"}),
-    "specific_rate:v1": frozenset({"volume", "species", "biomass"}),
-    "mean_specific_rate:v1": frozenset({"volume", "species", "biomass"}),
-    "closure:v1": frozenset({"volume"}),
+    "net_formation:v1": frozenset({"concentration"}),
+    "yield:v1": frozenset({"formed_concentration", "consumed_concentration"}),
+    "growth_rate_on_amounts:v1": frozenset({"concentration"}),
+    "specific_rate:v1": frozenset({"species", "biomass"}),
+    "mean_specific_rate:v1": frozenset({"species", "biomass"}),
+    "closure:v1": frozenset(),
     "mass_closure:v1": frozenset(),
 }
 _OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {

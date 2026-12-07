@@ -11,6 +11,13 @@ differences is not a yield.
 
 ## Inputs
 
+The species balance follows the unsteady-state material balance in section 6.1 of
+[Doran, *Bioprocess Engineering Principles*, 2nd edition](https://www.sciencedirect.com/book/9780122208515/bioprocess-engineering-principles).
+Net formation is the change in inventory plus outflow minus inflow. For example,
+10 g/L of glucose in 2.000 L at inoculation and 5 g/L in 2.050 L at the end give
+inventories of 20.000 and 10.250 g. A feed of 0.050 L at 400 g/L delivers 20.000 g.
+With no withdrawals, net formation is 10.250 − 20.000 − 20.000 = −29.750 g.
+
 All series are finite and in canonical units (g, L, h), each on its own clock with times
 that never decrease. A record holds:
 
@@ -23,7 +30,8 @@ that never decrease. A record holds:
 - concentration `c(t)` per species, per litre of broth, or per litre of liquid when the
   species has a liquid fraction `φ(t)`: the litres of liquid in one litre of broth;
 - mass delivered `F(t)` per species, optional: a cumulative series, or a list of
-  additions, one (time, grams) pair each;
+  additions, one (time, grams) pair each. A solution channel and stated additions can
+  both deliver the same species; their masses add;
 - initial charges per species, optional: one (time, grams) pair per charge, such as
   batch medium or inoculum;
 - mass removed `R(t)` per species, optional: the cumulative mass that left the vessel
@@ -142,6 +150,11 @@ the rate basis, and the liters used for an initial-volume basis. A failed volume
 lookup gives the existing volume refusal with the solution's name. An initial-volume
 rate without a unique inoculation on the run clock gives `inoculation_event_missing`
 with the solution's name and the recorded inoculation event count.
+
+Run solution deliveries are attached to the species the spec names through their metrics.
+The result accounts for delivered species outside those roles without reading their delivery
+channels. An explicit delivered role and a run solution delivering its species refuse with
+`delivered_twice`, naming the role and the relevant `solutions.<name>` sources.
 
 ### Counters
 

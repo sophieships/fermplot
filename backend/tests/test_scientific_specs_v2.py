@@ -45,7 +45,7 @@ OPTICAL_CATALOGUE = CATALOGUE | {
     OD_600: MetricIdentity("optical_density", "biomass"),
     DRY_WEIGHT: MetricIdentity("concentration", "biomass"),
 }
-YIELD_ROLES = {"volume": VOLUME, "formed_concentration": ETHANOL, "consumed_concentration": GLUCOSE}
+YIELD_ROLES = {"formed_concentration": ETHANOL, "consumed_concentration": GLUCOSE}
 PHASE_WINDOW = {
     "kind": "phase",
     "phase": {"policy": "unique_phase_type:v1", "phase_type": "production"},
@@ -84,7 +84,9 @@ def _spec(method="yield:v1", roles=None, **overrides):
 
 
 def _closure_payload(species=CARBON, element="carbon", roles=None, **overrides):
-    payload = _payload("closure:v1", roles or {"volume": VOLUME}, species=species, **overrides)
+    payload = _payload(
+        "closure:v1", roles if roles is not None else {}, species=species, **overrides
+    )
     if element is not None:
         payload["calculation"]["parameters"]["element"] = element
     return payload
@@ -116,7 +118,6 @@ def test_a_spec_dumps_no_key_for_an_optional_field_left_unset():
     assert _spec().model_dump(mode="json") == {
         "schema_version": 2,
         "inputs": {
-            "volume": _stored_ref(1),
             "formed_concentration": _stored_ref(5),
             "consumed_concentration": _stored_ref(3),
         },
@@ -151,7 +152,6 @@ def test_a_closure_dumps_its_species_and_absent_gases_and_no_sort_it_did_not_dec
         (
             "net_formation:v1",
             {
-                "volume": VOLUME,
                 "sampled_volume": SAMPLED,
                 "concentration": GLUCOSE,
                 "delivered": GLUCOSE_FED,
@@ -168,9 +168,9 @@ def test_a_closure_dumps_its_species_and_absent_gases_and_no_sort_it_did_not_dec
         ),
         (
             "growth_rate_on_amounts:v1",
-            {"volume": VOLUME, "sampled_volume": SAMPLED, "concentration": ETHANOL},
+            {"sampled_volume": SAMPLED, "concentration": ETHANOL},
         ),
-        ("growth_rate_on_amounts:v1", {"volume": VOLUME, "concentration": ETHANOL}),
+        ("growth_rate_on_amounts:v1", {"concentration": ETHANOL}),
     ],
 )
 def test_each_method_takes_its_required_and_optional_roles(method, roles):
@@ -182,23 +182,27 @@ def test_each_method_takes_its_required_and_optional_roles(method, roles):
     [
         (
             "yield:v1",
-            {"volume": VOLUME, "formed_concentration": ETHANOL},
+            {"formed_concentration": ETHANOL},
             "needs the roles consumed_concentration",
         ),
-        ("net_formation:v1", {"concentration": GLUCOSE}, "needs the roles volume"),
+        (
+            "net_formation:v1",
+            {"volume": VOLUME, "concentration": GLUCOSE},
+            "does not read the roles volume",
+        ),
         (
             "growth_rate_on_amounts:v1",
-            {"volume": VOLUME, "concentration": ETHANOL, "delivered": GLUCOSE_FED},
+            {"concentration": ETHANOL, "delivered": GLUCOSE_FED},
             "does not read the roles delivered",
         ),
         (
             "net_formation:v1",
-            {"volume": VOLUME, "concentration": GLUCOSE, "formed_concentration": ETHANOL},
+            {"concentration": GLUCOSE, "formed_concentration": ETHANOL},
             "does not read the roles formed_concentration",
         ),
         (
             "net_formation:v1",
-            {"volume": VOLUME, "concentration": GLUCOSE, "biomass": BIOMASS},
+            {"concentration": GLUCOSE, "biomass": BIOMASS},
             "biomass",
         ),
     ],
@@ -285,13 +289,12 @@ def test_roles_whose_metrics_fit_have_no_problems():
 def test_a_metric_of_another_quantity_kind_does_not_fit_its_role():
     spec = _spec(
         "growth_rate_on_amounts:v1",
-        {"volume": SAMPLED, "sampled_volume": UNCLASSIFIED, "concentration": BIOMASS},
+        {"sampled_volume": UNCLASSIFIED, "concentration": BIOMASS},
     )
 
     problems = balance_role_problems(spec, CATALOGUE)
 
     assert problems == {
-        "volume": "needs a volume metric, not cumulative_volume_withdrawn",
         "sampled_volume": "needs a cumulative_volume_withdrawn metric, not an unclassified one",
         "concentration": "needs a concentration metric, not amount_in_vessel",
     }
@@ -302,16 +305,12 @@ def test_a_delivered_metric_names_the_species_of_its_concentration():
     assert balance_role_problems(spec, CATALOGUE) == {
         "formed_delivered": "is species glucose, but formed_concentration is ethanol"
     }
-    net = _spec(
-        "net_formation:v1", {"volume": VOLUME, "concentration": GLUCOSE, "delivered": GLUCOSE_FED}
-    )
+    net = _spec("net_formation:v1", {"concentration": GLUCOSE, "delivered": GLUCOSE_FED})
     assert balance_role_problems(net, CATALOGUE) == {}
 
 
 def test_a_yield_of_a_species_on_itself_does_not_fit():
-    spec = _spec(
-        roles={"volume": VOLUME, "formed_concentration": GLUCOSE, "consumed_concentration": GLUCOSE}
-    )
+    spec = _spec(roles={"formed_concentration": GLUCOSE, "consumed_concentration": GLUCOSE})
     assert balance_role_problems(spec, CATALOGUE) == {
         "consumed_concentration": "is species glucose, the species formed"
     }
@@ -320,7 +319,6 @@ def test_a_yield_of_a_species_on_itself_does_not_fit():
 def test_a_yield_can_name_optical_density_as_its_formed_measurement():
     spec = _spec(
         roles={
-            "volume": VOLUME,
             "formed_optical_density": OD_600,
             "consumed_concentration": GLUCOSE,
         }
@@ -330,7 +328,7 @@ def test_a_yield_can_name_optical_density_as_its_formed_measurement():
 
 def test_a_yield_requires_a_formed_measurement():
     with pytest.raises(ValidationError, match="yield:v1 needs the roles formed_concentration"):
-        _spec(roles={"volume": VOLUME, "consumed_concentration": GLUCOSE})
+        _spec(roles={"consumed_concentration": GLUCOSE})
 
 
 @pytest.mark.parametrize(
@@ -358,7 +356,6 @@ def test_a_yield_checks_the_kind_and_species_of_the_formed_optical_density(
     optical_density, other_roles, problem
 ):
     roles = {
-        "volume": VOLUME,
         "consumed_concentration": GLUCOSE,
         "formed_optical_density": optical_density,
     }
@@ -375,7 +372,7 @@ def test_a_metric_missing_from_the_catalogue_facts_is_a_caller_defect():
 def test_a_closure_lists_its_species_by_metric_and_round_trips():
     spec = _closure(
         [*CARBON, _entry("unassayed", delivered=CITRATE_FED)],
-        roles={"volume": VOLUME, "sampled_volume": SAMPLED},
+        roles={"sampled_volume": SAMPLED},
         absent_gases=["oxygen"],
     )
 
@@ -425,10 +422,10 @@ def test_an_entry_declares_a_sort_exactly_when_it_has_no_concentration(entry, me
         (_closure_payload(absent_gases=["oxygen", "oxygen"]), "must not repeat a gas"),
         (_closure_payload(absent_gases=["nitrogen"]), "absent_gases"),
         (
-            _closure_payload(roles={"volume": VOLUME, "concentration": GLUCOSE}),
+            _closure_payload(roles={"concentration": GLUCOSE}),
             "closure:v1 does not read the roles concentration",
         ),
-        (_closure_payload(roles={"sampled_volume": SAMPLED}), "closure:v1 needs the roles volume"),
+        (_closure_payload(roles={"volume": VOLUME}), "closure:v1 does not read the roles volume"),
         (_closure_payload(element=None), "element"),
         (_closure_payload(element="oxygen"), "element"),
         (
@@ -495,11 +492,11 @@ def test_each_entry_names_one_species_once_with_metrics_of_its_inputs_kinds(
 
 
 def test_a_molar_metric_needs_a_species_with_a_formula():
-    held = {"volume": VOLUME, "concentration": MOLAR_EXTRACT}
+    held = {"concentration": MOLAR_EXTRACT}
     assert balance_role_problems(_spec("net_formation:v1", held), CATALOGUE, SPECIES) == {
         "concentration": "is held in a molar unit, and species yeast_extract has no formula"
     }
-    molar = _spec("net_formation:v1", {"volume": VOLUME, "concentration": MOLAR_GLUCOSE})
+    molar = _spec("net_formation:v1", {"concentration": MOLAR_GLUCOSE})
     assert balance_role_problems(molar, CATALOGUE, SPECIES) == {}
     closure = _closure([_entry(concentration=MOLAR_GLUCOSE), CARBON[2]])
     assert balance_role_problems(closure, CATALOGUE, SPECIES) == {}

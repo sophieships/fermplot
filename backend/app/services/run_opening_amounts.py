@@ -51,7 +51,9 @@ def read_opening_amounts(
     return [RunOpeningAmountRead.model_validate(row, from_attributes=True) for row in rows]
 
 
-def run_opening_context(db: Session, run_id: UUID, species: Collection[str]) -> OpeningContext:
+def run_opening_context(
+    db: Session, run_id: UUID, species: Collection[str] | None = None
+) -> OpeningContext:
     """Read a run's unique inoculation on its elapsed clock, declarations and substrates."""
     run = db.get_one(Run, run_id)
     count, inoculation = db.execute(
@@ -64,9 +66,10 @@ def run_opening_context(db: Session, run_id: UUID, species: Collection[str]) -> 
         if count == 1 and inoculation is not None and run.origin_ts_utc is not None
         else None
     )
-    substrates = db.scalars(
-        select(Species.code).where(Species.code.in_(species), Species.used_by_cells == "yes")
-    )
+    query = select(Species.code).where(Species.used_by_cells == "yes")
+    if species is not None:
+        query = query.where(Species.code.in_(species))
+    substrates = db.scalars(query)
     declarations = read_opening_amounts(db, run.workspace_id, run_id)
     return OpeningContext(
         run_id,
