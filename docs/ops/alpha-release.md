@@ -49,10 +49,10 @@ The deploy smoke check can pass while those jobs are still running.
 ### Stale pilot plan
 
 The smoke check asks `/api/catalogue-status` whether the active pilot plan is current.
-A release that writes catalogue rows, such as a migration that updates `species`, moves
-`scientific_catalog_epoch.revision` past the epoch of the active registration. Refresh
-jobs and previews then refuse, and system recompute reports `pilot_plan_stale`
-until a current plan is active.
+An active plan is stale if a release changes its approved catalogue rows or if the
+registration has no approved row digest. Refresh jobs and previews refuse under a stale
+plan. System recompute reports `pilot_plan_stale` when it has work waiting for a current
+plan.
 
 When this is the only failed check, `alpha-deploy.sh` keeps the new tag, logs
 `smoke=stale-plan rolled_back=no` and exits with an error that names the re-activation

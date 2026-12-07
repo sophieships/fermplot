@@ -41,7 +41,12 @@ from app.services.command_receipts import (
 from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many
-from app.services.pilot_catalogue_plans import ActivePlan, active_plan, plan_admission_refusal
+from app.services.pilot_catalogue_plans import (
+    ActivePlan,
+    active_plan,
+    changed_plan_rows,
+    plan_admission_refusal,
+)
 from app.services.prepared_study import _responses, _retained, prepared_cell
 from app.services.response_dependencies import (
     CurrentCellInputs,
@@ -213,8 +218,12 @@ def _prepare_admission(
     if plan is None:
         raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
     epoch = read_catalog_epoch(db)
-    if plan.registration.catalogue_epoch != epoch:
-        raise HTTPException(409, detail={"code": "pilot_plan_stale"})
+    changed_rows = changed_plan_rows(db, plan.registration, epoch)
+    if changed_rows is not None:
+        detail = (
+            {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
+        )
+        raise HTTPException(409, detail={"code": "pilot_plan_stale", **detail})
     lock_workspace_control(db, workspace_id)
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
     if mode == "system":

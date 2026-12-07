@@ -39,6 +39,7 @@ from app.services.command_transactions import CommandBusyError, execute_bounded_
 from app.services.experiment_responses import latest_spec_versions
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
+    changed_plan_rows,
     current_schema,
     plan_admission_refusal,
     registered_plan,
@@ -95,7 +96,7 @@ def _older_code(generation: RecomputeGeneration, previous: dict | None) -> bool:
     )
 
 
-def _plan_refusal(plan: PilotCatalogueRegistration | None, epoch: int) -> str | None:
+def _plan_refusal(db: Session, plan: PilotCatalogueRegistration | None, epoch: int) -> str | None:
     if plan is None:
         return "pilot_plan_inactive"
     if not current_schema(plan.plan):
@@ -104,7 +105,7 @@ def _plan_refusal(plan: PilotCatalogueRegistration | None, epoch: int) -> str | 
         registered_plan(plan)
     except ValidationError:
         return "pilot_plan_invalid"
-    return "pilot_plan_stale" if plan.catalogue_epoch != epoch else None
+    return "pilot_plan_stale" if changed_plan_rows(db, plan, epoch) is not None else None
 
 
 def _system_refusal(db: Session) -> str | None:
@@ -272,7 +273,7 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
         return {}
 
     epoch = int(generation.catalogue_epoch)
-    plan_refusal = _plan_refusal(plan, epoch)
+    plan_refusal = _plan_refusal(db, plan, epoch)
     selected = (
         plan
         if plan is not None and plan_refusal != "pilot_plan_invalid" and current_schema(plan.plan)

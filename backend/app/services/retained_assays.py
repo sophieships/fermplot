@@ -10,6 +10,7 @@ from sqlalchemy import Row, Select, String, Subquery, and_, case, cast, func, li
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session
 
+from app.core.quantity_kinds import PAIRED_TITER_PARTNER_UNITS, TITER_MASS_CONCENTRATION_UNIT
 from app.models.domain import Acquisition, AssayResult, MeasurementType, Run, Sample
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
 from app.schemas.retained_inputs import RetainedNumber, RetainedObservation
@@ -122,9 +123,9 @@ def assay_query(
     )
 
 
-_TITER_PARTNER = {
-    "cell_content": ("dry_cell_weight", "g/L"),
-    "mass_fraction": ("broth_density", "kg/L"),
+_TITER_PARTNER_METRICS = {
+    "cell_content": "dry_cell_weight",
+    "mass_fraction": "broth_density",
 }
 
 
@@ -135,9 +136,9 @@ def titer_partner_approval(
 ) -> tuple[MeasurementType, PilotMetricApproval] | None:
     """Resolve the reviewed dry cell weight or broth density metric needed by a basis."""
     basis = spec.input.titer_basis
-    if basis not in _TITER_PARTNER or spec.input.density_kg_per_l is not None:
+    if basis not in _TITER_PARTNER_METRICS or spec.input.density_kg_per_l is not None:
         return None
-    code, _ = _TITER_PARTNER[basis]
+    code = _TITER_PARTNER_METRICS[basis]
     metric = db.scalar(select(MeasurementType).where(MeasurementType.code == code))
     if metric is None or (
         (
@@ -169,8 +170,8 @@ class AssayInputs:
         self._base = assay_query(workspace_id, run_id, spec, unit_fingerprints)
         self._reason = null()
         self._partner_symbol = None
-        if spec.input.titer_basis in _TITER_PARTNER and spec.input.density_kg_per_l is None:
-            self._partner_symbol = _TITER_PARTNER[spec.input.titer_basis][1]
+        if spec.input.titer_basis is not None and spec.input.density_kg_per_l is None:
+            self._partner_symbol = PAIRED_TITER_PARTNER_UNITS.get(spec.input.titer_basis)
         self._partner = None
         if self._partner_symbol and partner is not None:
             metric, approval = partner
@@ -280,7 +281,9 @@ class AssayInputs:
                 eligibility(partner, approval, self._unavailable).is_(None),
                 fields.censoring.is_(None),
                 fields.quality.in_(context.spec.selection.quality),
-                fields.value >= 0 if self._partner_symbol == "g/L" else fields.value > 0,
+                fields.value >= 0
+                if self._partner_symbol == TITER_MASS_CONCENTRATION_UNIT
+                else fields.value > 0,
                 fields.value < math.inf,
             )
             .correlate(self._base)

@@ -37,13 +37,12 @@ from app.db.transaction_budget import TransactionBudgetExceeded
 from app.kernel.database_waits import is_bounded_wait_error
 from app.models.domain import Experiment, Job, PreviewJob
 from app.schemas.auth import Principal
-from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.services.command_transactions import CommandBusyError
 from app.services.initiating_authority import initiating_actor
-from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_preview import request_digest
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError
@@ -107,7 +106,6 @@ def _resolve(
 ) -> tuple[
     Principal,
     ResponsePreviewRequest,
-    PilotCataloguePlan,
     UUID,
     ResponseInputStudy,
     str,
@@ -137,12 +135,11 @@ def _resolve(
         plan = active_plan(db)
         if plan is None or plan.registration.id != preview.plan_registration_id:
             raise JobRefused("preview_plan_changed")
-        catalogue_plan = registered_plan(plan.registration)
         registration_id = plan.registration.id
         study = _study(db, preview)
         spec_digest = preview.spec_digest
         db.rollback()
-    return actor, request, catalogue_plan, registration_id, study, spec_digest, deadline
+    return actor, request, registration_id, study, spec_digest, deadline
 
 
 def publish_preview(db: Session, claim: JobClaim, preview: ResponsePreview) -> None:
@@ -179,9 +176,7 @@ def _evaluate(
     stop: threading.Event,
     wall_deadline_monotonic: float,
 ) -> None:
-    actor, request, catalogue_plan, registration_id, study, spec_digest, deadline = _resolve(
-        control, claim
-    )
+    actor, request, registration_id, study, spec_digest, deadline = _resolve(control, claim)
     deadline = min(deadline, wall_deadline_monotonic)
     guard = ClaimGuard(
         control,
@@ -197,7 +192,7 @@ def _evaluate(
         request.run_id,
         request.spec,
         guard,
-        catalogue_plan=catalogue_plan,
+        catalogue_plan=registration_id,
         storage_root=storage_root,
         deadline_monotonic=deadline,
     )

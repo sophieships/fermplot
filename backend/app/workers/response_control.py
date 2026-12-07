@@ -14,6 +14,7 @@ from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from time import monotonic
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import Engine, select
@@ -46,13 +47,12 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
-from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
 from app.services.initiating_authority import initiating_actor
-from app.services.pilot_catalogue_plans import active_plan, registered_plan
+from app.services.pilot_catalogue_plans import active_plan
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
     prepare_retained_scalar,
@@ -106,7 +106,7 @@ def _resolve(
     Principal,
     AuditContext,
     ScientificSpecV1,
-    PilotCataloguePlan,
+    UUID,
     tuple[int | None, int | None, str | None] | None,
 ]:
     """Recheck the live credential, capability, method, dependencies, plan and version."""
@@ -161,10 +161,10 @@ def _resolve(
             if subject.dependency_digest is not None
             else None
         )
-        catalogue_plan = registered_plan(plan.registration)
+        registration_id = plan.registration.id
         audit = AuditContext.from_job(actor, job)
         db.rollback()
-    return request, actor, audit, spec, catalogue_plan, dependencies
+    return request, actor, audit, spec, registration_id, dependencies
 
 
 def _compute(
@@ -177,7 +177,7 @@ def _compute(
     stop: threading.Event,
     wall_deadline_monotonic: float,
 ) -> None:
-    request, actor, audit, spec, plan, dependencies = _resolve(control, claim)
+    request, actor, audit, spec, registration_id, dependencies = _resolve(control, claim)
     guard = ResponseGuard(
         control, claim, request, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
@@ -193,7 +193,7 @@ def _compute(
                 spec,
                 reservation,
                 guard,
-                catalogue_plan=plan,
+                catalogue_plan=registration_id,
                 spec_version_id=request.spec_version_id,
                 storage_root=storage_root,
             )

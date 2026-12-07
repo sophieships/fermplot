@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
-from typing import Any, TypedDict
+from typing import Any
 from typing import cast as type_cast
 from uuid import UUID
 
@@ -23,12 +23,13 @@ from sqlalchemy import (
     null,
     select,
 )
-from sqlalchemy.orm import Session, attributes
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.functions import Function
 
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
+from app.core.quantity_kinds import PAIRED_TITER_SOURCE_UNITS, TITER_MASS_CONCENTRATION_UNIT
 from app.models.domain import (
     Acquisition,
     MeasurementType,
@@ -36,12 +37,11 @@ from app.models.domain import (
     RunEvent,
     Unit,
 )
-from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
+from app.schemas.catalogue_readiness import PilotMetricApproval, RateUnitPin
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedNumber,
     RetainedObservation,
-    RetainedUnit,
     RetainedWindow,
 )
 from app.schemas.scientific_specs import (
@@ -53,27 +53,19 @@ from app.schemas.scientific_specs import (
     evaluator_input_basis,
 )
 from app.schemas.series import AcquisitionRead, ObservationOrigin
-from app.services.catalogue_readiness import (
-    CatalogueTooLarge,
-    _chain_identity,
-    load_bounded_catalogue,
-    validate_pilot_catalogue,
-)
+from app.services.catalogue_readiness import _chain_identity
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
-from app.services.scientific_catalog import scientific_catalog_fingerprint
 from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import ReasonCode
 from app.services.scientific_rate_units import (
-    load_rate_units,
     matching_rate_approval,
     rate_approval_error,
 )
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
 MAX_RECORD_BYTES = 4 * 1024**2
-MAX_CONTEXT_BYTES = 5 * 1024**2
 ORIGIN_ADAPTER = TypeAdapter(ObservationOrigin)
 
 
@@ -83,62 +75,6 @@ def bounded_json(
     """Reject oversized projected evidence before the driver can allocate its payload."""
     size = func.octet_length(cast(expression, String))
     return case((size <= MAX_RECORD_BYTES, expression), else_=null()), size
-
-
-class _CatalogueEvidence(TypedDict):
-    """Catalogue validation fields consumed by a retained snapshot."""
-
-    plan_digest: str
-    catalogue_digest: str
-    definitions: dict[str, list[dict[str, object]]]
-
-
-def catalogue(
-    db: Session,
-    plan: PilotCataloguePlan,
-    metric_id: UUID,
-) -> tuple[MeasurementType, PilotMetricApproval, dict[UUID, Unit], _CatalogueEvidence, str]:
-    """Validate the complete approved catalogue after bounding its database representation."""
-    try:
-        definitions = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
-        rate_units = load_rate_units(db)
-    except CatalogueTooLarge as exc:
-        raise RetainedStorageError("retained_catalogue_limit") from exc
-    report = validate_pilot_catalogue(plan, *definitions, rate_units=rate_units)
-    metrics, units, *_ = definitions
-    if not report["ready"]:
-        raise RetainedStorageError("retained_catalogue_unapproved")
-    approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)
-    if approved is None:
-        raise RetainedStorageError("retained_metric_unapproved")
-    by_unit = {item.id: item for item in units}
-    for unit in units:
-        # All chains were checked by catalogue approval; prevent lazy catalogue reads.
-        attributes.set_committed_value(unit, "base_unit", by_unit.get(unit.base_unit_id))
-    metric = next(item for item in metrics if item.id == metric_id)
-    return (
-        metric,
-        approved,
-        by_unit,
-        type_cast(_CatalogueEvidence, report),
-        scientific_catalog_fingerprint(db),
-    )
-
-
-def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
-    """Freeze exact transforms used by approval and canonical-to-output conversion."""
-    return tuple(
-        RetainedUnit(
-            id=unit.id,
-            symbol=unit.symbol,
-            base_unit_id=unit.base_unit_id,
-            factor_numerator=unit.conversion_factor_numerator,
-            factor_denominator=unit.conversion_factor_denominator,
-            offset_numerator=unit.conversion_offset_numerator,
-            offset_denominator=unit.conversion_offset_denominator,
-        )
-        for unit in sorted(units.values(), key=lambda item: item.id.int)
-    )
 
 
 def eligibility(
@@ -390,11 +326,11 @@ def output_reason(
     if titer is not None and metric.quantity_kind != titer:
         return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     if titer in {"concentration", "cell_content", "mass_fraction"}:
-        mass_unit = titer_unit(units, "g/L")
+        mass_unit = titer_unit(units, TITER_MASS_CONCENTRATION_UNIT)
         reference = (
             mass_unit
             if titer == "concentration"
-            else titer_unit(units, "g/g" if titer == "cell_content" else "wt%")
+            else titer_unit(units, PAIRED_TITER_SOURCE_UNITS[titer])
         )
         if (
             mass_unit is None

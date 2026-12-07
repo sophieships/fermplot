@@ -208,8 +208,7 @@ with a metric revision and version bump; a metric that already holds another uni
 it. A freshly seeded catalogue receives the same units from
 `docs/ops/canonical-unit-plan-20261027.json`. Existing observations of these metrics
 keep their evidence, which no longer matches the metric's fingerprint, until their
-source is reprocessed. The new units change the global catalogue digest, so an active
-pilot plan reads as stale and is registered again.
+source is reprocessed. A pilot plan that approved one of the changed rows reads as stale.
 
 ## Absent units adopt the canonical unit only by plan (2026-10-28)
 
@@ -285,8 +284,8 @@ refuses when a unit or alias gives one of these spellings another meaning.
 The new `% w/v` and `M` change the unit-evidence fingerprint of every metric whose
 canonical unit is in the `g/L` or `mM` tree. Existing evidence reads
 `unit_evidence_unreviewed` until the source is reprocessed or normalized evidence is
-restamped. Alpha needs a corpus reload. The catalog digest changes, so a registered
-pilot plan answers `catalogue_changed` until it is registered again.
+restamped. Alpha needs a corpus reload. A pilot plan that includes the changed trees
+reads as stale.
 
 ## Addition units (2026-12-02)
 
@@ -297,8 +296,7 @@ with another meaning. Uploaded columns labeled `g` or `mL` can now resolve.
 The new units change the unit-evidence fingerprint of every metric whose canonical
 unit is in the `kg` or `L` tree. Existing evidence reads `unit_evidence_unreviewed`
 until the source is reprocessed or normalized evidence is restamped. Alpha needs
-a corpus reload. The catalog digest changes, so a registered pilot plan answers
-`catalogue_changed` until it is registered again.
+a corpus reload. A pilot plan that includes the changed trees reads as stale.
 
 ## Amount units (2026-12-04)
 
@@ -311,8 +309,7 @@ is `incompatible` and is not converted.
 The new units change the unit-evidence fingerprint of every metric whose canonical
 unit is in the `kg` tree. Existing evidence reads `unit_evidence_unreviewed` until the
 source is reprocessed or normalized evidence is restamped. Alpha needs a corpus
-reload. The catalog digest changes, so a registered pilot plan answers
-`catalogue_changed` until it is registered again.
+reload. A pilot plan that includes a changed unit tree or lookup claim reads as stale.
 
 ## Readiness reads stored channels (2026-11-16)
 
@@ -479,8 +476,8 @@ revision adds units to a reused `mol/h` tree, the fingerprint changes for every 
 whose canonical unit shares that root, including metrics outside the seed. Their
 previously admitted evidence reads as `unit_evidence_unreviewed` until the source
 is reprocessed or the evidence is [reviewed and restamped](../ops/scientific-readiness.md#superseded-evidence-restamp).
-The new units change the catalogue digest, so an active pilot plan reads as stale and
-is registered again. A freshly seeded catalogue receives `mol/h` for the gas flows
+A pilot plan that approved one of the changed rows reads as stale. A freshly seeded
+catalogue receives `mol/h` for the gas flows
 and vessel gas rates, `%` for
 the gas fractions, `kg` for the cumulative gas totals and bottle masses, and `g/L` for
 `broth_density` from `docs/ops/canonical-unit-plan-20261127.json`.

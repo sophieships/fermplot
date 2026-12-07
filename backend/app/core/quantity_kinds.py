@@ -43,3 +43,10 @@ QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]
 SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
 GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))
+
+TITER_MASS_CONCENTRATION_UNIT = "g/L"
+PAIRED_TITER_SOURCE_UNITS = {"cell_content": "g/g", "mass_fraction": "wt%"}
+PAIRED_TITER_PARTNER_UNITS = {
+    "cell_content": TITER_MASS_CONCENTRATION_UNIT,
+    "mass_fraction": "kg/L",
+}

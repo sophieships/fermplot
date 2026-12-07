@@ -1,10 +1,11 @@
 """The catalogue status reports whether the active pilot plan still admits work."""
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import AuditLog, PilotCatalogueRegistration
+from tests.migration_fixtures import _alembic
 from tests.response_fixtures import _activate_plan
 from tests.response_fixtures import (
     responses as responses,
@@ -19,16 +20,17 @@ def _pilot_plan(client) -> str:
     return response.json()["pilot_plan"]
 
 
-def test_reregistering_the_same_plan_after_an_epoch_bump_makes_it_current(responses):
+def test_upgrade_requires_reregistration_and_keeps_plan_history(responses, guarded_database):
     client, engine, _, catalogue = responses
     assert _pilot_plan(client) == "none"
 
     original_id = _activate_plan(engine, catalogue)
     assert _pilot_plan(client) == "current"
 
-    with Session(engine) as db:
-        db.execute(text("UPDATE units SET id = id WHERE false"))
-        db.commit()
+    previous = _alembic(guarded_database, "downgrade", "effects_artifacts_20261206")
+    assert previous.returncode == 0, previous.stderr
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     assert _pilot_plan(client) == "stale"
 
     refreshed_id = _activate_plan(engine, catalogue)

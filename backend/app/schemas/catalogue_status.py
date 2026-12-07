@@ -37,8 +37,9 @@ class CatalogueStatus(BaseModel):
 
     ``stale`` is true when curated observations in the workspace carry superseded unit
     evidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the
-    active registration's epoch is not the current catalogue epoch or its plan schema is
-    earlier than this release admits, and ``current`` otherwise.
+    active registration's approved catalogue rows have changed, it has no approved
+    catalogue digest, or its plan schema is earlier than this release admits.
+    Otherwise it is ``current``.
     """
 
     stale: bool

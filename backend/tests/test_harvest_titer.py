@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, MeasurementType, Run, RunEvent, Unit
+from app.models.domain import DataSource, MeasurementType, Run, RunEvent, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.acquisitions import ensure_source_segment
@@ -14,13 +14,65 @@ from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.unit_resolution import load_unit_resolver
 from tests.migration_fixtures import _alembic, prepared_target
-from tests.response_fixtures import _experiment_with_runs, _put_responses, _versions
+from tests.response_fixtures import (
+    _activate_plan,
+    _experiment_with_runs,
+    _put_responses,
+    _recompute,
+    _versions,
+)
 from tests.response_fixtures import responses as responses
 from tests.retained_execution_fixtures import prepare, publish, refresh_fixture_plan
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.retained_replay import replay_retained_scalar
 
 pytestmark = pytest.mark.integration
+
+
+def test_mass_fraction_plan_stales_when_its_output_conversion_changes(responses):
+    client, engine, _, _ = responses
+    with Session(engine) as db, db.begin():
+        metric = db.scalars(
+            select(MeasurementType).where(MeasurementType.code == "product_mass_fraction")
+        ).one()
+        metric.is_reviewed = True
+        catalogue = {"metric_id": metric.id, "unit_id": metric.default_unit_id}
+        output_id = db.scalars(select(Unit.id).where(Unit.symbol == "mg/L")).one()
+    _activate_plan(engine, catalogue)
+    experiment, runs, _ = _experiment_with_runs(client, engine, runs=1)
+    spec = {
+        "input": {
+            "metric_id": str(catalogue["metric_id"]),
+            "source_kind": "assay_results",
+            "titer_basis": "mass_fraction",
+            "density_kg_per_l": 1.04,
+        },
+        "calculation": {"method": "max:v1"},
+        "output": {"unit_id": str(output_id)},
+    }
+    written = _put_responses(
+        client,
+        experiment,
+        {"responses": [{"label": "Titer", "position": 1, "is_primary": True, "spec": spec}]},
+    )
+    assert written.status_code == 200, written.text
+    version = _versions(client, experiment)["Titer"]["active_spec"]["id"]
+    selection = {"run_ids": [str(runs[0])], "spec_version_ids": [version]}
+
+    with Session(engine) as db, db.begin():
+        kg = db.scalars(select(Unit.id).where(Unit.symbol == "kg")).one()
+        db.add(UnitAlias(unit_id=kg, alias="kilograms-test"))
+    admitted = _recompute(client, experiment, selection)
+    assert admitted.status_code == 202, admitted.text
+
+    with Session(engine) as db, db.begin():
+        db.get_one(Unit, output_id).conversion_factor_denominator = 2000
+    stale = _recompute(client, experiment, selection)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [{"table": "units", "key": str(output_id)}],
+    }
 
 
 def _titer_run(fixture, basis, observations, *, partner=None, continuous=False, density=None):

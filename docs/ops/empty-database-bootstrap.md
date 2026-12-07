@@ -147,14 +147,12 @@ fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "So
 Alpha's plan approves the metrics with a canonical unit, with pH and OD600 at
 `absent_unit: adopt_canonical`.
 
-Every catalogue write moves `scientific_catalog_epoch.revision`, and a migration that
-writes catalogue rows does too. The active registration keeps the epoch it was
-registered at, so it is stale from then on. A stale plan blocks refresh jobs and
-previews: they refuse until a plan is registered and activated again with the commands
-above. Screens still show observations; they withhold observations only for stale unit
-evidence on stored channels, which `stale` in `/api/catalogue-status` reports. If the
-catalog digest is unchanged, register and activate the same plan file. If the digest
-changed, review the new snapshot and update the plan before registering it.
+The active plan stays current while its approved catalogue rows stay the same. A stale
+plan blocks refresh jobs and previews until an operator registers and activates a plan
+with the commands above. The `stale` flag in `/api/catalogue-status` reports withheld
+observations with stale unit evidence. If the full catalog digest is unchanged, register
+and activate the same plan file. If the digest changed, review the new snapshot and
+update the plan before registering it.
 
 ### Recompute and refresh the demo
 
@@ -254,9 +252,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 
 It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo readiness
 includes a sweeping or blocked recompute as a failed check. It exits 3 when the
-only failure is `pilot plan current`: `/api/catalogue-status` answers `pilot_plan: stale`
-because the active registration's `catalogue_epoch` is not
-`scientific_catalog_epoch.revision`, or its plan schema is older than the release's.
+only failure is `pilot plan current`. In that case, `/api/catalogue-status` answers
+`pilot_plan: stale` because approved rows changed, the registration has no approved row
+digest, or its plan schema is older than the release's.
 Register and activate the plan again ("Pilot plan and rate results" in section 5). With
 no active plan (`pilot_plan: none`) the check passes. Open
 `http://127.0.0.1:8081` in a browser for anything else worth a look.

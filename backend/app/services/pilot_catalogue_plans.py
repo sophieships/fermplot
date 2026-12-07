@@ -3,8 +3,7 @@
 Registration is a private operator database operation. The plan's reviewer field is a
 recorded human-review assertion; nothing here treats it as a permission. Admission and
 publication read the active registration under a shared lock and refuse when it is
-absent, superseded or pinned to a catalogue epoch that has since changed. A registration
-written under an earlier plan schema stays stored and audited but reads as inactive.
+absent or superseded. Admission also checks the catalogue rows the plan approves.
 """
 
 import json
@@ -32,6 +31,7 @@ from app.services.catalogue_readiness import (
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 
@@ -89,6 +89,8 @@ def register_pilot_plan(
     report = validate_pilot_catalogue(plan, *catalogue, rate_units=rate_units)
     if not report["ready"]:
         raise PlanRegistrationError(report)
+    _, units, aliases, _, _ = catalogue
+    approved_catalogue = ResponseCatalogue(db, units, aliases).plan_dependencies(plan)
     payload, digest = canonical_plan(plan)
     registration_key = signed_lock_key(f"pilot-catalogue-registration:{digest}:{epoch}".encode())
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": registration_key})
@@ -112,6 +114,7 @@ def register_pilot_plan(
                 "plan_digest": digest,
                 "catalogue_digest": report["catalogue_digest"],
                 "catalogue_epoch": str(epoch),
+                "approved_catalogue_digest": approved_catalogue["digest"],
                 "reviewer": plan.reviewer,
                 "reviewed_at": plan.reviewed_at.isoformat(),
                 "approved_metric_ids": report["approved_metric_ids"],
@@ -124,6 +127,7 @@ def register_pilot_plan(
             plan_digest=digest,
             catalogue_digest=report["catalogue_digest"],
             catalogue_epoch=epoch,
+            approved_catalogue=approved_catalogue,
             reviewer=plan.reviewer,
             reviewed_at=plan.reviewed_at,
             operator_actor=operator,
@@ -215,9 +219,38 @@ def active_plan_state(db: Session) -> PilotPlanState:
         return "none"
     if not current_schema(registration.plan):
         return "stale"
-    if registration.catalogue_epoch != read_catalog_epoch(db):
+    if changed_plan_rows(db, registration, read_catalog_epoch(db)) is not None:
         return "stale"
     return "current"
+
+
+def changed_plan_rows(
+    db: Session,
+    registration: PilotCatalogueRegistration,
+    epoch: int,
+    *,
+    catalogue: ResponseCatalogue | None = None,
+) -> list[dict[str, str]] | None:
+    """Return changed row keys, an empty list for a legacy registration, or None if current."""
+    approved = registration.approved_catalogue
+    if approved is None:
+        return []
+    if registration.catalogue_epoch == epoch:
+        return None
+    current = (catalogue or ResponseCatalogue.load(db)).plan_dependencies(
+        registered_plan(registration)
+    )
+    if current["digest"] == approved["digest"]:
+        return None
+    changed = []
+    for table, rows in current["rows"].items():
+        before = approved["rows"][table]
+        changed.extend(
+            {"table": table, "key": key}
+            for key in sorted(rows.keys() | before.keys())
+            if rows.get(key) != before.get(key)
+        )
+    return changed
 
 
 def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:

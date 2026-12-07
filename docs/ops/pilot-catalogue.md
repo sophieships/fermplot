@@ -52,7 +52,9 @@ make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json --activate 
 
 Registration validates the plan again inside one bounded transaction, fences the shared
 catalogue epoch last and stores one immutable `pilot_catalogue_registrations` row per
-plan digest and epoch. Each new row has a strict global audit entry naming the operator.
+plan digest and epoch. The registration stores the digest of the full inspected catalogue
+and the digest of the approved rows. Each new row has a strict global audit entry naming
+the operator.
 `--activate` points the singleton `active_pilot_catalogue_plan` row at the registration
 and advances its control revision when the active registration changes. There is no HTTP
 route for this and no seeded plan. The command exits nonzero and writes nothing when
