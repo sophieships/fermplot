@@ -85,6 +85,8 @@ OPTICAL_DENSITY_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "formed_optical_density": "formed_concentration",
 }
 
+INDEPENDENT_VOLUME_SOURCES = ("weight_over_density", "measured")
+
 
 def mass_closure_roles(
     volume_source: VolumeSourceName, density_declared: bool
@@ -93,7 +95,7 @@ def mass_closure_roles(
     roles: set[BalanceRole] = {
         "vessel_mass" if volume_source == "weight_over_density" else "volume"
     }
-    if volume_source in ("weight_over_density", "measured"):
+    if volume_source in INDEPENDENT_VOLUME_SOURCES:
         if not density_declared:
             roles.add("density")
     elif density_declared:

@@ -11,6 +11,7 @@ from app.schemas.balance_roles import (
     SOLUTION_QUANTITY_KIND,
 )
 from app.schemas.balance_specs import (
+    INDEPENDENT_VOLUME_SOURCES,
     OPTICAL_DENSITY_ROLES,
     OPTIONAL_ROLES,
     REQUIRED_ROLES,
@@ -108,12 +109,10 @@ def _role_option(role: BalanceRole, required: frozenset[BalanceRole]) -> Balance
     )
 
 
-def _volume_options(method: BalanceMethod) -> list[MassClosureVolumeOption]:
+def _volume_options() -> list[MassClosureVolumeOption]:
     options = []
-    for source in get_args(VolumeSourceName):
+    for source in INDEPENDENT_VOLUME_SOURCES:
         required = mass_closure_roles(source, density_declared=False)
-        if any(run_supplies(role, method) for role in required):
-            continue
         options.append(
             MassClosureVolumeOption(
                 volume_source=source,
@@ -141,7 +140,7 @@ def balance_method_options() -> BalanceMethodsRead:
                     for role in sorted(required | OPTIONAL_ROLES[method])
                     if not run_supplies(role, method)
                 ],
-                volume_sources=_volume_options(method) if family == "mass_closure" else None,
+                volume_sources=_volume_options() if family == "mass_closure" else None,
             )
         )
     return BalanceMethodsRead(

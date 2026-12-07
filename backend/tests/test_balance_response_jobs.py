@@ -120,6 +120,27 @@ def test_growth_uses_sample_corrected_amounts(jobs_lab):
     assert (result["unit"], result["withdrawal_source"]) == ("1/h", "samples")
 
 
+def test_mass_closure_publishes_a_value_from_the_authored_volume(jobs_lab):
+    lab = jobs_lab
+    _online(lab, "probe.csv", "0,2\n10,1.6\n", {"Vessel Volume (L)": ("vessel_volume", "L")})
+    spec = balance_spec("mass_closure:v1", volume=lab.metrics["vessel_volume"][0])
+    spec["inputs"]["volume"]["source_kind"] = "measurements"
+    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
+    spec["calculation"]["parameters"].update(
+        volume_source="measured",
+        volume_reading="ungassed_volume",
+        density={"constant": 1000, "source": "Pycnometer"},
+        max_bracket_gap_hours=10,
+    )
+    definitions = _define(lab, Closure=spec)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    result = _cells(lab, definitions)["Closure"]["scalar"]
+    assert (result["outcome"], result["volume_source"]) == ("value", "measured")
+    assert result["value"] == pytest.approx(1.25)
+
+
 def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_lab):
     lab = jobs_lab
     _probe(lab, readings="0,2\n2,2\n4,2\n6,2\n")

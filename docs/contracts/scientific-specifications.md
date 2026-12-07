@@ -379,7 +379,8 @@ method reads its own roles; a missing required role, or a role the method does n
 read, fails validation. The method fixes the result unit, so the spec has no `output`.
 Only `closure:v1` also reads a species list ("Closures" below).
 
-Stored definitions refuse `inputs.volume` with `422` and item code `volume_from_run`.
+For methods other than `mass_closure:v1`, stored definitions take volume from the run
+and refuse `inputs.volume` with `422` and item code `volume_from_run`.
 `GET /api/balance-methods` lists the authorable methods, their output units and bases,
 and their required and optional metric roles. Role options give the quantity kind, any
 fixed or paired species, and the role an optical density input can replace. The route
@@ -397,11 +398,12 @@ no catalog unit.
 | `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `closure:v1` | None | `sampled_volume` | mol/mol |
-| `mass_closure:v1` | `vessel_mass`, plus `density` if no density is declared | `sampled_volume`, `mass_removed`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
+| `mass_closure:v1` | `vessel_mass` for `weight_over_density` or `volume` for `measured`, plus `density` if no density is declared | `sampled_volume`, `mass_removed`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
 
-The mass closure options for stored definitions list `weight_over_density`. Its
-`volume_sources` entry lists the scale input in `roles` and the input needed without
-a density declaration in `density_role`.
+The mass closure options for stored definitions list `weight_over_density` and
+`measured`. Each `volume_sources` entry lists its required input in `roles` and the
+input needed without a density declaration in `density_role`.
+Stored mass closures refuse ledger-derived sources with `end_mass_not_independent`.
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
 (`schemas/balance_roles.py`) checks the catalog facts its caller passes in. Each role's metric

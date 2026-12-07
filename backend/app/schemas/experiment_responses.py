@@ -65,7 +65,7 @@ RESPONSE_SPEC = TypeAdapter(ResponseSpec)
 
 def run_supplies(role: str, method: object) -> bool:
     """Identify inputs that stored response definitions take from the run."""
-    return role == "volume"
+    return role == "volume" and method != "mass_closure:v1"
 
 
 def _objective_decimal(value: str | None) -> str | None:
