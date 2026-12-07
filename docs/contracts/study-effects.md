@@ -377,7 +377,9 @@ For a full-quadratic fit of a maximizing or minimizing response, the search
 optimizes the equal-weight block prediction over the response's fitted numeric
 ranges, subject to its leverage bound, for each fitted categorical combination.
 SciPy's SLSQP starts from each distinct fitted setting in the combination, the
-center of the tested box, and the stationary point when supported. The search
+center of the tested box, and the stationary point when supported. A stationary
+point exists only when every curvature eigenvalue exceeds `10⁻⁹` in magnitude,
+the rule that classifies a ridge in the canonical analysis. The search
 checks feasibility again before choosing a setting. Settings whose objective
 values agree within `10⁻⁹` relative to the best are equivalent, and the search
 picks the lexicographically smallest of them in coded factor order, comparing

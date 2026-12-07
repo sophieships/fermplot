@@ -10,7 +10,11 @@ from scipy.optimize import minimize
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import EffectsNumericCoding
-from app.services.study_effects_canonical import quadratic_coefficients, stationary_point
+from app.services.study_effects_canonical import (
+    is_ridge,
+    quadratic_coefficients,
+    stationary_point,
+)
 from app.services.study_effects_design import EffectsDesign, Level, natural_value
 from app.services.study_effects_ols import EffectsOLS
 from app.services.study_effects_predictions import (
@@ -66,8 +70,9 @@ def _search(
         return region.max_leverage - leverage(point)
 
     starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
+    curvature = sign * np.linalg.eigvalsh(quadratic)
     stationary = None
-    if np.linalg.matrix_rank(quadratic) == len(linear):
+    if not is_ridge(curvature):
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if region.contains(point, leverage(point)):
             starts.add(point)
@@ -87,7 +92,7 @@ def _search(
         # SLSQP can report a line-search failure at a feasible boundary optimum.
         candidates.add(tuple(map(float, result.x)))
     feasible = [point for point in candidates if region.contains(point, leverage(point))]
-    if stationary is not None and (sign * np.linalg.eigvalsh(quadratic) > 0).all():
+    if stationary is not None and (curvature > 0).all():
         return stationary
     return _pick(np.array(feasible), linear, quadratic, sign) if feasible else None
 
