@@ -206,6 +206,7 @@
   "GET /api/experiments/{experiment_id}/summary": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/effects": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/effects/captures/{capture_id}": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/effects/prediction": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "workspace_viewer",

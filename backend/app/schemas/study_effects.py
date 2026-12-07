@@ -450,6 +450,7 @@ class StudyEffectsRead(ClosedStrict):
     context_revision: Revision
     model_version: int
     active_responses: int = Field(ge=0)
+    factor_ids: dict[str, UUID]
     responses: list[ResponseEffects]
 
 

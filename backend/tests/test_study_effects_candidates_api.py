@@ -1,34 +1,14 @@
 """Confirmation candidates and response limits from retained experiment results."""
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized
-from tests.analysis_plan_fixtures import add_other_response
+from tests.analysis_plan_fixtures import add_other_response, refresh_effects_reference
 from tests.analysis_plan_fixtures import study as study
-from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import EMPTY, _revise
-from tests.test_study_effects_reference import _fixture
 
 pytestmark = pytest.mark.integration
-
-
-def _refresh_reference(study, name):
-    with Session(study.engine) as db:
-        for run_id, unit in zip(study.run_ids, _fixture(name)["inputs"]["units"], strict=True):
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
-            reading.value_numeric = unit["response"]
-            db.get_one(
-                MeasurementNormalized, reading.normalized_measurement_id
-            ).value_numeric = unit["response"]
-            rewrite_run_channels(db, run_id)
-        db.commit()
-    study.refresh(study.run_ids)
 
 
 @pytest.mark.core
@@ -48,7 +28,7 @@ def test_candidate_limit_uses_the_prediction_bounds(study):
         },
     )
     assert saved.status_code == 200, saved.text
-    _refresh_reference(study, "F")
+    refresh_effects_reference(study, "F")
 
     result = study.client.get(study.root + "/effects", params={"response_ids": peak})
     assert result.status_code == 200, result.text
@@ -100,7 +80,7 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
 
     saved = revise(6)
     assert saved.status_code == 200, saved.text
-    _refresh_reference(study, "F")
+    refresh_effects_reference(study, "F")
     study.refresh(study.run_ids, "Other response")
 
     before = read_peak()
@@ -126,7 +106,7 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
 
 @pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
 def test_block_spread_warns_in_response_units_and_as_a_noise_multiple(study):
-    _refresh_reference(study, "E2")
+    refresh_effects_reference(study, "E2")
 
     fit = study.effects()["fit"]
 

@@ -1,6 +1,7 @@
 """Load the design, scales, and pinned plan for an Effects read."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -37,12 +38,15 @@ from app.schemas.analysis_plans import (
 )
 from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedStudy
 from app.schemas.study_effects import StudyEffectsRead
+from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import analysis_plan_document, current_analysis_plan
 from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_design_runs, prepare_study, read_unit_conditions
 from app.services.study_effects import Scale
+from app.services.study_effects_prediction_read import named_prediction
+from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_prepared_design import ActiveFactor, effects_suggestions
 from app.services.study_effects_read import (
     EffectsPlan,
@@ -246,6 +250,49 @@ def read_study_effects(
     consumed_runs: set[UUID] | None = None,
 ) -> tuple[StudyEffectsRead, PreparedStudy]:
     """Fit the selected responses and return the prepared inputs used for the read."""
+    read = _read_effects(db, workspace_id, experiment_id, selection, prepared, consumed_runs)
+    return read.effects, read.study
+
+
+def read_study_prediction(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    response_id: UUID,
+    setting: Sequence[str],
+    block: str | None,
+) -> EffectsPredictionRead:
+    """Predict with the selected response's Effects fit and its final inputs digest."""
+    read = _read_effects(
+        db, workspace_id, experiment_id, PreparedSelection(response_ids=[response_id])
+    )
+    (response,) = read.effects.responses
+    return named_prediction(
+        response,
+        read.predictors.get(response_id),
+        read.plan.response_limits.get(response_id) if read.plan is not None else None,
+        read.effects.factor_ids,
+        setting,
+        block,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _EffectsRead:
+    effects: StudyEffectsRead
+    study: PreparedStudy
+    predictors: dict[UUID, EffectsPredictor]
+    plan: EffectsPlan | None
+
+
+def _read_effects(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    prepared: PreparedStudy | None = None,
+    consumed_runs: set[UUID] | None = None,
+) -> _EffectsRead:
     response = ExperimentResponseDefinition
     first_spec = ExperimentResponseSpecVersion
     change = ExperimentChange
@@ -339,7 +386,8 @@ def read_study_effects(
         )
     )
     factors = _active_factors(db, workspace_id, experiment_id)
-    return study_effects(
+    predictors: dict[UUID, EffectsPredictor] = {}
+    effects = study_effects(
         study,
         factors,
         scales,
@@ -351,4 +399,6 @@ def read_study_effects(
         consumed_runs=consumed_runs,
         control_levels=_control_levels(db, workspace_id, experiment_id),
         response_ids=requested,
-    ), study
+        predictors=predictors,
+    )
+    return _EffectsRead(effects, study, predictors, plan)

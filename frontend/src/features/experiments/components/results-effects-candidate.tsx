@@ -8,7 +8,7 @@ type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
 type Limit = Candidate['limits'][number];
 
-function boundsText(bounds: [number, number], unit?: string | null) {
+export function boundsText(bounds: [number, number], unit?: string | null) {
   return `${formatMeasurementValue(bounds[0])} to ${formatMeasurement(bounds[1], unit)}`;
 }
 
@@ -25,7 +25,7 @@ function supportText(support: Prediction['support']) {
   }
 }
 
-function limitText({ lower, upper, unit }: Limit) {
+export function limitText({ lower, upper }: Pick<Limit, 'lower' | 'upper'>, unit?: string | null) {
   if (lower === null) return `< ${formatMeasurement(upper, unit)}`;
   if (upper === null) return `> ${formatMeasurement(lower, unit)}`;
   return boundsText([lower, upper], unit);
@@ -139,7 +139,9 @@ export function EffectsCandidates({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 font-mono tabular-nums">{limitText(limit)}</td>
+                    <td className="px-3 py-2 font-mono tabular-nums">
+                      {limitText(limit, limit.unit)}
+                    </td>
                     <td className="px-3 py-2">
                       <div className="capitalize">{limit.verdict}</div>
                       {limit.bounds && (

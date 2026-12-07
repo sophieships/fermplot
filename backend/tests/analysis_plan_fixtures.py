@@ -9,8 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
-from app.models.domain import MeasurementType, Run
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -46,28 +47,47 @@ def add_other_response(study, experiment, *, primary):
     return _versions(study.client, experiment)["Other response"]["id"]
 
 
+def refresh_effects_reference(study, name):
+    with Session(study.engine) as db:
+        for run_id, unit in zip(study.run_ids, _fixture(name)["inputs"]["units"], strict=True):
+            reading = db.scalars(
+                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+            ).one()
+            reading.value_numeric = unit["response"]
+            db.get_one(
+                MeasurementNormalized, reading.normalized_measurement_id
+            ).value_numeric = unit["response"]
+            rewrite_run_channels(db, run_id)
+        db.commit()
+    study.refresh(study.run_ids)
+
+
 @pytest.fixture
 def study(scalar_fixture, monkeypatch, api_client, request):
     fixture = scalar_fixture
     variation = getattr(request, "param", "raw")
     variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
-    factorial = variant in ("factorial", "screening")
+    factorial = variant in ("factorial", "screening", "mixed")
     saturated = variant in ("lenth", "lenth-log", "lenth-lost")
     quadratic = variant in ("quadratic", "quadratic-saturated")
-    surface_name = {"box-behnken": "F", "central-composite": "E", "blocked-composite": "E2"}.get(
-        variant
-    )
-    surface = _fixture(surface_name)["inputs"] if surface_name else None
+    reference_name = {
+        "box-behnken": "F",
+        "central-composite": "E",
+        "blocked-composite": "E2",
+        "c12": "C12",
+    }.get(variant)
+    reference_design = _fixture(reference_name)["inputs"] if reference_name else None
+    categorical = {"Feed": {"2": "low:light", "10": "high:light"}} if variant == "mixed" else {}
     names = (
-        [item["name"] for item in surface["factors"]]
-        if surface
+        [item["name"] for item in reference_design["factors"]]
+        if reference_design
         else list("ABCDEFG")
         if saturated
         else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
     )
     absent = None
-    if surface:
-        settings = [row["levels"] for row in surface["units"]]
+    if reference_design:
+        settings = [row["levels"] for row in reference_design["units"]]
         if variant == "central-composite":
             absent = 4
         midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
@@ -153,8 +173,8 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                         "design_role": "center_point" if index in centers else "factorial",
                         "replicate_kind": "independent",
                         **(
-                            {"block_label": surface["units"][index]["block"]}
-                            if surface is not None and variant == "blocked-composite"
+                            {"block_label": reference_design["units"][index]["block"]}
+                            if reference_design is not None and variant == "blocked-composite"
                             else {}
                         ),
                     },
@@ -183,7 +203,15 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         "/factors",
         {
             "factors": [
-                {"name": name, "kind": "numeric", "position": position, "dimensionless": True}
+                {
+                    "name": name,
+                    "position": position,
+                    **(
+                        {"kind": "categorical", "levels": list(categorical[name].values())}
+                        if name in categorical
+                        else {"kind": "numeric", "dimensionless": True}
+                    ),
+                }
                 for position, name in enumerate(names, start=1)
             ]
         },
@@ -198,7 +226,11 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit_id": unit["id"],
                     "factor_id": factor["id"],
                     "kind": "planned",
-                    "value_numeric": level,
+                    **(
+                        {"value_categorical": categorical[factor["name"]][level]}
+                        if factor["name"] in categorical
+                        else {"value_numeric": level}
+                    ),
                 }
                 for unit in client.get(root + "/design-units").json()["units"]
                 for factor, level in zip(factors, settings[unit["position"] - 1], strict=True)

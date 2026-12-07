@@ -15,6 +15,10 @@ export const effectsPayload: Omit<StudyEffectsRead, 'responses'> & {
   context_revision: '3',
   model_version: 8,
   active_responses: 4,
+  factor_ids: {
+    Temperature: 'ffffffff-1111-4222-8333-555555555551',
+    IPTG: 'ffffffff-1111-4222-8333-555555555552',
+  },
   responses: [
     {
       response_id: '00000000-0000-0000-0000-000000000001',

@@ -418,6 +418,39 @@ interval uses the fitted residual variation. The
 [prediction reference cases](../evidence/2026-12-07-effects-reference-predictions.md)
 include a lost corner, unequal block sizes, and the mean of three confirmation runs.
 
+## Prediction at a named setting
+
+`GET /api/experiments/{experiment_id}/effects/prediction` uses the current Effects fit
+and pinned plan for one active `response_id`. The Effects read's `factor_ids` maps fit
+factor names to their IDs. Send one repeated `setting=<factor_id>:<value>` per fitted
+factor. The first colon separates the ID from the value. A numeric-coded factor takes
+a finite decimal in its planned units. A categorical-coded factor takes an exact
+designed level. An optional `block` names a block used in the fit. Omit it for
+“Average of blocks.”
+
+The read gives the natural and coded coordinates, support classification and message,
+estimate, confidence interval, two-sided prediction interval and one-sided bounds
+for one new run, the block used, and any material block spread. It reports the
+selected response's own plan limit verdict and the bounds used to judge it. The
+confidence level comes from the fit's pinned convention. The response carries the
+same inputs digest as the Effects read for that response, independent of the setting.
+When Effects cannot predict, the read returns `200` with a null prediction and the
+same reason as a confirmation candidate's unavailable limit verdict. A plan limit then
+has verdict `unknown` and null bounds.
+
+For a fitted response, a missing, duplicate, malformed, or unused factor ID gives
+`422 setting_incomplete`. An undesigned categorical value gives `422 level_not_designed`
+and a block absent from the fit gives `422 block_unknown`. A numeric value that cannot
+be represented as a finite coded decimal gives `422 invalid_numeric_setting`. A
+prediction beyond the numeric range of the calculation gives
+`422 prediction_out_of_bounds`. The read requires workspace viewer access and returns
+`404 not_found` for an experiment or response outside that scope. It uses the Effects
+read's rate limit and private, no-store cache policy.
+
+The live Effects tab shows “Predict at a setting” for each response with a predictor.
+The form takes factor values and an optional block and shows the estimate, prediction
+interval, support message, and any plan limit verdict or block warning.
+
 ## A residual of zero
 
 Arithmetic leaves rounding error where the model reproduces the data, and a ratio of two

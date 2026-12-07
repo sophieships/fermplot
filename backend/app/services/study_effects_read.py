@@ -373,6 +373,7 @@ def study_effects(
     consumed_runs: set[UUID] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
     response_ids: Collection[UUID] | None = None,
+    predictors: dict[UUID, EffectsPredictor] | None = None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -411,7 +412,8 @@ def study_effects(
     )
     remaining_cells = PREPARED_BYTES // min_cell_bytes
     responses = {}
-    predictors: dict[UUID, EffectsPredictor] = {}
+    if predictors is None:
+        predictors = {}
     for item in study.responses:
         try:
             response = _response_effects(
@@ -468,6 +470,7 @@ def study_effects(
         context_revision=study.context_revision,
         model_version=STUDY_MODEL_VERSION,
         active_responses=study.totals.active_responses,
+        factor_ids={factor.name: factor.id for factor in factors},
         responses=requested,
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:

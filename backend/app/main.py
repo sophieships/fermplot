@@ -46,6 +46,7 @@ from app.api.endpoints import (
     experiment_analysis_plans,
     experiment_design,
     experiment_duplicate,
+    experiment_effects,
     experiment_export,
     experiment_lifecycle,
     experiment_membership,
@@ -349,6 +350,7 @@ app.include_router(experiment_design.router, prefix="/api", tags=["experiments"]
 app.include_router(experiment_membership.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_lifecycle.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_responses.router, prefix="/api", tags=["experiments"])
+app.include_router(experiment_effects.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_response_history.router, prefix="/api", tags=["experiments"])
 app.include_router(experiment_references.router, prefix="/api", tags=["experiments"])
 app.include_router(response_input_discovery.router, prefix="/api", tags=["experiments"])

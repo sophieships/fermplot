@@ -13,9 +13,9 @@ from app.schemas.study_effects_candidates import (
     EffectsCandidate,
     EffectsCandidateLimit,
     EffectsCandidatePrediction,
-    EffectsPredictionSupport,
     EffectsSupportedRegion,
 )
+from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
 from app.services.study_effects_optimum import search_optima
 from app.services.study_effects_predictions import (
     EffectsPredictor,
@@ -55,14 +55,28 @@ def block_spread_payload(predictor: EffectsPredictor) -> EffectsBlockSpread | No
 
 def _prediction_payload(prediction: SettingPrediction) -> EffectsCandidatePrediction:
     assert prediction["runs"] == 1 and prediction["block"] is None
-    return EffectsCandidatePrediction(
-        estimate=prediction["estimate"],
-        confidence=prediction["confidence"],
-        prediction=prediction["prediction"],
-        one_sided=prediction["one_sided"],
-        support=EffectsPredictionSupport(**prediction["support"]),
-        runs=1,
-        block=None,
+    return EffectsCandidatePrediction.model_validate(prediction)
+
+
+def unavailable_prediction_reason(response: ResponseEffects) -> PredictionUnavailable:
+    """Use the Effects refusal, withheld reason, or exploratory screening reason."""
+    if response.refusal is not None:
+        return response.refusal.reason
+    return response.withheld or "exploratory_screening"
+
+
+def response_limit_verdict(
+    limit: AnalysisPlanResponseLimit, prediction: SettingPrediction | None
+) -> EffectsPredictionLimit:
+    """Judge the limit with the prediction's bounds or report an unknown verdict."""
+    if prediction is None:
+        return EffectsPredictionLimit(
+            lower=limit.lower, upper=limit.upper, verdict="unknown", bounds=None
+        )
+    return EffectsPredictionLimit(
+        lower=limit.lower,
+        upper=limit.upper,
+        **limit_verdict(prediction, lower=limit.lower, upper=limit.upper),
     )
 
 
@@ -71,23 +85,17 @@ def _limit_payload(
     response: ResponseEffects,
     prediction: SettingPrediction | None,
 ) -> EffectsCandidateLimit:
-    if prediction is None:
-        reason = response.refusal.reason if response.refusal else response.withheld
-        verdict, bounds = "unknown", None
-        reason = reason or "exploratory_screening"
-    else:
-        result = limit_verdict(prediction, lower=limit.lower, upper=limit.upper)
-        verdict, bounds, reason = result["verdict"], result["bounds"], None
+    verdict = response_limit_verdict(limit, prediction)
     return EffectsCandidateLimit(
         response_id=response.response_id,
         label=response.label,
         unit=response.output_unit.symbol if response.output_unit is not None else None,
         lower=limit.lower,
         upper=limit.upper,
-        verdict=verdict,
-        bounds=bounds,
+        verdict=verdict.verdict,
+        bounds=verdict.bounds,
         prediction=_prediction_payload(prediction) if prediction is not None else None,
-        reason=reason,
+        reason=unavailable_prediction_reason(response) if prediction is None else None,
     )
 
 
