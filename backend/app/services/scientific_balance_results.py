@@ -11,6 +11,7 @@ from uuid import UUID
 from app.schemas.balance_specs import BalanceMethod
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
+from app.services.balance_repeats import RepeatDisagreement, RepeatGroup
 from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas_record import GasTotals
@@ -20,9 +21,9 @@ from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
     IMPLEMENTATION_DIGEST,
-    ObservationAccounting,
     Outcome,
     RateFitEvidence,
+    RateObservationAccounting,
     ReasonCode,
 )
 from app.services.solution_strengths import SOLUTION_DELIVERIES_DISJOINT
@@ -38,12 +39,21 @@ class BalanceReason(StrEnum):
     PARTIAL_COVERAGE = "partial_coverage"
     CALIBRATION_MISSING = "calibration_missing"
     RESIDUAL_BELOW_QUANTIFICATION_LIMIT = "residual_below_quantification_limit"
+    REPEATS_DISAGREE = "repeats_disagree"
 
 
 class BalanceOutcome(StrEnum):
     """A balance outcome that can carry bounds instead of a scalar."""
 
     BOUNDED = "bounded"
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceInputAccounting(RateObservationAccounting):
+    """Input buckets and the number of pooled times and their underlying readings."""
+
+    pooled_groups: int = 0
+    pooled_readings: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,12 +147,14 @@ class BalanceResult:
     ``mass_closure`` hold the counted terms, and
     a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
     form gave. ``calibrations`` holds each calibration used, by optical density input key.
+    ``repeat_groups`` holds pooled values and their readings. ``repeat_disagreements``
+    holds groups over their spread threshold, by input key.
     """
 
     run_id: UUID
     method: BalanceMethod
     outcome: Outcome | BalanceOutcome
-    accounting: Mapping[str, ObservationAccounting]
+    accounting: Mapping[str, BalanceInputAccounting]
     value: float | None = None
     reason: ReasonCode | RefusalReason | BalanceReason | str | None = None
     role: str | None = None
@@ -173,6 +185,8 @@ class BalanceResult:
     sources: tuple[str, ...] = ()
     solution: str | None = None
     size_g: float | None = None
+    repeat_groups: Mapping[str, tuple[RepeatGroup, ...]] = MappingProxyType({})
+    repeat_disagreements: Mapping[str, tuple[RepeatDisagreement, ...]] = MappingProxyType({})
 
 
 def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:

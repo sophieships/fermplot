@@ -34,6 +34,7 @@ FactName = Literal[
     "response_scale",
     "run_cohort_membership",
     "run_origin_base",
+    "sample_identity",
     "sample_role_selection",
 ]
 FactClass = Literal["declared", "recorded", "observed"]

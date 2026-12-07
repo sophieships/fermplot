@@ -49,6 +49,7 @@ FACTS: Mapping[FactName, FactClass] = {
     "response_scale": "declared",
     "run_cohort_membership": "recorded",
     "run_origin_base": "recorded",
+    "sample_identity": "recorded",
     "sample_role_selection": "declared",
 }
 

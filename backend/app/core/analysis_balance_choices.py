@@ -39,6 +39,7 @@ BalanceChoiceKey = Literal[
     "withdrawal_kind",
     "specific_rate_direction",
     "specific_rate_knots",
+    "balance_repeat_mean",
 ]
 
 _FIXED: frozenset[ChoiceLevel] = frozenset()
@@ -46,6 +47,9 @@ _RUN: frozenset[ChoiceLevel] = frozenset({"run"})
 
 OXYGEN_DROP_MIN = 0.0005
 MASS_BASIS_RELATIVE_TOLERANCE = 0.01
+BALANCE_REPEAT_MEAN_RULE = "balance_repeat_mean"
+BALANCE_REPEAT_MEAN_VERSION = 1
+REPEAT_ADVISORY_THRESHOLD = 0.10
 
 _GAS = "RunGasSourceDeclare"
 _VOLUME = "RunVolumeSourceDeclare"
@@ -59,6 +63,18 @@ _GAS_INPUT_FIELDS = (
 )
 
 BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
+    "balance_repeat_mean": ChoiceEntry.default(
+        "Average balance assay repeats",
+        _FIXED,
+        frozenset({"response_results"}),
+        BALANCE_REPEAT_MEAN_RULE,
+        BALANCE_REPEAT_MEAN_VERSION,
+        "Average injections, then aliquots, then samples at one time. "
+        "Withhold above a supplied relative spread limit or warn above "
+        f"{REPEAT_ADVISORY_THRESHOLD:.0%} when no limit is supplied.",
+        "tests/test_balance_repeats.py::test_repeat_injections_supply_one_balance_value",
+        facts=("observation_times", "sample_identity"),
+    ),
     "specific_rate_direction": ChoiceEntry(
         "declaration",
         "Formation or consumption for fitted and mean specific rates",

@@ -15,9 +15,8 @@ from app.schemas.balance_specs import BalanceSelection, ScientificSpecV2, spec_i
 from app.services.reactor_elements import Basis, Coverage
 from app.services.reactor_record import VolumeSource, WithdrawalSource
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance_results import BalanceReason
+from app.services.scientific_balance_results import BalanceInputAccounting, BalanceReason
 from app.services.scientific_methods import (
-    ObservationAccounting,
     Outcome,
     ReasonCode,
     ResolvedInterval,
@@ -126,7 +125,7 @@ def test_the_evidence_names_each_basis_the_sources_and_every_input_s_buckets():
         "species.2.concentration",
         "species.3.removed",
     ]
-    assert result.accounting["species.3.removed"] == ObservationAccounting(included=3)
+    assert result.accounting["species.3.removed"] == BalanceInputAccounting(included=3)
 
 
 @pytest.mark.parametrize(
@@ -312,7 +311,7 @@ def test_unassayed_delivery_checks_opening_inventory_history(
             hour,
             None,
         )
-        assert result.accounting[role] == ObservationAccounting(included=included)
+        assert result.accounting[role] == BalanceInputAccounting(included=included)
 
 
 @pytest.mark.parametrize(
@@ -344,8 +343,8 @@ def test_zero_weight_species_keeps_nitrogen_closure_and_accounting(code, role, d
     assert (
         result.accounting[unused]
         == {
-            "nonfinite": ObservationAccounting(included=1, non_finite=1),
-            "acquisition": ObservationAccounting(),
+            "nonfinite": BalanceInputAccounting(included=1, non_finite=1),
+            "acquisition": BalanceInputAccounting(),
         }[defect]
     )
 
@@ -408,7 +407,7 @@ def test_contradictory_binding_raises_whatever_the_unit(unit):
             "gas.outlet.oxygen",
             Outcome.INCOMPATIBLE,
             ReasonCode.NON_FINITE_VALUE,
-            ObservationAccounting(included=2, non_finite=1),
+            BalanceInputAccounting(included=2, non_finite=1),
             id="composition-infinity",
         ),
         pytest.param(
@@ -416,7 +415,7 @@ def test_contradictory_binding_raises_whatever_the_unit(unit):
             "gas.oxygen_uptake.rate",
             Outcome.MISSING,
             ReasonCode.ACQUISITION_NONE_ELIGIBLE,
-            ObservationAccounting(),
+            BalanceInputAccounting(),
             id="rate-unresolved",
         ),
     ],

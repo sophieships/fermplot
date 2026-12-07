@@ -8,11 +8,10 @@ import math
 import pytest
 
 from app.services.reactor_refusals import RefusalReason
+from app.services.scientific_balance_results import BalanceInputAccounting
 from app.services.scientific_methods import (
     Observation,
-    ObservationAccounting,
     Outcome,
-    RateObservationAccounting,
     ReasonCode,
     ResolvedInterval,
     Unresolved,
@@ -282,8 +281,8 @@ def test_unresolved_context_of_any_input_refuses_with_that_input_and_reads_nothi
     result = _evaluate(GROWTH, inputs, window)
     assert (result.reason, result.role) == (unresolved.reason, "concentration")
     assert result.accounting == {
-        "sampled_volume": ObservationAccounting(),
-        "concentration": RateObservationAccounting(),
+        "sampled_volume": BalanceInputAccounting(),
+        "concentration": BalanceInputAccounting(),
     }
 
 

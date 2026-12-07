@@ -12,9 +12,8 @@ from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_volumes import MetricReference
 from app.services.reactor_elements import Basis
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance_results import BalanceReason
+from app.services.scientific_balance_results import BalanceInputAccounting, BalanceReason
 from app.services.scientific_methods import (
-    ObservationAccounting,
     Outcome,
     ReasonCode,
     ResolvedInterval,
@@ -114,7 +113,7 @@ def test_closure_counts_calibrated_biomass_per_liter_of_broth(volume, end_mol):
     assert list(result.calibrations) == [OD_KEY]
     assert result.calibrations[OD_KEY].id == UUID(int=301)
     assert result.calibrations[OD_KEY].g_per_l_per_unit == 0.35
-    assert result.accounting[OD_KEY] == ObservationAccounting(included=2)
+    assert result.accounting[OD_KEY] == BalanceInputAccounting(included=2)
 
 
 def test_yield_uses_calibrated_formation_and_keeps_optical_density_offline(yield_run):
@@ -125,7 +124,7 @@ def test_yield_uses_calibrated_formation_and_keeps_optical_density_offline(yield
 
     assert result.outcome is Outcome.VALUE
     assert result.value == pytest.approx(0.7)
-    assert result.accounting["formed_optical_density"] == ObservationAccounting(
+    assert result.accounting["formed_optical_density"] == BalanceInputAccounting(
         included=2, outside_window=2
     )
     assert result.calibrations["formed_optical_density"].g_per_l_per_unit == 0.35
@@ -175,7 +174,7 @@ def test_yield_requires_calibration_before_checking_input_context(yield_run):
         "formed_optical_density",
     )
     assert result.value is None
-    assert result.accounting["formed_optical_density"] == ObservationAccounting()
+    assert result.accounting["formed_optical_density"] == BalanceInputAccounting()
 
 
 @pytest.mark.parametrize("calibrations", [CALIBRATIONS, {}], ids=["calibrated", "uncalibrated"])
@@ -193,7 +192,7 @@ def test_dry_weight_wins_when_its_acquisition_resolves(calibrations):
     assert result.closure is not None
     assert result.closure.terms["biomass"].end_mol == pytest.approx(0.194914, abs=SIX_PLACES)
     assert result.calibrations == {}
-    assert result.accounting[OD_KEY] == ObservationAccounting()
+    assert result.accounting[OD_KEY] == BalanceInputAccounting()
 
 
 def test_optical_density_stands_in_when_dry_weight_has_no_eligible_acquisition():
@@ -212,7 +211,7 @@ def test_optical_density_stands_in_when_dry_weight_has_no_eligible_acquisition()
     assert result.closure is not None
     assert result.closure.terms["biomass"].end_mol == pytest.approx(0.227399, abs=SIX_PLACES)
     assert list(result.calibrations) == [OD_KEY]
-    assert result.accounting[DRY_KEY] == ObservationAccounting()
+    assert result.accounting[DRY_KEY] == BalanceInputAccounting()
 
 
 def test_an_empty_dry_weight_acquisition_still_takes_precedence():
