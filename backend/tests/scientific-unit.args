@@ -11,8 +11,10 @@ tests/test_reactor_gas_forms.py
 tests/test_scientific_balance.py
 tests/test_scientific_balance_refusals.py
 tests/test_scientific_closure.py
+tests/test_scientific_event_spans.py
 tests/test_scientific_mass.py
 tests/test_scientific_specific_rates.py
+tests/test_scientific_titer.py
 tests/test_stored_digests.py
 -m
 not integration and not performance

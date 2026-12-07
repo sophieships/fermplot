@@ -7,7 +7,7 @@ evaluator.
 import csv
 import json
 import math
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import get_args
@@ -60,6 +60,7 @@ def _spec(
     parameters=None,
     source_kind="measurements",
     dimensionless=False,
+    titer_basis=None,
 ):
     selection = {"quality": list(quality)}
     if window is not None:
@@ -69,7 +70,11 @@ def _spec(
         calculation["parameters"] = parameters
     return ScientificSpecV1.model_validate(
         {
-            "input": {"metric_id": str(METRIC), "source_kind": source_kind},
+            "input": {
+                "metric_id": str(METRIC),
+                "source_kind": source_kind,
+                "titer_basis": titer_basis,
+            },
             "selection": selection,
             "calculation": calculation,
             "output": {
@@ -200,6 +205,16 @@ def test_missing_markers_are_excluded_and_counted():
 
     assert result.value == 2.0
     assert (result.accounting.missing_value, result.accounting.included) == (2, 1)
+
+
+def test_a_censored_assay_does_not_supply_its_reporting_limit_as_a_value():
+    spec = _spec("max:v1", source_kind="assay_results")
+    reporting_limit = replace(_obs("below-limit", 10, 2), censoring="left")
+
+    result = evaluate(spec, _input([_obs("measured", 3, 1), reporting_limit]))
+
+    assert (result.value, result.origin_ids) == (3, ("measured",))
+    assert (result.accounting.included, result.accounting.missing_value) == (1, 1)
 
 
 def test_untimed_observations_cannot_enter_a_time_window():
