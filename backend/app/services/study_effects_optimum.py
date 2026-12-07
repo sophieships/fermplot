@@ -1,0 +1,150 @@
+"""Search the supported region of fitted quadratic Effects responses."""
+
+from collections.abc import Callable, Iterable, Sequence
+from decimal import Decimal
+from typing import Literal, TypedDict
+
+import numpy as np
+from scipy.optimize import minimize
+
+from app.core.response_objective import ResponseObjective
+from app.schemas.analysis_plans import EffectsModel
+from app.schemas.study_effects import EffectsNumericCoding
+from app.services.study_effects_canonical import quadratic_coefficients, stationary_point
+from app.services.study_effects_design import EffectsDesign, Level, natural_value
+from app.services.study_effects_ols import EffectsOLS
+from app.services.study_effects_predictions import (
+    TOLERANCE,
+    FittedRegion,
+    SettingPrediction,
+    predict_setting,
+)
+
+__all__ = ["SettingOptimum", "search_optima"]
+
+
+class SettingOptimum(TypedDict):
+    """A supported optimum and its pointwise prediction for one categorical combination."""
+
+    coded: dict[str, str | float]
+    natural: dict[str, str | Decimal]
+    prediction: SettingPrediction
+    label: Literal["Run design point", "Predicted, not run"]
+    on_leverage_boundary: bool
+    on_box_face: bool
+
+
+def _pick(
+    points: np.ndarray, linear: np.ndarray, quadratic: np.ndarray, sign: int
+) -> tuple[float, ...]:
+    values = sign * (points * (linear + points @ quadratic)).sum(axis=1)
+    best = values.min()
+    ties = np.abs(values - best) <= 32 * np.finfo(float).eps * max(1, abs(best))
+    tied = points[ties]
+    for axis in range(points.shape[1]):
+        smallest = tied[:, axis].min()
+        tied = tied[tied[:, axis] <= smallest + 1e-7]
+    return min(tuple(map(float, point)) for point in tied)
+
+
+def _search(
+    region: FittedRegion,
+    fitted: set[tuple[float, ...]],
+    leverage: Callable[[Iterable[float]], float],
+    linear: np.ndarray,
+    quadratic: np.ndarray,
+    sign: int,
+) -> tuple[float, ...] | None:
+    def objective(point: np.ndarray) -> float:
+        return float(sign * point @ (linear + quadratic @ point))
+
+    def gradient(point: np.ndarray) -> np.ndarray:
+        return sign * (linear + 2 * quadratic @ point)
+
+    def slack(point: np.ndarray) -> float:
+        return region.leverage_limit - leverage(point)
+
+    starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
+    stationary = None
+    if np.linalg.matrix_rank(quadratic) == len(linear):
+        point = tuple(map(float, stationary_point(linear, quadratic)))
+        if region.contains(point, leverage(point)):
+            starts.add(point)
+            stationary = point
+
+    candidates = starts.copy()
+    for start in sorted(starts):
+        result = minimize(
+            objective,
+            start,
+            jac=gradient,
+            bounds=region.bounds,
+            constraints={"type": "ineq", "fun": slack},
+            method="SLSQP",
+            options={"ftol": 1e-14},
+        )
+        # SLSQP can report a line-search failure at a feasible boundary optimum.
+        candidates.add(tuple(map(float, result.x)))
+    feasible = [point for point in candidates if region.contains(point, leverage(point))]
+    if stationary is not None and (sign * np.linalg.eigvalsh(quadratic) > 0).all():
+        return stationary
+    return _pick(np.array(feasible), linear, quadratic, sign) if feasible else None
+
+
+def search_optima(
+    design: EffectsDesign,
+    fit: EffectsOLS,
+    fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
+    *,
+    model: EffectsModel,
+    objective: ResponseObjective | None,
+) -> dict[tuple[str, ...], SettingOptimum]:
+    """Search each fitted categorical combination for a supported response optimum.
+
+    Supply only the (block, levels) pairs that contributed to the response fit.
+    """
+    if (
+        model != "full_quadratic"
+        or objective not in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        or not design.codes
+    ):
+        return {}
+    sign = -1 if objective is ResponseObjective.MAXIMIZE else 1
+    region = FittedRegion(design, fit, fitted_settings)
+    categories = tuple(region.points)
+    quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
+    optima = {}
+    for category, linear in zip(categories, slopes, strict=True):
+        fixed = dict(zip(design.categorical, category, strict=True))
+
+        def leverage(numeric: Iterable[float], fixed: dict[int, str] = fixed) -> float:
+            row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
+            return fit.prediction_leverage(row)
+
+        best = _search(region, region.points[category], leverage, linear, quadratic, sign)
+        if best is None:
+            continue
+        point = fixed | dict(zip(design.codes, best, strict=True))
+        coded = {name: point[i] for i, name in enumerate(design.factors, start=design.offset)}
+        natural: dict[str, str | Decimal] = {}
+        for name, value in coded.items():
+            coding = design.coding[name]
+            if isinstance(value, str):
+                natural[name] = value
+            else:
+                assert isinstance(coding, EffectsNumericCoding)
+                natural[name] = natural_value(coding, value)
+        prediction = predict_setting(design, fit, fitted_settings, coded)
+        support = prediction["support"]
+        optima[category] = SettingOptimum(
+            coded=coded,
+            natural=natural,
+            prediction=prediction,
+            label="Run design point" if support["status"] == "tested" else "Predicted, not run",
+            on_leverage_boundary=support["leverage"] >= region.max_leverage * (1 - TOLERANCE),
+            on_box_face=any(
+                min(abs(value - low), abs(value - high)) <= TOLERANCE
+                for value, (low, high) in zip(best, region.bounds, strict=True)
+            ),
+        )
+    return optima
