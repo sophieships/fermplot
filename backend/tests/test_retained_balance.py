@@ -9,7 +9,6 @@ from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import AssayResult, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
-from app.services.run_balance_inputs import load_run_facts
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.balance_response_fixtures import (
     _author_version,
@@ -187,12 +186,13 @@ def test_typed_samples_at_one_time_each_contribute_a_withdrawal(lab):
         )
         assert reading.status_code == 201, reading.text
     _activate(lab)
-    snapshot = _preview(lab, _yield_spec(lab))["consumed_concentration"]
-    (pooled,) = snapshot["repeat_groups"]
+    preview = _post_preview(lab, _yield_spec(lab))
+    assert preview.status_code == 200, preview.text
+    snapshot = preview.json()["snapshot"]
+    (pooled,) = snapshot["inputs"]["consumed_concentration"]["repeat_groups"]
     assert pooled["value"] == 5.1
     assert {row["sample_code"] for row in pooled["readings"]} == {"S10-A", "S10-B"}
-    with Session(lab.fixture.engine) as db:
-        assert load_run_facts(db, lab.run).withdrawals.withdrawals == ((10.0, 0.05), (10.0, 0.05))
+    assert snapshot["run_facts"]["withdrawals"]["withdrawals"] == [[10.0, 0.05], [10.0, 0.05]]
 
 
 def test_prepare_and_preview_use_the_experiment_convention_pin(lab):

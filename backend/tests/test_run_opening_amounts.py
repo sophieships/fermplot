@@ -23,7 +23,7 @@ from app.services.reactor_gas import gas_totals_from_totals
 from app.services.reactor_gas_record import ControllerTotal, GasTotals, Sign
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Refusal
-from app.services.run_balance_inputs import apply_run_facts, load_run_facts
+from app.services.run_balance_inputs import apply_run_facts, read_run_facts
 from app.services.sample_writes import create_sample
 from tests.response_fixtures import _experiment_with_runs
 from tests.response_fixtures import responses as responses
@@ -141,7 +141,7 @@ def _formation(
                 charges_g={species: charges},
                 sampled_volume_l=Series([1, 1.5, 31], [0, 0, sampled]),
             ),
-            load_run_facts(db, run_id),
+            read_run_facts(db, run_id),
             channels
             if channels is not None
             else {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},

@@ -123,14 +123,14 @@ def _ingested(lab, job_id):
     return job.json()["data_source_id"]
 
 
-def _online(lab, name, readings, columns):
+def _online(lab, name, readings, columns, **profile_fields):
     headers = ["Time (h)", *columns]
     csv = (",".join(headers) + "\n" + readings).encode()
     layout = document(headers, [HOURS, *(value_column() for _ in columns)])
     rules = {header: metric_rule(*metric) for header, metric in columns.items()}
     staged = _staged(lab.client, {}, name, csv)
     profile_id, revision = _approved_revision(
-        lab.client, {}, staged, layout, channels=rules, name=name
+        lab.client, {}, staged, layout, channels=rules, name=name, **profile_fields
     )
     response = _promote(lab.client, {}, staged, str(lab.run), source_profile_revision_id=revision)
     assert response.status_code == 202, response.text
@@ -142,8 +142,10 @@ def _online(lab, name, readings, columns):
     return source, profile_id, layout, rules
 
 
-def _probe(lab, name="probe.csv", readings="0,2\n10,1.9\n20,1.8\n"):
-    source = _online(lab, name, readings, {"Vessel Volume (L)": ("vessel_volume", "L")})
+def _probe(lab, name="probe.csv", readings="0,2\n10,1.9\n20,1.8\n", **profile_fields):
+    source = _online(
+        lab, name, readings, {"Vessel Volume (L)": ("vessel_volume", "L")}, **profile_fields
+    )
     _declare_probe(lab)
     return source
 

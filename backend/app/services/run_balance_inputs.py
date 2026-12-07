@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from uuid import UUID
 
-from sqlalchemy import Select, cast, func, select
+from sqlalchemy import cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as SqlUUID
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -23,7 +23,6 @@ from app.kernel.refusals import Refusal as CatalogRefusal
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementType,
     Run,
     RunSolution,
@@ -291,7 +290,7 @@ def _solution_deliveries(
 
 
 def volume_sample_order(
-    db: Session, generations: Collection[UUID] | Select[tuple[UUID | None]]
+    db: Session, generations: Collection[UUID]
 ) -> tuple[SampleOrder | None, tuple[UUID, ...]]:
     """Read the common order and profile revisions of the admitted volume generations."""
     generation_pin = IngestionJob.step_details["published_profile_revision_id"].astext
@@ -312,22 +311,6 @@ def volume_sample_order(
         SampleOrder(order) if order is not None else None,
         tuple(sorted(revision for revision, _ in rows if revision is not None)),
     )
-
-
-def load_run_facts(db: Session, run_id: UUID) -> RunFacts:
-    """Read the stored run facts needed to build a reactor record."""
-    facts = read_run_facts(db, run_id)
-    if facts.volume is None:
-        return facts
-    generations = select(Measurement.ingestion_job_id).where(
-        Measurement.run_id == run_id,
-        Measurement.measurement_type_id == facts.volume.metric_id,
-        Measurement.value_numeric.is_not(None),
-    )
-    if db.scalar(select(generations.where(Measurement.ingestion_job_id.is_(None)).exists())):
-        return facts
-    order, profiles = volume_sample_order(db, generations)
-    return replace(facts, sample_order=order, sample_order_profiles=profiles)
 
 
 def read_run_facts(db: Session, run_id: UUID) -> RunFacts:

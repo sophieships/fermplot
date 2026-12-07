@@ -11,7 +11,7 @@ from app.models.domain import MeasurementType, RunSolution, Species, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_record import Series
-from app.services.run_balance_inputs import load_run_facts
+from app.services.run_balance_inputs import read_run_facts
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_mass import evaluate_mass_closure
@@ -76,7 +76,7 @@ def declared_run(client, requires_postgres, monkeypatch):
 
 def _facts(run):
     with SessionLocal() as db:
-        return load_run_facts(db, run)
+        return read_run_facts(db, run)
 
 
 def _probe(case, liters, hours=HOURS):
