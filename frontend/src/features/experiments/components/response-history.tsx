@@ -22,7 +22,12 @@ import {
 } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
-import { FRESHNESS_REASON_LABELS, scalarDisplay, valueChangeDetail } from '@/lib/results-display';
+import {
+  balanceDisplay,
+  FRESHNESS_REASON_LABELS,
+  scalarDisplay,
+  valueChangeDetail,
+} from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass } from '../lib/design-utils';
@@ -43,10 +48,14 @@ function publicationLabel({ publication }: ResponseHistoryEntry): string {
 }
 
 function executionLabel(entry: ResponseHistoryEntry): string {
-  const display = scalarDisplay(entry.science.scalar, {
-    symbol: entry.science.output_unit?.symbol ?? null,
-    dimensionless: entry.science.spec.output.dimensionless,
-  });
+  const science = entry.science;
+  const display =
+    'output_unit' in science
+      ? scalarDisplay(science.scalar, {
+          symbol: science.output_unit?.symbol ?? null,
+          dimensionless: science.spec.output.dimensionless,
+        })
+      : balanceDisplay(science.scalar);
   return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
 }
 
@@ -168,7 +177,7 @@ export function ResponseHistory({
   });
   const entries = history.data?.entries ?? [];
   const register = useAnalysisChoices(
-    entries.some((entry) => Boolean(entry.science.choices?.length))
+    entries.some(({ science }) => 'choices' in science && Boolean(science.choices?.length))
   );
   const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
   const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
@@ -284,7 +293,7 @@ export function ResponseHistory({
                               Release {entry.metadata.release}
                             </p>
                           )}
-                          {entry.science.choices && (
+                          {'choices' in entry.science && entry.science.choices && (
                             <div className="mt-2">
                               <ChoiceDetails
                                 choices={entry.science.choices}
@@ -296,26 +305,34 @@ export function ResponseHistory({
                             <summary className="cursor-pointer text-xs">
                               Retained scientific evidence
                             </summary>
-                            <div className="mt-2">
-                              <RateEvidence
-                                scalar={entry.science.scalar}
-                                rate={entry.science.rate}
-                                units={entry.science.units}
-                                interval={entry.rate_interval}
-                              />
-                              {entry.science.scalar.method === 'rate:v1' && (
-                                <p className="mt-2 text-sm">
-                                  Resolved window: {previewWindowSummary(entry.science.window)}
-                                </p>
+                            {'window' in entry.science && (
+                              <div className="mt-2">
+                                <RateEvidence
+                                  scalar={entry.science.scalar}
+                                  rate={entry.science.rate}
+                                  units={entry.science.units}
+                                  interval={entry.rate_interval}
+                                />
+                                {entry.science.scalar.method === 'rate:v1' && (
+                                  <p className="mt-2 text-sm">
+                                    Resolved window: {previewWindowSummary(entry.science.window)}
+                                  </p>
+                                )}
+                                {entry.science.resolver_exclusions.log_unit_incompatible !==
+                                  undefined && (
+                                  <p className="mt-2 text-sm">
+                                    Excluded — unit incompatible with natural log:{' '}
+                                    {entry.science.resolver_exclusions.log_unit_incompatible}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                            {entry.science.scalar.method === 'growth_rate_on_amounts:v1' &&
+                              entry.rate_interval && (
+                                <div className="mt-2">
+                                  <FieldList value={{ rate_interval: entry.rate_interval }} />
+                                </div>
                               )}
-                              {entry.science.resolver_exclusions.log_unit_incompatible !==
-                                undefined && (
-                                <p className="mt-2 text-sm">
-                                  Excluded — unit incompatible with natural log:{' '}
-                                  {entry.science.resolver_exclusions.log_unit_incompatible}
-                                </p>
-                              )}
-                            </div>
                             <div className="mt-3">
                               <FieldList
                                 value={Object.fromEntries(

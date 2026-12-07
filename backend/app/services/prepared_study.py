@@ -6,11 +6,10 @@ from decimal import Decimal
 from typing import cast as type_cast
 from uuid import UUID
 
-from pydantic import BaseModel, JsonValue
-from sqlalchemy import Result, RowMapping, Select, Text, and_, case, cast, func, select
+from pydantic import BaseModel
+from sqlalchemy import Result, RowMapping, Select, Text, and_, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
-from sqlalchemy.orm import InstrumentedAttribute, Session
-from sqlalchemy.sql.functions import Function
+from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
 from app.core.response_job_status import ResponseFailureCode
@@ -51,7 +50,7 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.retained_inputs import ResponseValueChange
-from app.services import prepared_cells
+from app.services import prepared_balance, prepared_cells
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused
@@ -255,16 +254,6 @@ def read_unit_conditions(
     return grouped
 
 
-def _project(
-    context: InstrumentedAttribute[JsonValue],
-    key: str,
-    fields: Sequence[str],
-) -> Function[JsonValue]:
-    return func.jsonb_build_object(
-        *[item for field in fields for item in (field, context[key][field])]
-    )
-
-
 def _retained(
     db: Session,
     workspace_id: UUID,
@@ -274,65 +263,11 @@ def _retained(
 ) -> dict[tuple[UUID, UUID], prepared_cells.RetainedProjection]:
     pointer, manifest = ExperimentResponseResult, ScientificInputManifest
     context = manifest.context
-    output_unit = func.jsonb_path_query_first(
-        context,
-        cast("$.units[*] ? (@.id == $unit)", JSONPATH),
-        func.jsonb_build_object("unit", context["spec"]["output"]["unit_id"]),
-    )
-    acquisition = case(
-        (
-            context["acquisition"]["id"].astext.is_not(None),
-            _project(
-                context,
-                "acquisition",
-                (
-                    "id",
-                    "source_kind",
-                    "instrument_label",
-                    "channel_label",
-                    "technical_replicate_label",
-                ),
-            ),
-        ),
-        else_=None,
-    )
-    evidence = func.jsonb_build_object(
-        "output",
-        context["spec"]["output"],
-        "output_unit",
-        output_unit,
-        "acquisition",
-        acquisition,
-        "metric_id",
-        context["metric"]["id"],
-        "metric_name",
-        context["metric"]["name"],
-        "window",
-        _project(
-            context,
-            "window",
-            (
-                "kind",
-                "instance_id",
-                "start_hours",
-                "end_hours",
-                "event_hours",
-                "reason",
-                "evidence",
-            ),
-        ),
-        "selected_count",
-        context["selected_count"],
-        "resolver_exclusions",
-        context["resolver_exclusions"],
-        "rate",
-        context["rate"],
-    )
     query = (
         select(
             pointer,
             AnalysisResult.scalar_outputs.label("scalar"),
-            evidence.label("evidence"),
+            prepared_balance.retained_evidence(context).label("evidence"),
             context["run_id"].astext.label("manifest_run_id"),
             context["run_revision"].astext.label("manifest_revision"),
             context["catalogue_epoch"].astext.label("manifest_epoch"),

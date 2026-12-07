@@ -1,14 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { components } from '@/lib/api/generated/openapi';
-import {
-  PreparedCellSchema,
-  PreparedEvidenceSchema,
-  RetainedScalarResultSchema,
-} from '@/lib/validation/prepared-study.schema';
+import { PreparedCellSchema, PreparedEvidenceSchema } from '@/lib/validation/prepared-study.schema';
+import { RetainedScalarResultSchema } from '@/lib/validation/retained-response-result.schema';
 import { RateEvidence } from '../components/rate-evidence';
 import { previewRefusal } from '../lib/preview-display';
-import { cell, ids } from './study-results-fixtures';
+import { cell, ids, scalarResult } from './study-results-fixtures';
 
 const legacy = cell();
 const rate = {
@@ -23,7 +20,7 @@ const rate = {
 const scalar = RetainedScalarResultSchema.parse({
   ...legacy.scalar,
   method: 'rate:v1',
-  accounting: { ...legacy.scalar!.accounting, included: 3, nonpositive: 2 },
+  accounting: { ...scalarResult().accounting, included: 3, nonpositive: 2 },
   fit: {
     n: 3,
     r_squared: 4 / 7,

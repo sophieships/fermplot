@@ -235,7 +235,7 @@ export function pointDescription(
   const source = options.condition_kind ?? 'planned';
   return [
     run.name,
-    `${response.response.label}: ${formatMeasurement(point.value, response.output_unit?.symbol)} (exact ${point.value})`,
+    `${response.response.label}: ${formatMeasurement(point.value, response.output_unit?.symbol ?? response.balance_unit)} (exact ${point.value})`,
     `${source}: ${conditionText(point.primary, source, units)}`,
     ...(options.second_factor_id
       ? [`${source}: ${conditionText(point.secondary, source, units)}`]
@@ -301,7 +301,7 @@ export function summaryPlotOption(
           return [
             meanLabel,
             conditionText(group, model.source, model.units),
-            `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol)} · ${countLabel(group.statistics.run_count, 'run')}`,
+            `${formatMeasurement(group.statistics.mean, response.output_unit?.symbol ?? response.balance_unit)} · ${countLabel(group.statistics.run_count, 'run')}`,
             blockLabel(group.block_label),
           ]
             .map(escapeHtml)
@@ -315,7 +315,7 @@ export function summaryPlotOption(
         label: { position: 'insideEndTop', color: theme.mutedForeground, formatter: '{b}' },
         data: model.bounds.map((bound, index) => ({
           yAxis: bound,
-          name: `${index ? 'Upper' : 'Lower'} limit ${formatMeasurement(bound, response.output_unit?.symbol)}`,
+          name: `${index ? 'Upper' : 'Lower'} limit ${formatMeasurement(bound, response.output_unit?.symbol ?? response.balance_unit)}`,
         })),
       },
     },

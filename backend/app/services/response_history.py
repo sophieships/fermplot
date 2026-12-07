@@ -1,6 +1,5 @@
 """Bounded immutable response history with exact science and separate runtime changes."""
 
-import json
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -11,7 +10,7 @@ from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AnalysisResult,
@@ -36,16 +35,9 @@ from app.schemas.response_history import (
     ResponseHistoryEntry,
     ResponseHistoryMetadata,
     ResponseHistoryPage,
-    ResponseHistoryScience,
-    ResponseInputEvidence,
     ResponsePublication,
 )
-from app.schemas.retained_inputs import (
-    ResponseValueChange,
-    RetainedManifestContext,
-    RetainedScalarResult,
-    RetainedUnit,
-)
+from app.schemas.retained_inputs import ResponseValueChange
 from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
@@ -54,6 +46,7 @@ from app.services.response_dependencies import (
     published_results,
     stale_reasons,
 )
+from app.services.response_history_science import history_science
 from app.services.response_spec_versions import latest_spec_version, latest_spec_versions
 from app.services.scientific_catalog import read_catalog_epoch
 
@@ -263,25 +256,6 @@ def _bounded_response[Model: BaseModel](value: Model) -> Model:
     return value
 
 
-def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
-    units = {unit.id: unit for unit in context.units}
-    consumed = set()
-    roots = [context.spec.output.unit_id, context.plan.consumed_approval.canonical_unit_id]
-    if context.rate is not None:
-        roots.extend(
-            [
-                context.rate.approval.input_basis.unit_id,
-                context.rate.relation.numerator_unit_id,
-                *context.plan.consumed_approval.source_unit_ids,
-            ]
-        )
-    for root in roots:
-        while root is not None and root in units and root not in consumed:
-            consumed.add(root)
-            root = units[root].base_unit_id
-    return [units[identity] for identity in sorted(consumed)]
-
-
 def _entry(
     row: Row[tuple[object, ...]],
     *,
@@ -290,28 +264,13 @@ def _entry(
     published: dict[UUID, ResponsePublication],
 ) -> ResponseHistoryEntry:
     try:
-        context = RetainedManifestContext.model_validate_json(json.dumps(row.context))
-        scalar = RetainedScalarResult.model_validate_json(json.dumps(row.scalar_outputs))
-        metric_name = context.metric.get("name")
-        if (
-            context.workspace_id != workspace_id
-            or context.run_id != run_id
-            or scalar.run_id != run_id
-            or scalar != context.result
-            or scalar.implementation_digest != row.implementation_digest
-            or scalar.method != row.method
-            or context.plan.plan_digest != row.plan_digest
-            or context.spec.model_dump(mode="json") != row.spec
-            or not isinstance(metric_name, str)
-        ):
-            raise ValueError("Retained history correspondence is invalid")
+        context, science = history_science(row, workspace_id, run_id)
     except (ValidationError, ValueError, TypeError) as exc:
         raise HTTPException(
             409,
             detail={"code": "response_history_unavailable"},
             headers=NO_STORE,
         ) from exc
-    units = _consumed_units(context)
     change = row.ExperimentResponseValueChange
     return ResponseHistoryEntry(
         job_id=row.job_id,
@@ -326,54 +285,14 @@ def _entry(
             if change is not None
             else None
         ),
-        rate_interval=rate_interval(scalar),
-        science=ResponseHistoryScience(
-            spec=context.spec,
-            choices=context.choices,
-            scalar=scalar,
-            units=units,
-            rate=context.rate,
-            input_evidence=ResponseInputEvidence(
-                digest=canonical_digest(
-                    {
-                        "chunks": row.input_chunks or [],
-                        "sources": row.input_sources or [],
-                    },
-                    ASCII_COMPACT_FINITE,
-                ),
-                observation_count=sum(
-                    item["record_count"]
-                    for item in row.input_chunks or []
-                    if item["kind"] == "observations"
-                ),
-                provenance_count=sum(
-                    item["record_count"]
-                    for item in row.input_chunks or []
-                    if item["kind"] == "provenance"
-                ),
-            ),
-            output_unit=next(
-                (unit for unit in units if unit.id == context.spec.output.unit_id),
-                None,
-            ),
-            metric_id=context.spec.input.metric_id,
-            metric_name=metric_name,
-            acquisition=context.acquisition,
-            acquisition_reason=context.acquisition_reason,
-            eligible_acquisition_count=context.eligible_acquisition_count,
-            output_unit_reason=context.output_unit_reason,
-            window=context.window,
-            selected_count=context.selected_count,
-            resolver_exclusions=context.resolver_exclusions,
-            run_origin_ts_utc=context.run_origin_ts_utc,
-            run_origin_kind=context.run_origin_kind,
-        ),
+        rate_interval=rate_interval(science.scalar),
+        science=science,
         dependencies=ResponseHistoryDependencies(
             run_data_revision=context.run_revision,
             catalogue_epoch=str(context.catalogue_epoch),
             plan_registration_id=row.plan_registration_id,
             plan_digest=row.plan_digest,
-            evaluator_implementation_digest=scalar.implementation_digest,
+            evaluator_implementation_digest=science.scalar.implementation_digest,
             resolver_implementation_digest=context.resolver_implementation_digest,
         ),
         metadata=ResponseHistoryMetadata(
@@ -465,7 +384,7 @@ def read_response_history(
                 for row in rows
             ],
             unavailable_reason="method_not_runnable"
-            if active.spec.get("schema_version") == 2
+            if total == 0 and active.spec.get("schema_version") == 2
             else None,
             total=total,
             limit=limit,

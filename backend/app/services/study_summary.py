@@ -23,7 +23,8 @@ from app.schemas.prepared_study import (
     PreparedStudy,
     PreparedUnit,
 )
-from app.schemas.retained_inputs import RetainedScalarResult, RetainedUnit
+from app.schemas.retained_balance_results import RetainedBalanceResult, RetainedResponseResult
+from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import (
     BlockSummary,
     CohortExclusion,
@@ -72,7 +73,11 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
     if cell.scalar is None:
         return "unavailable"
     if cell.scalar.outcome != Outcome.VALUE:
-        return cell.scalar.outcome.value
+        return (
+            cell.scalar.outcome
+            if isinstance(cell.scalar, RetainedBalanceResult)
+            else cell.scalar.outcome.value
+        )
     return None
 
 
@@ -298,13 +303,21 @@ def _response_summary(
             excluded[reason] += 1
             block_exclusions[label][reason] += 1
             continue
-        scalar = cast(RetainedScalarResult, cell.scalar)
+        scalar = cast(RetainedResponseResult, cell.scalar)
         entry = (run, cell, cast(float, scalar.value))
         entries.append(entry)
         blocks[label].append(entry)
     return ResponseSummary(
         response=response,
         output_unit=output_unit(study, response.id),
+        balance_unit=next(
+            (
+                cell.scalar.basis or cell.scalar.unit
+                for _, cell, _ in entries
+                if isinstance(cell.scalar, RetainedBalanceResult)
+            ),
+            None,
+        ),
         candidate_count=len(study.rows),
         eligible_count=len(entries),
         exclusions=dict(excluded),

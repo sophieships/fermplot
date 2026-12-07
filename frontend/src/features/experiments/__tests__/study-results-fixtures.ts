@@ -11,6 +11,7 @@ import type {
   PreparedStudy,
   PreparedSummary,
 } from '@/lib/api/endpoints/study-results';
+import type { components } from '@/lib/api/generated/openapi';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
 
@@ -100,6 +101,83 @@ const evidence = {
   resolver_exclusions: { observation_withheld: 1 },
 };
 
+export const scalarResult = (): components['schemas']['RetainedScalarResult'] => ({
+  run_id: ids.run,
+  method: 'max:v1',
+  outcome: 'value',
+  accounting: {
+    quality_excluded: 2,
+    missing_value: 1,
+    untimed: 0,
+    outside_window: 0,
+    non_finite: 0,
+    included: 4,
+  },
+  value: 13.5,
+  reason: null,
+  origin_ids: ['origin-4'],
+  tie_count: null,
+  time_hours: null,
+  event_time_hours: null,
+  distance_hours: null,
+  evaluator_version: 1,
+  implementation_digest: digest('c'),
+});
+
+type BalanceResult = components['schemas']['RetainedBalanceResult'];
+
+export function balanceResult(overrides: Partial<BalanceResult> = {}): BalanceResult {
+  return {
+    schema_version: 2,
+    run_id: ids.run,
+    method: 'yield:v1',
+    implementation_digest: 'a'.repeat(64),
+    outcome: 'value',
+    value: 0.5,
+    reason: null,
+    role: null,
+    time_hours: null,
+    segment_start_hours: null,
+    segment_end_hours: null,
+    actual_start_hours: null,
+    actual_end_hours: null,
+    species: null,
+    inoculation_event_count: null,
+    sources: [],
+    solution: null,
+    size_g: null,
+    evaluator_version: 3,
+    unit: '1',
+    basis: 'g/g',
+    bounds: null,
+    display_value: null,
+    volume_source: 'measured',
+    withdrawal_source: 'samples',
+    deliveries: {},
+    ignored_delivered_species: [],
+    accounting: {},
+    unread_inputs: [],
+    repeat_groups: {},
+    repeat_disagreements: {},
+    calibrations: {},
+    opening_amount: null,
+    volume_correction: null,
+    operation_mode: null,
+    sample_share_warnings: [],
+    sample_order_assumption: null,
+    volume_warning: null,
+    fit: null,
+    interval_covers: null,
+    interval_withheld: 'not_propagated_through_balance',
+    coverage: null,
+    missing_terms: [],
+    closure: null,
+    mass_closure: null,
+    gas: null,
+    ...overrides,
+  };
+}
+
 export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
   return {
     response_id: ids.response,
@@ -118,28 +196,7 @@ export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
     freshness: 'current',
     freshness_reasons: [],
     unavailable_reason: null,
-    scalar: {
-      run_id: ids.run,
-      method: 'max:v1',
-      outcome: 'value',
-      accounting: {
-        quality_excluded: 2,
-        missing_value: 1,
-        untimed: 0,
-        outside_window: 0,
-        non_finite: 0,
-        included: 4,
-      },
-      value: 13.5,
-      reason: null,
-      origin_ids: ['origin-4'],
-      tie_count: null,
-      time_hours: null,
-      event_time_hours: null,
-      distance_hours: null,
-      evaluator_version: 1,
-      implementation_digest: digest('c'),
-    },
+    scalar: scalarResult(),
     evidence,
     latest_job: null,
     ...overrides,
@@ -285,7 +342,11 @@ export function study(overrides: Partial<PreparedStudy> = {}): PreparedStudy {
   };
 }
 
-export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): ResponseHistoryEntry {
+type ScalarHistoryEntry = Omit<ResponseHistoryEntry, 'science'> & {
+  science: components['schemas']['ResponseHistoryScience'];
+};
+
+export function historyEntry(overrides: Partial<ScalarHistoryEntry> = {}): ScalarHistoryEntry {
   return {
     job_id: ids.job,
     spec_version_id: ids.specVersion,
@@ -297,7 +358,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
     science: {
       spec,
       input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },
-      scalar: cell().scalar!,
+      scalar: scalarResult(),
       output_unit: outputUnit,
       units: [outputUnit],
       metric_id: ids.metric,

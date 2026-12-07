@@ -37,7 +37,6 @@ from app.services.scientific_methods import (
     Unresolved,
 )
 from app.services.solution_strengths import (
-    SOLUTION_DELIVERIES_DISJOINT,
     SOLUTION_DENSITY_MISSING,
     SOLUTION_UNIT_NOT_AMOUNT,
     SolutionRefused,
@@ -337,7 +336,7 @@ def _sum_deliveries(species: str, contributions: Sequence[tuple[Delivery, float]
             )
     names = [item.solution for item, _ in contributions]
     raise SolutionRefused(
-        SOLUTION_DELIVERIES_DISJOINT,
+        ReasonCode.SOLUTION_DELIVERIES_DISJOINT,
         f"Deliveries for {species!r} have no shared time: {', '.join(names)}",
         solution=names[0],
     )

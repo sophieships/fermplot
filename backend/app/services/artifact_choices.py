@@ -27,7 +27,7 @@ def _displayed_results(payload: ResponseTablePayload | KpiPayload) -> list[UUID]
         for cell in row.cells
         if cell.analysis_result_id is not None
         and cell.scalar is not None
-        and cell.scalar.value is not None
+        and (cell.scalar.value is not None or cell.scalar.outcome == "bounded")
     ]
 
 

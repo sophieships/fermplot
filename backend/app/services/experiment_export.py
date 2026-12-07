@@ -28,6 +28,7 @@ from app.schemas.experiment_lifecycle import (
     read_completion_manifest,
 )
 from app.schemas.prepared_study import PreparedGroupCount, PreparedSelection, PreparedStudy
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.services.csv_safety import SafeCsvWriter
 from app.services.experiment_context import (
     ContextRow,
@@ -576,6 +577,10 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
         "resolver_exclusions",
         "latest_job",
     ]
+    if any(
+        isinstance(cell.scalar, RetainedBalanceResult) for run in matrix.rows for cell in run.cells
+    ):
+        headers.append("balance_result")
     projection_fields = [
         field
         for field in ("factor_columns", "filtered_runs", "treatment_groups")
@@ -685,7 +690,18 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
                 if cell.scalar is not None:
                     scalar = cell.scalar.model_dump(mode="json")
                     row.update({key: scalar.pop(key) for key in ("outcome", "value", "reason")})
-                    row["scalar_accounting"] = scalar
+                    if isinstance(cell.scalar, RetainedBalanceResult):
+                        row["output"] = {
+                            "basis": cell.scalar.basis,
+                            "dimensionless": cell.scalar.unit == "1",
+                        }
+                        row["output_unit"] = {"symbol": cell.scalar.unit}
+                        row["balance_result"] = {
+                            **scalar,
+                            "rate_interval": payload.get("rate_interval"),
+                        }
+                    else:
+                        row["scalar_accounting"] = scalar
                 if cell.evidence is not None:
                     row.update(cell.evidence.model_dump(mode="json"))
             writer.writerow([row.get(key) for key in headers])

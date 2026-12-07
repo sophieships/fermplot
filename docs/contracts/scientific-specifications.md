@@ -427,6 +427,33 @@ inputs arrive on the run's clock: deciding that they share one (same source, an 
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.
 
+### Stored balance results
+
+`RetainedBalanceResult` has `schema_version: 2` and lives in `AnalysisResult.scalar_outputs`.
+The matrix, saved response tables, JSON export, and history carry it in their existing
+`scalar` field. CSV exports carry the balance evidence in `balance_result` when the
+selection includes a balance result. Scalar results keep their existing format.
+
+The result records its run, method and implementation digest, outcome, reason, and
+output identity. The dimensionless unit `1` carries the basis `g/g` for yield or
+mass closure and `mol/mol` for element closure. `value` is a point value. A
+`bounded` result carries `bounds` with its endpoints and censored assays, and
+`display_value` when the rounded endpoints agree. The matrix shows the endpoints.
+Summaries, numeric filters and KPIs use current point values.
+
+The stored result retains the evaluator's evidence, including the observation buckets
+for run-fact channels and any sample order assumption. The matrix checks the recorded
+buckets against the manifest's selected counts after resolver exclusions.
+Inputs listed in `unread_inputs` have empty buckets. A refusal before input admission
+can omit buckets for inputs it never read.
+
+Balance history reads the named inputs from manifest schema 2. Readers check the
+result against the pinned run, specification and implementation. Freshness also
+uses the run revision, catalog epoch, plan registration and resolver implementation
+that produced the result.
+
+### Observation accounting
+
 Every input reports the evaluator's buckets in the evaluator's order. For each input
 read, the buckets add up to the observations it was given. Every role needs a native time.
 The caller can supply left-censored substrate assays for
@@ -465,8 +492,9 @@ mean at that level. Identical readings have zero spread. A nonzero range at a ze
 mean has no finite relative spread, so it is treated as above the threshold. A spread
 above a supplied acceptance limit gives `repeats_disagree` with the input, time,
 level, and readings. Without a supplied limit, a spread above 10% reports the same
-evidence as an advisory and the mean remains available. A spread equal to the
-threshold is accepted.
+evidence as an advisory and the mean remains available. The stored disagreement
+records the threshold and the spread. A spread above the finite number range is stored as
+an exact fraction. A spread equal to the threshold is accepted.
 
 FDA describes when a test method may average replicate injections or repeat
 preparations of one sample and calls for withholding a result when replicate

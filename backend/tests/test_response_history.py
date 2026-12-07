@@ -123,6 +123,11 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     first_read = _history(fixture)
     assert first_read.status_code == 200, first_read.text
     before = first_read.json()["entries"][0]
+    metric_id = before["science"]["metric_id"]
+    assert (
+        f'"key":"response_input","value":{{"metric_id":"{metric_id}",'
+        '"source_kind":"measurements","assay_method":null}'
+    ) in first_read.text
     assert before["science"]["scalar"]["value"] == 3.0
     assert before["science"]["input_evidence"]["observation_count"] == 4
     assert len(before["science"]["units"]) == 1

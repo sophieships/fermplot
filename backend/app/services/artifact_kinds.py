@@ -439,7 +439,7 @@ def _prepare_kpi(
     summary, response = _summary_for(study, spec.response_id)
     scope = _kpi_scope(study, spec.response_id, spec)
     value = _kpi_value(summary, spec, scope)
-    unit = summary.output_unit.symbol if summary.output_unit is not None else None
+    unit = summary.output_unit.symbol if summary.output_unit is not None else summary.balance_unit
     payload = KpiPayload(
         kind="kpi:v1",
         response_id=response.id,

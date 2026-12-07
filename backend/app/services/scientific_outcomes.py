@@ -66,6 +66,7 @@ class ReasonCode(StrEnum):
     END_MASS_NOT_INDEPENDENT = RefusalReason.END_MASS_NOT_INDEPENDENT
     DELIVERED_TWICE = RefusalReason.DELIVERED_TWICE
     BOTTLE_REVERSAL = RefusalReason.BOTTLE_REVERSAL
+    SOLUTION_DELIVERIES_DISJOINT = "solution_deliveries_disjoint"
     PARTIAL_COVERAGE = "partial_coverage"
     CALIBRATION_MISSING = "calibration_missing"
     RESIDUAL_BELOW_QUANTIFICATION_LIMIT = "residual_below_quantification_limit"

@@ -7,7 +7,7 @@ import {
   ArtifactSpecSchema,
   type PreparationMode,
 } from '@/lib/validation/artifacts.schema';
-import { DigestSchema } from '@/lib/validation/prepared-study.schema';
+import { DigestSchema } from '@/lib/validation/common.schema';
 import { ValidationError } from '../errors';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';

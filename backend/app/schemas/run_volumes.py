@@ -94,9 +94,9 @@ class RunVolumeSourceDeclare(Closed):
 class MetricReference(BaseModel):
     """A metric named by a declaration, with the code and name a person reads."""
 
-    id: UUID
-    code: str
-    name: str
+    id: Annotated[UUID, NotAChoice("Identifies the metric recorded on the run.")]
+    code: Annotated[str, NotAChoice("Reports the metric code.")]
+    name: Annotated[str, NotAChoice("Reports the metric name.")]
 
 
 class RunVolumeSourceRead(BaseModel):

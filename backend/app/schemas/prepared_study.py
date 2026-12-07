@@ -32,14 +32,13 @@ from app.schemas.common import (
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
 from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.rate_interval import RateInterval
+from app.schemas.retained_balance_results import BalanceResultReason, RetainedResponseResult
 from app.schemas.retained_inputs import (
     ResolverReason,
     ResponseValueChange,
     RetainedRateContext,
-    RetainedScalarResult,
     RetainedUnit,
     RetainedWindow,
-    ScalarOutcomeReason,
 )
 from app.schemas.scientific_specs import MethodName, SpecOutput
 
@@ -384,7 +383,7 @@ class PreparedCell(ClosedStrict, ResponseModel):
     freshness: Freshness
     freshness_reasons: list[FreshnessReason] = Field(default_factory=list)
     unavailable_reason: UnavailableReason | None = None
-    scalar: RetainedScalarResult | None = None
+    scalar: RetainedResponseResult | None = None
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
     non_default_choices: list[RegisteredChoiceKey] = Field(
@@ -476,7 +475,7 @@ class FilterResponseReason(ClosedStrict):
     freshness: Freshness
     freshness_reasons: list[FreshnessReason]
     unavailable_reason: UnavailableReason | None
-    outcome_reason: ScalarOutcomeReason
+    outcome_reason: BalanceResultReason
     failure_code: ResponseFailureCode | None
 
 

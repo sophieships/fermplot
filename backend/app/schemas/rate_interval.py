@@ -10,7 +10,8 @@ import math
 from scipy.special import stdtrit
 
 from app.schemas.common import ClosedStrict
-from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
+from app.schemas.retained_balance_results import RetainedResponseResult
+from app.schemas.retained_inputs import RetainedRateFit
 
 
 class RateInterval(ClosedStrict):
@@ -24,7 +25,7 @@ class RateInterval(ClosedStrict):
     interval_high: float | None
 
 
-def rate_interval(scalar: RetainedScalarResult) -> RateInterval | None:
+def rate_interval(scalar: RetainedResponseResult) -> RateInterval | None:
     """Return the interval of a rate result, or None where no uncertainty was retained."""
     fit = scalar.fit
     if not isinstance(fit, RetainedRateFit):

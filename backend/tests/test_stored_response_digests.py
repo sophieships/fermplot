@@ -9,7 +9,7 @@ from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_inputs import ScalarSourceEvidence
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import SourceCellOrigin
-from app.services import response_history
+from app.services import response_history, response_history_science
 from app.services.response_dependencies import ResponseDependencies
 from app.services.response_input_digests import plan_approval_digest
 from app.services.retained_records import _observation as observation_of
@@ -124,7 +124,7 @@ def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
     parsed = {"context": context, "scalar": scalar}
     for name in ("RetainedManifestContext", "RetainedScalarResult"):
         monkeypatch.setattr(
-            response_history,
+            response_history_science,
             name,
             SimpleNamespace(
                 model_validate_json=lambda text: parsed[json.loads(text)],
@@ -132,12 +132,12 @@ def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
         )
     for name in (
         "ResponseHistoryEntry",
-        "ResponseHistoryScience",
         "ResponseHistoryDependencies",
         "ResponseHistoryMetadata",
     ):
         monkeypatch.setattr(response_history, name, dict)
-    monkeypatch.setattr(response_history, "_consumed_units", lambda context: [])
+    monkeypatch.setattr(response_history_science, "ResponseHistoryScience", SimpleNamespace)
+    monkeypatch.setattr(response_history_science, "_consumed_units", lambda context: [])
     row = _Parsed(
         context="context",
         scalar_outputs="scalar",
@@ -156,6 +156,6 @@ def test_a_response_history_input_evidence_digest_is_unchanged(monkeypatch):
         input_sources=[{"byte_length": 0, "value": -0.0, "huge": 1e20}],
     )
     entry = response_history._entry(row, workspace_id=IDENTITY, run_id=IDENTITY, published={})
-    assert entry["science"]["input_evidence"].digest == (
+    assert entry["science"].input_evidence.digest == (
         "a2c627cd7a4333de227466bc2d2bf30dcb9df20fdda33ce74fb6470378ab9076"
     )

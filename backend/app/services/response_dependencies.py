@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
@@ -26,8 +27,8 @@ from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
-from app.services import retained_execution, scientific_methods
+from app.schemas.scientific_specs import BalanceMethod, MethodName, ScientificSpecV1
+from app.services import retained_balance, retained_execution, scientific_methods
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
     changed_plan_rows,
@@ -40,6 +41,7 @@ from app.services.response_input_digests import (
     ResponseInputDigests,
     plan_approval_digest,
 )
+from app.services.scientific_balance import BALANCE_METHODS, method_implementation_digest
 
 
 @dataclass(frozen=True)
@@ -281,7 +283,13 @@ def consumed_dependencies(
         run_data_revision=pointer.run_data_revision,
         catalogue_epoch=pointer.catalogue_epoch,
         plan_registration_id=pointer.plan_registration_id,
-        input_digests=input_digests,
+        input_digests=(
+            ResponseInputDigests(
+                None, None, (pointer.catalogue_epoch, pointer.plan_registration_id)
+            )
+            if pointer.method in BALANCE_METHODS
+            else input_digests
+        ),
     )
 
 
@@ -315,6 +323,8 @@ class CurrentResponseDigests:
     def inputs(self, consumed: ConsumedDependencies) -> ResponseInputDigests:
         """Compute current content using the spec and catalogue scope the result consumed."""
         digests = consumed.input_digests
+        if digests.balance_generation is not None:
+            return ResponseInputDigests(None, None, (self.epoch, self.plan_id))
         if digests.catalogue is None:
             return ResponseInputDigests(None, None)
         spec_id, registration_id = consumed.spec_version_id, consumed.plan_registration_id
@@ -383,16 +393,26 @@ def stale_reasons(
         or consumed.spec_version != current.spec_version
     ):
         reasons.append("spec_changed")
-    if (
-        consumed.method != current.method
-        or consumed.evaluator_implementation_digest != current.evaluator_implementation_digest
-    ):
+    evaluator = current.evaluator_implementation_digest
+    resolver = current.resolver_implementation_digest
+    if current.method in BALANCE_METHODS:
+        evaluator = method_implementation_digest(cast(BalanceMethod, current.method))
+        resolver = retained_balance.BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+    if consumed.method != current.method or consumed.evaluator_implementation_digest != evaluator:
         reasons.append("method_changed")
-    if consumed.resolver_implementation_digest != current.resolver_implementation_digest:
+    if consumed.resolver_implementation_digest != resolver:
         reasons.append("resolver_changed")
     if consumed.run_data_revision != current.run_data_revision:
         reasons.append("run_changed")
     previous, now = consumed.input_digests, current.input_digests
+    if previous.balance_generation is not None and now.balance_generation is not None:
+        old_epoch, old_plan = previous.balance_generation
+        epoch, plan = now.balance_generation
+        if old_epoch != epoch:
+            reasons.append("catalogue_changed")
+        if old_plan != plan:
+            reasons.append("plan_changed")
+        return reasons
     if previous.catalogue is None or previous.catalogue != now.catalogue:
         reasons.append("catalogue_changed")
     if previous.approval is not None and previous.approval != now.approval:

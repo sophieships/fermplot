@@ -135,6 +135,7 @@ def admit_inputs(
     result = replace(
         result,
         accounting={key: BalanceInputAccounting() for key in specified},
+        unread_inputs=tuple(specified),
     )
     pairs = optical_density_keys(spec)
     down = optical_density_stand_downs(pairs, inputs)
@@ -176,6 +177,7 @@ def admit_inputs(
         bounds = (min(opening_hours, bounds[1]), bounds[1])
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
+    unread = set(specified)
     series: dict[str, Series] = {}
     assay_origins: dict[str, Mapping[float, str]] = {}
     repeat_groups: dict[str, tuple[RepeatGroup, ...]] = {}
@@ -199,6 +201,7 @@ def admit_inputs(
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )
+        unread.remove(key)
         if key in unused:
             continue
         if active[key].source_kind == "assay_results":
@@ -233,6 +236,7 @@ def admit_inputs(
     result = replace(
         result,
         accounting=accounting,
+        unread_inputs=tuple(key for key in specified if key in unread),
         calibrations=used,
         repeat_groups=repeat_groups,
         repeat_disagreements=disagreements,

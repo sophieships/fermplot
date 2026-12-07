@@ -16,6 +16,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedScalarResult
+from app.services.prepared_balance import balance_projection
 from app.services.response_dependencies import (
     ConsumedDependencies,
     CurrentCellInputs,
@@ -57,7 +58,7 @@ def prepared_cell(
     job: PreparedJob | None,
 ) -> PreparedCell:
     """Classify stored evidence without conflating scientific outcome and job failure."""
-    if active_spec.spec.schema_version == 2:
+    if retained is None and active_spec.spec.schema_version == 2:
         return PreparedCell(
             response_id=response.id,
             spec_version_id=active_spec.id,
@@ -104,9 +105,27 @@ def prepared_cell(
         ),
     )
     try:
-        scalar = RetainedScalarResult.model_validate_json(
-            json.dumps(retained.scalar)  # noqa: TID251
-        )
+        if (
+            retained.manifest_run_id != str(pointer.run_id)
+            or retained.manifest_revision != str(pointer.run_data_revision)
+            or retained.manifest_epoch != str(pointer.catalogue_epoch)
+            or consumed_spec is None
+        ):
+            raise ValueError("Retained manifest correspondence is invalid")
+        payload = json.dumps(retained.scalar)  # noqa: TID251
+        if consumed_spec.spec.schema_version == 2:
+            balance = balance_projection(
+                payload, retained.evidence, pointer, consumed_spec, response.id
+            )
+            return PreparedCell(
+                **identities,
+                freshness="stale" if reasons else "current",
+                freshness_reasons=reasons,
+                scalar=balance,
+                rate_interval=rate_interval(balance),
+                non_default_choices=retained.non_default_choices,
+            )
+        scalar = RetainedScalarResult.model_validate_json(payload)
         evidence = PreparedEvidence.model_validate_json(
             json.dumps(retained.evidence)  # noqa: TID251
         )
@@ -117,8 +136,6 @@ def prepared_cell(
             or (scalar.outcome == Outcome.VALUE) != (scalar.value is not None)
             or (scalar.outcome == Outcome.VALUE) != (scalar.reason is None)
             or (scalar.reason is not None and REASON_OUTCOME.get(scalar.reason) != scalar.outcome)
-            or consumed_spec is None
-            or consumed_spec.spec.schema_version != 1
             or consumed_spec.response_id != response.id
             or consumed_spec.spec.calculation.method != pointer.method
             or evidence.output != consumed_spec.spec.output
@@ -138,9 +155,6 @@ def prepared_cell(
                 and evidence.output_unit.id != evidence.output.unit_id
             )
             or (not evidence.output.dimensionless and evidence.output_unit is None)
-            or retained.manifest_run_id != str(pointer.run_id)
-            or retained.manifest_revision != str(pointer.run_data_revision)
-            or retained.manifest_epoch != str(pointer.catalogue_epoch)
             or retained.manifest_plan != pointer.plan_digest
             or sum(scalar.accounting.model_dump().values())
             + sum(evidence.resolver_exclusions.values())

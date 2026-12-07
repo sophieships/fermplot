@@ -1,7 +1,10 @@
 """Prepare and replay balances that consume run declarations and channel evidence."""
 
+import json
+
 import pytest
 
+from app.services.retained_balance_projection import retain_balance_result
 from tests.balance_response_fixtures import (
     _author_version,
     _prepare_version,
@@ -98,6 +101,12 @@ def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(l
     _, _, replayed = _replay(lab, earlier)
     assert replayed.value == pytest.approx(7.4)
     assert replayed.sample_order_assumption["coincident_sample_times"] == 3
+    stored = json.loads(retain_balance_result(replayed).model_dump_json())
+    assert stored["sample_order_assumption"] == {
+        "coincident_sample_times": 3,
+        "rule_id": "sample_order_default",
+        "rule_version": 1,
+    }
 
 
 def test_prepare_refuses_overlapping_volume_acquisitions(lab):
@@ -136,6 +145,9 @@ def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
     retained = context.inputs["run.volume"].accounting
     assert (retained.quality_excluded, retained.included) == (1, 3)
     assert result.accounting["run.volume"].quality_excluded == 1
+    stored = json.loads(retain_balance_result(result).model_dump_json())["accounting"]["run.volume"]
+    assert (stored["quality_excluded"], stored["missing_value"], stored["untimed"]) == (1, 0, 0)
+    assert stored["included"] == 3
 
 
 def test_prepare_refuses_an_unapproved_density(lab):

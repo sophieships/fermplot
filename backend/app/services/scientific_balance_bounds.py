@@ -130,6 +130,7 @@ def _bounded_yield(
             formed.end_hours,
             volume_correction=formed.volume_correction,
             volume_warning=formed.volume_warning or substrate.volume_warning,
+            sample_share_warnings=formed.sample_share_warnings,
         )
 
     result = _apply_censoring(record, consumed, assays, consumption)

@@ -8,9 +8,12 @@ from pydantic import Field, JsonValue
 
 from app.core.listing import OffsetPaging
 from app.schemas.analysis_choice_records import ChoiceRecord
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
+from app.schemas.retained_balance import BalanceInputSnapshot
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import (
     ResolverReason,
     ResponseValueChange,
@@ -55,6 +58,21 @@ class ResponseHistoryScience(ClosedStrict):
     run_origin_kind: Literal["declared", "derived"] | None
 
 
+class ResponseHistoryBalanceScience(ClosedStrict):
+    """A retained balance with its per-input resolution and analysis conventions."""
+
+    spec: ScientificSpecV2
+    input_evidence: ResponseInputEvidence
+    scalar: RetainedBalanceResult
+    units: tuple[RetainedUnit, ...]
+    inputs: dict[str, BalanceInputSnapshot]
+    convention_version: int
+    convention_digest: Digest
+    selected_count: int = Field(ge=0, le=25_000_000)
+    run_origin_ts_utc: datetime | None
+    run_origin_kind: Literal["declared", "derived"] | None
+
+
 class ResponseHistoryDependencies(ClosedStrict):
     """Frozen data, catalogue, approval and implementation generations of one execution."""
 
@@ -91,14 +109,14 @@ class ResponseHistoryEntry(ClosedStrict):
     created_at: datetime
     publication: ResponsePublication | None
     value_change: ResponseValueChange | None = Field(default=None, exclude_if=lambda v: v is None)
-    science: ResponseHistoryScience
+    science: ResponseHistoryScience | ResponseHistoryBalanceScience
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     dependencies: ResponseHistoryDependencies
     metadata: ResponseHistoryMetadata
 
 
 class ResponseHistoryPage(OffsetPaging, ClosedStrict):
-    """A bounded page of complete immutable scalar evidence for one response and run."""
+    """A bounded page of immutable result evidence for one response and run."""
 
     paging_after = "entries"
     experiment_id: UUID
