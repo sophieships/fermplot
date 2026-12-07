@@ -4,10 +4,14 @@ import math
 from collections import Counter
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from app.services import study_effects_critical_values
+from app.models.domain import Measurement, MeasurementNormalized
 from tests.analysis_plan_fixtures import add_other_response, refresh_effects_values
 from tests.analysis_plan_fixtures import study as study
+from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
@@ -78,16 +82,11 @@ def test_nine_quadratic_levels_are_compared_with_the_best(study):
 
 
 @pytest.mark.parametrize("study", [("numeric-budget", "maximize")], indirect=True)
-def test_quadratic_comparison_budget_applies_to_each_response(study, monkeypatch):
+def test_over_budget_response_leaves_room_for_the_next_response(study):
     _choose_quadratic(study)
     add_other_response(study, study.experiment_id, primary=False)
     refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
     study.refresh(study.run_ids, "Other response")
-
-    def unexpected_simulation(*args, **kwargs):
-        pytest.fail("The over-budget response began fallback simulation.")
-
-    monkeypatch.setattr(study_effects_critical_values, "_simulation_chunks", unexpected_simulation)
 
     read = study.client.get(study.root + "/effects")
 
@@ -97,3 +96,44 @@ def test_quadratic_comparison_budget_applies_to_each_response(study, monkeypatch
     assert (other["label"], other["outcome"]) == ("Other response", "fitted")
     assert peak["refusal"]["reason"] == "comparison_family_too_large"
     assert peak["refusal"]["factors"] == ["Dose"]
+
+
+@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
+@pytest.mark.parametrize("one_value_missing", [False, True])
+def test_comparison_budget_shares_only_identical_families(study, one_value_missing):
+    _choose_quadratic(study)
+    spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
+    if one_value_missing:
+        run_id = study.run_ids[0]
+        with Session(study.engine) as db:
+            reading = db.scalars(
+                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+            ).one()
+            reading.quality = "bad"
+            db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
+            rewrite_run_channels(db, run_id)
+            db.commit()
+        spec["selection"]["window"] = {"kind": "interval", "start_hours": 1, "end_hours": 1}
+    study.write(
+        "PUT",
+        "/responses",
+        {
+            "responses": [
+                {"label": "Other response", "position": 2, "objective": "maximize", "spec": spec}
+            ]
+        },
+    )
+    refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
+    study.refresh(study.run_ids, "Other response")
+
+    read = study.client.get(study.root + "/effects")
+
+    assert read.status_code == 200, read.text
+    peak, other = read.json()["responses"]
+    assert (peak["label"], peak["outcome"], len(peak["fit"]["effects"])) == ("Peak", "fitted", 57)
+    if one_value_missing:
+        assert (other["label"], other["outcome"]) == ("Other response", "refused")
+        assert other["refusal"]["reason"] == "comparison_family_too_large"
+    else:
+        assert (other["label"], other["outcome"]) == ("Other response", "fitted")
+        assert other["fit"]["effects"] == peak["fit"]["effects"]

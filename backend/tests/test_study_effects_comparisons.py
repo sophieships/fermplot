@@ -5,14 +5,12 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from scipy.stats import multivariate_t, studentized_range
 
 from app.core.response_objective import ResponseObjective
 from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_critical_values import (
-    ComparisonCriticals,
-    _simulated_best_criticals,
-)
+from app.services.study_effects_critical_values import ComparisonBudget, ComparisonCriticals
 from app.services.study_effects_design import CellBudgetExceeded
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
@@ -62,9 +60,77 @@ def test_large_signed_product_family_matches_an_independent_integral():
     assert batch.critical(family) == pytest.approx(34.6476075237, abs=1e-7)
 
 
-def test_shared_hsu_simulation_matches_multivariate_t_for_unbalanced_blocks():
-    basis = np.eye(7)
-    counts = [(1, 3), (3, 2), (1, 6), (4, 2), (1, 2), (3, 5)]
+def test_an_expensive_product_family_is_refused():
+    loadings = np.r_[np.linspace(-0.99999, -0.9, 250), np.linspace(0.9, 0.9999, 249)]
+    shape = np.outer(loadings, loadings)
+    np.fill_diagonal(shape, 1)
+
+    assert ComparisonCriticals(1, 0.05).admit(shape, one_sided=True) is None
+
+
+def test_a_read_reuses_its_critical_value_through_process_cache_eviction(monkeypatch):
+    shape = np.array([[1.0, 0.2, 0.3], [0.2, 1.0, -0.1], [0.3, -0.1, 1.0]])
+    budget = ComparisonBudget()
+    first = ComparisonCriticals(12, 0.05, budget)
+    family = first.admit(shape, one_sided=False)
+    assert family is not None
+    first.charge_response()
+    critical = first.critical(family)
+
+    monkeypatch.setattr(studentized_range, "ppf", lambda *args: 4.0)
+    for count in range(2, 802):
+        other_read = ComparisonCriticals(10_001, 0.05)
+        assert other_read.admit_tukey(count)
+        other_read.tukey_critical(count)
+
+    def unexpected_integration(*args, **kwargs):
+        pytest.fail("A charged family was integrated a second time in the same read.")
+
+    monkeypatch.setattr(multivariate_t, "cdf", unexpected_integration)
+    second = ComparisonCriticals(12, 0.05, budget)
+    family = second.admit(shape, one_sided=False)
+    assert family is not None
+    assert second.critical(family) == critical
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected", "tolerance"),
+    [
+        (
+            [(1, 3), (3, 2), (1, 6), (4, 2), (1, 2), (3, 5)],
+            {
+                0: 2.32073368,
+                1: 2.34620125,
+                2: 2.37718167,
+                3: 2.36156460,
+                4: 2.28030316,
+                5: 2.39747578,
+            },
+            8e-4,
+        ),
+        (
+            [
+                (1, 3),
+                (3, 2),
+                (1, 6),
+                (4, 2),
+                (1, 2),
+                (3, 5),
+                (5, 2),
+                (2, 6),
+                (11, 1),
+                (2, 7),
+                (4, 1),
+                (1, 8),
+            ],
+            {0: 2.45559802, 1: 2.49489835, 6: 2.54028504, 11: 2.56618138},
+            0.004,
+        ),
+    ],
+    ids=["integrated", "shared-simulation"],
+)
+def test_hsu_families_match_multivariate_t_for_unbalanced_blocks(counts, expected, tolerance):
+    basis = np.eye(len(counts) + 1)
     design = np.array(
         [
             basis[level] + block * basis[-1]
@@ -73,16 +139,22 @@ def test_shared_hsu_simulation_matches_multivariate_t_for_unbalanced_blocks():
             for _ in range(count)
         ]
     )
-    means = basis[:6].copy()
+    means = basis[:-1].copy()
     means[:, -1] = 0.5
     rows = np.linalg.cholesky(means @ np.linalg.solve(design.T @ design, means.T))
 
-    criticals = _simulated_best_criticals(rows, range(6), df=26, target=0.95)
+    shapes = []
+    for i, row in enumerate(rows):
+        contrasts = np.delete(rows - row, i, axis=0)
+        standardized = contrasts / np.linalg.norm(contrasts, axis=1, keepdims=True)
+        shapes.append(standardized @ standardized.T)
+    batch = ComparisonCriticals(len(design) - len(basis), 0.05)
+    families = batch.admit_hsu(shapes, rows)
 
     # Reference roots average four seeded multivariate t CDFs at 10⁶ points each.
-    assert criticals == pytest.approx(
-        [2.32073368, 2.34620125, 2.37718167, 2.36156460, 2.28030316, 2.39747578], abs=0.004
-    )
+    assert families is not None
+    criticals = batch.hsu_criticals(families)
+    assert {i: criticals[i] for i in expected} == pytest.approx(expected, abs=tolerance)
 
 
 @pytest.mark.parametrize(

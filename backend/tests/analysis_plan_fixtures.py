@@ -88,6 +88,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         "blocked-categorical": 12,
         "wide-categorical": 40,
         "numeric-nine": 9,
+        "numeric-near-budget": 57,
         "numeric-budget": 60,
     }.get(variant)
     names = (
@@ -123,7 +124,9 @@ def study(scalar_fixture, monkeypatch, api_client, request):
             f"Level {index:02}" if categories else str(index**2)
             for index in range(comparison_levels)
         ]
-        replicates = {"blocked-categorical": 4, "numeric-budget": 1}.get(variant, 2)
+        replicates = {"blocked-categorical": 4, "numeric-near-budget": 1, "numeric-budget": 1}.get(
+            variant, 2
+        )
         settings = [[level] for level in levels for _ in range(replicates)]
         if categories:
             categorical = {"Dose": {level: level for level in levels}}

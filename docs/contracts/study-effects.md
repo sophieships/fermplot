@@ -316,14 +316,16 @@ degrees of freedom and contrast correlation matrix. Collinear and product-form f
 use the same univariate or quadrature calculation as the two-sided case.
 [Dunnett (1955), *Journal of the American Statistical Association*
 50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
-The remaining controls, including those with full-rank contrast matrices, use one
-shared simulation per factor. Draw the standardized level means on the eigen-directions
-of their correlation matrix above 10⁻¹² of the largest eigenvalue. Use 2¹⁸ scrambled Sobol
-draws (seed 0), with the same residual chi scale for all controls within a draw. For each
-control, the quantile is over the maximum of the standardized contrasts with that control.
-The simulation processes draws in chunks and retains only the upper order statistics
-needed for each quantile.
-[Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
+Through eight levels, remaining controls use the one-sided form of the same seeded
+integration or singular-matrix simulation as Dunnett. Above eight levels, the remaining
+controls use one shared simulation per factor. Draw the standardized level means on the
+eigen-directions of their correlation matrix above 10⁻¹² of the largest eigenvalue.
+Use 2¹⁸ scrambled Sobol draws (seed 0), with the same residual chi scale for all controls
+within a draw. For each control, the quantile is over the maximum of the standardized
+contrasts with that control. The simulation processes draws in chunks and retains only
+the upper order statistics needed for each quantile. The simulation has Monte Carlo
+error, with an absolute tolerance of 0.004 on critical values in the unbalanced blocked
+reference checks. [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
 The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
 hold the levels with positive upper endpoints. The lower endpoint is
 `min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
@@ -352,16 +354,23 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-Before computing adjusted intervals, each response budgets all its Dunnett and Hsu
-families that need seeded integration or simulation. Each distinct Dunnett fallback matrix
-costs `400 + 48d` for integration or `256 + d × rank` for simulation, where `d` is the
-number of nonzero contrasts. An Hsu factor with `k` levels that needs simulation costs
-`256 + k²` for all its controls. Simulation costs are in units of work per draw for
-the fixed 2¹⁸ draws, including a fixed charge for generating them. The integration
-charge reflects measured root-find times over the admitted dimensions. The budget is
-3,600 per response, calibrated to keep measured workloads under about three seconds.
-A response above the cap returns `comparison_family_too_large`. The read still fits
-other eligible responses.
+The read has one comparison budget of 3,600 units. It admits responses in response
+order, charging each distinct set of loadings or matrix digest, residual degrees of
+freedom, test level, and sidedness once. A response whose families exceed the remaining
+budget returns `comparison_family_too_large` before computing comparison critical values.
+Its families use none of the budget, so later responses can still use it. Cache hits
+carry the same charge as cold calculations. The read retains the values it has used
+for reuse across its responses.
+
+Product-form charges scale with the number of distinct loadings times the number of
+normal quadrature panels, doubled for two-sided comparisons and again below five
+residual degrees of freedom. The charge is four plus that work divided by six, rounded
+up. Each collinear or empty family costs one unit. A full-rank seeded integration costs
+`250 + 28d` and a single simulation costs `256 + d × rank`, where `d` is the number of
+nonzero contrasts. A shared Hsu simulation costs `256 + k²` for `k` levels, in addition
+to any product-form controls. A Tukey–Kramer range quantile costs 400 units.
+The charges reflect measured cold calculation times, including the fixed draw count for
+simulation and the extra normal panels for steep loadings.
 
 ## The log scale
 
