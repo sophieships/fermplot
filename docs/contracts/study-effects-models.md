@@ -30,8 +30,10 @@ when the fitted units support them. Otherwise it uses main effects. A request
 for `two_factor_interactions` on a screening design with interactions is refused unless the
 planned design qualifies for [exploratory screening](study-effects.md#saturated-two-level-designs).
 The refusal names the first interaction whose model prefix lacks rank or residual
-degrees of freedom on the design's units. A response whose fitted units cannot support the
-selected model is refused. Each fit reports `screening` based on the units that supplied
+degrees of freedom on the design's units. When the planned design qualifies for
+exploratory screening, that same refusal applies if the response cannot be screened.
+A response whose fitted units cannot support the selected model is refused.
+Each fit reports `screening` based on the units that supplied
 its response. Effects uses those units for omitted interaction aliases and keeps the
 coding from the design. A single factor has no interaction. For a quadratic, residual
 degrees of freedom are checked before rank. A rank refusal names the first dependent term

@@ -18,7 +18,8 @@ from tests.test_study_effects import _refusal, _two_by_two, _unit
 from tests.test_study_effects_units import A, B
 
 
-def test_lenth_example_iv_matches_the_published_contrasts_and_margins():
+@pytest.fixture
+def lenth_example_iv():
     # Lenth (1989), Example IV, Tables 2–3. StAT completes the five-factor
     # fraction whose main and two-factor terms span the published contrasts.
     # https://stat.cmu.edu/technometrics/80-89/VOL-31-04/v3104469.pdf
@@ -46,7 +47,11 @@ def test_lenth_example_iv_matches_the_published_contrasts_and_margins():
         levels = [str(1 + ((index >> bit) & 1)) for bit in range(4)]
         levels.append(str(2 - index.bit_count() % 2))
         units.append(_unit(str(index), dict(zip(factors, levels, strict=True)), value))
+    return units, factors
 
+
+def test_lenth_example_iv_matches_the_published_contrasts_and_margins(lenth_example_iv):
+    units, factors = lenth_example_iv
     fit = fit_study_effects(
         units,
         factors,
@@ -83,6 +88,35 @@ def test_lenth_example_iv_matches_the_published_contrasts_and_margins():
     assert round(fit.sme, 2) == 0.60
 
 
+@pytest.mark.parametrize(
+    ("extra_unit", "expected"),
+    [
+        (False, Refusal(RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=("T", "StAT"))),
+        (True, Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)),
+    ],
+    ids=["planned_saturated", "planned_residual_df"],
+)
+def test_losing_a_run_preserves_the_original_interaction_refusal(
+    lenth_example_iv, extra_unit, expected
+):
+    units, factors = lenth_example_iv
+    units[3] = replace(units[3], responses=(None,))
+    if extra_unit:
+        units.append(replace(units[0], unit_id="duplicate"))
+
+    refusal = fit_study_effects(
+        units,
+        factors,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+        declared_numeric=("S", "A"),
+    )
+
+    assert refusal == expected
+
+
 @pytest.mark.parametrize("effect_count", [3, 6, 7], ids=["too_few", "blocked", "nonorthogonal"])
 def test_ineligible_saturated_models_keep_the_refusal(effect_count):
     factors = tuple("ABCDEFG"[:effect_count])
@@ -103,8 +137,7 @@ def test_ineligible_saturated_models_keep_the_refusal(effect_count):
         units, factors, Scale.RAW, test_level=0.05, power=0.8, model="main_effects"
     )
 
-    assert isinstance(refusal, Refusal)
-    assert refusal.reason == "no_residual_degrees_of_freedom"
+    assert refusal == Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
 
 
 @pytest.mark.parametrize(

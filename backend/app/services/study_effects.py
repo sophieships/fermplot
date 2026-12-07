@@ -234,16 +234,17 @@ class StudyEffectsDesign:
                 self.suggestion = "full_quadratic"
         self.model = self.suggestion if model is None else model
         self.default_quadratic = model is None and self.model == "full_quadratic"
-        self.interaction_refusal = (
-            interaction_refusal(full, cells)
-            if model == "two_factor_interactions"
-            and isinstance(matrix, Refusal)
-            and (
-                matrix.reason is not RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
-                or screening_basis(full, cells) is None
-            )
-            else None
-        )
+        self.interaction_refusal: Refusal | None = None
+        self.deferred_interaction_refusal: Refusal | None = None
+        if model == "two_factor_interactions" and isinstance(matrix, Refusal):
+            refusal = interaction_refusal(full, cells)
+            if (
+                matrix.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
+                and screening_basis(full, cells) is not None
+            ):
+                self.deferred_interaction_refusal = refusal
+            else:
+                self.interaction_refusal = refusal
         self.design = full
         if self.model == "main_effects":
             self.design = EffectsDesign(
@@ -370,7 +371,7 @@ def fit_effects_design(
     design = selection.design
     responses = _responses(selection.units, values, scale)
     if isinstance(responses, Refusal):
-        return responses
+        return selection.deferred_interaction_refusal or responses
     used, left_out = responses
     missing = {unit.unit_id for unit in left_out}
     cells = [
@@ -406,7 +407,7 @@ def fit_effects_design(
                     test_level=test_level,
                     omitted_interactions=selection.aliases(cells),
                 )
-        return x
+        return selection.deferred_interaction_refusal or x
     screening = selection.screening
     if left_out and not screening and design is not selection.full_design:
         screening = isinstance(model_matrix(selection.full_design, cells), Refusal)
