@@ -221,16 +221,6 @@ function phaseBands(
     .sort((left, right) => left.from - right.from);
 }
 
-function conditionLabel({ label, order }: NonNullable<SeriesEvidence['run_condition']>): string {
-  const levels = label.split(' · ');
-  if (levels.length !== order.length) return label;
-  return levels
-    .map((level, index) =>
-      typeof order[index] === 'number' ? level.replace(/ dimensionless$/, '') : level
-    )
-    .join(' · ');
-}
-
 export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   const groups = new Map<string, SeriesEvidence[]>();
   const conditions = new Map<string, RunCondition>();
@@ -239,8 +229,8 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   for (const series of payload.series) {
     plottedRuns.add(series.run_id);
     if (series.run_condition) {
-      const { key, order } = series.run_condition;
-      const groupLabel = labels.get(key) ?? conditionLabel(series.run_condition);
+      const { key, label, order } = series.run_condition;
+      const groupLabel = labels.get(key) ?? label;
       labels.set(key, groupLabel);
       conditions.set(series.run_id, { key, label: groupLabel, order });
     }

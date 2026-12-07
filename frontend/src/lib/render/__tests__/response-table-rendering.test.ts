@@ -15,6 +15,43 @@ describe('response table rendering', () => {
     expect(table.rows[0].cells[0].detail).toContain('Control');
   });
 
+  it('shows a factor value without its version and marks recorded conditions in the header', () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const { matrix } = payload;
+    const [row] = matrix.rows;
+    const column = {
+      factor_id: matrix.experiment_id,
+      factor_version_id: '6377c648-1536-4c9a-b14d-dadf6de36aa2',
+      factor_name: 'Methanol setpoint',
+      kind: 'numeric' as const,
+      unit_id: null,
+      dimensionless: true,
+    };
+    matrix.factor_columns = [column];
+    for (const [kind, header] of [
+      ['planned', 'Methanol setpoint'],
+      ['recorded', 'Methanol setpoint (recorded)'],
+    ] as const) {
+      matrix.selection.condition_kind = kind;
+      row.unit!.conditions = [
+        {
+          ...column,
+          id: row.id,
+          kind,
+          value_numeric: '3',
+          value_categorical: null,
+          provenance: null,
+          reason: null,
+        },
+      ];
+      const table = renderArtifact(payload, 'Matrix', options).tables[0];
+      const index = table.columns.findIndex((entry) => entry.label === header);
+      const cell = table.rows[0].cells[index];
+      expect(cell.text).toBe('3');
+      expect(cell.detail ?? null).toBeNull();
+    }
+  });
+
   it('reports coverage and the resolved cohort', () => {
     const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
     const rendering = renderArtifact(payload, 'Matrix', options);

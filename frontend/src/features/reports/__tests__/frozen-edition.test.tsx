@@ -82,14 +82,14 @@ it('names each frozen condition and groups together runs without a condition', a
   const chart = within(screen.getByRole('region', { name: 'timeseries-v1 1' }));
 
   expect(
-    within(chart.getByRole('group', { name: 'Temperature: 25 · pH: 8' })).getByRole('button', {
-      name: 'Artifact run 0',
-    })
+    within(
+      chart.getByRole('group', { name: 'Temperature: 25 dimensionless · pH: 8 dimensionless' })
+    ).getByRole('button', { name: 'Artifact run 0' })
   ).toBeInTheDocument();
   expect(
-    within(chart.getByRole('group', { name: 'Temperature: 30 · pH: 6' })).getByRole('button', {
-      name: 'Artifact run 1',
-    })
+    within(
+      chart.getByRole('group', { name: 'Temperature: 30 dimensionless · pH: 6 dimensionless' })
+    ).getByRole('button', { name: 'Artifact run 1' })
   ).toBeInTheDocument();
   expect(
     within(chart.getByRole('group', { name: 'No condition' })).getByRole('button', {
