@@ -87,6 +87,8 @@ const REFUSAL_TEXT: Record<
     `The design cannot estimate ${termLabel(refusal.factors)} separately from earlier terms.`,
   interaction_not_estimable: (refusal) =>
     `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
+  comparison_family_too_large: () =>
+    'The response has too many correlated level comparisons to compute its adjusted intervals.',
   non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
   non_positive_response: (_, unit) =>
     `${unit} has a value at or below zero, which the log scale cannot take.`,

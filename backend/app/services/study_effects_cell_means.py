@@ -25,13 +25,12 @@ class CellMean:
         return self.units > 0
 
 
-def fitted_cell_means(
+def _fitted_grid(
     design: EffectsDesign,
     fit: EffectsOLS,
     cells: Sequence[tuple[Level, ...]],
     variables: tuple[int, ...],
 ) -> tuple[CellMean, ...]:
-    """Estimate each cell mean and interval using the requested factor levels."""
     counts = Counter(tuple(cell[i] for i in variables) for cell in cells)
     return tuple(
         CellMean(
@@ -41,3 +40,18 @@ def fitted_cell_means(
         )
         for levels in product(*(design.levels[i - design.offset] for i in variables))
     )
+
+
+def fitted_cell_means(
+    design: EffectsDesign,
+    fit: EffectsOLS,
+    cells: Sequence[tuple[Level, ...]],
+    interaction_pairs: Sequence[tuple[int, int]],
+) -> tuple[tuple[CellMean, ...], dict[tuple[str, str], tuple[CellMean, ...]]]:
+    """Return the categorical cell means and each separate two-factor grid."""
+    return _fitted_grid(design, fit, cells, design.categorical), {
+        (design.factors[a - design.offset], design.factors[b - design.offset]): _fitted_grid(
+            design, fit, cells, (a, b)
+        )
+        for a, b in interaction_pairs
+    }

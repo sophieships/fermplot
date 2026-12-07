@@ -272,11 +272,18 @@ Each fit reports its pinned `test_level` and `power`. Its `comparison_family` is
 standard error and the fit's residual degrees of freedom.
 
 - **Dunnett-adjusted.** The critical value is the two-sided maximum absolute `t` quantile
-  for the contrasts with the control. The calculation uses the contrast correlations
-  from the fit and a seeded multivariate `t` integration. [Dunnett (1955), *Journal of
-  the American Statistical Association* 50:1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
-  The correlation matrix is singular when its smallest eigenvalue is at most 10⁻¹² of
-  its largest, as for the five levels of each factor in a two-factor central composite.
+  for the contrasts with the control. When the fitted off-diagonal correlations are products
+  of signed loadings to within 10⁻¹⁰, and every loading has magnitude below 1 − 10⁻¹²,
+  fixed quadrature integrates over the shared normal variate and the residual chi scale.
+  This includes common-control comparisons in a one-way fit of independent group means
+  with equal or unequal group sizes.
+  [Dunnett (1955), “A multiple comparison procedure for comparing several treatments
+  with a control,” *Journal of the American Statistical Association*
+  50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+  Collinear contrasts use a univariate `t` quantile. The remaining families use seeded
+  multivariate `t` integration when full rank. The fallback treats a correlation matrix
+  as singular when its smallest eigenvalue is at most 10⁻¹² of its largest, as for the
+  five levels of each factor in a two-factor central composite.
   The critical value is then the quantile of the maximum statistic over 2¹⁸ scrambled
   Sobol draws (seed 0) on the eigen-directions above that bound.
   [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
@@ -304,8 +311,11 @@ calculation for a new experiment.
 Hsu's constrained interval for level `i` estimates `μᵢ − maxⱼ≠ᵢ μⱼ` on a maximizing
 response. Let `Δᵢⱼ` be the fitted difference and `SEᵢⱼ` its standard error. The critical
 value `cᵢ` is the one-sided Dunnett quantile with `i` as control, from the fit's residual
-degrees of freedom and contrast correlation matrix. It uses the same seeded integration
-as Dunnett, and the same simulation when the matrix is singular. The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
+degrees of freedom and contrast correlation matrix. It uses the same quadrature,
+seeded integration, and singular-matrix simulation as the two-sided calculation.
+[Dunnett (1955), *Journal of the American Statistical Association*
+50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
 hold the levels with positive upper endpoints. The lower endpoint is
 `min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
 Exact ties at the best in a zero-residual fit stay in `G`.
@@ -332,6 +342,15 @@ chapter 4 (Chapman & Hall, 1996)](https://doi.org/10.1201/b15074) describes thei
 construction and interpretation. [Edwards and Hsu (1983), *Journal of the American
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
+
+Before computing adjusted intervals, each response budgets all its Dunnett and Hsu
+families that need seeded integration or simulation. Each distinct rounded correlation
+matrix and sidedness costs `max(8, d) + floor(d² / 32)`, where `d` is its number of
+nonzero contrasts. The budget is 80 per response. The minimum accounts for the fixed
+cost per family and the quadratic term limits the growth in cost of wider families.
+The cap was calibrated to keep measured workloads near the cap under about three seconds.
+A response above the cap returns `comparison_family_too_large`. The read still fits
+other eligible responses.
 
 ## The log scale
 
@@ -526,6 +545,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | `empty_cell` | No fitted unit is present at a block or categorical factor level, or at a pair of categorical factor levels required by the full model. For a block the factors are empty and the level is the block label |
 | `no_residual_degrees_of_freedom` | units used do not exceed the model's columns and the fit does not qualify for [exploratory screening](#saturated-two-level-designs) |
 | `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
+| `comparison_family_too_large` | the response's Dunnett and Hsu families exceed its comparison budget |
 
 A call with no factor, a factor named twice, a repeated unit id, a unit without exactly
 one level per factor, a nonnumeric value or a nontext level raises `ValueError`.

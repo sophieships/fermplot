@@ -57,9 +57,13 @@ def set_retained_peak(db, run_id, value):
 
 
 def refresh_effects_reference(study, name):
+    refresh_effects_values(study, [unit["response"] for unit in _fixture(name)["inputs"]["units"]])
+
+
+def refresh_effects_values(study, values):
     with Session(study.engine) as db:
-        for run_id, unit in zip(study.run_ids, _fixture(name)["inputs"]["units"], strict=True):
-            set_retained_peak(db, run_id, unit["response"])
+        for run_id, value in zip(study.run_ids, values, strict=True):
+            set_retained_peak(db, run_id, value)
         db.commit()
     study.refresh(study.run_ids)
 
@@ -80,6 +84,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     }.get(variant)
     reference_design = _fixture(reference_name)["inputs"] if reference_name else None
     categorical = {"Feed": {"2": "low:light", "10": "high:light"}} if variant == "mixed" else {}
+    comparison_levels = {"wide-categorical": 40, "numeric-eight": 8, "numeric-nine": 9}.get(variant)
     names = (
         [item["name"] for item in reference_design["factors"]]
         if reference_design
@@ -104,6 +109,15 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
+    elif comparison_levels is not None:
+        levels = [
+            f"Level {index:02}" if variant == "wide-categorical" else str(index**2)
+            for index in range(comparison_levels)
+        ]
+        settings = [[level] for level in levels for _ in range(2)]
+        if variant == "wide-categorical":
+            categorical = {"Dose": {level: level for level in levels}}
+        centers = set()
     elif quadratic:
         settings = [[value] for value in ("2", "10", "6", "2")]
         if variant == "quadratic-saturated":
@@ -234,7 +248,9 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                         else {"value_numeric": level}
                     ),
                 }
-                for unit in client.get(root + "/design-units").json()["units"]
+                for unit in client.get(
+                    root + "/design-units", params={"limit": len(settings)}
+                ).json()["units"]
                 for factor, level in zip(factors, settings[unit["position"] - 1], strict=True)
             ]
         },

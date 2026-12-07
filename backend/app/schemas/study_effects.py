@@ -37,6 +37,7 @@ EffectsRefusalReason = Literal[
     "no_residual_degrees_of_freedom",
     "rank_deficient",
     "interaction_not_estimable",
+    "comparison_family_too_large",
 ]
 WithheldReason = Literal["responses_not_current", "no_current_values", "method_not_runnable"]
 EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
