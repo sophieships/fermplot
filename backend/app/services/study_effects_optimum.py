@@ -22,6 +22,8 @@ from app.services.study_effects_predictions import (
 
 __all__ = ["SettingOptimum", "search_optima"]
 
+SETTING_TOLERANCE = 1e-6
+
 
 class SettingOptimum(TypedDict):
     """A supported optimum and its pointwise prediction for one categorical combination."""
@@ -39,11 +41,10 @@ def _pick(
 ) -> tuple[float, ...]:
     values = sign * (points * (linear + points @ quadratic)).sum(axis=1)
     best = values.min()
-    ties = np.abs(values - best) <= 32 * np.finfo(float).eps * max(1, abs(best))
-    tied = points[ties]
+    tied = points[values - best <= TOLERANCE * max(1, abs(best))]
     for axis in range(points.shape[1]):
         smallest = tied[:, axis].min()
-        tied = tied[tied[:, axis] <= smallest + 1e-7]
+        tied = tied[tied[:, axis] <= smallest + SETTING_TOLERANCE]
     return min(tuple(map(float, point)) for point in tied)
 
 

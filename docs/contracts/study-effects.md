@@ -378,8 +378,10 @@ optimizes the equal-weight block prediction over the response's fitted numeric
 ranges, subject to its leverage bound, for each fitted categorical combination.
 SciPy's SLSQP starts from each distinct fitted setting in the combination, the
 center of the tested box, and the stationary point when supported. The search
-checks feasibility again before choosing a setting and breaks numerical ties
-lexicographically in coded factor order. The result gives coded and natural
+checks feasibility again before choosing a setting. Settings whose objective
+values agree within `10⁻⁹` relative to the best are equivalent, and the search
+picks the lexicographically smallest of them in coded factor order, comparing
+coordinates within `10⁻⁶` coded units, the precision SLSQP reaches here. The result gives coded and natural
 settings, the pointwise prediction and its support, and whether the setting is
 on the leverage boundary or a box face. The label “Run design point” requires the
 same fitted-unit match as tested prediction support.
