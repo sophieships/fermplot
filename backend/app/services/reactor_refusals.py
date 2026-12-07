@@ -28,6 +28,7 @@ class RefusalReason(StrEnum):
     GAS_BASIS_UNRESOLVED = "gas_basis_unresolved"
     NON_POSITIVE_OUTLET_INERT = "non_positive_outlet_inert"
     NON_POSITIVE_INPUT = "non_positive_input"
+    TOO_LITTLE_CONSUMED_TO_JUDGE = "too_little_consumed_to_judge"
     END_MASS_NOT_INDEPENDENT = "end_mass_not_independent"
 
 

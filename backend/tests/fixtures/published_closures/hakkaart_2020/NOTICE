@@ -12,7 +12,8 @@ without their standard deviations. The table's legend defines N,in as nitrogen
 consumed, N,out as nitrogen excreted as protein and free amino acids, and N,X as
 nitrogen conserved in biomass; row C N prints residual ammonium as below the
 detection limit. The paper does not state whether the recoveries precede a
-reconciliation.
+reconciliation. The recovery uses the net-conversion basis. Divide the nitrogen
+excreted and conserved in biomass by the nitrogen consumed.
 
 Only these printed numbers are in the repository, used as facts with this
 citation. No text, table image or file of the source is copied.

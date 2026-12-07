@@ -166,11 +166,10 @@ def test_process_flow_requires_dimensioned_identity(element, run):
             id="before",
         ),
         pytest.param(
-            {"concentration": [(0, 180.156), (5, 180.156)]},
+            {"concentration": [(0, 180.156), (5, 90.078)]},
             [(0, 0.0), (5, 0.0), (15, 0.0)],
             [(0, 0.0), (5, 0.0), (15, 0.0)],
-            # All 6 mol C remains in glucose, and gas adds zero.
-            1.0,
+            0.0,
             (None, None, None),
             id="after",
         ),
@@ -226,7 +225,7 @@ def test_exterior_divisor_volume_is_ignored_with_or_without_an_exterior_oxygen_g
         "carbon_dioxide_release": gas["carbon_dioxide_release"]
         | {"divided_by": closure.metric_ref(closure.VOLUME)}
     }
-    run = {"glucose": {"concentration": [(0, 180.156), (1, 180.156)]}}
+    run = {"glucose": {"concentration": [(0, 180.156), (1, 90.078)]}}
     points = {
         "gas.carbon_dioxide_release.rate": [(time, 0.0) for time in (0, 1, 2, 6, 10)],
         "gas.carbon_dioxide_release.divided_by": [
@@ -243,6 +242,6 @@ def test_exterior_divisor_volume_is_ignored_with_or_without_an_exterior_oxygen_g
             run,
             gas=(gas, points | {"gas.oxygen_uptake.rate": [(time, 0.0) for time in hours]}),
         )
-        # The divisor is 1 L throughout 0..1 h. Gas exchange is zero, so 6/6 mol C is held.
         assert (result.outcome, result.reason) == (Outcome.VALUE, None)
-        assert result.value == pytest.approx(1.0)
+        assert result.value == 0.0
+        assert result.closure.totals.unaccounted_mol == pytest.approx(3)

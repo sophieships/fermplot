@@ -3,4 +3,4 @@ files_changed = ["files/controller.csv", "files/offline.xlsx", "files/cedex.txt"
 accounting_prs = [11]
 
 [expected]
-outcome = "After 24 h carbon and electron closures fall below the band, nitrogen remains inside it, and yields warn without naming a cause."
+outcome = "After 24 h the unmeasured lactate lowers the carbon and electron closure ratios. It does not change the nitrogen closure."

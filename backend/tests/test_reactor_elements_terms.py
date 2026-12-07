@@ -44,8 +44,23 @@ def test_a_negative_net_oxygen_uptake_is_counted_unclipped():
 
 def test_left_out_ingredients_change_only_the_closure_if_used():
     totals = _totals({"s": _terms(start=4.0, end=4.0)}, left_out_mol=1.0)
-    assert (totals.closure, totals.unaccounted_mol) == pytest.approx((1.0, 0))
-    assert (totals.closure_if_used, totals.unaccounted_if_used_mol) == pytest.approx((0.8, 1.0))
+    assert totals.closure is None
+    assert totals.closure_withheld is RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE
+    assert totals.unaccounted_mol == 0
+    assert (totals.closure_if_used, totals.unaccounted_if_used_mol) == (0, 1)
+    assert totals.closure_if_used_withheld is None
+
+
+def test_exactly_five_percent_consumed_gives_a_ratio():
+    totals = _totals({"s": _terms(start=100, end=95), "p": _terms(end=4)})
+    assert totals.closure == pytest.approx(0.8)
+    assert totals.unaccounted_mol == pytest.approx(1)
+
+
+def test_left_out_ingredients_count_on_each_side_if_used():
+    totals = _totals({"s": _terms(start=10, end=5), "p": _terms(end=3)}, left_out_mol=(-1, 2))
+    assert (totals.closure, totals.unaccounted_mol) == pytest.approx((0.6, 2))
+    assert (totals.closure_if_used, totals.unaccounted_if_used_mol) == pytest.approx((4 / 7, 3))
 
 
 def test_terms_that_bring_nothing_in_are_refused_and_non_numbers_are_the_callers_defect():

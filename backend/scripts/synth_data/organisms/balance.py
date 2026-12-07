@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from app.services.reactor_elements import ClosureTotals, ElementTerms, element_closure_from_terms
 from scripts.synth_data.organisms.chemistry import (
     AIR_CO2_FRACTION,
     AIR_O2_FRACTION,
@@ -236,26 +237,29 @@ def _unseen_terms(name: str, exported: set[str]) -> list[str]:
 
 def _totals(
     pool_terms: dict[str, dict[str, float]], unseen: dict[str, list[str]]
-) -> dict[str, float]:
-    def total(*terms: str) -> float:
-        return _significant(
-            sum(
-                values.get(f"{term}_mol", 0.0)
-                for name, values in pool_terms.items()
-                for term in terms
-                if term not in unseen.get(name, ())
-            )
+) -> dict[str, float | None]:
+    counted = {
+        name: ElementTerms(
+            **{
+                f"{term}_mol": (
+                    0.0 if term in unseen.get(name, ()) else values.get(f"{term}_mol", 0.0)
+                )
+                for term in ("start", "delivered", "withdrawn", "removed", "end")
+            }
         )
-
-    in_mol = total("start", "delivered")
-    out_mol = total("withdrawn", "removed")
-    accumulated_mol = total("end")
+        for name, values in pool_terms.items()
+    }
+    totals = element_closure_from_terms(counted)
+    in_mol = _significant(sum(row.start_mol + row.delivered_mol for row in counted.values()))
+    out_mol = _significant(sum(row.withdrawn_mol + row.removed_mol for row in counted.values()))
+    accumulated_mol = _significant(sum(row.end_mol for row in counted.values()))
+    ratio = totals.closure if isinstance(totals, ClosureTotals) else None
     return {
         "in_mol": in_mol,
         "out_mol": out_mol,
         "accumulated_mol": accumulated_mol,
         "unaccounted_mol": _significant(in_mol - out_mol - accumulated_mol),
-        "closure": _significant((out_mol + accumulated_mol) / in_mol) if in_mol else None,
+        "closure": _significant(ratio) if ratio is not None else None,
     }
 
 

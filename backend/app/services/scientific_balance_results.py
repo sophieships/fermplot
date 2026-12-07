@@ -47,6 +47,7 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
     RefusalReason.NO_OFFLINE_BRACKET: Outcome.MISSING,
     RefusalReason.GAS_BASIS_UNRESOLVED: Outcome.MISSING,
+    RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_CONSUMPTION: Outcome.INCOMPATIBLE,
     RefusalReason.NON_POSITIVE_VOLUME: Outcome.INCOMPATIBLE,
     RefusalReason.DECREASING_COUNTER: Outcome.INCOMPATIBLE,

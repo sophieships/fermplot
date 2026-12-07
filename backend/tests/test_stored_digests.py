@@ -155,7 +155,7 @@ def test_a_source_interpretation_fingerprint_is_unchanged():
 def test_a_corpus_entry_fingerprint_is_unchanged():
     entry = json.loads(PREVIEW_MANIFEST.read_text().splitlines()[0])
     assert entry_fingerprint(SyntheticRunManifest.model_validate(entry)) == (
-        "b1a6bff3941a763750aed61eb2e7bf18e733184942624b24d9ed501e15d36030"
+        "b02e713ef5dec3862aea4761079d66896c9a15788ec3244eff2ae9a6eb71d430"
     )
 
 

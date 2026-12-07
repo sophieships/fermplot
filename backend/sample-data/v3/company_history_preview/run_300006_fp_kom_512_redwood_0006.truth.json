@@ -37,7 +37,7 @@
       "carbon": {
         "expected": {
           "accumulated_mol": 2.795030922,
-          "closure": 0.9440087324,
+          "closure": 0.9425491263,
           "in_mol": 7.997386292,
           "out_mol": 4.754571574,
           "unaccounted_mol": 0.447783796
@@ -94,7 +94,7 @@
       "electrons": {
         "expected": {
           "accumulated_mol": 11.87770366,
-          "closure": 0.9567634275,
+          "closure": 0.9557065635,
           "in_mol": 43.45502986,
           "out_mol": 29.69847965,
           "unaccounted_mol": 1.87884655

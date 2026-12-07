@@ -241,4 +241,6 @@ def evaluate_closure(
     )
     if closure.coverage is Coverage.PARTIAL:
         return replace(result, reason=BalanceReason.PARTIAL_COVERAGE)
+    if closure.totals.closure_withheld is not None:
+        return refused(result, Refusal(closure.totals.closure_withheld), None)
     return replace(result, outcome=Outcome.VALUE, value=closure.totals.closure)

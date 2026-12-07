@@ -6,6 +6,8 @@ as the amount of one hour. Every expected number is the issue's hand calculation
 printed inputs.
 """
 
+from collections import defaultdict
+
 import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
@@ -17,10 +19,20 @@ EXACT = 1e-9
 CARBON_G_PER_MOL = molar_mass(read_formula("C", FormulaKind.MOLECULAR))
 _GOING_IN = {"start": "start_mol", "delivered": "delivered_mol", "carbon_dioxide": "delivered_mol"}
 _STAYED_AND_LEFT = {"accumulated": "end_mol", "withdrawn": "withdrawn_mol"}
+_POOLS = {
+    "glucose at the start": "glucose",
+    "glucose fed": "glucose",
+    "inoculum": "biomass",
+    "biomass at the end": "biomass",
+    "phenylacetic acid fed": "phenylacetic acid",
+    "phenylacetic acid at the end": "phenylacetic acid",
+    "Sugar carbon fed": "sugar",
+    "Residual sugar deducted": "sugar",
+}
 
 
 def _moles(entry: ElementTerm, shift: int) -> float:
-    amount = (entry.amount + shift * entry.half_digit) * entry.coefficient
+    amount = entry.amount * entry.coefficient + shift * entry.half_digit * abs(entry.coefficient)
     return float(amount) / CARBON_G_PER_MOL if entry.unit == "g C" else float(amount)
 
 
@@ -43,13 +55,17 @@ def _closure(
     zero = dict.fromkeys(
         ("start_mol", "end_mol", "delivered_mol", "withdrawn_mol", "removed_mol"), 0.0
     )
-    terms = {
-        entry.name: ElementTerms(**{**zero, _GOING_IN[roles[entry.name]]: _moles(entry, shift)})
-        for entry in grouped.going_in
-    }
+    pools = defaultdict(lambda: zero.copy())
+    for entry in grouped.going_in:
+        role = roles[entry.name]
+        pool = _POOLS.get(entry.name, entry.name)
+        pools[pool][_GOING_IN[role]] += _moles(entry, shift)
     for entry in grouped.stayed_and_left:
-        field = _STAYED_AND_LEFT.get(roles[entry.name], "removed_mol")
-        terms[entry.name] = ElementTerms(**{**zero, field: _moles(entry, -shift)})
+        role = roles[entry.name]
+        pool = role if role == "carbon_dioxide" else _POOLS.get(entry.name, entry.name)
+        field = _STAYED_AND_LEFT.get(role, "removed_mol")
+        pools[pool][field] += _moles(entry, -shift)
+    terms = {name: ElementTerms(**values) for name, values in pools.items()}
     uptake = sum(float(e.amount - shift * e.half_digit) for e in grouped.oxygen if e.coefficient)
     totals = element_closure_from_terms(terms, net_oxygen_uptake_mol=uptake)
     assert not isinstance(totals, Refusal), totals
@@ -62,9 +78,6 @@ def _printed(fixture: ClosureFixture, element: str) -> float:
 
 
 ARITHMETIC = [
-    ("stone_1994_ferm08", "carbon", 308.4 / 290.6, 1.05948, 1.06303),
-    ("stone_1994_ferm09", "carbon", 1.0, 0.99831, 1.00169),
-    ("stone_1994_ferm13", "carbon", 312.6 / 344.4, 0.90628, 0.90905),
     ("hakkaart_2020_ph3_ammonium_chemostat", "nitrogen", (0.007 + 0.073) / 0.079, 0.99371, 1.03185),
     (
         "hakkaart_2020_ph3_ammonium_retentostat",
@@ -93,6 +106,10 @@ ARITHMETIC = [
     ("quiros_2013_240_28", "carbon", 0.994, 0.9915, 0.9965),
     ("quiros_2013_280_16", "carbon", 0.998, 0.9955, 1.0005),
     ("quiros_2013_280_28", "carbon", 0.996, 0.9935, 0.9985),
+    ("lameiras_2017_carbon_d059", "carbon", 0.9521766101975, 0.949267724, 0.955096599),
+    ("lameiras_2017_carbon_d110", "carbon", 0.9209889515310, 0.919305740, 0.922675981),
+    ("formate_syngas_2024_t1_co50_rpm800_carbon", "carbon", 543 / 514, 1.049515, 1.063353),
+    ("formate_syngas_2024_t2_co50_control_carbon", "carbon", 432 / 410, 1.045012, 1.062347),
 ]
 
 
@@ -108,17 +125,26 @@ def test_printed_inputs_give_the_exact_result_and_the_printed_recovery_inside_th
 
     assert closure == pytest.approx(exact, abs=EXACT)
     assert (lowest, highest) == pytest.approx((low, high), abs=5e-6)
+    assert lowest is not None and highest is not None
     assert lowest <= _printed(fixture, element) <= highest
 
 
 @pytest.mark.parametrize(
-    ("fixture_id", "unaccounted_g"),
-    [("stone_1994_ferm08", -17.8), ("stone_1994_ferm09", 0.0), ("stone_1994_ferm13", 31.8)],
+    ("fixture_id", "inventory", "net_conversion", "unaccounted_g"),
+    [
+        ("stone_1994_ferm08", 308.4 / 290.6, 298.7 / 280.9, -17.8),
+        ("stone_1994_ferm09", 1.0, 1.0, 0.0),
+        ("stone_1994_ferm13", 312.6 / 344.4, 306.7 / 338.5, 31.8),
+    ],
 )
-def test_grams_of_carbon_enter_as_moles_and_leave_the_printed_remainder(fixture_id, unaccounted_g):
-    closure = _closure(closure_fixture(fixture_id), "carbon")
+def test_stone_inventory_recovery_and_signed_remainder(
+    fixture_id, inventory, net_conversion, unaccounted_g
+):
+    totals = _closure(closure_fixture(fixture_id), "carbon")
 
-    assert closure.unaccounted_mol * CARBON_G_PER_MOL == pytest.approx(unaccounted_g, abs=EXACT)
+    assert (totals.out_mol + totals.accumulated_mol) / totals.in_mol == pytest.approx(inventory)
+    assert totals.closure == pytest.approx(net_conversion)
+    assert totals.unaccounted_mol * CARBON_G_PER_MOL == pytest.approx(unaccounted_g, abs=EXACT)
 
 
 def test_kerkhof_sst9_gives_each_convention_its_own_number():
@@ -129,7 +155,9 @@ def test_kerkhof_sst9_gives_each_convention_its_own_number():
 
     assert (output.in_mol, output.out_mol) == pytest.approx((0.481473, 0.571462), abs=EXACT)
     assert output.closure == pytest.approx(0.571462 / 0.481473, abs=EXACT)
-    assert netted.closure == pytest.approx(1.269317675085369, abs=EXACT)
+    assert netted.out_mol / netted.in_mol == pytest.approx(1.269317675085369, abs=EXACT)
+    assert netted.closure == pytest.approx(0.571462 / 0.481473, abs=EXACT)
+    assert (output.unaccounted_mol, netted.unaccounted_mol) == pytest.approx((-0.089989, -0.089989))
 
 
 def test_kerkhof_sst29_coverage_case_gives_the_exact_result_of_its_printed_inputs():

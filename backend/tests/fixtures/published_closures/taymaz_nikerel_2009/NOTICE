@@ -20,7 +20,8 @@ averages of measured rates, and the text (p. 82) reads the recoveries as an
 indication of measurement error, so they precede any reconciliation. The
 biomass degree of reduction of 4.2 is not printed beside the table; it is the
 value of thesis section 2.5.2 (p. 48) and reproduces the printed redox
-recoveries with oxygen on the output side.
+recoveries with oxygen on the formed side. Both recoveries use net conversion:
+the denominator uses the glucose uptake rate.
 
 Only these printed numbers are in the repository, used as facts with this
 citation. No text, table image or file of the source is copied.

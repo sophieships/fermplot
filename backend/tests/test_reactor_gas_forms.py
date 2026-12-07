@@ -206,15 +206,13 @@ def test_a_quotient_is_read_under_the_gap_cap_inside_the_totals():
             id="selected-interval",
         ),
         pytest.param(
-            {"concentration": [(2, 180.156), (3, 180.156), (5, 180.156)]},
+            {"concentration": [(2, 180.156), (3, 150.13), (5, 90.078)]},
             [(0, 0.0), (5, 0.5), (10, 1.0)],
             None,
-            # On 6 mol C held, add (0.2 + 0.3) / 2 = 0.25 mol at 3 h
-            # and 3 × (0.2 + 0.5) / 2 = 1.05 mol at 5 h.
             (2, 5),
             1.05,
-            1.175,
-            [(3, 1.0416666666666667), (5, 1.175)],
+            1.05 / 3,
+            [(3, 0.25), (5, 1.05 / 3)],
             id="shared-assay-interval",
         ),
     ],
@@ -260,18 +258,15 @@ def test_an_interior_assay_adds_a_prefix_without_changing_terminal_gas():
         "gas.carbon_dioxide_release.divided_by": [(0, 1.0), (1, 2.0)],
     }
     for hours, expected_prefixes in (
-        ((0, 1), [(1, 1.1666666666666667)]),
-        ((0, 0.5, 1), [(0.5, 1.03125), (1, 1.1666666666666667)]),
+        ((0, 1), [(1, 1 / 3)]),
+        ((0, 0.5, 1), [(0.5, 0.1875 / 1.5), (1, 1 / 3)]),
     ):
-        run = {"glucose": {"concentration": [(time, 180.156) for time in hours]}}
+        run = {"glucose": {"concentration": [(time, 180.156 - 90.078 * time) for time in hours]}}
         result = closure.close("carbon", run, gas=(gas, points))
         assert result.outcome is Outcome.VALUE
         assert result.closure is not None
-        # The terminal rates 0 and 2 mol/h give 1.0 mol in 1 h, so recovery is 7/6.
         assert result.closure.terms["carbon_dioxide"].removed_mol == pytest.approx(1.0)
-        assert result.value == pytest.approx(1.1666666666666667)
-        # At 0.5 h the rate is 0.5 × 1.5 = 0.75 mol/h, so the prefix adds
-        # 0.5 × (0 + 0.75) / 2 = 0.1875 mol to the 6 mol C held.
+        assert result.value == pytest.approx(1 / 3)
         for point, (time, ratio) in zip(result.closure.through_run, expected_prefixes, strict=True):
             assert not isinstance(point.totals, Refusal)
             assert (point.end_hours, point.totals.closure) == (time, pytest.approx(ratio))

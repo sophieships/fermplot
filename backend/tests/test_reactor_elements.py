@@ -93,6 +93,49 @@ def _anaerobic(*, volume=LITRE, removed=True, oxygen=None):
 
 
 @pytest.mark.core
+@pytest.mark.parametrize(
+    ("sugar_end", "biomass_end", "co2", "ratio", "unaccounted", "reason"),
+    [
+        (90, 5.5, 3, 0.8, 2, None),
+        (98, 1.5, 0, None, 1, RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE),
+    ],
+)
+def test_batch_carbon_closure_uses_consumed_sugar(
+    sugar_end, biomass_end, co2, ratio, unaccounted, reason
+):
+    record = ReactorRecord(
+        volume=LITRE,
+        concentrations_g_per_l={
+            "glucose": Series([0, 10], [_g("glucose", 100 / 6), _g("glucose", sugar_end / 6)]),
+            "biomass": Series([0, 10], [_g("biomass", 0.5), _g("biomass", biomass_end)]),
+        },
+        removed_g={"carbon_dioxide": Series([0, 5, 10], [0, 0, _g("carbon_dioxide", co2)])},
+        sorts={"carbon_dioxide": FLOW_ONLY},
+    )
+    species = ("glucose", "biomass", "carbon_dioxide")
+    totals = _value(_close(record, species, Element.CARBON)).totals
+    assert totals.closure == (pytest.approx(ratio) if ratio is not None else None)
+    assert totals.closure_withheld == reason
+    assert totals.unaccounted_mol == pytest.approx(unaccounted)
+
+
+def test_a_fed_batch_with_little_residual_sugar_has_similar_ratios_on_both_bases():
+    base = _anaerobic()
+    record = replace(
+        base,
+        concentrations_g_per_l={
+            **base.concentrations_g_per_l,
+            "glucose": Series([0, 10], [0, _g("glucose", 0.01 / 6)]),
+        },
+    )
+    totals = _value(_close(record, ANAEROBIC, Element.CARBON)).totals
+    inventory_ratio = (totals.out_mol + totals.accumulated_mol) / totals.in_mol
+    assert inventory_ratio == pytest.approx(5.91 / 6)
+    assert totals.closure == pytest.approx(5.9 / 5.99)
+    assert totals.closure == pytest.approx(inventory_ratio, abs=0.0001)
+
+
+@pytest.mark.core
 def test_an_anaerobic_batch_closes_carbon_and_electrons_with_their_unaccounted_moles():
     record = _anaerobic()
     carbon = _value(_close(record, ANAEROBIC, Element.CARBON, absent={"oxygen"}))
@@ -148,12 +191,12 @@ def test_the_closure_reads_a_volume_of_any_source_and_names_it():
         assert carbon.volume_source is source
 
 
-def test_a_net_oxygen_release_enters_the_electron_closure_as_it_is():
+def test_a_net_oxygen_release_counts_as_consumed_electrons():
     given_back = _g("oxygen", 0.5)
     record = _anaerobic(oxygen=Series([0, 5, 10], [0.0, given_back, -given_back]))
     totals = _value(_close(record, (*ANAEROBIC, "oxygen"), Element.ELECTRONS)).totals
     assert (totals.in_mol, totals.oxygen_mol) == pytest.approx((24, -2))
-    assert (totals.closure, totals.unaccounted_mol) == pytest.approx(((23.7 - 2) / 24, 2.3))
+    assert (totals.closure, totals.unaccounted_mol) == pytest.approx((23.7 / 26, 2.3))
 
 
 def test_a_species_without_the_element_neither_narrows_nor_refuses_its_closure():
@@ -223,8 +266,8 @@ def _closures(record=None, species=FED_BATCH):
     ("element", "terms", "closure"),
     [
         (Element.CARBON, (4.22, 1.772, 2.448, 0), 1.0),
-        (Element.NITROGEN, (0.524, 0.0395, 0.496, -0.0115), 1.021947),
-        (Element.ELECTRONS, (16.884, 6.599, 10.368, -0.083), 1.004916),
+        (Element.NITROGEN, (0.524, 0.0395, 0.496, -0.0115), 0.442 / 0.4305),
+        (Element.ELECTRONS, (16.884, 6.599, 10.368, -0.083), 16.403 / 16.32),
     ],
 )
 def test_a_fed_batch_closes_each_element_as_the_hand_calculation_does(element, terms, closure):
@@ -244,7 +287,7 @@ def test_the_closure_is_reported_from_the_first_shared_time_to_each_later_one():
     carbon = _closures()[Element.CARBON]
     assert [at.end_hours for at in carbon.through_run] == [3, 6, 10]
     totals = [at.totals for at in carbon.through_run]
-    assert [t.closure for t in totals] == pytest.approx([1.575 / 1.82, 2.8755 / 3.02, 1])
+    assert [t.closure for t in totals] == pytest.approx([1.18 / 1.425, 2.6665 / 2.811, 1])
     assert [t.unaccounted_mol for t in totals] == pytest.approx([0.245, 0.1445, 0], abs=1e-9)
     assert totals[-1] == carbon.totals
 
@@ -253,8 +296,8 @@ def test_leaving_the_by_product_out_lowers_carbon_and_electrons_and_not_nitrogen
     full = _closures()
     without = _closures(species=tuple(name for name in FED_BATCH if name != "acetate"))
     closure = {element: without[element].totals.closure for element in Element}
-    assert closure[Element.CARBON] == pytest.approx(0.991825, abs=SIX_PLACES)
-    assert closure[Element.ELECTRONS] == pytest.approx(0.996742, abs=SIX_PLACES)
+    assert closure[Element.CARBON] == pytest.approx(1 - 0.0345 / 4.08)
+    assert closure[Element.ELECTRONS] == pytest.approx(1 - 0.055 / 16.32)
     assert closure[Element.NITROGEN] == full[Element.NITROGEN].totals.closure
     for element in (Element.CARBON, Element.ELECTRONS):
         assert closure[element] < full[element].totals.closure
@@ -263,7 +306,11 @@ def test_leaving_the_by_product_out_lowers_carbon_and_electrons_and_not_nitrogen
 def test_leaving_the_samples_out_lowers_every_closure_and_is_reported():
     full = _closures()
     unsampled = _closures(_fed_batch(samples=False))
-    expected = {Element.CARBON: 0.954976, Element.NITROGEN: 0.946565, Element.ELECTRONS: 0.957593}
+    expected = {
+        Element.CARBON: 1 - 0.19 / 4.104,
+        Element.NITROGEN: 1 - 0.028 / 0.44,
+        Element.ELECTRONS: 1 - 0.716 / 16.416,
+    }
     for element, closure in expected.items():
         result = unsampled[element]
         assert result.totals.closure == pytest.approx(closure, abs=SIX_PLACES)
@@ -278,7 +325,7 @@ def test_a_run_with_no_gas_series_is_partial_below_one_by_the_share_the_gas_carr
     closures = _closures(_fed_batch(gas=False), species=tuple(MOL_PER_L))
     carbon = closures[Element.CARBON]
     assert (carbon.coverage, carbon.missing_terms) == (Coverage.PARTIAL, ("carbon_dioxide",))
-    assert carbon.totals.closure == pytest.approx(1 - 1.582 / 4.22)
+    assert carbon.totals.closure == pytest.approx(1 - 1.582 / 4.08)
     assert closures[Element.ELECTRONS].missing_terms == ("oxygen",)
     assert closures[Element.NITROGEN].coverage is Coverage.COMPLETE
 
@@ -327,7 +374,7 @@ def test_an_ingredient_the_cells_may_not_use_is_left_out_and_the_closure_shown_b
     carbon = _value(_close(_medium(**grams), entries, Element.CARBON, gap=4))
     totals = carbon.totals
     assert (totals.in_mol, totals.closure, totals.left_out_mol) == pytest.approx((4.22, 1, 0.2822))
-    assert totals.closure_if_used == pytest.approx(4.22 / 4.5022)
+    assert totals.closure_if_used == pytest.approx(4.08 / 4.3622)
     assert totals.unaccounted_if_used_mol == pytest.approx(0.2822)
     assert [(line.species, line.mass_g) for line in carbon.left_out] == [(("mops",), grams["mops"])]
     assert carbon.left_out[0].share_of_in == pytest.approx(0.28 / 4.22)

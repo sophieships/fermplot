@@ -12,4 +12,6 @@ The fixture transcribes the substrate/product carbon terms and carbon
 recovery from the 800 min^-1 column in Table 1 and the no-formate column in
 Table 2. Terms and reference stay separate. The only allowed fixture use
 is printed amount-term arithmetic. Values are unchanged. Labels are
-normalized and the table is represented as structured data.
+normalized and the table is represented as structured data. The recovery uses net
+conversion. The carbon in the products and net carbon dioxide release are divided
+by the carbon in the substrates consumed.

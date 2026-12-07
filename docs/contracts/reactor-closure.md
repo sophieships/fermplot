@@ -39,29 +39,31 @@ A species with `w` of 0 holds none of the element. A species whose composition d
 state the element is **not counted**: element fractions without it, and for electrons
 every element-fraction composition and every formula with an element of no fixed
 valence. It is left out of every sum, and the result lists the grams that went in
-(`not_counted`). Its closure reads high, and the reader sees why.
+(`not_counted`). An uncounted species can change the amount formed or consumed.
 
 ## The convention
 
-    in          = Σ w · (start + delivered)
-    out         = Σ w · (withdrawn + removed) + 4 · net oxygen uptake
-    accumulated = Σ w · end
-    closure     = (out + accumulated) / in
-    unaccounted = in − out − accumulated
+Element closure uses the net-conversion basis. Calculate a signed net term for each
+counted species. Add the positive terms to get the amount formed. Add the magnitudes of
+the negative terms to get the amount consumed.
 
-What went in is the start amounts and what was delivered. Carbon dioxide is on the output
-side, as its removed term. That term is already outlet minus inlet, so inlet carbon
-dioxide is never subtracted again. For electrons, oxygen is on the output side too: net
-uptake in grams is what went in less what stayed and left, and each mole of it takes
-4 mol of electrons. The denominator is then never a difference. A negative net uptake
-enters as it is and is never clipped. For carbon and nitrogen the oxygen term is 0. The
-result reports the oxygen term in moles of electrons (`oxygen_mol`) beside `in`; it is
-part of `out`.
+    net term   = w · (end + withdrawn + removed − start − delivered)
+    closure    = formed / consumed
+    unaccounted = consumed − formed
 
-The unaccounted amount is signed, in moles of the element. A positive amount went where
-no term counts it, such as a by-product nobody measured. A negative amount came from a
-source no term counts, or a term is too large. Every ratio has its unaccounted amount
-beside it.
+The carbon dioxide removed term is outlet minus inlet. Carbon dioxide released counts
+as formed carbon. Carbon dioxide taken up counts as consumed carbon. For electrons, add
+a separate signed net term of 4 mol of electrons per mole of net oxygen uptake
+(`oxygen_mol`). Oxygen uptake counts as formed. Oxygen release counts as consumed.
+
+Withhold the ratio with `too_little_consumed_to_judge` when the amount consumed is zero
+or below 5 % of `in`. The result still gives the signed unaccounted amount in moles of
+the element. A positive amount can indicate a by-product nobody measured. A negative
+amount can indicate an uncounted source or an overestimated term.
+
+The inventory sums are `in` (start plus delivered), `out` (withdrawn plus removed, with
+signed `oxygen_mol` for electrons), and `accumulated` (end). The signed unaccounted amount
+also equals `in − out − accumulated`.
 
 `element_closure_from_terms(terms, *, net_oxygen_uptake_mol, left_out_mol)` does the same
 arithmetic on terms already in moles of the element, so a published ledger is checked
@@ -75,8 +77,8 @@ species with a concentration decide the interval. A species that holds none of a
 does not narrow that element's interval, and its refusals do not refuse it, so one run can
 close electrons while carbon is refused.
 
-The result keeps `in`, `out`, `accumulated` and the unaccounted amount, and the five terms
-of each counted species in moles of the element (`terms`). `through_run` holds the closure
+The result keeps the inventory sums and the five terms of each counted species in moles
+of the element (`terms`). `through_run` holds the closure
 from the first shared time to each later one, each from its own `species_balances` call,
 so each is a value or a refusal.
 
@@ -91,8 +93,8 @@ species.
 
 An unassayed species that the cells do not use (`no`) or may not use (`not_known`), such
 as a buffer or an antifoam, goes in and stays in, so it is left out of `in` and of
-`accumulated`. `closure_if_used` and `unaccounted_if_used_mol` count it as gone in and
-eaten; the gap between the two closures is what the reader does not know. `left_out`
+`accumulated`. `closure_if_used` and `unaccounted_if_used_mol` count it in `in` and use
+its signed net term. The 5 % rule applies to these adjusted amounts. `left_out`
 lists each such ingredient with its grams, its moles of the element and its share of
 `in`. Those below 0.5 % of `in` are summed in one line, `minor_ingredients`. A stock's
 solvent is an ingredient like any other.
@@ -104,7 +106,7 @@ otherwise. Carbon requires net carbon dioxide release, electrons require net oxy
 uptake, and nitrogen requires no gas term. A required term is counted when its species is
 listed and the record holds its series (removed for `carbon_dioxide`, delivered for
 `oxygen`). It is 0 when its species is declared absent, and missing otherwise. A partial
-result keeps its ratio and its unaccounted amount over the terms it counted, and names
+result computes its totals over the terms it counted and names
 each missing species in `missing_terms`. The carbon closure of an aerated run with no
 off-gas record is then the closure of the liquid alone. Sampling counted as
 `not_supplied` does not make a result partial; `withdrawal_source` reports it.
@@ -132,9 +134,9 @@ is not a finite number are the caller's defect.
 The closure counts five streams: start, end, delivered, withdrawn in samples and removed.
 A continuous liquid outflow (chemostat effluent, a perfusion harvest, a cell bleed) is a
 sixth stream, and it has no term. A record does not say whether a run has one, so the
-closure cannot refuse such a run: its liquid terms read low, and nothing in the result
-says why. In the pH 5 chemostat of Hakkaart et al. (2020, doi 10.1002/bit.27210), carbon
-closes at 96.7 % with the effluent counted and at 48.5 % without it.
+closure cannot refuse such a run. Its liquid terms read low. In the pH 5 chemostat of
+Hakkaart et al. (2020, doi 10.1002/bit.27210), the inventory ratio for carbon is 96.7 %
+with the effluent and 48.5 % without it.
 
 Mammalian cell culture is outside these closures and has no rule of its own: ingredients
 nobody assays count as used up with their share reported, and a missing gas term makes
@@ -142,9 +144,9 @@ the result partial.
 
 ## Mass
 
-`backend/app/services/reactor_mass.py` closes a vessel's broth mass over one interval:
-the mass calculated from what went in and out against the mass the scale reads. It needs
-no assay and no species.
+`backend/app/services/reactor_mass.py` closes a vessel's broth mass over one interval on
+the inventory basis. It compares the calculated end mass with the measured end mass. It
+needs no assay and no species.
 
     calculated end mass = start mass + solutions delivered + net oxygen uptake
                           − net carbon dioxide release − sampled mass − other mass removed
