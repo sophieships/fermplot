@@ -335,10 +335,11 @@ when the upper end is at or below the low limit or the lower end is at or above 
 high limit. Every other verdict is unknown.
 
 The block warning applies when the largest difference between block margins on the
-analysis scale exceeds `s`. It gives the difference between the reported margins in
-response units and the analysis-scale difference as a multiple of `s`. The multiple
-is infinite when `s` is zero and the margins differ. The prediction interval uses the
-fitted residual variation. The
+analysis scale exceeds `s`. It gives the difference in response units for a raw
+response or the ratio `exp(high − low)` for a log response, using the highest and
+lowest log margins. It also gives the analysis-scale difference as a multiple of `s`.
+The multiple is infinite when `s` is zero and the margins differ. The prediction
+interval uses the fitted residual variation. The
 [prediction reference cases](../evidence/2026-12-07-effects-reference-predictions.md)
 include a lost corner, unequal block sizes, and the mean of three confirmation runs.
 

@@ -65,6 +65,7 @@ class EffectsOLS:
         self.sd = math.sqrt(self.rss / self.df)
         self.test_level = test_level
         self.critical = float(stats.t.isf(test_level / 2, self.df))
+        self.log_scale = log_scale
         self.back = math.exp if log_scale else float
 
     def sum_of_squares(self, values: np.ndarray) -> float:

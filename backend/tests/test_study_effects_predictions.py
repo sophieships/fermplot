@@ -111,6 +111,19 @@ def test_block_spread_reports_response_units_and_noise_multiple(predictor):
     assert spread["residual_sd_multiple"] == pytest.approx(13.3, abs=0.05)
 
 
+def test_log_block_spread_reports_a_ratio_and_noise_multiple(predictor):
+    """Q3 has a log block contrast of 0.2248842075 and residual SD of 0.1033492086.
+
+    Exponentiating the contrast gives 1.252177715. Dividing by the SD gives 2.175964486.
+    """
+    (design, fit, _), _, _ = predictor("Q3", "main")
+    spread = block_spread(design, fit)
+
+    assert spread is not None
+    assert spread["ratio"] == pytest.approx(1.252177715, abs=1e-9)
+    assert spread["residual_sd_multiple"] == pytest.approx(2.175964486, abs=1e-9)
+
+
 def test_planned_axial_level_counts_toward_the_tested_range(predictor):
     fit, _, expected = predictor("E2", "quadratic")
     result = predict_setting(*fit, {"A": "3.78847763108502350", "B": "0.35"})

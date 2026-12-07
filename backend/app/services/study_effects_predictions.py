@@ -53,9 +53,10 @@ class LimitVerdict(TypedDict):
 
 
 class BlockSpread(TypedDict):
-    """A block margin spread in response units and in analysis-scale residual SDs."""
+    """A block difference or ratio, with its multiple of the analysis-scale residual SD."""
 
-    difference: float
+    difference: NotRequired[float]
+    ratio: NotRequired[float]
     residual_sd_multiple: float
 
 
@@ -166,10 +167,10 @@ def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
     spread = high - low
     if spread <= fit.sd:
         return None
-    return BlockSpread(
-        difference=fit.back(high) - fit.back(low),
-        residual_sd_multiple=spread / fit.sd if fit.sd else math.inf,
-    )
+    multiple = spread / fit.sd if fit.sd else math.inf
+    if fit.log_scale:
+        return BlockSpread(ratio=fit.back(spread), residual_sd_multiple=multiple)
+    return BlockSpread(difference=spread, residual_sd_multiple=multiple)
 
 
 def limit_verdict(
