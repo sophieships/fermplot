@@ -10,9 +10,14 @@ from uuid import UUID
 import pytest
 
 from app.schemas.balance_roles import MetricIdentity
+from app.schemas.scientific_specs import SpecInput
+from app.services.reactor_inputs import Withdrawals
+from app.services.reactor_record import WithdrawalSource
 from app.services.reactor_refusals import RefusalReason
+from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
+from tests.scientific_balance_fixtures import vessel_facts
 from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
 
 
@@ -217,6 +222,33 @@ def test_an_exterior_gas_gap_does_not_mask_non_positive_liquid_input():
             RefusalReason.NON_POSITIVE_INPUT,
             None,
         )
+
+
+def test_the_sampled_volume_basis_sets_the_final_harvest_for_gas_readings():
+    sampled = UUID(int=804)
+    run = {"glucose": {"concentration": [(0, 180.156), (5, 90.078), (10, 0.0)]}}
+    gas, points = closure.RATES
+    spec = closure.closure_spec("carbon", run, gas=gas).model_copy(
+        update={
+            "inputs": {"sampled_volume": SpecInput(metric_id=sampled, source_kind="measurements")}
+        }
+    )
+    inputs = closure.run_inputs(run, {role: series[:2] for role, series in points.items()})
+    inputs["sampled_volume"] = closure.run_input([(0, 0), (5, 0)])
+    facts, channels = vessel_facts(
+        closure.RUN,
+        closure.VOLUME,
+        closure.LITRE,
+        channel_withdrawals=Withdrawals(WithdrawalSource.CHANNEL, None, final_harvest_hours=5),
+    )
+    identities = closure.IDENTITIES | {sampled: MetricIdentity("cumulative_volume_withdrawn", None)}
+
+    result = evaluate_closure(
+        spec, inputs, identities, closure.SPECIES, facts=facts, channels=channels
+    )
+
+    assert (result.outcome, result.actual_end_hours) == (Outcome.VALUE, 5)
+    assert result.value == pytest.approx(0.3)
 
 
 def test_exterior_divisor_volume_is_ignored_with_or_without_an_exterior_oxygen_gap():

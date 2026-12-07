@@ -190,7 +190,8 @@ def evaluate_closure(
         return admitted
     record = _record(spec, codes, admitted.series)
     bounds = admitted.bounds
-    if (harvest := facts.withdrawals.final_harvest_hours) is not None:
+    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
+    if (harvest := withdrawals.final_harvest_hours) is not None:
         bounds = (bounds[0], min(bounds[1], harvest))
     assay_times = (
         closure_assay_times(record, entries, element, *bounds)

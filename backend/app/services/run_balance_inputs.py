@@ -125,6 +125,10 @@ class RunFacts:
         if self.opening.run_id != run_id:
             raise ValueError("the run facts belong to another run")
 
+    def withdrawals_for(self, sampled_volume: Series | None) -> Withdrawals:
+        """Return the withdrawal facts for the admitted sampling basis."""
+        return self.withdrawals if sampled_volume is None else self.channel_withdrawals
+
 
 def _load_solutions(db: Session, run_id: UUID) -> tuple[SolutionFacts, ...]:
     rows = db.scalars(
@@ -342,9 +346,7 @@ def apply_run_facts(
     counted = species - (unused_species or set())
     declaration, order = facts.volume, facts.sample_order
     density_id = facts.broth_density_metric_id
-    withdrawals = (
-        facts.withdrawals if record.sampled_volume_l is None else facts.channel_withdrawals
-    )
+    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
     note = None
     if (
         order is None
