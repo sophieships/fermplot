@@ -9,9 +9,9 @@ import pytest
 from app.schemas.balance_roles import MetricIdentity
 from app.services.balance_repeats import BalanceEvaluationInput, BalanceObservation
 from app.services.reactor_inputs import Withdrawals
-from app.services.reactor_record import WithdrawalSource
+from app.services.reactor_record import OpeningContext, WithdrawalSource
 from app.services.scientific_balance import evaluate_balance
-from app.services.scientific_methods import Outcome, ResolvedAcquisition
+from app.services.scientific_methods import Observation, Outcome, ResolvedAcquisition
 from tests.scientific_balance_fixtures import (
     ACQUISITION,
     NET,
@@ -48,6 +48,7 @@ def _formation(repeats, *, draws=((10, 0.1),), limit=None):
         RUN,
         UNIT,
         [(0, 2.0), (10, 1.9), (20, 1.8)],
+        opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
         withdrawals=Withdrawals(WithdrawalSource.SAMPLES, ((0, 0.1), *draws)),
     )
     return evaluate_balance(
@@ -179,3 +180,20 @@ def test_quality_exclusion_precedes_repeat_spread():
     assert result.repeat_disagreements == {}
     accounting = result.accounting["concentration"]
     assert (accounting.quality_excluded, accounting.pooled_readings) == (1, 2)
+
+
+@pytest.mark.parametrize(
+    "coincident",
+    [
+        pytest.param(replace(_reading(0.2, "3"), censoring="left"), id="censored"),
+        pytest.param(Observation("untagged", ACQUISITION, "good", 5.2, 10), id="untagged"),
+    ],
+)
+def test_censored_or_untagged_readings_prevent_pooling_at_their_time(coincident):
+    result = _formation([_reading(5), _reading(5.4, "2"), coincident])
+
+    assert result.outcome is Outcome.AMBIGUOUS
+    assert result.reason == "repeated_time"
+    assert (result.role, result.time_hours, result.value) == ("concentration", 10, None)
+    assert result.repeat_groups == {}
+    assert result.accounting["concentration"].included == 5
