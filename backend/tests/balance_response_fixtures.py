@@ -19,20 +19,22 @@ def balance_spec(method, **roles):
     }
 
 
-def _prepared(lab, spec, plan):
-    return _prepare_version(lab, _author_version(lab, spec), plan)
+def _prepared(lab, spec, plan, *, label="Yield"):
+    return _prepare_version(lab, _author_version(lab, spec, label=label), plan)
 
 
-def _author_version(lab, spec):
+def _author_version(lab, spec, *, label="Yield"):
     authored = _put_responses(
         lab.client,
         lab.experiment,
         {
-            "responses": [{"label": "Yield", "position": 1, "is_primary": True, "spec": spec}],
+            "responses": [
+                {"label": label, "position": 1, "is_primary": label == "Yield", "spec": spec}
+            ],
         },
     )
     assert authored.status_code == 200, authored.text
-    version = _versions(lab.client, lab.experiment)["Yield"]["active_spec"]["id"]
+    version = _versions(lab.client, lab.experiment)[label]["active_spec"]["id"]
     return UUID(version)
 
 

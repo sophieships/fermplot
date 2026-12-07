@@ -47,6 +47,7 @@ from app.services.retained_input_files import (
 )
 from app.services.retained_publication import _root_digest
 from app.services.retained_records import _input, _observation
+from app.services.retained_run_facts import evaluate_retained_balance
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,
@@ -269,7 +270,7 @@ def replay_retained_balance(
     storage_root: Path,
     checkpoint: Callable[[], None],
 ):
-    """Recover each named input from authenticated chunks and the frozen snapshot."""
+    """Evaluate a balance from its authenticated snapshot and input chunks."""
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as db:
         assert_live_workspace_authority(db, actor, "viewer")
@@ -311,6 +312,8 @@ def replay_retained_balance(
         raise RetainedStorageError("retained_replay_mismatch")
     with storage_transaction(bind) as db:
         assert_live_workspace_authority(db, actor, "viewer")
-    return context, {
-        key: balance_input(context, key, tuple(records)) for key, records in observations.items()
-    }
+    return (
+        context,
+        {key: balance_input(context, key, records) for key, records in observations.items()},
+        evaluate_retained_balance(context, observations),
+    )

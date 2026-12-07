@@ -10,7 +10,7 @@ from uuid import UUID
 
 from app.core.analysis_balance_choices import REPEAT_ADVISORY_THRESHOLD
 from app.core.exact_ratio import parse_ratio
-from app.services.scientific_methods import Observation, RunEvaluationInput
+from app.services.scientific_methods import Observation, ReasonCode, RunEvaluationInput
 
 AdmittedReading = tuple[float, float, Observation]
 RepeatLevel = Literal["injections", "aliquots", "samples"]
@@ -28,10 +28,12 @@ class BalanceObservation(Observation):
 
 @dataclass(frozen=True, slots=True)
 class BalanceEvaluationInput(RunEvaluationInput):
-    """A resolved input with a relative repeat acceptance limit or advisory threshold."""
+    """A resolved input with repeat thresholds and any resolver refusal."""
 
     repeat_limit: float | None = None
     repeat_advisory_threshold: float = REPEAT_ADVISORY_THRESHOLD
+    resolver_reason: ReasonCode | None = None
+    resolver_time_hours: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

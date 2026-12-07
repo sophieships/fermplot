@@ -12,7 +12,7 @@ from app.services.reactor_balance import species_balance
 from app.services.reactor_balance_results import SpeciesBalance
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Refusal
-from app.services.run_balance_inputs import apply_run_facts, load_run_facts
+from app.services.run_balance_inputs import apply_run_facts, read_run_facts
 from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
 
 pytestmark = pytest.mark.integration
@@ -104,7 +104,7 @@ def test_feed_rate_contributes_to_formation(
     with SessionLocal() as db:
         record = apply_run_facts(
             ReactorRecord(None, {"glucose": Series([1, 11], [2, 5])}),
-            load_run_facts(db, run_id),
+            read_run_facts(db, run_id),
             {
                 metrics["vessel_volume"]: Series([0, 1, 11], [1, 1.5, 1.8]),
                 metrics[code]: Series([1, 6, 11], [rate, rate, rate]),
@@ -151,7 +151,7 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
     with SessionLocal() as db:
         result = apply_run_facts(
             ReactorRecord(None, {}),
-            load_run_facts(db, run_id),
+            read_run_facts(db, run_id),
             {
                 metrics["vessel_volume"]: Series([1, 11], [1.5, 1.8]),
                 metrics[code]: Series([1, 6, 11], [2, 2, 2]),
@@ -179,7 +179,7 @@ def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client,
         db.commit()
         result = apply_run_facts(
             ReactorRecord(None, {}),
-            load_run_facts(db, run_id),
+            read_run_facts(db, run_id),
             {metrics[code]: Series([1, 6, 11], [2, 2, 2])},
             assay_origins={},
             max_bracket_gap_hours=6,

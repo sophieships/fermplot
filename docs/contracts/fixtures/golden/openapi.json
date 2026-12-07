@@ -4508,6 +4508,16 @@
         "additionalProperties": false,
         "description": "The acquisition, conversion and accounting for one input key.",
         "properties": {
+          "accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedBalanceAccounting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "acquisition": {
             "anyOf": [
               {
@@ -4716,7 +4726,7 @@
       },
       "BalanceResponsePreview": {
         "additionalProperties": false,
-        "description": "Resolved balance inputs returned without a computed balance result.",
+        "description": "Resolved balance inputs with the result of evaluating them.",
         "properties": {
           "committed": {
             "const": false,
@@ -4729,6 +4739,13 @@
             "default": "balance_response_preview",
             "title": "Kind",
             "type": "string"
+          },
+          "result": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Result",
+            "type": "object"
           },
           "snapshot": {
             "$ref": "#/components/schemas/BalanceSnapshotContext"
@@ -4746,7 +4763,8 @@
           "kind",
           "committed",
           "snapshot",
-          "sources"
+          "sources",
+          "result"
         ],
         "title": "BalanceResponsePreview",
         "type": "object"
@@ -4896,10 +4914,55 @@
             "title": "Inputs",
             "type": "object"
           },
+          "metric_identities": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MetricIdentity"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Metric Identities",
+            "type": "object"
+          },
           "resolver_implementation_digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Resolver Implementation Digest",
             "type": "string"
+          },
+          "run_fact_inputs": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Fact Inputs",
+            "type": "object"
+          },
+          "run_fact_refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunFactRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_facts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Run Facts",
+            "type": "object"
+          },
+          "run_gas_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunGasSourceDeclare-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "run_id": {
             "format": "uuid",
@@ -4973,6 +5036,13 @@
             ],
             "title": "Spec Version Id"
           },
+          "species_identities": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SpeciesIdentity"
+            },
+            "title": "Species Identities",
+            "type": "object"
+          },
           "units": {
             "items": {
               "$ref": "#/components/schemas/RetainedUnit"
@@ -4999,6 +5069,12 @@
           "spec_version_id",
           "units",
           "inputs",
+          "run_facts",
+          "run_gas_source",
+          "run_fact_inputs",
+          "run_fact_refusal",
+          "metric_identities",
+          "species_identities",
           "convention_version",
           "convention",
           "convention_digest",
@@ -15318,6 +15394,32 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
+      "Formula": {
+        "properties": {
+          "ash_fraction": {
+            "default": 0.0,
+            "title": "Ash Fraction",
+            "type": "number"
+          },
+          "charge": {
+            "default": 0,
+            "title": "Charge",
+            "type": "integer"
+          },
+          "elements": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Elements",
+            "type": "object"
+          }
+        },
+        "required": [
+          "elements"
+        ],
+        "title": "Formula",
+        "type": "object"
+      },
       "GasConstant": {
         "additionalProperties": false,
         "description": "A fraction or a volume declared once for the rig, in place of a metric.",
@@ -18100,6 +18202,51 @@
         ],
         "title": "MetricCreate",
         "type": "object"
+      },
+      "MetricIdentity": {
+        "maxItems": 4,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          {
+            "default": false,
+            "title": "Molar",
+            "type": "boolean"
+          },
+          {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Symbol"
+          }
+        ],
+        "type": "array"
       },
       "MetricListItem": {
         "description": "Summary metric fields for list views.",
@@ -28041,6 +28188,76 @@
         "title": "RetainedAccounting",
         "type": "object"
       },
+      "RetainedBalanceAccounting": {
+        "additionalProperties": false,
+        "description": "Balance input buckets with pooled times and their contributing readings.",
+        "properties": {
+          "included": {
+            "minimum": 0.0,
+            "title": "Included",
+            "type": "integer"
+          },
+          "missing_value": {
+            "minimum": 0.0,
+            "title": "Missing Value",
+            "type": "integer"
+          },
+          "non_finite": {
+            "minimum": 0.0,
+            "title": "Non Finite",
+            "type": "integer"
+          },
+          "nonpositive": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonpositive"
+          },
+          "outside_window": {
+            "minimum": 0.0,
+            "title": "Outside Window",
+            "type": "integer"
+          },
+          "pooled_groups": {
+            "minimum": 0.0,
+            "title": "Pooled Groups",
+            "type": "integer"
+          },
+          "pooled_readings": {
+            "minimum": 0.0,
+            "title": "Pooled Readings",
+            "type": "integer"
+          },
+          "quality_excluded": {
+            "minimum": 0.0,
+            "title": "Quality Excluded",
+            "type": "integer"
+          },
+          "untimed": {
+            "minimum": 0.0,
+            "title": "Untimed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quality_excluded",
+          "missing_value",
+          "untimed",
+          "outside_window",
+          "non_finite",
+          "included",
+          "pooled_groups",
+          "pooled_readings"
+        ],
+        "title": "RetainedBalanceAccounting",
+        "type": "object"
+      },
       "RetainedPlanIdentity": {
         "additionalProperties": false,
         "description": "Trusted operator approval identity, never a client-supplied authority grant.\n\nVersion 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.",
@@ -31607,6 +31824,58 @@
           "retired_at"
         ],
         "title": "RunFactCodeRead",
+        "type": "object"
+      },
+      "RunFactRefusal": {
+        "additionalProperties": false,
+        "description": "A run fact that prevents a balance, with the evidence locating it.",
+        "properties": {
+          "clock_alignments": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Clock Alignments",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Hours"
+          }
+        },
+        "required": [
+          "reason",
+          "role"
+        ],
+        "title": "RunFactRefusal",
         "type": "object"
       },
       "RunGasSeriesRead": {
@@ -39159,6 +39428,32 @@
         ],
         "title": "SpeciesEntry",
         "type": "object"
+      },
+      "SpeciesIdentity": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Formula"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          {
+            "enum": [
+              "yes",
+              "no",
+              "not_known"
+            ],
+            "title": "Used By Cells",
+            "type": "string"
+          }
+        ],
+        "type": "array"
       },
       "SpeciesLineDeclaration": {
         "additionalProperties": false,

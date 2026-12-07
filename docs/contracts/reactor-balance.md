@@ -113,6 +113,14 @@ When the volume readings lack a common declaration, `sample_order_default:v1` as
 the run when a sample time coincides with a volume reading. It gives the rule version
 and the count of distinct coinciding times.
 
+For readings of 2.000, 1.900 and 1.800 L and product concentrations of 1.0, 3.0 and
+5.0 g/L at 0, 10 and 20 h, three 0.100 L draws give 7.400 g of net formation with
+`reading_before_sample` (9.0 − 2.0 + 0.4). With `reading_after_sample` the same readings
+give 7.800 g (9.0 − 2.0 + 0.8). This applies the unsteady-state material balance
+described in [Doran, section 6.1](https://www.sciencedirect.com/book/9780122208515/bioprocess-engineering-principles)
+with fermPlot's event ordering. Preparation retains the chosen order and its profile
+evidence. The balance result carries the default-rule note when it applies.
+
 Initial charges belong to the opening state regardless of their recorded times or
 the window bounds. They are excluded from delivered mass. The measured opening amount
 already includes them. For an unassayed species the balance sums their mass into its
@@ -155,6 +163,19 @@ Run solution deliveries are attached to the species the spec names through their
 The result accounts for delivered species outside those roles without reading their delivery
 channels. An explicit delivered role and a run solution delivering its species refuse with
 `delivered_twice`, naming the role and the relevant `solutions.<name>` sources.
+Solution-building refusals and `bottle_reversal` also name `solutions.<name>`.
+
+### Gas source
+
+Carbon, electron, and mass closures that leave gas unspecified can use the run's
+composition and flow declaration. These closures refuse with `run_fact_gas_conflict`
+and list the conflicting declaration paths when the run has a gas source and the spec supplies a
+gas form, declares a gas absent, or supplies a mass closure's explicit `oxygen_uptake`
+or `carbon_dioxide_release` input. Nitrogen closures read no gas. The
+[retained input resolver](retained-scientific-inputs.md#balance-input-manifests-2026-12-07)
+selects and freezes the gas channels. The existing
+[off-gas balance](reactor-gas.md) converts measured percentages to mole fractions
+and computes oxygen uptake and carbon dioxide release.
 
 ### Counters
 

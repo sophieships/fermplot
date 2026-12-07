@@ -1,0 +1,317 @@
+"""Prepare and replay balances that consume run declarations and channel evidence."""
+
+import pytest
+
+from tests.balance_response_fixtures import (
+    _author_version,
+    _prepare_version,
+    _prepared,
+    balance_spec,
+)
+from tests.channel_rules_fixtures import apply
+from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
+from tests.retained_balance_fixtures import (
+    _activate,
+    _declare_probe,
+    _ingested,
+    _online,
+    _post_preview,
+    _probe,
+    _replay,
+    _retain_graph,
+    _upload,
+)
+from tests.retained_balance_fixtures import (
+    lab as lab,
+)
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.unit_resolution_support import keyed
+from tests.upload_fixtures import _approved_revision, _staged
+
+pytestmark = pytest.mark.integration
+
+
+def _formation_spec(lab, *, inoculate=True):
+    _upload(
+        lab,
+        "product.csv",
+        "Sample,Time (h),Draw,Lactate\nS0,0,0.1,1\nS10,10,0.1,3\nS20,20,0.1,5\n",
+        layout=profile(
+            ["Sample", "Time (h)", "Draw", "Lactate"],
+            [
+                SAMPLE_CODE,
+                HOURS,
+                {"role": "sample_volume", "unit": "L"},
+                analyte("lactate_conc", "g/L"),
+            ],
+            target="samples",
+            units="none",
+        ),
+    )
+    if inoculate:
+        event = lab.client.post(
+            lab.url + "/events",
+            headers=keyed({}),
+            json={"event_type": "inoculation", "event_ts_utc": "2026-01-01T00:00:00Z"},
+        )
+        assert event.status_code == 201, event.text
+    spec = balance_spec("net_formation:v1", concentration=lab.metrics["lactate_conc"][0])
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    return spec
+
+
+def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(lab):
+    source, profile_id, layout, rules = _probe(lab)
+    spec = _formation_spec(lab)
+    plan = _activate(lab)
+    version = _author_version(lab, spec)
+    earlier = _prepare_version(lab, version, plan)
+    _retain_graph(lab, earlier)
+    assert earlier.result.value == pytest.approx(7.4), earlier.result
+    assert earlier.result.sample_order_assumption == {
+        "coincident_sample_times": 3,
+        "rule_id": "sample_order_default",
+        "rule_version": 1,
+    }
+    staged = _staged(
+        lab.client, {}, "after.csv", b"Time (h),Vessel Volume (L)\n0,2\n10,1.9\n20,1.81\n"
+    )
+    _, revision = _approved_revision(
+        lab.client,
+        {},
+        staged,
+        layout,
+        profile_id=profile_id,
+        channels=rules,
+        sample_order="reading_after_sample",
+    )
+    queued = apply(lab.client, {}, source, revision)
+    assert queued.status_code == 202, queued.text
+    _ingested(lab, queued.json()["id"])
+    after = _prepare_version(lab, version, plan)
+    assert after.result.value == pytest.approx(7.8), after.result
+    assert after.result.sample_order_assumption is None
+    preview = _post_preview(lab, spec)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["result"]["value"] == pytest.approx(7.8)
+    _declare_probe(lab, source="controller", reading=None)
+    _, _, replayed = _replay(lab, earlier)
+    assert replayed.value == pytest.approx(7.4)
+    assert replayed.sample_order_assumption["coincident_sample_times"] == 3
+
+
+def test_prepare_refuses_overlapping_volume_acquisitions(lab):
+    _probe(lab)
+    _probe(lab, "second-probe.csv", readings="5,2\n15,1.9\n25,1.8\n")
+    result = _prepared(lab, _formation_spec(lab), _activate(lab)).result
+    assert (result.reason, result.role, result.time_hours) == (
+        "run_fact_acquisition_ambiguous",
+        "run.volume",
+        5.0,
+    )
+
+
+def test_prepare_refuses_volume_without_an_eligible_acquisition(lab):
+    _declare_probe(lab)
+    result = _prepared(lab, _formation_spec(lab), _activate(lab)).result
+    assert (result.reason, result.role) == ("run_fact_acquisition_none", "run.volume")
+
+
+def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
+    source, *_ = _probe(lab, readings="0,2\n5,1.95\n10,1.9\n20,1.8\n")
+    curated = lab.client.post(
+        "/api/curation/measurements/mark-invalid",
+        headers=keyed({}),
+        json={
+            "points": [
+                {"data_source_id": source, "column_name": "Vessel Volume (L)", "row_index": 1}
+            ],
+            "reason": "The probe was being adjusted.",
+        },
+    )
+    assert curated.status_code == 200, curated.text
+    prepared = _prepared(lab, _formation_spec(lab), _activate(lab))
+    _retain_graph(lab, prepared)
+    context, _, result = _replay(lab, prepared)
+    retained = context.inputs["run.volume"].accounting
+    assert (retained.quality_excluded, retained.included) == (1, 3)
+    assert result.accounting["run.volume"].quality_excluded == 1
+
+
+def test_prepare_refuses_an_unapproved_density(lab):
+    lab.client.put(
+        lab.url + "/volume-source",
+        headers=keyed({}),
+        json={
+            "source": "weight_over_density",
+            "metric_id": str(lab.metrics["vessel_weight"][0]),
+            "broth_mass_tared": True,
+            "density": {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])},
+        },
+    ).raise_for_status()
+    result = _prepared(
+        lab, _formation_spec(lab), _activate(lab, unapproved=("broth_density",))
+    ).result
+    assert (result.reason, result.role) == ("run_fact_metric_unapproved", "run.density")
+
+
+def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
+    _probe(lab)
+    _online(
+        lab,
+        "pump.csv",
+        "0,0.01\n10,0.01\n20,0.01\n",
+        {"Feed Rate (L/(h·L))": ("feed_volume_rate_per_liter", "L/(h·L)")},
+    )
+    declaration = lab.client.post(
+        lab.url + "/solutions",
+        headers=keyed({}),
+        json={
+            "name": "Feed",
+            "channel_metric_id": str(lab.metrics["feed_volume_rate_per_liter"][0]),
+            "rate_basis": "initial_volume",
+            "lines": [{"kind": "species", "species": "lactate", "unit": "g/L", "value": 5}],
+        },
+    )
+    assert declaration.status_code == 201, declaration.text
+    result = _prepared(lab, _formation_spec(lab, inoculate=False), _activate(lab)).result
+    assert (result.reason, result.solution, result.inoculation_event_count) == (
+        "inoculation_event_missing",
+        "solutions.Feed",
+        0,
+    )
+
+
+@pytest.fixture
+def gas_run(lab):
+    _online(
+        lab,
+        "gas.csv",
+        "0,5,19.8,1.1\n10,5,19.8,1.1\n20,5,19.8,1.1\n",
+        {
+            "Air Flow (mol/h)": ("airflow_lpm", "mol/h"),
+            "O2 (%)": ("o2_percent", "%"),
+            "CO2 (%)": ("co2_percent", "%"),
+        },
+    )
+
+    def measurement(code):
+        return {"metric_id": str(lab.metrics[code][0]), "source_kind": "measurements"}
+
+    gas = {
+        "form": "composition",
+        "lines": {
+            "air": {
+                "flow": measurement("airflow_lpm"),
+                "flow_basis": "dry",
+                "fraction_basis": "dry",
+                "oxygen": {"constant": 0.2095},
+                "carbon_dioxide": {"constant": 0.0004},
+                "inert": None,
+                "water": None,
+            }
+        },
+        "outlet": {
+            "fraction_basis": "dry",
+            "oxygen": measurement("o2_percent"),
+            "carbon_dioxide": measurement("co2_percent"),
+            "flow": None,
+            "inert": None,
+            "water": None,
+        },
+    }
+    response = lab.client.put(lab.url + "/gas-source", headers=keyed({}), json={"gas": gas})
+    assert response.status_code == 200, response.text
+    return lab
+
+
+def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
+    lab = gas_run
+    _probe(lab)
+    _formation_spec(lab)
+    spec = balance_spec("closure:v1")
+    spec["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
+    spec["species"] = [
+        {
+            "inputs": {
+                "concentration": {
+                    "metric_id": str(lab.metrics["lactate_conc"][0]),
+                    "source_kind": "assay_results",
+                }
+            }
+        }
+    ]
+    plan = _activate(lab)
+    prepared = _prepared(lab, spec, plan)
+    assert prepared.result.gas is not None, prepared.result
+    _retain_graph(lab, prepared)
+    context, _, replayed = _replay(lab, prepared)
+    assert replayed.gas is not None
+    assert replayed.gas.net_carbon_dioxide_release_g.values[-1] == pytest.approx(46.596, abs=0.01)
+    assert context.inputs["gas.outlet.oxygen"].accounting.included == 3
+    conflict = _prepared(
+        lab, spec | {"absent_gases": ["carbon_dioxide"]}, plan, label="Absent"
+    ).result
+    assert (conflict.reason, conflict.sources) == (
+        "run_fact_gas_conflict",
+        ("spec.absent_gases", "run.gas_source"),
+    )
+
+
+def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
+    lab = gas_run
+    _probe(lab)
+    _upload(
+        lab,
+        "ammonia.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S0,0,ammonia_conc,5,g/L\nS10,10,ammonia_conc,3,g/L\nS20,20,ammonia_conc,1,g/L\n",
+    )
+    spec = balance_spec("closure:v1")
+    spec["calculation"]["parameters"].update(element="nitrogen", max_bracket_gap_hours=10)
+    spec["absent_gases"] = ["carbon_dioxide"]
+    spec["species"] = [
+        {
+            "inputs": {
+                "concentration": {
+                    "metric_id": str(lab.metrics["ammonia_conc"][0]),
+                    "source_kind": "assay_results",
+                }
+            }
+        }
+    ]
+    result = _prepared(lab, spec, _activate(lab)).result
+    assert (result.outcome, result.value, result.gas) == ("value", 0.0, None)
+
+
+@pytest.mark.parametrize(
+    ("role", "metric", "absent", "sources"),
+    [
+        ("oxygen_uptake", "o2_uptake_total", [], ("spec.inputs.oxygen_uptake", "run.gas_source")),
+        (
+            "carbon_dioxide_release",
+            "co2_release_total",
+            ["oxygen"],
+            ("spec.inputs.carbon_dioxide_release", "spec.absent_gases", "run.gas_source"),
+        ),
+    ],
+)
+def test_mass_closure_refuses_explicit_exchange_with_run_gas(
+    gas_run, role, metric, absent, sources
+):
+    lab = gas_run
+    spec = balance_spec(
+        "mass_closure:v1",
+        vessel_mass=lab.metrics["vessel_weight"][0],
+        **{role: lab.metrics[metric][0]},
+    )
+    for given in spec["inputs"].values():
+        given["source_kind"] = "measurements"
+    spec["absent_gases"] = absent
+    spec["calculation"]["parameters"].update(
+        volume_source="weight_over_density",
+        tare_g=0,
+        density={"constant": 1000, "source": "Pycnometer"},
+    )
+    result = _prepared(lab, spec, _activate(lab)).result
+    assert (result.reason, result.sources) == ("run_fact_gas_conflict", sources)

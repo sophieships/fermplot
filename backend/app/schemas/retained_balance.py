@@ -7,17 +7,20 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
 from app.schemas.retained_inputs import (
     ResolverReason,
+    RetainedAccounting,
     RetainedPlanIdentity,
     RetainedUnit,
     RetainedWindow,
     ScalarOutcomeReason,
     ScalarSourceEvidence,
 )
+from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.series import AcquisitionRead
 
 
@@ -49,6 +52,13 @@ class RetainedRepeatDisagreement(ClosedStrict):
     readings: tuple[RetainedRepeatReading, ...]
 
 
+class RetainedBalanceAccounting(RetainedAccounting):
+    """Balance input buckets with pooled times and their contributing readings."""
+
+    pooled_groups: int = Field(ge=0)
+    pooled_readings: int = Field(ge=0)
+
+
 class BalanceInputSnapshot(ClosedStrict):
     """The acquisition, conversion and accounting for one input key."""
 
@@ -64,10 +74,23 @@ class BalanceInputSnapshot(ClosedStrict):
     clock_alignment: dict[str, JsonValue] | None
     selected_count: int
     resolver_exclusions: dict[ResolverReason, int]
+    accounting: RetainedBalanceAccounting | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     repeat_groups: tuple[RetainedRepeatGroup, ...] = ()
     repeat_disagreements: tuple[RetainedRepeatDisagreement, ...] = ()
     reason: ScalarOutcomeReason = None
     repeated_time_hours: float | None = None
+
+
+class RunFactRefusal(ClosedStrict):
+    """A run fact that prevents a balance, with the evidence locating it."""
+
+    reason: str
+    role: str
+    time_hours: float | None = None
+    sources: tuple[str, ...] = ()
+    clock_alignments: dict[UUID, dict[str, JsonValue]] = Field(default_factory=dict)
 
 
 class BalanceSnapshotContext(ClosedStrict, ResponseModel):
@@ -85,6 +108,12 @@ class BalanceSnapshotContext(ClosedStrict, ResponseModel):
     spec_version_id: UUID | None
     units: tuple[RetainedUnit, ...]
     inputs: dict[str, BalanceInputSnapshot]
+    run_facts: dict[str, JsonValue]
+    run_gas_source: RunGasSourceDeclare | None
+    run_fact_inputs: dict[str, UUID]
+    run_fact_refusal: RunFactRefusal | None
+    metric_identities: dict[UUID, MetricIdentity]
+    species_identities: dict[str, SpeciesIdentity]
     convention_version: int
     convention: AnalysisConventionsV1
     convention_digest: Digest
@@ -101,9 +130,10 @@ class BalanceManifestContext(BalanceSnapshotContext):
 
 
 class BalanceResponsePreview(ClosedStrict, ResponseModel):
-    """Resolved balance inputs returned without a computed balance result."""
+    """Resolved balance inputs with the result of evaluating them."""
 
     kind: Literal["balance_response_preview"] = "balance_response_preview"
     committed: Literal[False] = False
     snapshot: BalanceSnapshotContext
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
+    result: dict[str, JsonValue]

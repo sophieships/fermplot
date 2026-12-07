@@ -1,5 +1,6 @@
 """Catalog validation and output identity for stored balance definitions."""
 
+from collections.abc import Set
 from typing import cast
 from uuid import UUID
 
@@ -45,11 +46,7 @@ def balance_response_metrics(db: Session, spec: ScientificSpecV2, pointer: str) 
     codes = {metric.species for metric in metrics.values() if metric.species is not None}
     if spec.gas is not None and spec.calculation.method == "closure:v1":
         codes.update(EXCHANGE_SPECIES.values())
-    rows = load_species_rows(db, codes)
-    species = {
-        code: SpeciesIdentity(composition(row), cast(UsedByCells, row.used_by_cells))
-        for code, row in rows.items()
-    }
+    species = balance_species_identities(db, codes)
     if problems := balance_role_problems(spec, identities, species):
         raise BatchRefusal(
             "design_validation_failed",
@@ -64,6 +61,14 @@ def balance_response_metrics(db: Session, spec: ScientificSpecV2, pointer: str) 
             error_total=len(problems),
         )
     return {key: given.metric_id for key, given in inputs.items()}
+
+
+def balance_species_identities(db: Session, codes: Set[str]) -> dict[str, SpeciesIdentity]:
+    """Read the formula and cellular use of the species a balance names."""
+    return {
+        code: SpeciesIdentity(composition(row), cast(UsedByCells, row.used_by_cells))
+        for code, row in load_species_rows(db, codes).items()
+    }
 
 
 def balance_output(db: Session, spec: ScientificSpecV2, pointer: str) -> tuple[UUID | None, bool]:

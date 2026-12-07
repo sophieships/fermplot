@@ -24,7 +24,7 @@ from app.services.reactor_record import DensitySeries, ReactorRecord, Series, We
 from app.services.reactor_refusals import Refusal
 from app.services.retained_records import resolved_window_instance
 from app.services.retained_snapshot import resolve_window
-from app.services.run_balance_inputs import load_run_facts
+from app.services.run_balance_inputs import read_run_facts
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from tests.pilot_fedbatch.forward import CASE, FIXTURE
@@ -404,7 +404,7 @@ def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
             headers=keyed({}),
         )
         assert declared.status_code == 200, declared.text
-        facts = load_run_facts(db, run_uuid)
+        facts = read_run_facts(db, run_uuid)
         volume_channels = {
             mass_id: _series(channels["vessel_weight"]),
             density_id: _assay_series(listed(client, run_id, "samples"), assays, "broth_density"),
