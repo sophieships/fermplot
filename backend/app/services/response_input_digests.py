@@ -1,15 +1,21 @@
 """Content digests for consumed catalogue rows and response approvals."""
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
+from app.core.quantity_kinds import (
+    PAIRED_TITER_PARTNER_UNITS,
+    PAIRED_TITER_SOURCE_UNITS,
+    TITER_MASS_CONCENTRATION_UNIT,
+)
 from app.models.domain import (
     MeasurementType,
     ScientificRateUnit,
@@ -18,7 +24,7 @@ from app.models.domain import (
     Unit,
     UnitAlias,
 )
-from app.schemas.catalogue_readiness import PilotMetricApproval, RateUnitPin
+from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
 from app.schemas.retained_inputs import ConsumedApprovalV1
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.scientific_catalog import read_catalog_epoch
@@ -26,6 +32,13 @@ from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
 
 type CatalogueRow = MeasurementType | ScientificRateUnit | Species | SpeciesPart | Unit | UnitAlias
+
+
+class CatalogueDependencies(TypedDict):
+    """The aggregate digest and the row hashes that identify changes to it."""
+
+    digest: str
+    rows: dict[str, dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -44,14 +57,12 @@ def _row_content(row: CatalogueRow) -> dict[str, object]:
     }
 
 
+def _row_key(row: CatalogueRow) -> tuple[str, ...]:
+    return tuple(str(getattr(row, key.name)) for key in row.__table__.primary_key)
+
+
 def _ordered_rows(rows: Iterable[CatalogueRow]) -> list[dict[str, object]]:
-    return [
-        _row_content(row)
-        for row in sorted(
-            rows,
-            key=lambda row: tuple(str(getattr(row, key.name)) for key in row.__table__.primary_key),
-        )
-    ]
+    return [_row_content(row) for row in sorted(rows, key=_row_key)]
 
 
 class ResponseCatalogue:
@@ -91,11 +102,11 @@ class ResponseCatalogue:
         return found
 
     def _species_rows(
-        self, metric: MeasurementType | None
+        self, metrics: Sequence[MeasurementType]
     ) -> tuple[list[Species], list[SpeciesPart]]:
-        pending = (
-            {code for code in (metric.species, metric.reported_as) if code} if metric else set()
-        )
+        pending = {
+            code for metric in metrics for code in (metric.species, metric.reported_as) if code
+        }
         codes: set[str] = set()
         parts: list[SpeciesPart] = []
         while pending:
@@ -139,7 +150,7 @@ class ResponseCatalogue:
                 output,
                 rate.numerator_unit_id if rate else None,
             ),
-            rate,
+            [rate] if rate else [],
         )
 
     def metric_scope(self, metric_id: UUID, unit_ids: Iterable[UUID]) -> str | None:
@@ -153,8 +164,65 @@ class ResponseCatalogue:
         self,
         metric: MeasurementType | None,
         seeds: Iterable[UUID | None],
-        rate: ScientificRateUnit | None = None,
+        rates: Iterable[ScientificRateUnit] = (),
     ) -> str:
+        scope = self._scope_rows([metric] if metric else [], seeds, rates)
+        return canonical_digest(
+            {table: _ordered_rows(rows) for table, rows in scope.items()},
+            ASCII_COMPACT_FINITE_STR,
+        )
+
+    def plan_dependencies(self, plan: PilotCataloguePlan) -> CatalogueDependencies:
+        """Hash the union of the catalogue rows covered by every reviewed approval."""
+        metrics = self.db.scalars(
+            select(MeasurementType)
+            .where(MeasurementType.id.in_([approval.metric_id for approval in plan.metrics]))
+            .execution_options(populate_existing=True)
+        ).all()
+        paired_symbols = {
+            symbol
+            for metric in metrics
+            if (kind := metric.quantity_kind) is not None and kind in PAIRED_TITER_SOURCE_UNITS
+            for symbol in (
+                TITER_MASS_CONCENTRATION_UNIT,
+                PAIRED_TITER_SOURCE_UNITS[kind],
+                PAIRED_TITER_PARTNER_UNITS[kind],
+            )
+        }
+        output_ids = [pin.output_unit_id for pin in plan.rate_units or ()]
+        rates = (
+            self.db.scalars(
+                select(ScientificRateUnit)
+                .where(ScientificRateUnit.output_unit_id.in_(output_ids))
+                .execution_options(populate_existing=True)
+            ).all()
+            if output_ids
+            else ()
+        )
+        seeds = (
+            *(approval.canonical_unit_id for approval in plan.metrics),
+            *(unit_id for approval in plan.metrics for unit_id in approval.source_unit_ids),
+            *(unit.id for unit in self.units.values() if unit.symbol in paired_symbols),
+            *output_ids,
+            *(rate.numerator_unit_id for rate in rates),
+        )
+        hashes = {
+            table: {
+                ":".join(_row_key(row)): canonical_digest(
+                    _row_content(row), ASCII_COMPACT_FINITE_STR
+                )
+                for row in rows
+            }
+            for table, rows in self._scope_rows(metrics, seeds, rates).items()
+        }
+        return {"digest": canonical_digest(hashes, ASCII_COMPACT_FINITE_STR), "rows": hashes}
+
+    def _scope_rows(
+        self,
+        metrics: Sequence[MeasurementType],
+        seeds: Iterable[UUID | None],
+        rates: Iterable[ScientificRateUnit],
+    ) -> dict[str, Iterable[CatalogueRow]]:
         tree = self._walk_units(seeds, tree=True)
         keys = {symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree}
         keys.update(
@@ -166,18 +234,15 @@ class ResponseCatalogue:
         }
         claimants.update(alias.unit_id for alias in aliases)
         unit_ids = tree | self._walk_units(claimants - tree, tree=False)
-        species, parts = self._species_rows(metric)
-        return canonical_digest(
-            {
-                "measurement_types": _ordered_rows([metric] if metric else []),
-                "units": _ordered_rows(self.units[unit_id] for unit_id in unit_ids),
-                "unit_aliases": _ordered_rows(aliases),
-                "species": _ordered_rows(species),
-                "species_parts": _ordered_rows(parts),
-                "scientific_rate_units": _ordered_rows([rate] if rate else []),
-            },
-            ASCII_COMPACT_FINITE_STR,
-        )
+        species, parts = self._species_rows(metrics)
+        return {
+            "measurement_types": metrics,
+            "units": (self.units[unit_id] for unit_id in unit_ids),
+            "unit_aliases": aliases,
+            "species": species,
+            "species_parts": parts,
+            "scientific_rate_units": rates,
+        }
 
 
 def plan_approval_digest(

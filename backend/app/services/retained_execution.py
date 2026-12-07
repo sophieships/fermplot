@@ -43,20 +43,18 @@ from app.services import retained_publication, retained_records
 from app.services.pilot_catalogue_plans import plan_admission_refusal
 from app.services.response_result_choices import result_choices
 from app.services.retained_assays import AssayInputs, titer_partner_approval
+from app.services.retained_catalogue import MAX_CONTEXT_BYTES, catalogue, retained_units
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_input_files import MAX_CHUNK_BYTES, MAX_CHUNKS, RetainedFile
 from app.services.retained_reservation import ScalarReservation, retained_bytes
 from app.services.retained_snapshot import (
-    MAX_CONTEXT_BYTES,
     RecordContext,
-    catalogue,
     output_reason,
     resolve_window,
-    retained_units,
     select_acquisition,
 )
 from app.services.retained_storage import RetainedStorageError, storage_transaction
-from app.services.scientific_catalog import read_catalog_epoch, unit_evidence_fingerprints
+from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import Observation, evaluate, version_digest
 from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 
@@ -142,7 +140,7 @@ def _stream_scalar_snapshot(
     workspace_id: UUID,
     run_id: UUID,
     spec: ScientificSpecV1,
-    catalogue_plan: PilotCataloguePlan,
+    catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
     checkpoint: Callable[[], None],
     budget: SnapshotBudget,
@@ -156,8 +154,7 @@ def _stream_scalar_snapshot(
     ).one_or_none()
     if run is None:
         raise workspace_not_found()
-    epoch = read_catalog_epoch(db)
-    metric, approval, units, report, fingerprint = catalogue(
+    metric, approval, units, report, fingerprint, catalogue_plan, epoch = catalogue(
         db, catalogue_plan, spec.input.metric_id
     )
     if spec.calculation.method == "rate:v1" and plan_admission_refusal(
@@ -357,7 +354,7 @@ def prepare_retained_scalar(
     reservation: ScalarReservation,
     attempt_guard: retained_publication.AttemptGuard,
     *,
-    catalogue_plan: PilotCataloguePlan,
+    catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
     spec_version_id: UUID | None = None,
 ) -> retained_publication.PreparedScalarExecution:
@@ -417,7 +414,7 @@ def prepare_scalar_preview(
     spec: ScientificSpecV1,
     preparation_guard: retained_publication.PreparationGuard,
     *,
-    catalogue_plan: PilotCataloguePlan,
+    catalogue_plan: PilotCataloguePlan | UUID,
     storage_root: Path,
     deadline_monotonic: float,
 ) -> tuple[ScalarSnapshotContext, tuple[ScalarSourceEvidence, ...]]:

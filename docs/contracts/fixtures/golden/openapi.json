@@ -5884,7 +5884,7 @@
         "type": "object"
       },
       "CatalogueStatus": {
-        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration's epoch is not the current catalogue epoch or its plan schema is\nearlier than this release admits, and ``current`` otherwise.",
+        "description": "Withheld observations in the workspace and whether the global pilot plan admits work.\n\n``stale`` is true when curated observations in the workspace carry superseded unit\nevidence. ``pilot_plan`` is ``none`` with no active registration, ``stale`` when the\nactive registration's approved catalogue rows have changed, it has no approved\ncatalogue digest, or its plan schema is earlier than this release admits.\nOtherwise it is ``current``.",
         "properties": {
           "pilot_plan": {
             "enum": [

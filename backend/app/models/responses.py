@@ -62,6 +62,7 @@ class PilotCatalogueRegistration(Base):
         plan_digest: SHA-256 of the canonical plan, unique within a catalog epoch.
         catalogue_digest: Digest of the catalogue content the plan was validated against.
         catalogue_epoch: Shared catalogue epoch read last during validation.
+        approved_catalogue: Digest and row hashes of the plan's approved catalogue scope.
         reviewer: Reviewer named in the plan.
         reviewed_at: Review instant named in the plan.
         operator_actor: Operator identity that registered the plan.
@@ -92,6 +93,7 @@ class PilotCatalogueRegistration(Base):
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    approved_catalogue: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     reviewer: Mapped[str] = mapped_column(String(255), nullable=False)
     reviewed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     operator_actor: Mapped[str] = mapped_column(String(255), nullable=False)

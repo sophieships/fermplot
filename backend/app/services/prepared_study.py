@@ -887,6 +887,7 @@ def prepare_cohort(
     value_changes = _latest_value_changes(db, workspace_id, experiment_id, run_ids, response_ids)
     jobs = _jobs(db, workspace_id, experiment_id, run_ids, response_ids)
     dependencies = prepared_refresh_dependencies(
+        db,
         workspace_id,
         experiment,
         run_rows,

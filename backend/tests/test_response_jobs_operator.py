@@ -11,7 +11,13 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import ActivePilotCataloguePlan, AuditLog, PilotCatalogueRegistration
+from app.models.domain import (
+    ActivePilotCataloguePlan,
+    AuditLog,
+    PilotCatalogueRegistration,
+    Unit,
+    UnitAlias,
+)
 from app.services.pilot_catalogue_plans import (
     PlanRegistrationError,
     active_plan,
@@ -25,6 +31,7 @@ from tests.response_fixtures import (
     _put_responses,
     _recompute,
     _spec,
+    _titer_selection,
     _versions,
 )
 from tests.response_fixtures import (
@@ -37,16 +44,32 @@ pytestmark = pytest.mark.integration
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_catalogue_change_stales_the_registered_plan_until_a_fresh_registration_is_activated(
+def test_changed_conversion_stales_the_registered_plan_until_a_fresh_registration_is_activated(
     responses,
 ):
     client, engine, _, catalogue = responses
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine)
-    first_registration = _activate_plan(engine, catalogue)
+    experiment_id, selection, _ = _titer_selection(client, engine, catalogue, runs=1)
+    source_id = uuid4()
+    with Session(engine) as db, db.begin():
+        db.add(
+            Unit(
+                id=source_id,
+                symbol="synthetic-source",
+                name="Synthetic source",
+                unit_type="test",
+                base_unit_id=catalogue["unit_id"],
+                conversion_factor_numerator=2,
+                conversion_factor_denominator=1,
+            )
+        )
+    first_registration = _activate_plan(engine, catalogue, source_unit_ids=[source_id])
     with Session(engine) as db:
         assert active_plan(db).registration.id == first_registration
         repeated, _ = register_pilot_plan(
-            db, plan=_plan(db, catalogue), operator="test-operator", activate=True
+            db,
+            plan=_plan(db, catalogue, source_unit_ids=[source_id]),
+            operator="test-operator",
+            activate=True,
         )
         assert repeated.id == first_registration
         assert db.query(PilotCatalogueRegistration).count() == 1
@@ -59,25 +82,15 @@ def test_catalogue_change_stales_the_registered_plan_until_a_fresh_registration_
             )
         assert {issue["code"] for issue in caught.value.report["issues"]} == {"unit_missing"}
         db.rollback()
-        db.execute(
-            text("UPDATE units SET name = 'renamed after review' WHERE id = :id"),
-            {"id": catalogue["unit_id"]},
-        )
+        db.get_one(Unit, source_id).conversion_factor_numerator = 3
         db.commit()
-    _put_responses(
-        client,
-        experiment_id,
-        {
-            "responses": [
-                {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
-            ]
-        },
-    )
-    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
-    selection = {"run_ids": [str(run_ids[0])], "spec_version_ids": [version_id]}
     stale = _recompute(client, experiment_id, selection)
-    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "pilot_plan_stale"
-    fresh = _activate_plan(engine, catalogue)
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [{"table": "units", "key": str(source_id)}],
+    }
+    fresh = _activate_plan(engine, catalogue, source_unit_ids=[source_id])
     assert fresh != first_registration
     with Session(engine) as db:
         assert db.get(ActivePilotCataloguePlan, 1).control_revision == 2
@@ -88,6 +101,30 @@ def test_catalogue_change_stales_the_registered_plan_until_a_fresh_registration_
             db.execute(text("UPDATE active_pilot_catalogue_plan SET registration_id = NULL"))
         db.rollback()
     assert _recompute(client, experiment_id, selection).status_code == 202
+
+
+def test_new_alias_that_collides_with_an_approved_symbol_stales_the_plan(responses):
+    client, engine, _, catalogue = responses
+    experiment_id, selection, _ = _titer_selection(client, engine, catalogue, runs=1)
+    with Session(engine) as db, db.begin():
+        unrelated = Unit(symbol="other-unit", name="Other unit", unit_type="test")
+        db.add(unrelated)
+        db.flush()
+        other_id = unrelated.id
+        approved_symbol = db.get_one(Unit, catalogue["unit_id"]).symbol
+    _activate_plan(engine, catalogue)
+    alias_id = uuid4()
+    with Session(engine) as db, db.begin():
+        db.add(UnitAlias(id=alias_id, unit_id=other_id, alias=approved_symbol))
+    stale = _recompute(client, experiment_id, selection)
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [
+            {"table": "units", "key": str(other_id)},
+            {"table": "unit_aliases", "key": str(alias_id)},
+        ],
+    }
 
 
 def test_operator_command_registers_and_activates_only_a_valid_plan(

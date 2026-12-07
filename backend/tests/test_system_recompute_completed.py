@@ -9,9 +9,17 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.domain import ExperimentResponseResult, Job, ResponseJobBatch
+from app.models.domain import (
+    ExperimentResponseResult,
+    Job,
+    ResponseJob,
+    ResponseJobBatch,
+    Unit,
+    UnitAlias,
+)
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
+from app.services.system_recompute import check_recompute
 from app.workers import job_queue, response_control
 from tests.migration_fixtures import _alembic
 from tests.planning_fixtures import (
@@ -25,6 +33,7 @@ from tests.response_fixtures import (
     _put_responses,
     _recompute,
     _spec,
+    _titer_selection,
     _versions,
     claim_response,
     publish_claimed_response,
@@ -64,6 +73,13 @@ def _pointer(study):
                 experiment_id=study.experiment_id, run_id=study.run_id
             )
         ).one()
+
+
+def _recompute_status(study):
+    response = study.client.get("/api/catalogue-status")
+    assert response.status_code == 200, response.text
+    assert response.json()["pilot_plan"] == "current"
+    return response.json()["recompute"]
 
 
 @pytest.fixture
@@ -108,6 +124,47 @@ def test_system_recomputes_completed_result_after_release(retained_study, resolv
     assert study.client.get(snapshot_path).json() == frozen
     assert system_refresh(study, cause="Resolver release").receipt.id == admitted.receipt.id
     assert claim_response(study.engine) is None
+
+
+def test_unrelated_alias_allows_pending_system_recompute_and_new_jobs(
+    retained_study, resolver_release
+):
+    study = retained_study
+    original = publish_next_response(study)
+    complete_retained_study(study)
+    resolver_release()
+    with study.engine.connect() as connection:
+        check_recompute(connection, stopping=lambda: True)
+    assert _recompute_status(study)["pending_cells"] == 1
+
+    with Session(study.engine) as db, db.begin():
+        unit_id = db.scalars(select(Unit.id).where(Unit.symbol == "kg")).one()
+        db.add(UnitAlias(unit_id=unit_id, alias="kilograms-test"))
+
+    with study.engine.connect() as connection:
+        check_recompute(connection, stopping=lambda: False)
+    assert _cell(study)["refresh"]["status"] == "queued"
+    with Session(study.engine) as db:
+        assert db.execute(
+            select(Job.state, ResponseJob.plan_registration_id)
+            .join(ResponseJob, ResponseJob.id == Job.id)
+            .where(Job.credential_kind == "system")
+        ).all() == [("queued", study.registration_id)]
+    refreshed = publish_next_response(study)
+    with study.engine.connect() as connection:
+        check_recompute(connection, stopping=lambda: False)
+    assert _recompute_status(study)["status"] == "settled"
+    assert _cell(study)["freshness"] == "current"
+    assert _pointer(study).job_id == refreshed.job_id != original.job_id
+
+    experiment, selection, _ = _titer_selection(study.client, study.engine, study.catalogue, runs=1)
+    admitted = _recompute(study.client, experiment, selection)
+    assert admitted.status_code == 202, admitted.text
+    with Session(study.engine) as db:
+        registration_id = db.scalars(
+            select(ResponseJob.plan_registration_id).where(ResponseJob.experiment_id == experiment)
+        ).one()
+        assert registration_id == study.registration_id
 
 
 def test_person_cannot_refresh_a_completed_experiment(retained_study):
@@ -178,9 +235,9 @@ def test_pointer_guard_round_trip_preserves_completed_evidence(retained_study, g
     admitted = _recompute(study.client, study.experiment_id, study.selection)
     assert admitted.status_code == 202, admitted.text
     snapshot_path = complete_retained_study(study)
+    late = publish_next_response(study)
     use_v2_completions_for_historical_fixture(guarded_database)
     frozen = study.client.get(snapshot_path).json()
-    late = publish_next_response(study)
     assert _pointer(study).job_id == original.job_id
 
     with pytest.raises(IntegrityError, match="response result pointer requires"):

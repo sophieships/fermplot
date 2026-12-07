@@ -20,7 +20,8 @@ An operator registers a plan with
 `make pilot-catalogue CATALOGUE_ARGS='--plan p.json --register --actor NAME'`. The
 command validates the reviewed `PilotCataloguePlan` against one bounded catalog snapshot.
 It stages a strict global audit entry and stores an immutable registration for each
-plan digest and catalog epoch. The registration also holds the inspected catalog digest.
+plan digest and catalog epoch. The registration holds the full inspected catalog digest
+and a digest of the catalog rows the plan approves.
 An identical plan reuses its registration in the same epoch. `--activate` points the
 single control row at the registration. If the active registration changes, the audit
 shows the control revision advance by one. The reviewer field records what the operator
@@ -56,21 +57,27 @@ fermPlot reads a registration of schema version 1 as inactive. It stays immutabl
 the audit trail. Admission refuses with `pilot_plan_inactive`, a preview reports no
 active plan, and rate activation refuses until an operator activates a schema-2 plan.
 
-Admission needs an active registration whose epoch is the current catalog epoch. Its
-approvals must cover the metric and the exact output identity of each selected version.
+Admission needs an active registration with unchanged approved catalog rows. The
+approved scope uses the response result's row selection. It includes the metrics, their
+unit conversion trees, and the symbols and aliases that can affect lookup. It also includes
+species, parts, and the approved rate units and their relations. For paired titers, it
+includes the unit trees for the source, partner, and mass concentration reference units.
+A change outside that scope leaves the plan current. Approvals must cover the metric and
+the exact output identity of each selected version.
 A rate approval must match the fit, input basis and output unit. See the
 [rate approval units](scientific-unit-evidence.md#rate-approval-units) rule.
 Admission refuses a missing rate approval with `rate_not_approved`
 and an incompatible rate unit with `rate_unit_incompatible`.
 Each job pins the registration id and the plan digest. A job refuses
-to publish under a different active registration. A catalog epoch change makes earlier
-registrations stale. An operator registers and activates a plan at the current epoch.
+to publish under a different active registration. The catalog epoch must stay the same
+from job admission until the job saves its result. An operator registers and activates
+a plan after approved rows change or when the registration has no approved scope digest.
 
 `GET /api/catalogue-status` reports the active plan as `pilot_plan`. It is `none` when
-no registration is active. It is `stale` when the active registration's epoch is not the
-current catalog epoch, or when its plan schema is older than the release admits. It is
-`current` otherwise. The value is global; `stale` in the same response is the workspace's
-withheld unit evidence and does not depend on the plan.
+no registration is active. It is `stale` when approved rows change, the registration has
+no approved scope digest, or its plan schema is older than the release admits. It is
+`current` otherwise. The value is global. The `stale` flag in the same response reports
+withheld unit evidence in the workspace.
 
 A retained manifest records the consumed approval in plan identity schema version 2.
 Manifests from version 1, with `dimensionless`, stay readable in history and diffs.
@@ -148,8 +155,10 @@ before replay. Admission stops at the first other selection fault. It gives
 - a plan refusal code: the active plan does not approve the selected specification.
 
 The experiment must be editable (`409 experiment_not_editable`). Without an active current plan
-the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. A plan switch
-during admission refuses with `pilot_plan_changed`.
+the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. The stale refusal
+lists the table and primary key of each added, removed or changed row in `changed_rows`.
+Registrations without an approved scope give `reason: registration_required`. A plan
+switch during admission refuses with `pilot_plan_changed`.
 If the catalog changes during admission, fermPlot gives
 `409 scientific_catalogue_changed` with `Retry-After: 1` and saves no batch, jobs or receipt.
 

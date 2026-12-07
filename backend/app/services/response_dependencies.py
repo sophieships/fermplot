@@ -13,7 +13,6 @@ from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_di
 from app.core.job_status import JOB_TERMINAL, JobState
 from app.core.response_job_status import SYSTEM_ATTEMPT_INTERRUPTIONS
 from app.models.domain import (
-    ActivePilotCataloguePlan,
     AnalysisResult,
     Experiment,
     ExperimentResponseResult,
@@ -30,6 +29,8 @@ from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedRe
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1
 from app.services import retained_execution, scientific_methods
 from app.services.pilot_catalogue_plans import (
+    active_plan_registration,
+    changed_plan_rows,
     current_schema,
     plan_admission_refusal,
     registered_plan,
@@ -182,41 +183,30 @@ def current_response_dependencies(
     )
 
 
-def prepared_refresh_plan(db: Session) -> Row[tuple[UUID, str, int, dict]] | None:
+def prepared_refresh_plan(db: Session) -> PilotCatalogueRegistration | None:
     """Load the active plan identity and the document needed for response admission."""
-    plan = db.execute(
-        select(
-            PilotCatalogueRegistration.id,
-            PilotCatalogueRegistration.plan_digest,
-            PilotCatalogueRegistration.catalogue_epoch,
-            PilotCatalogueRegistration.plan,
-        )
-        .join(
-            ActivePilotCataloguePlan,
-            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
-        )
-        .where(ActivePilotCataloguePlan.id == 1)
-    ).first()
+    plan = active_plan_registration(db)
     if plan is not None and not current_schema(plan.plan):
         plan = None
     return plan
 
 
 def prepared_refresh_dependencies(
+    db: Session,
     workspace_id: UUID,
     experiment: Experiment,
     runs: Sequence[RowMapping],
     responses: Sequence[PreparedResponse],
     specs: dict[UUID, PreparedSpec],
     epoch: int,
-    plan: Row[tuple[UUID, str, int, dict]] | None,
+    plan: PilotCatalogueRegistration | None,
     references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
     if (
         not experiment_allows_system_refresh(experiment.status)
         or plan is None
-        or plan.catalogue_epoch != epoch
+        or changed_plan_rows(db, plan, epoch) is not None
     ):
         return {}
     result = {}

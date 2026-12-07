@@ -560,23 +560,10 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
 def test_a_catalogue_changed_since_plan_approval_is_a_conflict_naming_the_catalogue(
     previewable, monkeypatch, tmp_path
 ):
-    """A stale approved catalogue digest used to reach the caller as a bare 500."""
-
     engine = previewable.engine
-    with Session(engine) as db:
-        db.add(
-            MeasurementType(
-                id=uuid4(),
-                code="synthetic_yield",
-                name="Synthetic yield",
-                data_type="numeric",
-                default_unit_id=previewable.catalogue["unit_id"],
-                is_active=True,
-                is_reviewed=True,
-                current_version=1,
-            )
-        )
-        db.commit()
+    with Session(engine) as db, db.begin():
+        metric = db.get_one(MeasurementType, previewable.catalogue["metric_id"])
+        metric.description = "Revised metric"
     _consume_on_first_poll(monkeypatch, previewable, tmp_path)
     response = _post(previewable)
     assert response.status_code == 409, response.text

@@ -69,6 +69,7 @@ from app.services import retained_publication as publishing
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
+from app.services.retained_catalogue import retained_units
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,
@@ -1499,7 +1500,7 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
     assert result.fit.n == 3 and result.fit.r_squared == pytest.approx(1, abs=1e-15)
     assert result.fit.standard_error_reason is None
     unit = Unit(id=basis_id, symbol="basis", base_unit_id=None)
-    payload = execution.retained_units({basis_id: unit})[0].model_dump(mode="json")
+    payload = retained_units({basis_id: unit})[0].model_dump(mode="json")
     assert set(payload) == {
         "id",
         "symbol",
