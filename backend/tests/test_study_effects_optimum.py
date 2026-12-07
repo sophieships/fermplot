@@ -168,3 +168,24 @@ def test_only_full_quadratic_optimizing_responses_are_searched(
 ):
     inputs = _fixture("F")["inputs"] | {"objective": objective}
     assert _search(effects_prediction_fit, inputs, model=model) == {}
+
+
+@pytest.mark.core
+def test_a_curvature_below_fit_precision_leaves_the_setting_to_the_tie_rule(
+    effects_prediction_fit,
+):
+    inputs = _fixture("D1")["inputs"]
+    planted = _plant(
+        inputs,
+        lambda x: (
+            5
+            + 0.4 * x[0]
+            - 0.2 * x[1]
+            - 0.8 * x[0] ** 2
+            - 0.5 * x[1] ** 2
+            - 1e-12 * (x[2] - 0.1) ** 2
+        ),
+    )
+    optimum = _search(effects_prediction_fit, planted)[()]
+
+    assert tuple(optimum["coded"].values()) == pytest.approx((0.25, -0.2, -1), abs=1e-6)

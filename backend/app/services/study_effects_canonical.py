@@ -53,6 +53,11 @@ def quadratic_coefficients(
     return quadratic, slopes
 
 
+def is_ridge(eigenvalues: np.ndarray) -> bool:
+    """Return whether any curvature direction is flat within the fit's tolerance."""
+    return min(np.abs(eigenvalues), default=0.0) <= TOLERANCE
+
+
 def stationary_point(linear: np.ndarray, quadratic: np.ndarray) -> np.ndarray:
     """Return the stationary coordinates of a nonsingular quadratic."""
     return np.linalg.solve(2 * quadratic, -linear)
@@ -68,7 +73,7 @@ def canonical_analysis(
     quadratic, slopes = quadratic_coefficients(design, beta, cells)
     eigenvalues = np.linalg.eigvalsh(quadratic)
     classification: Literal["maximum", "minimum", "saddle", "ridge"]
-    if min(abs(eigenvalues)) <= TOLERANCE:
+    if is_ridge(eigenvalues):
         classification = "ridge"
     elif eigenvalues[-1] < 0:
         classification = "maximum"
