@@ -13,6 +13,8 @@ from app.models.domain import (
     ScientificManifestAcquisition,
 )
 from tests.migration_fixtures import _alembic
+from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec
+from tests.response_fixtures import responses as responses
 from tests.retained_graph_fixtures import retained_graph as retained_graph
 
 pytestmark = pytest.mark.integration
@@ -85,6 +87,33 @@ def test_balance_manifest_refuses_an_acquisition_from_another_run(retained_graph
     db.add(_pin(db, rows, foreign_run=True))
     with pytest.raises(IntegrityError, match="scientific_manifest_input_acquisition_fkey"):
         db.flush()
+
+
+def test_downgrade_refuses_a_pinned_balance_convention(guarded_database, responses):
+    client, engine, _, catalogue = responses
+    experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    authored = _put_responses(
+        client,
+        experiment,
+        {
+            "responses": [
+                {"label": "Scalar", "position": 1, "is_primary": True, "spec": _spec(catalogue)}
+            ],
+        },
+    )
+    assert authored.status_code == 200, authored.text
+    url = f"/api/experiments/{experiment}/analysis-plan"
+    before = client.get(url).json()["current"]
+    assert before["convention_version"] == 2
+
+    refused = _alembic(guarded_database, "downgrade", _PREVIOUS)
+    assert refused.returncode != 0
+    assert "Pinned balance conventions require restoring a compatible backup" in refused.stderr
+    assert client.get(url).json()["current"] == before
+    assert (
+        client.get("/api/analysis-conventions/2").json()["document"]["repeat_relative_difference"]
+        == 0.10
+    )
 
 
 def test_balance_manifest_pins_are_immutable_and_block_downgrade(retained_graph, guarded_database):

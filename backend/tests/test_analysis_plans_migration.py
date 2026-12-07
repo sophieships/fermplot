@@ -12,6 +12,7 @@ from tests.planning_fixtures import planning as planning
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_factor_coding_migration_replays_without_rewriting_existing_plans(
     planning, guarded_database
 ):
@@ -126,6 +127,7 @@ def test_backfill_pins_only_experiments_with_existing_design_responses_or_runs(g
         engine.dispose()
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_equivalence_storage_replays_without_changing_existing_plans(planning, guarded_database):
     client, _, _ = planning
     experiment, _, _ = _design_seed(client)

@@ -1,6 +1,7 @@
 """Allow balance manifests and seed the repeat advisory convention.
 
-Alpha needs no corpus reload. Downgrade refuses while a balance manifest exists.
+Alpha needs no corpus reload. Downgrade refuses while balance manifests or version 2
+convention pins exist.
 
 Revision ID: balance_manifests_20261207
 Revises: balance_specs_20261207
@@ -72,17 +73,13 @@ def upgrade() -> None:
          "repeat_relative_difference": 0.10},
         ARTIFACT_V1,
     )
-    op.execute(f"ALTER TABLE {_CONVENTIONS} DISABLE TRIGGER {_CONVENTION_GUARD}")
     op.execute(
         sa.text(f"""
             INSERT INTO {_CONVENTIONS} (id, version, document, document_digest, reason, actor_name)
             VALUES ('{_CONVENTION_ID}', 2, CAST(:document AS jsonb), :digest,
                     'Add a relative spread advisory for balance assay repeats.', 'system')
-            ON CONFLICT (id) DO UPDATE
-            SET document = excluded.document, document_digest = excluded.document_digest
         """).bindparams(document=document.decode(), digest=sha256_hex(document))
     )
-    op.execute(f"ALTER TABLE {_CONVENTIONS} ENABLE TRIGGER {_CONVENTION_GUARD}")
 
 
 def downgrade() -> None:
@@ -91,17 +88,17 @@ def downgrade() -> None:
     op.execute(f"LOCK TABLE {_MANIFESTS} IN ACCESS EXCLUSIVE MODE")
     if op.get_bind().scalar(sa.text(f"SELECT 1 FROM {_MANIFESTS} WHERE schema_version = 2 LIMIT 1")):
         raise RuntimeError("Retained balance manifests require restoring a compatible backup")
+    op.execute(f"LOCK TABLE {_CONVENTIONS} IN ACCESS EXCLUSIVE MODE")
+    if op.get_bind().scalar(sa.text(f"""
+        SELECT 1 FROM experiment_analysis_plan_revisions
+        WHERE convention_version_id = '{_CONVENTION_ID}' LIMIT 1
+    """)):
+        raise RuntimeError("Pinned balance conventions require restoring a compatible backup")
     op.drop_table(_PINS)
     op.drop_constraint("uq_scientific_manifest_run", _MANIFESTS, type_="unique")
     _manifest_check("= 1")
     op.execute(f"""
         ALTER TABLE {_CONVENTIONS} DISABLE TRIGGER {_CONVENTION_GUARD};
-        DELETE FROM {_CONVENTIONS} WHERE id = '{_CONVENTION_ID}' AND NOT EXISTS (
-            SELECT 1 FROM experiment_analysis_plan_revisions
-            WHERE convention_version_id = '{_CONVENTION_ID}'
-        );
-        UPDATE {_CONVENTIONS} SET (document, document_digest) =
-            (SELECT document, document_digest FROM {_CONVENTIONS} WHERE version = 1)
-        WHERE id = '{_CONVENTION_ID}';
+        DELETE FROM {_CONVENTIONS} WHERE id = '{_CONVENTION_ID}';
         ALTER TABLE {_CONVENTIONS} ENABLE TRIGGER {_CONVENTION_GUARD};
     """)

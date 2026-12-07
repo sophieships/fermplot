@@ -275,6 +275,7 @@ def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent
     assert client.get(f"/api/experiments/{unknown_archive_id}").json()["started_at"] is None
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(
     planning, guarded_database
 ):

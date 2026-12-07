@@ -229,6 +229,7 @@ def test_system_retries_an_expired_lease_and_publishes_after_completion(
     assert _cell(study)["freshness"] == "current"
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_pointer_guard_round_trip_preserves_completed_evidence(retained_study, guarded_database):
     study = retained_study
     original = publish_next_response(study)

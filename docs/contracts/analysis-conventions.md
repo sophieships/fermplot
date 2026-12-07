@@ -18,6 +18,6 @@ The pin changes only when an authored revision adopts the current version.
 The [Effects read](study-effects.md#the-experiment-read) takes its confidence level
 and power from that pinned version. It refuses to fit an experiment without a plan revision.
 
-A downgrade from balance manifests preserves a convention version 2 row used by an
-analysis plan. It restores the document supported by the earlier release. Re-upgrade
-restores the repeat advisory on the same version ID.
+A downgrade from balance manifests requires version 2 to have no analysis plan pins.
+The downgrade removes the unreferenced row. A pinned version requires restoring a
+compatible backup to downgrade.

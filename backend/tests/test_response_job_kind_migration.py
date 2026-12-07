@@ -216,6 +216,7 @@ def _refusal(engine, statement, parameters) -> str:
     return refused.value.orig.diag.message_primary
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
     scalar_fixture, guarded_database, monkeypatch, api_client, migrated_engine, version_1_chunks
 ):

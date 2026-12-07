@@ -11,6 +11,7 @@ from tests.test_effects_captures_api import _complete, _completion
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_effects_capture_migration_round_trip_preserves_a_v2_completion(study, guarded_database):
     study.refresh(study.run_ids)
     milestone = _complete(study, acknowledge_incomplete=True, reason="Reference has no result")

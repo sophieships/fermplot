@@ -17,6 +17,7 @@ from tests.test_effects_captures_api import _complete
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_artifacts")]
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_effects_artifact_migration_replays_with_an_existing_completion_capture(
     study, guarded_database
 ):
@@ -41,6 +42,7 @@ def test_effects_artifact_migration_replays_with_an_existing_completion_capture(
     assert _detail(study, artifact) == before
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_effects_artifact_migration_refuses_an_artifact_capture_without_an_artifact(
     study, guarded_database
 ):

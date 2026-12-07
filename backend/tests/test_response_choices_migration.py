@@ -11,6 +11,7 @@ pytestmark = pytest.mark.integration
 PREVIOUS = "withdrawal_kinds_20261206_01"
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_response_spec_remains_readable_through_upgrade_downgrade_and_reupgrade(
     responses, guarded_database
 ):
