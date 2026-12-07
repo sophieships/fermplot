@@ -72,8 +72,8 @@ For the `m` contrasts `c`, Lenth's method uses:
   `γ = (1 + (1 − α)^(1/m)) / 2` and `α` is the pinned test level.
 
 The half-normal plot introduced by [Daniel (1959)][daniel] uses
-`Φ⁻¹(0.5 + 0.5 × (i − 0.5) / m)` for the `i`th smallest absolute
-contrast, following the [midpoint plotting positions][positions]. Ties
+`Φ⁻¹(0.5 + 0.5 × (i − 0.5) / m)`, the midpoint plotting position, for the
+`i`th smallest absolute contrast. Ties
 follow model order. The read gives each term's contrast, magnitude and
 plotting position and flags magnitudes strictly greater than ME or SME.
 On the log scale, the read gives the signed contrast, its magnitude, PSE,
@@ -92,7 +92,6 @@ with PSE 0.114, ME 0.29, and SME 0.60 as printed in Section 3.
 
 [lenth]: https://stat.cmu.edu/technometrics/80-89/VOL-31-04/v3104469.pdf
 [daniel]: https://doi.org/10.1080/00401706.1959.10489866
-[positions]: https://mjmoon.gitlab.io/sta305/modules/08-introduction-to-factorial-designs/assessing-significance-in-unreplicated-factorial-designs-using-half-normal-plots/
 
 ## What it reports
 
