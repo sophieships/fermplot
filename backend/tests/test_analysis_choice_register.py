@@ -23,6 +23,7 @@ from app.schemas import choice_coverage
 from app.schemas.analysis_choice_records import ChoiceRecord, GuaranteeOrigin
 from app.schemas.analysis_choices import CHOICE_LABELS, AnalysisChoicesRead
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.study_effects_screening import EffectsScreeningEffect
 
 
 def _model_branches(annotation, discriminator=None):
@@ -153,6 +154,17 @@ def test_a_new_opted_in_schema_is_checked(monkeypatch):
 
     monkeypatch.setattr(choice_coverage, "NewSpec", NewSpec, raising=False)
     with pytest.raises(AssertionError, match=r"Unclassified leaves.*NewSpec.setting"):
+        _check_register_coverage()
+
+
+def test_screening_effect_fields_are_checked_by_the_register_guard(monkeypatch):
+    monkeypatch.setitem(
+        EffectsScreeningEffect.model_fields, "new_threshold", FieldInfo.from_annotation(float)
+    )
+
+    with pytest.raises(
+        AssertionError, match=r"Unclassified leaves.*EffectsScreeningFit\.effects\.new_threshold"
+    ):
         _check_register_coverage()
 
 

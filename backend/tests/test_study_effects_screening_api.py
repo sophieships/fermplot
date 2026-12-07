@@ -57,6 +57,16 @@ def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
         choice for choice in response["choices"] if choice["key"] == "effects_test_level_and_power"
     )
     assert convention["value"] == {"test_level": 0.05}
+    method = next(
+        choice for choice in response["choices"] if choice["key"] == "effects_lenth_screening"
+    )
+    assert method["value"] == "Lenth’s method"
+    assert method["origin"] == {
+        "kind": "default",
+        "rule_id": "lenth_screening",
+        "rule_version": 1,
+        "facts": [],
+    }
     if log_scale:
         assert effect["log_effect"] == pytest.approx(-1.6)
         assert effect["log_abs_effect"] == pytest.approx(1.6)

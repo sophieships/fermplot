@@ -225,7 +225,9 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
     assert choices.keys() == {
         key
         for key, entry in register.items()
-        if "effects_read" in entry["affects"] and entry["kind"] != "declaration"
+        if "effects_read" in entry["affects"]
+        and entry["kind"] != "declaration"
+        and key != "effects_lenth_screening"
     }
     assert choices["analysis_scale"] == {
         "key": "analysis_scale",

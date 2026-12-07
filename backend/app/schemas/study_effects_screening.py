@@ -5,8 +5,10 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from app.schemas.analysis_plans import EffectsModel
-from app.schemas.choice_coverage import NotAChoice
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, FiniteFloat
+
+_SCREENING_CONTRAST = NotAChoice("Reports a fitted contrast on the named scale.")
 
 
 class EffectsAlias(ClosedStrict):
@@ -42,26 +44,37 @@ class EffectsOmittedInteraction(ClosedStrict):
 class EffectsScreeningEffect(ClosedStrict):
     """One contrast and its position relative to Lenth's margins."""
 
-    term: str
-    effect: FiniteFloat
-    abs_effect: FiniteFloat
-    plotting_position: FiniteFloat
+    term: Annotated[str, NotAChoice("Names the fitted term.")]
+    effect: Annotated[FiniteFloat, _SCREENING_CONTRAST]
+    abs_effect: Annotated[FiniteFloat, _SCREENING_CONTRAST]
+    plotting_position: Annotated[
+        FiniteFloat, NotAChoice("Reports the half-normal quantile of the ordered contrast.")
+    ]
     beyond_me: bool
     beyond_sme: bool
-    log_effect: FiniteFloat | None = Field(default=None, exclude_if=lambda value: value is None)
-    log_abs_effect: FiniteFloat | None = Field(default=None, exclude_if=lambda value: value is None)
+    log_effect: Annotated[FiniteFloat | None, _SCREENING_CONTRAST] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    log_abs_effect: Annotated[FiniteFloat | None, _SCREENING_CONTRAST] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
+@choice_bearing()
 class EffectsScreeningFit(ClosedStrict):
     """An exploratory fit of a saturated orthogonal two-level design."""
 
     kind: Literal["exploratory"]
-    model_version: int
+    model_version: Annotated[int, NotAChoice("Identifies the version of the fitted model.")]
     model: EffectsModel
-    scale: Literal["raw", "log"]
+    scale: Annotated[
+        Literal["raw", "log"], NotAChoice("Echoes the scale declared on the response.")
+    ]
     test_level: FiniteFloat
-    residual_df: Literal[0]
-    effect_count: int
+    residual_df: Annotated[
+        Literal[0], NotAChoice("Reports the model's residual degrees of freedom.")
+    ]
+    effect_count: Annotated[int, NotAChoice("Counts fitted effects outside the block term.")]
     pseudo_df: FiniteFloat
     pse: FiniteFloat
     me: FiniteFloat

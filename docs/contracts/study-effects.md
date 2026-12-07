@@ -62,6 +62,7 @@ Factorials,” *Technometrics* 31:469–473, Table 1][lenth].
 A main effect is the difference between the second and first fitted level
 means in design order. An interaction uses the product of its factors' ±1
 codes. Both contrasts are twice the corresponding coefficient in the ±1 model.
+The read records the default rule `lenth_screening` version 1 in its choices.
 For the `m` contrasts `c`, Lenth's method uses:
 
 - `s₀ = 1.5 × median(|c|)`.

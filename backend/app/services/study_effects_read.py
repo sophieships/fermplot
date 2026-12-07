@@ -222,6 +222,7 @@ def _response_effects(
             else None
         ),
         "effects_model_terms": (model, model_origin) if model is not None else None,
+        "effects_lenth_screening": None,
         "effects_test_level_and_power": (
             (
                 {"test_level": plan.convention.test_level, "power": plan.convention.power},
@@ -326,6 +327,7 @@ def _response_effects(
                 "effects_comparison_family": None,
                 "effects_equivalence_interval": None,
                 "effects_lack_of_fit": None,
+                "effects_lenth_screening": ("Lenth’s method", None),
                 "effects_outlier_test": None,
             }
         )
