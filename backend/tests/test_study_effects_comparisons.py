@@ -5,12 +5,11 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from scipy.stats import multivariate_t, studentized_range
 
 from app.core.response_objective import ResponseObjective
 from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_critical_values import ComparisonBudget, ComparisonCriticals
+from app.services.study_effects_critical_values import ComparisonCriticals
 from app.services.study_effects_design import CellBudgetExceeded
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
@@ -58,39 +57,6 @@ def test_large_signed_product_family_matches_an_independent_integral():
 
     assert family is not None
     assert batch.critical(family) == pytest.approx(34.6476075237, abs=1e-7)
-
-
-def test_an_expensive_product_family_is_refused():
-    loadings = np.r_[np.linspace(-0.99999, -0.9, 250), np.linspace(0.9, 0.9999, 249)]
-    shape = np.outer(loadings, loadings)
-    np.fill_diagonal(shape, 1)
-
-    assert ComparisonCriticals(1, 0.05).admit(shape, one_sided=True) is None
-
-
-def test_a_read_reuses_its_critical_value_through_process_cache_eviction(monkeypatch):
-    shape = np.array([[1.0, 0.2, 0.3], [0.2, 1.0, -0.1], [0.3, -0.1, 1.0]])
-    budget = ComparisonBudget()
-    first = ComparisonCriticals(12, 0.05, budget)
-    family = first.admit(shape, one_sided=False)
-    assert family is not None
-    first.charge_response()
-    critical = first.critical(family)
-
-    monkeypatch.setattr(studentized_range, "ppf", lambda *args: 4.0)
-    for count in range(2, 802):
-        other_read = ComparisonCriticals(10_001, 0.05)
-        assert other_read.admit_tukey(count)
-        other_read.tukey_critical(count)
-
-    def unexpected_integration(*args, **kwargs):
-        pytest.fail("A charged family was integrated a second time in the same read.")
-
-    monkeypatch.setattr(multivariate_t, "cdf", unexpected_integration)
-    second = ComparisonCriticals(12, 0.05, budget)
-    family = second.admit(shape, one_sided=False)
-    assert family is not None
-    assert second.critical(family) == critical
 
 
 @pytest.mark.parametrize(

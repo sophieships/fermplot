@@ -354,11 +354,13 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-The read has one comparison budget of 3,600 units. It admits responses in response
-order, charging each distinct set of loadings or matrix digest, residual degrees of
-freedom, test level, and sidedness once. A response whose families exceed the remaining
-budget returns `comparison_family_too_large` before computing comparison critical values.
-Its families use none of the budget, so later responses can still use it. Cache hits
+Each response may use 3,600 comparison units, and the read 10,800 units in all, so a
+read spends at most about three responses' worth of critical-value work. The read admits
+responses in response order, charging each distinct set of loadings or matrix digest,
+residual degrees of freedom, test level, and sidedness once. A response whose families
+exceed its own limit or what the read has left returns `comparison_family_too_large`
+before computing comparison critical values. Its families use none of the budget, so
+later responses can still use it. Cache hits
 carry the same charge as cold calculations. The read retains the values it has used
 for reuse across its responses.
 

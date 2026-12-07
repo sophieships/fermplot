@@ -15,7 +15,8 @@ from scipy.stats import chi, chi2, multivariate_t, norm, qmc, studentized_range,
 
 from app.core.digests import sha256_hex
 
-_COMPARISON_BUDGET = 3600
+_RESPONSE_BUDGET = 3600
+_READ_BUDGET = 10_800
 _INTEGRATION_LIMIT = 7
 _SIMULATION_DRAWS = 2**18
 _DRAW_CHUNK = 2**14
@@ -35,7 +36,7 @@ _cache_lock = Lock()
 class ComparisonBudget:
     """Work already admitted by one Effects read."""
 
-    remaining: int = _COMPARISON_BUDGET
+    remaining: int = _READ_BUDGET
     families: set[_CacheKey] = field(default_factory=set)
     values: dict[_CacheKey, _FallbackValue] = field(default_factory=dict)
 
@@ -311,7 +312,8 @@ class ComparisonCriticals:
         self.df = df
         self.alpha = alpha
         self._budget = budget if budget is not None else ComparisonBudget()
-        self._remaining = self._budget.remaining
+        self._remaining = min(self._budget.remaining, _RESPONSE_BUDGET)
+        self._spent = 0
         self._admitted: set[_CacheKey] = set()
         self._fallback: dict[CriticalFamily, tuple[np.ndarray, bool]] = {}
         self._shared: dict[CriticalFamily, tuple[np.ndarray, list[int]]] = {}
@@ -339,12 +341,13 @@ class ComparisonCriticals:
         if cost > self._remaining:
             return False
         self._remaining -= cost
+        self._spent += cost
         self._admitted.add(key)
         return True
 
     def charge_response(self) -> None:
         """Charge a response only after all its families have been admitted."""
-        self._budget.remaining = self._remaining
+        self._budget.remaining -= self._spent
         self._budget.families.update(self._admitted)
 
     def admit_tukey(self, count: int) -> bool:
