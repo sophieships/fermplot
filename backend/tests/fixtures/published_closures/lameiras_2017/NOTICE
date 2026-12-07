@@ -13,4 +13,6 @@ rights or third-party credit statement.
 Adaptation: Selected unreconciled flow and concentration cells were transcribed,
 decimal separators were normalized, and Eq. (1) converted the operands to signed
 carbon flow terms. The separate printed recovery retains its original precision.
-Use: Carbon arithmetic on steady-state flow summaries under the paper's convention.
+The recovery uses net conversion. Subtract residual sugar from the feed and inlet
+carbon dioxide from the outlet. The numerator also includes biomass and residual
+organic carbon in the effluent.

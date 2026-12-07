@@ -18,10 +18,10 @@ columns, which are not taken. The carbon and electron coefficients are the cells
 of sheet "Emat" that each term cites. The source and condition labels of the two
 steady states are from rows 1 to 3 of sheet "Data".
 
-Column B nets the carbon dioxide produced against the carbon taken up for SST 9,
-and counts it on the output side for SST 29. The 118.6904 % of SST 9 with carbon
-dioxide on the output side is not a cell of the workbook: it is the same cells
-under the SST 29 convention, as #2522 decision 8a records it.
+The recoveries use net rates. Column B subtracts the carbon dioxide produced from
+the denominator for SST 9. The SST 29 column B puts it on the formed side. Column C
+compares formed electrons with consumed electrons. The 118.6904 % of SST 9 uses
+the same measured rates and puts carbon dioxide on the formed side as in SST 29.
 
 Only these numbers are in the repository, used as facts with this citation. No
 sheet, text or file of the source is copied.

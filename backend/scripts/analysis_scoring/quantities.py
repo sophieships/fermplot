@@ -368,7 +368,7 @@ def carbon_closure(run: CorpusRun) -> RunScore:
 
 
 def electron_closure(run: CorpusRun) -> RunScore:
-    """``closure:v1`` of electrons over the run, oxygen on the output side, against truth."""
+    """``closure:v1`` of electrons over the run against the truth's expected closure."""
     return _closure(run, "electrons")
 
 

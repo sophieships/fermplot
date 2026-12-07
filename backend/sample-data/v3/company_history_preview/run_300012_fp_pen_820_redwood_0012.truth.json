@@ -37,7 +37,7 @@
       "carbon": {
         "expected": {
           "accumulated_mol": 3.080984134,
-          "closure": 0.9510272631,
+          "closure": 0.9472289953,
           "in_mol": 11.20565299,
           "out_mol": 7.57589736,
           "unaccounted_mol": 0.548771496
@@ -94,7 +94,7 @@
       "electrons": {
         "expected": {
           "accumulated_mol": 13.45563652,
-          "closure": 0.9457629242,
+          "closure": 0.9415508538,
           "in_mol": 44.82683541,
           "out_mol": 28.93992242,
           "unaccounted_mol": 2.43127647
@@ -160,7 +160,7 @@
       "nitrogen": {
         "expected": {
           "accumulated_mol": 0.3899078076,
-          "closure": 27.81985857,
+          "closure": 65.16215278,
           "in_mol": 0.01542344044,
           "out_mol": 0.03917012414,
           "unaccounted_mol": -0.4136544913
@@ -199,7 +199,7 @@
         },
         "simulated": {
           "accumulated_mol": 0.4725379869,
-          "closure": 9.916020356,
+          "closure": 11.77239639,
           "in_mol": 0.05208944164,
           "out_mol": 0.04398197674,
           "unaccounted_mol": -0.464430522

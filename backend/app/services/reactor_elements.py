@@ -35,6 +35,7 @@ OXYGEN = "oxygen"
 CARBON_DIOXIDE = "carbon_dioxide"
 
 _ELECTRONS_PER_OXYGEN = 4
+_MIN_CONSUMED_SHARE = 0.05
 _MINOR_SHARE = 0.005
 
 
@@ -121,9 +122,11 @@ class ClosureTotals:
     oxygen_mol: float
     accumulated_mol: float
     unaccounted_mol: float
-    closure: float
+    closure: float | None
+    closure_withheld: RefusalReason | None
     left_out_mol: float
-    closure_if_used: float
+    closure_if_used: float | None
+    closure_if_used_withheld: RefusalReason | None
     unaccounted_if_used_mol: float
 
 
@@ -173,42 +176,66 @@ class ElementClosure:
     volume_source: VolumeSource
 
 
+def _closure_ratio(formed: float, consumed: float, went_in: float) -> float | None:
+    if consumed <= 0 or consumed < _MIN_CONSUMED_SHARE * went_in:
+        return None
+    return formed / consumed
+
+
 def element_closure_from_terms(
     terms: Mapping[str, ElementTerms],
     *,
     net_oxygen_uptake_mol: float = 0.0,
-    left_out_mol: float = 0.0,
+    left_out_mol: float | tuple[float, ...] = 0.0,
 ) -> ClosureTotals | Refusal:
-    """Return the closure of terms in moles of one element, oxygen on the output side.
+    """Return the net-conversion closure of terms in moles of one element.
 
     ``in`` is the start and delivered terms, ``out`` the withdrawn and removed terms plus
     four moles per mole of the signed ``net_oxygen_uptake_mol``, which only an electron
     closure has, and ``accumulated`` the end terms. An ``in`` that is not positive, with
-    or without ``left_out_mol``, is refused.
+    or without ``left_out_mol``, is refused. A tuple keeps each left-out ingredient's
+    signed element content separate.
 
     Raises:
         ValueError: the uptake or the left-out amount is not a finite number.
     """
     _finite(net_oxygen_uptake_mol, "net_oxygen_uptake_mol")
-    _finite(left_out_mol, "left_out_mol")
+    left_out = left_out_mol if isinstance(left_out_mol, tuple) else (left_out_mol,)
+    for amount in left_out:
+        _finite(amount, "left_out_mol")
     rows = terms.values()
     oxygen = _ELECTRONS_PER_OXYGEN * net_oxygen_uptake_mol
     went_in = math.fsum(mol for row in rows for mol in (row.start_mol, row.delivered_mol))
     left = math.fsum([oxygen, *(mol for r in rows for mol in (r.withdrawn_mol, r.removed_mol))])
     stayed = math.fsum(row.end_mol for row in rows)
-    if_used = went_in + left_out_mol
+    omitted = math.fsum(left_out)
+    if_used = went_in + omitted
     if went_in <= 0 or if_used <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_INPUT)
+    net = [oxygen]
+    net.extend(
+        math.fsum((r.end_mol, r.withdrawn_mol, r.removed_mol, -r.start_mol, -r.delivered_mol))
+        for r in rows
+    )
+    formed = math.fsum(amount for amount in net if amount > 0)
+    consumed = math.fsum(-amount for amount in net if amount < 0)
+    closure = _closure_ratio(formed, consumed, went_in)
+    formed_if_used = formed + math.fsum(-mol for mol in left_out if mol < 0)
+    consumed_if_used = consumed + math.fsum(mol for mol in left_out if mol > 0)
+    closure_if_used = _closure_ratio(formed_if_used, consumed_if_used, if_used)
+    withheld = RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE
     return ClosureTotals(
         in_mol=went_in,
         out_mol=left,
         oxygen_mol=oxygen,
         accumulated_mol=stayed,
-        unaccounted_mol=went_in - left - stayed,
-        closure=(left + stayed) / went_in,
-        left_out_mol=left_out_mol,
-        closure_if_used=(left + stayed) / if_used,
-        unaccounted_if_used_mol=if_used - left - stayed,
+        unaccounted_mol=consumed - formed,
+        closure=closure,
+        closure_withheld=withheld if closure is None else None,
+        left_out_mol=omitted,
+        closure_if_used=closure_if_used,
+        closure_if_used_withheld=withheld if closure_if_used is None else None,
+        unaccounted_if_used_mol=consumed_if_used - formed_if_used,
     )
 
 
@@ -224,7 +251,7 @@ class _Weighed:
         return element_closure_from_terms(
             self.terms,
             net_oxygen_uptake_mol=self.net_oxygen_uptake_mol,
-            left_out_mol=math.fsum(mol for _, mol in self.left_out.values()),
+            left_out_mol=tuple(mol for _, mol in self.left_out.values()),
         )
 
 
@@ -325,8 +352,8 @@ def element_closure(
     """Return one element's closure over the interval the species that hold it share.
 
     A species whose composition holds none of the element takes no part. For electrons,
-    ``oxygen`` weighs nothing, and its net uptake, what went in less what stayed and left,
-    is on the output side. An unassayed species counts as used up when the cells use it and
+    ``oxygen`` weighs nothing, and its signed net uptake is its own net term.
+    An unassayed species counts as used up when the cells use it and
     is left out of ``in`` otherwise. Carbon requires the removed series of
     ``carbon_dioxide`` and electrons the delivered series of ``oxygen``: listed with it,
     declared in ``absent``, or named in ``missing_terms``.

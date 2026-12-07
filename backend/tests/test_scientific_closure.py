@@ -503,5 +503,10 @@ def test_only_mole_fraction_inputs_accept_dimensionless_identity(form, dimension
     ):
         inputs[fraction] = replace(inputs[fraction], values_unit_id=None, values_dimensionless=True)
     result = evaluate_closure(spec, inputs, identities, SPECIES)
-    # The broth retains 6 mol C and the outlet adds 0.18 mol C/h for 10 h, over 6 mol in.
-    assert result.value == pytest.approx(1.30)
+    assert (result.outcome, result.reason, result.value) == (
+        Outcome.MISSING,
+        RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE,
+        None,
+    )
+    assert result.closure is not None
+    assert result.closure.totals.unaccounted_mol == pytest.approx(-1.8)

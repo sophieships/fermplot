@@ -304,11 +304,10 @@ An account of one species over an interval. The terms are the amounts at the sta
 end and the amounts delivered, withdrawn in samples or removed by another route.
 
 **Closure**:
-What stayed in the vessel and what left it, divided by what went in. For carbon, nitrogen
-or electrons, each species contributes its share of that quantity. Electron closure adds
-four moles of electrons to the output for each mole of signed net oxygen uptake.
-Net oxygen release makes this term negative.
-A result near one means the totals agree for the terms counted.
+For carbon, nitrogen or electrons, the amount formed divided by the amount consumed on
+the net-conversion basis. For mass, the calculated end mass divided by the measured end
+mass on the inventory basis. The signed unaccounted amount gives the difference between
+the corresponding amounts.
 
 **Broth** and **liquid**:
 Broth is the liquid and cells in the vessel, excluding gas. Liquid is the cell-free part.

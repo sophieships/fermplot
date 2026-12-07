@@ -530,13 +530,12 @@ unit is unresolved. Inputs, including zero-weight species, must share the resolv
 window instance when a phase or event span is selected. The alternate biomass input described above
 is skipped before these checks. The arithmetic is `element_closure`'s.
 
-A closure that lacks a term its element needs is `missing` with `partial_coverage`. It
-publishes no value. Its evidence still holds the ratio and the unaccounted amount over the
-terms it counted, and `missing_terms` names each gas it lacks. The evidence of every
-closure (`closure`) is `element_closure`'s result: each species' terms by species code,
-its basis, the oxygen term, the unaccounted amount, and the volume and withdrawal sources.
+A closure that lacks a term its element needs is `missing` with `partial_coverage`.
+`missing_terms` names each gas it lacks. A complete closure with insufficient
+consumption is `missing` with `too_little_consumed_to_judge`. Both results keep the
+closure evidence and its signed unaccounted amount. The evidence includes the species
+terms, their concentration bases, the oxygen term, and the volume and withdrawal sources.
 A closure reports no interval (`interval_withheld`: `not_propagated_through_balance`).
-Adding `closure:v1` moved no baseline.
 
 ### Gas form
 
