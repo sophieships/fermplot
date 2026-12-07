@@ -284,6 +284,8 @@ def test_balance_result_is_read_in_exports_saved_artifacts_and_history(lab):
         row for row in csv.DictReader(exported_csv.text.splitlines()) if row["row_kind"] == "cell"
     )
     assert row["value"] == "0.5"
+    assert json.loads(row["output_unit"])["symbol"] == "1"
+    assert json.loads(row["output"]) == {"basis": "g/g", "dimensionless": True}
     assert json.loads(row["balance_result"])["basis"] == "g/g"
     history = lab.client.get(
         f"{url}/responses/{response_id}/history", params={"run_id": str(lab.run)}

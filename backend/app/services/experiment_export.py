@@ -691,6 +691,11 @@ def matrix_csv(manifest: ExperimentMatrixExport) -> bytes:
                     scalar = cell.scalar.model_dump(mode="json")
                     row.update({key: scalar.pop(key) for key in ("outcome", "value", "reason")})
                     if isinstance(cell.scalar, RetainedBalanceResult):
+                        row["output"] = {
+                            "basis": cell.scalar.basis,
+                            "dimensionless": cell.scalar.unit == "1",
+                        }
+                        row["output_unit"] = {"symbol": cell.scalar.unit}
                         row["balance_result"] = {
                             **scalar,
                             "rate_interval": payload.get("rate_interval"),
