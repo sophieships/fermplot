@@ -48,7 +48,7 @@ from app.services.scientific_outcomes import (
     ReasonCode as ReasonCode,
 )
 
-EVALUATOR_VERSION = 2
+EVALUATOR_VERSION = 3
 ORIGIN_SAMPLE_LIMIT = 8
 
 

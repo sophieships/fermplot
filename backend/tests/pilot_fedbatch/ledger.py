@@ -232,9 +232,12 @@ def record_yields(run, start, feed, production, end, put):
 def specific_rates(run, start, feed, production, end, biomass_integral):
     biomass = run.conc["biomass"]
     hours = [t for t in run.hours if start <= t <= feed and biomass(t) > 0]
+    log_fractions = [
+        (t, natural_log(1 - v / run.volume(t))) for t, v in run.withdrawals if start <= t < feed
+    ]
     corrected = [
         natural_log(biomass(t) * run.volume(t))
-        + run.withdrawn(start, t, lambda h: 1 / run.volume(h))
+        - sum(log for hour, log in log_fractions if hour < t)
         for t in hours
     ]
     mu = slope(hours, corrected)

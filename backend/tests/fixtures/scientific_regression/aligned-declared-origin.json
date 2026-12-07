@@ -382,7 +382,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -643,7 +643,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -904,7 +904,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -1157,7 +1157,7 @@
           "kind": "finite",
           "hexadecimal": "0x0.0p+0"
         },
-        "evaluator_version": 2
+        "evaluator_version": 3
       },
       "plan": {
         "schema_version": 2,
@@ -1228,7 +1228,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 2,
+          "evaluator_version": 3,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -1336,7 +1336,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 2,
+          "evaluator_version": 3,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -1468,7 +1468,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 2,
+          "evaluator_version": 3,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -1615,7 +1615,7 @@
             "kind": "finite",
             "hexadecimal": "0x0.0p+0"
           },
-          "evaluator_version": 2
+          "evaluator_version": 3
         },
         "evidence": {
           "output": {
@@ -1693,7 +1693,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -1741,7 +1741,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -1789,7 +1789,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 2,
+        "evaluator_version": 3,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -1852,7 +1852,7 @@
           "kind": "finite",
           "hexadecimal": "0x0.0p+0"
         },
-        "evaluator_version": 2
+        "evaluator_version": 3
       }
     }
   }

@@ -305,7 +305,7 @@ def test_a_listed_amount_below_zero_falls_unless_the_species_is_flow_only():
     assert balances["oxygen"].delivered_g == 2
 
 
-def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
+def test_growth_adds_each_listed_draw_correction_in_the_window():
     concentrations = {"x": Series([0, 1, 2, 3], [1.0, 2.0, 4.0, 8.0])}
     record = ReactorRecord(
         volume=_measured([0, 1, 2, 3], [2.0] * 4),
@@ -313,7 +313,12 @@ def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
         withdrawals=[(0, 0.2), (1.5, 0.2), (3, 0.3)],
     )
     corrected = _value(corrected_log_amounts(record, "x", 0, 3, max_bracket_gap_hours=1), Series)
-    expected = [math.log(2 * c) + d for c, d in ((1, 0), (2, 0.1), (4, 0.2), (8, 0.2))]
+    expected = [
+        math.log(2),
+        math.log(4) + 0.1053605156578263,
+        math.log(8) + 0.2107210313156526,
+        math.log(16) + 0.2107210313156526,
+    ]
     assert corrected.values == pytest.approx(expected, rel=1e-12)
     sparse = ReactorRecord(
         volume=_measured([0, 3], [2.0, 2.0]),
@@ -322,6 +327,56 @@ def test_growth_adds_each_listed_sample_over_the_working_volume_at_its_time():
     )
     assert corrected_log_amounts(sparse, "x", 0, 3, max_bracket_gap_hours=1) == Refusal(
         RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, segment_start_hours=0, segment_end_hours=3
+    )
+
+
+@pytest.mark.parametrize(("litres", "expected"), [(0.05, 0.051293), (0.20, 0.223144)])
+@pytest.mark.parametrize(
+    ("order", "first_after"), [(SampleOrder.BEFORE, 2), (SampleOrder.AFTER, 1)]
+)
+def test_a_listed_draw_matches_a_counter_step_with_the_same_volume_drop(
+    litres, expected, order, first_after
+):
+    times = [0, 1, 2]
+    counter = [0.0] * first_after + [litres] * (len(times) - first_after)
+    record = ReactorRecord(
+        volume=_measured(times, [1.0 - sampled for sampled in counter]),
+        concentrations_g_per_l={"x": Series(times, [1.0, 1.0, 1.0])},
+        sample_order=order,
+    )
+    listed = replace(record, withdrawals=[(1, litres)])
+    counted = replace(record, sampled_volume_l=Series(times, counter))
+    result = _value(corrected_log_amounts(listed, "x", 0, 2, max_bracket_gap_hours=1), Series)
+    counter_result = _value(
+        corrected_log_amounts(counted, "x", 0, 2, max_bracket_gap_hours=1), Series
+    )
+    assert result.values[first_after] - math.log(1.0 - litres) == pytest.approx(expected, abs=1e-6)
+    assert result.values == pytest.approx(counter_result.values, abs=1e-12)
+
+
+def test_coincident_draws_share_the_volume_before_the_withdrawals():
+    record = ReactorRecord(
+        volume=_measured([0, 1, 2], [1.0, 0.7, 0.7]),
+        concentrations_g_per_l={"x": Series([0, 1, 2], [1.0, 1.0, 1.0])},
+        withdrawals=[(1, 0.05), (1, 0.20)],
+        harvested=[(1, 0.05)],
+        sample_order=SampleOrder.AFTER,
+    )
+    corrected = _value(corrected_log_amounts(record, "x", 0, 2, max_bracket_gap_hours=1), Series)
+    assert corrected.values == pytest.approx([0.0, 0.0, 0.0], abs=1e-12)
+    (warning,) = _balance(record, "x", end=2, gap=1).sample_share_warnings
+    assert (warning.time_hours, warning.share) == pytest.approx((1.0, 0.20))
+
+
+@pytest.mark.parametrize("litres", [1.0, 1.1])
+def test_growth_refuses_a_draw_that_leaves_no_volume(litres):
+    record = ReactorRecord(
+        volume=_measured([0, 1, 2], [1.0, 1.0, 1.0]),
+        concentrations_g_per_l={"x": Series([0, 1, 2], [1.0, 2.0, 4.0])},
+        withdrawals=[(1, litres)],
+    )
+    assert corrected_log_amounts(record, "x", 0, 2, max_bracket_gap_hours=1) == Refusal(
+        RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, time_hours=1
     )
 
 

@@ -250,6 +250,8 @@ stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
 baseline is the signal, and `make ci-scientific-versions` fails a pull request that
 changes a response an existing baseline records without moving either version.
+Evaluator version 3 uses the [exact correction for listed withdrawals](reactor-balance.md#quantities)
+in the growth fit.
 Resolver version 9 requires [current gas-flow binding evidence](scientific-unit-evidence.md#gas-flow-2026-11-27).
 Resolver version 11 records [analysis choices](analysis-choices.md#choice-records)
 in the retained manifest context for each published response result. The bump
@@ -444,15 +446,15 @@ event count. An `opening_amount_missing` result names the run and species. Forma
 includes the opening measurement, declaration or rule described in
 [Reactor balance](reactor-balance.md#opening-amount-for-run-formation).
 
-`growth_rate_on_amounts:v1` fits `ln n + ∫ dVs/V` with `rate:v1`'s exact least squares
-and reports the same fit evidence: R², the slope's standard error and degrees of freedom,
+`growth_rate_on_amounts:v1` fits the [corrected log amounts](reactor-balance.md#quantities)
+with `rate:v1`'s exact least squares and reports the same fit evidence: R², the slope's
+standard error and degrees of freedom,
 and the residual autocorrelation check that withholds the standard error. Its 95% interval
 is derived on read (`slope_interval` in `schemas/rate_interval.py`) and covers only the
 scatter of the corrected log amounts about the fit (`interval_covers`), not volume or
 assay error. Net formation, yield and both specific rate methods report no interval and say why
 (`interval_withheld`: `not_propagated_through_balance`); propagation through the balance
-is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
-the version 1 methods are unchanged.
+is a later step of #2066.
 
 The two specific rate methods require `direction`, either `formation` or `consumption`.
 They use concentration metrics for `species` and `biomass` and the numerator species'

@@ -150,7 +150,7 @@ export const RetainedScalarResultSchema = z
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
-    evaluator_version: z.union([z.literal(1), z.literal(2)]),
+    evaluator_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     implementation_digest: DigestSchema,
     titer_basis: TiterBasisSchema.optional(),
     titer_partners: z
@@ -173,7 +173,7 @@ export const RetainedScalarResultSchema = z
     'Rate fit n must equal included observations.'
   )
   .refine(
-    (scalar) => !scalar.fit || 'standard_error' in scalar.fit === (scalar.evaluator_version === 2),
+    (scalar) => !scalar.fit || 'standard_error' in scalar.fit === scalar.evaluator_version >= 2,
     'Rate fit evidence must match its evaluator version.'
   );
 

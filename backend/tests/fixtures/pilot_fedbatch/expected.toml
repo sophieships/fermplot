@@ -168,7 +168,7 @@ value = 8.693852203370946
 unit = "1/h"
 interval_hours = [0.0, 9.5]
 note = "DCW, Broth mass, Density and Sample volume."
-value = 0.3416644119773688
+value = 0.341672778090196
 
 [results.qp]
 unit = "g/(g DCW*h)"
