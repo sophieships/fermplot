@@ -58,6 +58,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "responses",
         "response_spec_metrics",
         "retained",
+        "retained_balance",
         "artifacts",
         "boards",
         "delegation",

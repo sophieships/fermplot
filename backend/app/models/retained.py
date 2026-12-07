@@ -372,8 +372,9 @@ class ScientificInputManifest(Base):
     __tablename__ = "scientific_input_manifests"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_scientific_manifest_owner"),
+        UniqueConstraint("id", "workspace_id", "run_id", name="uq_scientific_manifest_run"),
         CheckConstraint(
-            "schema_version = 1 AND root_sha256 ~ '^[0-9a-f]{64}$'",
+            "schema_version IN (1, 2) AND root_sha256 ~ '^[0-9a-f]{64}$'",
             name="chk_scientific_manifest_version",
         ),
         CheckConstraint(

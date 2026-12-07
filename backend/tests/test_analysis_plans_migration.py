@@ -90,7 +90,7 @@ def test_backfill_pins_only_experiments_with_existing_design_responses_or_runs(g
             connection.execute(
                 text("""
                 INSERT INTO analysis_convention_versions (version, document, document_digest, reason, actor_name)
-                SELECT 2, document, document_digest, 'Updated review', 'Reviewer'
+                SELECT 3, document, document_digest, 'Updated review', 'Reviewer'
                 FROM analysis_convention_versions WHERE version = 1
                 """)
             )

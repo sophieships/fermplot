@@ -29,9 +29,14 @@ def test_current_conventions_return_seeded_values(signed_in):
     created_at = datetime.fromisoformat(body.pop("created_at"))
     assert created_at.utcoffset() == UTC.utcoffset(None)
     assert body == {
-        "version": 1,
-        "document": {"schema_version": 1, "confidence_level": 0.95, "power": 0.80},
-        "reason": "Initial conventions: the values fermPlot used before conventions were stored.",
+        "version": 2,
+        "document": {
+            "schema_version": 1,
+            "confidence_level": 0.95,
+            "power": 0.80,
+            "repeat_relative_difference": 0.10,
+        },
+        "reason": "Add a relative spread advisory for balance assay repeats.",
     }
 
 
@@ -41,7 +46,7 @@ def test_higher_version_becomes_current_and_preserves_the_previous_version(signe
     with SessionLocal.begin() as db:
         db.execute(
             insert(AnalysisConventionVersion).values(
-                version=2,
+                version=3,
                 document=_DOCUMENT,
                 document_digest=canonical_digest(_DOCUMENT, ARTIFACT_V1),
                 reason="Record the same values for a new approval.",
@@ -51,9 +56,9 @@ def test_higher_version_becomes_current_and_preserves_the_previous_version(signe
 
     current = signed_in.get(_URL)
     assert current.status_code == 200, current.text
-    assert current.json()["version"] == 2
+    assert current.json()["version"] == 3
     assert current.json()["reason"] == "Record the same values for a new approval."
-    previous = signed_in.get(f"{_URL}/1")
+    previous = signed_in.get(f"{_URL}/2")
     assert previous.status_code == 200, previous.text
     assert previous.json() == original
 
