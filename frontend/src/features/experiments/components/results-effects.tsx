@@ -171,7 +171,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
               'Estimate',
               `${percent(1 - fit.test_level)} interval`,
               'Detection threshold (t × SE)',
-              `Effect detected ${percent(fit.power)} of the time`,
+              `Effect detected ${percent(fit.power)} of the time, at the noise this experiment measured (estimate)`,
               'Detection',
               'Coding',
             ].map((heading) => (

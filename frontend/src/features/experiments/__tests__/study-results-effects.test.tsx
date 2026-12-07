@@ -264,14 +264,18 @@ describe('Study effects', () => {
       within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })
     ).toBeVisible();
     expect(
-      within(panel).getByRole('columnheader', { name: 'Effect detected 80% of the time' })
+      within(panel).getByRole('columnheader', {
+        name: 'Effect detected 80% of the time, at the noise this experiment measured (estimate)',
+      })
     ).toBeVisible();
     const screening = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
     expect(
       screening.getByRole('heading', { name: 'Each factor judged alone at 90%' })
     ).toBeVisible();
     expect(
-      screening.getByRole('columnheader', { name: 'Effect detected 90% of the time' })
+      screening.getByRole('columnheader', {
+        name: 'Effect detected 90% of the time, at the noise this experiment measured (estimate)',
+      })
     ).toBeVisible();
   });
 

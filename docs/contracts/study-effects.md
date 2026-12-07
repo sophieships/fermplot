@@ -193,8 +193,10 @@ calls a term **Detected** when its `p` is below the test level.
 
 The `detectable_effect` is `δ` times the effect's standard error, where `δ` is the
 noncentrality for which the two tails of the noncentral `t` outside the critical
-values sum to the pinned power. The standard error uses the fitted residual standard
-deviation, so the detectable effect is itself an estimate.
+values sum to the pinned power. The standard error uses the experiment's fitted residual
+standard deviation. The Effects table labels the detectable effect as an estimate at
+the noise this experiment measured. Using this estimate for planning can bias the power
+calculation for a new experiment.
 
 ## The log scale
 
