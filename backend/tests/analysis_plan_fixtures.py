@@ -54,7 +54,9 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     factorial = variant in ("factorial", "screening")
     saturated = variant in ("lenth", "lenth-log", "lenth-lost")
     quadratic = variant in ("quadratic", "quadratic-saturated")
-    surface_name = {"box-behnken": "F", "central-composite": "E"}.get(variant)
+    surface_name = {"box-behnken": "F", "central-composite": "E", "blocked-composite": "E2"}.get(
+        variant
+    )
     surface = _fixture(surface_name)["inputs"] if surface_name else None
     names = (
         [item["name"] for item in surface["factors"]]
@@ -68,7 +70,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         settings = [row["levels"] for row in surface["units"]]
         if variant == "central-composite":
             absent = 4
-        midpoint = ["1.95", "0.35"] if absent is not None else ["1.95", "0.35", "3.75"]
+        midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
         centers = {i for i, row in enumerate(settings) if row == midpoint}
     elif saturated:
         settings = [
@@ -150,6 +152,11 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                         "sample_role": "treatment",
                         "design_role": "center_point" if index in centers else "factorial",
                         "replicate_kind": "independent",
+                        **(
+                            {"block_label": surface["units"][index]["block"]}
+                            if surface is not None and variant == "blocked-composite"
+                            else {}
+                        ),
                     },
                 }
                 for index, run_id in zip(bound, run_ids, strict=True)

@@ -260,6 +260,10 @@ describe('Responses section', () => {
 
   it('sends only a changed label when the original has padded spec and decimal strings', async () => {
     const original = definition.active_spec.spec;
+    const spec: typeof original = {
+      ...original,
+      input: { ...original.input, source_kind: 'assay_results', assay_method: '  HPLC  ' },
+    };
     const snapshot = page();
     vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
       ...snapshot,
@@ -271,14 +275,7 @@ describe('Responses section', () => {
             target_value: ' 2.50 ',
             active_spec: {
               ...definition.active_spec,
-              spec: {
-                ...original,
-                input: {
-                  ...original.input,
-                  source_kind: 'assay_results',
-                  assay_method: '  HPLC  ',
-                },
-              },
+              spec,
             },
           },
         ],

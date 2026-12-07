@@ -8,13 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.core.artifact_vocabulary import EffectsCaptureCause
 from app.core.digests import sha256_hex
+from app.core.response_objective import ResponseObjective
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.prepared_study import PreparedSelection
-from app.schemas.study_effects import EffectsCaptureRead, ResponseEffects, StudyEffectsRead
+from app.schemas.study_effects import (
+    EffectsCaptureRead,
+    EffectsFit,
+    ResponseEffects,
+    StudyEffectsRead,
+)
 from app.services.analysis_plans import current_analysis_plan
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import fence_catalog_epoch
 from app.services.study_effects_queries import read_study_effects
 
@@ -63,9 +68,9 @@ def capture_effects(
 
 
 def capture_revision_effects(
-    db: Session, experiment: Experiment, affected: set[UUID]
+    db: Session, experiment: Experiment, affected: set[UUID], candidate_dependents: set[UUID]
 ) -> dict[UUID, UUID]:
-    """Retain the old Effects read for the affected active responses with results."""
+    """Retain affected reads and candidates that depend on the plan's limits."""
     definition = ExperimentResponseDefinition
     ids = list(
         db.scalars(
@@ -73,7 +78,13 @@ def capture_revision_effects(
             .where(
                 definition.workspace_id == experiment.workspace_id,
                 definition.experiment_id == experiment.id,
-                definition.id.in_(affected),
+                definition.id.in_(affected)
+                | (
+                    definition.id.in_(candidate_dependents)
+                    & definition.objective.in_(
+                        [ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]
+                    )
+                ),
                 definition.retired_at.is_(None),
             )
             .order_by(definition.position, definition.id)
@@ -89,13 +100,18 @@ def capture_revision_effects(
     ).all()
     active_plan(db, lock=True)
     selection = PreparedSelection(response_ids=ids)
-    matrix = prepare_study(db, experiment.workspace_id, experiment.id, selection)
-    effects = read_study_effects(
-        db, experiment.workspace_id, experiment.id, selection, prepared=matrix
-    )
+    effects, matrix = read_study_effects(db, experiment.workspace_id, experiment.id, selection)
     assert matrix.catalogue_epoch is not None
     fence_catalog_epoch(db, int(matrix.catalogue_epoch))
-    return capture_effects(db, experiment, effects, "plan_revision")
+    retained = [
+        response
+        for response in effects.responses
+        if response.response_id in affected
+        or (isinstance(response.fit, EffectsFit) and response.fit.candidates)
+    ]
+    return capture_effects(
+        db, experiment, effects.model_copy(update={"responses": retained}), "plan_revision"
+    )
 
 
 def effects_capture_read(row: ExperimentEffectsCapture) -> EffectsCaptureRead:

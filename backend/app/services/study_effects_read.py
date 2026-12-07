@@ -1,7 +1,7 @@
 """Fit current responses of a prepared study under its analysis plan."""
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -16,7 +16,12 @@ from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel, PrimaryQuestion
+from app.schemas.analysis_plans import (
+    AnalysisPlanEquivalenceTarget,
+    AnalysisPlanResponseLimit,
+    EffectsModel,
+    PrimaryQuestion,
+)
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -41,10 +46,12 @@ from app.services.study_effects import (
     StudyUnit,
     fit_effects_design,
 )
+from app.services.study_effects_candidates import report_candidates
 from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
 from app.services.study_effects_design import CellBudgetExceeded
 from app.services.study_effects_matrix import Refusal
 from app.services.study_effects_payload import fit_payload
+from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_prepared_design import (
     ActiveFactor,
     EffectsDesignUnit,
@@ -67,7 +74,7 @@ class EffectsPlan:
     factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
     equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
     primary_question: PrimaryQuestion | None = None
-    limited_responses: frozenset[UUID] = frozenset()
+    response_limits: Mapping[UUID, AnalysisPlanResponseLimit] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +204,7 @@ def _response_effects(
     selection: StudyEffectsDesign | None,
     design_facts: Mapping[FactName, JsonValue],
     controls: Mapping[str, str],
+    predictors: dict[UUID, EffectsPredictor],
 ) -> ResponseEffects:
     runnable = all(
         item.spec.schema_version == 1 for item in study.specs if item.id == response.spec_version_id
@@ -227,6 +235,10 @@ def _response_effects(
         ),
         "effects_model_terms": (model, model_origin) if model is not None else None,
         "effects_lenth_screening": None,
+        "effects_supported_region": None,
+        "effects_prediction_interval": None,
+        "effects_optimum_search": None,
+        "effects_limit_verdict": None,
         "effects_test_level_and_power": (
             (
                 {"test_level": plan.convention.test_level, "power": plan.convention.power},
@@ -318,7 +330,7 @@ def _response_effects(
             controls,
             response.objective,
             plan.primary_question,
-            has_response_limits=response.id in plan.limited_responses,
+            has_response_limits=response.id in plan.response_limits,
         ),
         equivalence=[
             EquivalenceContrast(target, factor_names.get(target.factor_id), after_results)
@@ -343,6 +355,8 @@ def _response_effects(
             }
         )
         return entry(outcome="fitted", fit=result)
+    predictors[response.id] = result.predictor
+    effective["effects_supported_region"] = ("Fitted ranges and leverage", None)
     fit = fit_payload(
         result,
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
@@ -363,6 +377,7 @@ def study_effects(
     unit_symbols: Mapping[UUID, str] | None = None,
     consumed_runs: set[UUID] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
+    response_ids: Collection[UUID] | None = None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -400,7 +415,8 @@ def study_effects(
         ).model_dump_json()
     )
     remaining_cells = PREPARED_BYTES // min_cell_bytes
-    responses = []
+    responses = {}
+    predictors: dict[UUID, EffectsPredictor] = {}
     for item in study.responses:
         try:
             response = _response_effects(
@@ -414,10 +430,11 @@ def study_effects(
                 selection,
                 facts,
                 controls,
+                predictors,
             )
         except CellBudgetExceeded as exc:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
-        responses.append(response)
+        responses[item.id] = response
         if isinstance(response.fit, EffectsFit):
             remaining_cells -= (
                 len(response.fit.cells)
@@ -426,7 +443,29 @@ def study_effects(
             )
         elif isinstance(response.fit, EffectsScreeningFit):
             remaining_cells -= len(response.fit.effects)
-    if consumed_runs is not None and any(item.inputs_digest is not None for item in responses):
+    if plan is not None:
+        digests = {
+            str(item.id): responses[item.id].inputs_digest
+            for item in study.responses
+            if item.id in plan.response_limits
+        }
+        for item in study.responses:
+            if response_ids is not None and item.id not in response_ids:
+                continue
+            response = responses[item.id]
+            report_candidates(response, item.objective, responses, predictors, plan.response_limits)
+            dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
+            if dependencies and isinstance(response.fit, EffectsFit) and response.fit.candidates:
+                digest = canonical_digest(
+                    {"response": response.inputs_digest, "limits": dependencies}, ARTIFACT_V1
+                )
+                responses[item.id] = response.model_copy(update={"inputs_digest": digest})
+    requested = [
+        response
+        for identity, response in responses.items()
+        if response_ids is None or identity in response_ids
+    ]
+    if consumed_runs is not None and any(item.inputs_digest is not None for item in requested):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
@@ -434,7 +473,7 @@ def study_effects(
         context_revision=study.context_revision,
         model_version=STUDY_MODEL_VERSION,
         active_responses=study.totals.active_responses,
-        responses=responses,
+        responses=requested,
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)

@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
 
 from scipy.stats import t
@@ -11,6 +12,7 @@ from app.services.study_effects_ols import EffectsOLS
 
 __all__ = [
     "BlockSpread",
+    "EffectsPredictor",
     "FittedRegion",
     "LimitVerdict",
     "SettingPrediction",
@@ -59,6 +61,23 @@ class BlockSpread(TypedDict):
     difference: NotRequired[float]
     ratio: NotRequired[float]
     residual_sd_multiple: float
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsPredictor:
+    """The model and contributing settings of one fitted response."""
+
+    design: EffectsDesign
+    fit: EffectsOLS
+    settings: Sequence[tuple[Level, tuple[str, ...]]]
+
+    def predict(
+        self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
+    ) -> SettingPrediction:
+        """Predict at a setting on this response's fitted region."""
+        return predict_setting(
+            self.design, self.fit, self.settings, setting, block=block, runs=runs
+        )
 
 
 class FittedRegion:

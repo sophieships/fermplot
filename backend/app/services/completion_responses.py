@@ -120,7 +120,7 @@ def _completion_effects(
     if not matrix.responses:
         return []
     try:
-        effects = read_study_effects(
+        effects, _ = read_study_effects(
             db,
             experiment.workspace_id,
             experiment.id,

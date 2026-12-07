@@ -14,6 +14,11 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
+from app.schemas.study_effects_candidates import (
+    EffectsBlockSpread,
+    EffectsCandidate,
+    EffectsSupportedRegion,
+)
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
@@ -226,7 +231,7 @@ FitCheckReason = Literal[
     "curvature_not_applicable",
     "curvature_not_estimable",
 ]
-FitWarning = Literal["lack_of_fit_resolved", "curvature_resolved"]
+FitWarning = Literal["lack_of_fit_resolved", "curvature_resolved", "blocks_differ"]
 
 _FIT_CHECK_OUTPUT = NotAChoice("Reports a fit check result on the fitted units.")
 
@@ -344,7 +349,16 @@ class EffectsFit(ClosedStrict):
     ]
     fit_checks: EffectsFitChecks
     canonical_analysis: Annotated[EffectsCanonicalAnalysis | None, _CANONICAL_OUTPUT]
-    warnings: Annotated[list[FitWarning], NotAChoice("Reports resolved fit checks.")]
+    warnings: Annotated[list[FitWarning], NotAChoice("Reports fit and prediction warnings.")]
+    supported_region: EffectsSupportedRegion | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    blocks_differ: EffectsBlockSpread | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    candidates: list[EffectsCandidate] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
 
 @choice_bearing()

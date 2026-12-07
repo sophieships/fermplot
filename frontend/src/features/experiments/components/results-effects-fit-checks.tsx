@@ -1,5 +1,5 @@
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';
-import { formatMeasurementValue } from '@/lib/format-measurement';
+import { formatMeasurement, formatMeasurementValue } from '@/lib/format-measurement';
 import { formatPValue } from '../lib/effects-display';
 
 type FitChecks = EffectsFit['fit_checks'];
@@ -19,12 +19,13 @@ const FIT_CHECK_REASONS: Record<NonNullable<FitChecks['pure_error']['reason']>, 
   curvature_not_estimable: 'The design and model cannot isolate curvature',
 };
 
-const FIT_WARNINGS: Record<EffectsFit['warnings'][number], string> = {
+const FIT_WARNINGS: Record<Exclude<EffectsFit['warnings'][number], 'blocks_differ'>, string> = {
   lack_of_fit_resolved: 'Lack of fit detected. Model estimates may miss systematic variation.',
   curvature_resolved: 'Curvature detected. Center responses differ from the adjusted corner mean.',
 };
 
-export function FitChecksDetail({ fit }: { fit: EffectsFit }) {
+export function FitChecksDetail({ fit, unit }: { fit: EffectsFit; unit?: string }) {
+  const spread = fit.blocks_differ;
   return (
     <div className="space-y-2 text-sm">
       <h4 className="font-medium">Fit checks{fit.scale === 'log' ? ' (log scale)' : ''}</h4>
@@ -54,9 +55,24 @@ export function FitChecksDetail({ fit }: { fit: EffectsFit }) {
       </dl>
       {fit.warnings.length > 0 && (
         <ul className="text-warning space-y-1">
-          {fit.warnings.map((warning) => (
-            <li key={warning}>{FIT_WARNINGS[warning]}</li>
-          ))}
+          {fit.warnings
+            .filter((warning) => warning !== 'blocks_differ')
+            .map((warning) => (
+              <li key={warning}>{FIT_WARNINGS[warning]}</li>
+            ))}
+          {spread && (
+            <li>
+              Blocks differ by{' '}
+              {spread.ratio === null
+                ? formatMeasurement(spread.difference, unit)
+                : `a factor of ${formatMeasurementValue(spread.ratio)}`}{' '}
+              (
+              {spread.residual_sd_multiple === null
+                ? 'residual SD is zero'
+                : `${formatMeasurementValue(spread.residual_sd_multiple)} times the residual SD`}
+              )
+            </li>
+          )}
         </ul>
       )}
     </div>

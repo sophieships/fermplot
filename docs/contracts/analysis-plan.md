@@ -116,8 +116,9 @@ entry in canonical document order. The editor labels carried declarations as ret
 Before applying a revision that changes the Effects model, factor coding, convention
 pin, equivalence target, or response limit, the command retains the old Effects outcome
 for each affected active response with published results. Factor coding affects all
-responses that use the experiment's design. A response declaration affects only its
-response. The history entry links each response to its
+responses that use the experiment's design. A response limit affects its own response
+and each response whose candidate evaluates that limit. An equivalence target affects
+its own response. The history entry links each response to its
 [Effects capture](study-planning.md#effects-captures).
 Those links commit with the new revision.
 

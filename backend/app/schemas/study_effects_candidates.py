@@ -1,0 +1,91 @@
+"""Support, predictions, and limit verdicts for Effects confirmation candidates."""
+
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, FiniteFloat
+
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.common import ClosedStrict
+
+Bounds = tuple[FiniteFloat, FiniteFloat]
+
+
+@choice_bearing()
+class EffectsSupportedRegion(ClosedStrict):
+    """Tested coded numeric ranges and categorical combinations for one response."""
+
+    tested_ranges: dict[str, Bounds]
+    tested_combinations: Annotated[
+        list[dict[str, str]], NotAChoice("Lists categorical combinations of fitted units.")
+    ]
+    max_leverage: float
+
+
+@choice_bearing()
+class EffectsPredictionSupport(ClosedStrict):
+    """Classify the setting against the fitted units of the predicted response."""
+
+    status: Literal["tested", "untested", "outside_range", "hidden_extrapolation"]
+    leverage: Annotated[FiniteFloat, NotAChoice("Reports the leverage of the prediction row.")]
+    max_leverage: Annotated[FiniteFloat, NotAChoice("Reports the largest fitted unit leverage.")]
+    factors: Annotated[
+        tuple[str, ...], NotAChoice("Names factors outside the fitted range or combinations.")
+    ] = Field(default=(), exclude_if=lambda value: not value)
+    message: Annotated[str | None, NotAChoice("Explains support at the predicted setting.")] = (
+        Field(default=None, exclude_if=lambda value: value is None)
+    )
+
+
+@choice_bearing()
+class EffectsCandidatePrediction(ClosedStrict):
+    """Block-averaged prediction and bounds on the reported response scale."""
+
+    estimate: FiniteFloat
+    confidence: Annotated[Bounds, NotAChoice("Reports the interval for the fitted mean.")]
+    prediction: Bounds
+    one_sided: Bounds
+    support: EffectsPredictionSupport
+    runs: Annotated[Literal[1], NotAChoice("Evaluates one new independent unit.")]
+    block: Annotated[None, NotAChoice("Uses the block-averaged prediction.")]
+
+
+@choice_bearing()
+class EffectsCandidateLimit(ClosedStrict):
+    """The plan limit and the prediction bounds used to judge it, when available."""
+
+    response_id: Annotated[UUID, NotAChoice("Identifies the limited response.")]
+    label: Annotated[str, NotAChoice("Names the limited response.")]
+    unit: Annotated[str | None, NotAChoice("Reports the response unit.")]
+    lower: Annotated[FiniteFloat | None, NotAChoice("Echoes the declared lower limit.")]
+    upper: Annotated[FiniteFloat | None, NotAChoice("Echoes the declared upper limit.")]
+    verdict: Literal["pass", "fail", "unknown"]
+    bounds: Bounds | None
+    prediction: EffectsCandidatePrediction | None
+    reason: Annotated[str | None, NotAChoice("Explains an unavailable prediction.")]
+
+
+@choice_bearing()
+class EffectsCandidate(ClosedStrict):
+    """A searched setting and its prediction and limits for confirmation."""
+
+    coded: dict[str, str | FiniteFloat]
+    natural: Annotated[
+        dict[str, str | Decimal], NotAChoice("Reports the same setting in natural units.")
+    ]
+    prediction: EffectsCandidatePrediction
+    limits: list[EffectsCandidateLimit]
+    on_leverage_boundary: Annotated[bool, NotAChoice("Flags the fitted leverage boundary.")]
+    on_box_face: Annotated[bool, NotAChoice("Flags the tested numeric range boundary.")]
+
+
+@choice_bearing()
+class EffectsBlockSpread(ClosedStrict):
+    """The largest block margin difference or ratio and its residual SD multiple."""
+
+    difference: Annotated[FiniteFloat | None, NotAChoice("Reports the raw-scale difference.")]
+    ratio: Annotated[FiniteFloat | None, NotAChoice("Reports the ratio of the log-scale margins.")]
+    residual_sd_multiple: Annotated[
+        FiniteFloat | None, NotAChoice("Reports the multiple, null for a zero residual SD.")
+    ]

@@ -344,8 +344,9 @@ is one. The residual figures are in natural-log units.
 
 ## Predictions and supported region
 
-The prediction and optimum modules use the fitted model of one response. The
-experiment read does not yet show predictions or optima.
+An ordinary least squares Effects fit exposes a predictor for its response, and
+the read reports its `supported_region` with coded numeric ranges, fitted categorical
+combinations, and `max_leverage`. An exploratory Lenth fit has no predictor.
 
 A setting gives one planned level or coded numeric value per factor. The estimate
 weights each block equally, following the same marginal mean convention as the
@@ -391,7 +392,8 @@ picks the lexicographically smallest of them in coded factor order, comparing
 coordinates within `10⁻⁶` coded units, the precision SLSQP reaches here. The result gives coded and natural
 settings, the pointwise prediction and its support, and whether the setting is
 on the leverage boundary or a box face. The label “Run design point” requires the
-same fitted-unit match as tested prediction support.
+same fitted-unit match as tested prediction support. The read reports each searched
+setting as a candidate for confirmation, regardless of its limit verdicts.
 [Myers, Montgomery, and Anderson-Cook, *Response Surface Methodology*, chapter 6](https://www.wiley.com/en-us/response-surface-methodology-process-and-product-optimization-using-designed-experiments-4th-edition-p-9781118916018).
 [Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-slsqp.html).
 
@@ -401,13 +403,17 @@ the one-sided lower bound is at or above it. A lower limit passes when the lower
 bound is above it and fails when the upper bound is at or below it. A range passes
 when both ends of the two-sided prediction interval are strictly inside. It fails
 when the upper end is at or below the low limit or the lower end is at or above the
-high limit. Every other verdict is unknown.
+high limit. Every other verdict is unknown. At a candidate setting, each active
+response with a declared limit uses its own fitted model and support. An unsupported
+prediction carries its support warning. An unavailable prediction gives an unknown
+verdict and the reason. Only the optimized response constrains the search.
 
 The block warning applies when the largest difference between block margins on the
 analysis scale exceeds `s`. It gives the difference in response units for a raw
 response or the ratio `exp(high − low)` for a log response, using the highest and
 lowest log margins. It also gives the analysis-scale difference as a multiple of `s`.
-The multiple is infinite when `s` is zero and the margins differ. The prediction
+The read reports `blocks_differ` and its amount. A null multiple denotes an infinite
+multiple when `s` is zero and the margins differ. The prediction
 interval uses the fitted residual variation. The
 [prediction reference cases](../evidence/2026-12-07-effects-reference-predictions.md)
 include a lost corner, unequal block sizes, and the mean of three confirmation runs.
@@ -541,6 +547,8 @@ and carries `non_default: true`. The fit also reports the test level it used. Fi
 with residual degrees of freedom also report power.
 A response without a plan has null versions and omits the convention choice. It retains
 its exclusions and the available design facts.
+The prediction interval, supported region, optimum search, and limit verdict each
+have a rule in the register and are recorded when applicable.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
 model version, analysis plan revision, convention version, the primary and fitted response
@@ -553,6 +561,10 @@ version or replicate declaration, a cell that goes stale, or a new model, plan o
 convention version changes it. Run order and unit labels are outside the digest. The digest
 is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
+Candidates that use other responses' limits also include those responses' input
+digests. A response filter still loads the limited responses needed for its
+candidates. Version 17 adds the candidates, support, and block spread to the stored
+read. Version 15 and 16 captures retain their original contents.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
@@ -565,6 +577,9 @@ unit with that id, as the results matrix names the run.
 the model. It lists each term with `F`, degrees of freedom, `p`, and the call, and each
 effect with its interval, detection threshold, detectable effect, call, and factor coding.
 For a full quadratic, it shows the square terms and the canonical analysis when available.
+It displays searched settings under “Candidate for confirmation” with prediction
+support and the bounds used for each verdict. The label “each limit at 95% for one
+new run” identifies the scope of the verdicts.
 It also shows cell means with intervals and fitted unit counts, the residual standard
 deviation, the units left out, the outlier test, and the three fit checks with their warnings.
 Tests that are unavailable give their reasons. The headings give the confidence level
@@ -615,6 +630,6 @@ for version 14.
 
 Mixed models or random blocks, optimization across responses, model selection, outlier
 removal, free-form regression, power-driven design, adjustment across factors,
-responses or terms, covariates, optima, the joint studied region, and interactions of
+responses or terms, covariates, a joint supported region, and interactions of
 three factors. Each response is fitted alone. The read reports the number
 of active responses alongside the fits.

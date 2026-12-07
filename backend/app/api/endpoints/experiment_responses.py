@@ -667,4 +667,5 @@ def get_experiment_effects(
             headers=NO_STORE,
         ) from exc
     with private_refusals():
-        return read_study_effects(db, active_workspace(actor).id, experiment_id, selection)
+        effects, _ = read_study_effects(db, active_workspace(actor).id, experiment_id, selection)
+        return effects
