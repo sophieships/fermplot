@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { usePreviewRequest } from '@/hooks/use-matching-preview';
-import { type ResponsePreview, responsePreviewAPI } from '@/lib/api/endpoints/response-preview';
+import {
+  type ResponsePreview,
+  type ResponsePreviewRequest,
+  responsePreviewAPI,
+} from '@/lib/api/endpoints/response-preview';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
-import type { ScientificSpecV1 } from '@/lib/validation/experiment-responses.schema';
+import {
+  type BalancePreviewResult,
+  BalancePreviewResultSchema,
+} from '@/lib/validation/balance-preview-result.schema';
 import {
   PREVIEW_TOTAL_SECONDS,
   PreviewRefusalSchema,
@@ -15,9 +22,15 @@ import { PREVIEW_CANCELLED, type PreviewRefusal, previewRefusal } from '../lib/p
 const PREVIEW_TICK_MS = 100;
 
 /** The run and specification one preview is prepared from. */
-export type PreviewInput = { runId: string; spec: ScientificSpecV1 };
+export type PreviewInput = { runId: string; spec: ResponsePreviewRequest['spec'] };
 
-type PreviewOutcome = { preview: ResponsePreview | null; refusal: PreviewRefusal | null };
+type PreviewOutcome = {
+  preview:
+    | ResponsePreview
+    | { kind: 'balance_response_preview'; result: BalancePreviewResult }
+    | null;
+  refusal: PreviewRefusal | null;
+};
 
 const NOTHING: PreviewOutcome = { preview: null, refusal: null };
 
@@ -41,7 +54,13 @@ export function useResponsePreview({
           { signal }
         );
         if (preview.kind === 'balance_response_preview')
-          return { preview: null, refusal: { text: 'Method not runnable', reload: false } };
+          return {
+            preview: {
+              kind: preview.kind,
+              result: BalancePreviewResultSchema.parse(preview.result),
+            },
+            refusal: null,
+          };
         return { preview, refusal: null };
       } catch (failure) {
         if (signal.aborted) return NOTHING;
