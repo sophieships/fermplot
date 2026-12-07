@@ -39,17 +39,25 @@ from app.schemas.scientific_specs import (
 
 
 def _spec_version(value: object) -> str | None:
-    version = (
-        value.get("schema_version", 1)
-        if isinstance(value, dict)
-        else getattr(value, "schema_version", None)
-    )
+    if isinstance(value, dict):
+        version = value.get("schema_version")
+        if (
+            "schema_version" not in value
+            and not {"inputs", "species", "solutions", "gas"} & value.keys()
+        ):
+            version = 1
+    else:
+        version = getattr(value, "schema_version", None)
     return f"v{version}" if type(version) is int else None
 
 
 ResponseSpec = Annotated[
     Annotated[ScientificSpecV1, Tag("v1")] | Annotated[ScientificSpecV2, Tag("v2")],
-    Discriminator(_spec_version),
+    Discriminator(
+        _spec_version,
+        custom_error_type="invalid_schema_version",
+        custom_error_message="schema_version must be the integer 1 or 2",
+    ),
 ]
 RESPONSE_SPEC = TypeAdapter(ResponseSpec)
 

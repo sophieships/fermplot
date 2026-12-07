@@ -84,7 +84,9 @@ from app.services.study_summary import read_study_summary
 router = APIRouter(
     route_class=batch_validation_route(
         "response_validation_failed",
-        union_members=frozenset({"ResponseUpsert", "RetireDesignItem", "v1", "v2"}),
+        union_members=frozenset(
+            {"ResponseUpsert", "RetireDesignItem", "tagged-union[...,...]", "v1", "v2"}
+        ),
     )
 )
 

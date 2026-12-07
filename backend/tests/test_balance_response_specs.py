@@ -164,6 +164,41 @@ def test_closure_refuses_a_species_without_a_formula(balance_study):
     assert issue["message"] == "species unknown_material has no formula"
 
 
+@pytest.mark.parametrize("balance", [False, True])
+def test_invalid_metric_id_names_the_authored_field(balance_study, balance):
+    client, _, _, experiment, _, metrics = balance_study
+    if balance:
+        spec = _spec("net_formation:v1", concentration="invalid")
+        pointer = "/responses/0/spec/inputs/concentration/metric_id"
+    else:
+        spec = scalar_spec({**metrics, "metric_id": "invalid"})
+        pointer = "/responses/0/spec/input/metric_id"
+    rejected = _write(client, experiment, spec)
+    assert rejected.status_code == 422, rejected.text
+    issue = rejected.json()["detail"]["errors"][0]
+    assert (issue["pointer"], issue["code"]) == (pointer, "uuid_parsing")
+
+
+@pytest.mark.parametrize("version", ["1", 3, None])
+def test_invalid_or_missing_spec_version_names_schema_version(balance_study, version):
+    client, _, _, experiment, _, metrics = balance_study
+    if version == "1":
+        spec = {**scalar_spec(metrics), "schema_version": version}
+    else:
+        spec = _spec("net_formation:v1", concentration=metrics["product"])
+        if version is None:
+            del spec["schema_version"]
+        else:
+            spec["schema_version"] = version
+    rejected = _write(client, experiment, spec)
+    assert rejected.status_code == 422, rejected.text
+    issue = rejected.json()["detail"]["errors"][0]
+    assert (issue["pointer"], issue["code"]) == (
+        "/responses/0/spec/schema_version",
+        "invalid_schema_version",
+    )
+
+
 def test_metric_deactivation_preserves_balance_and_scalar_definitions(balance_study, api_client):
     client, _, actor, experiment, _, metrics = balance_study
     written = _write(
