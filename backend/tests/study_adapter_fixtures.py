@@ -261,11 +261,20 @@ class FakeStudyApi:
             return {"units": rows, "total": len(rows)}
         if path.endswith("/responses"):
             rows = [
-                {"id": "resp-1", "retired_at": None, "active_spec": {"id": "spec-1"}},
+                {
+                    "id": "resp-1",
+                    "retired_at": None,
+                    "active_spec": {"id": "spec-1", "spec": {"schema_version": 1}},
+                },
                 {
                     "id": "resp-2",
                     "retired_at": "2026-01-01T00:00:00Z",
                     "active_spec": {"id": "spec-old"},
+                },
+                {
+                    "id": "resp-balance",
+                    "retired_at": None,
+                    "active_spec": {"id": "spec-balance", "spec": {"schema_version": 2}},
                 },
             ]
             return {"responses": rows, "total": len(rows)}

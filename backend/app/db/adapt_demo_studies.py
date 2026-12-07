@@ -12,7 +12,7 @@ from pydantic import JsonValue
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.loader import read_manifest
 from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
-from app.db.study_api import Journal, StudyApi
+from app.db.study_api import Journal, StudyApi, active_scalar_responses
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_lifecycle import CompleteExperiment
 from app.schemas.experiment_membership import ExecutionBindingBatch
@@ -223,7 +223,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
             {"responses": study["responses"]},
             experiment_id,
         )
-        definitions = api.page(path + "/responses", "responses")
+        definitions = active_scalar_responses(api, path)
         api.request("POST", "/api/auth/refresh")
         api.pending_jobs = True
         queued = journal.command(
@@ -273,8 +273,8 @@ def refresh_existing_study(api: StudyApi, journal: Journal) -> dict:
     runs = sorted(
         run["id"] for run in api.page("/api/runs", "runs") if run["experiment_id"] == experiment_id
     )
-    definitions = api.page(f"/api/experiments/{experiment_id}/responses", "responses")
-    versions = [row["active_spec"]["id"] for row in definitions if row["retired_at"] is None]
+    definitions = active_scalar_responses(api, f"/api/experiments/{experiment_id}")
+    versions = [row["active_spec"]["id"] for row in definitions]
     if len(runs) != 4 or len(versions) != 3:
         raise ValueError(
             "Existing M1 selection differs from the reviewed four-run/three-response study"
@@ -764,9 +764,7 @@ def _author_responses(
         {"responses": study["responses"]},
         experiment_id,
     )
-    definitions = [
-        row for row in api.page(path + "/responses", "responses") if row["retired_at"] is None
-    ]
+    definitions = active_scalar_responses(api, path)
     api.request("POST", "/api/auth/refresh")
     api.pending_jobs = True
     run_ids = [run["id"] for run in study["runs"]]

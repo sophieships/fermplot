@@ -66,6 +66,31 @@ def test_the_lead_overlay_is_the_largest_varied_study_of_six_to_twelve_runs():
     assert len(lead["metric_ids"]) == 4
 
 
+def test_the_lead_board_uses_scalar_evidence_when_a_balance_is_primary(monkeypatch):
+    api = FakeDemoApi(CORPUS)
+    read_page = api.page
+
+    def with_balance(path, key):
+        rows = read_page(path, key)
+        if path == f"/api/experiments/{demo_uuid(f'study:{SETPOINT["name"]}')}/responses":
+            return [
+                {
+                    **rows[0],
+                    "id": demo_uuid("balance"),
+                    "label": "Net formation",
+                    "position": 0,
+                    "active_spec": {"metric_id": None, "spec": {"schema_version": 2}},
+                },
+                *rows,
+            ]
+        return rows
+
+    monkeypatch.setattr(api, "page", with_balance)
+    plan = plan_workspace(api)
+    assert plan["lead"]["metrics"][0] == "product_concentration"
+    assert "Product at harvest" in _paragraph(plan)[0]["value"]
+
+
 def test_the_plan_covers_every_artifact_kind_and_three_boards():
     plan = plan_workspace(FakeDemoApi(CORPUS))
 

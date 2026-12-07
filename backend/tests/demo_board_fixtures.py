@@ -294,11 +294,12 @@ class FakeDemoApi(StudyApi):
                 "active_spec": {
                     "metric_id": demo_uuid(f"metric:{code}"),
                     "spec": {
+                        "schema_version": 1,
                         "input": {
                             "source_kind": (
                                 "assay_results" if code in study["assay_codes"] else "measurements"
                             )
-                        }
+                        },
                     },
                 },
             }

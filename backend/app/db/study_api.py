@@ -89,6 +89,15 @@ class StudyApi:
             delay = min(delay * 2, 15)
 
 
+def active_scalar_responses(api: StudyApi, study_path: str) -> list[dict]:
+    """Read the active definitions eligible for scalar demo evidence."""
+    return [
+        row
+        for row in api.page(study_path + "/responses", "responses")
+        if row["retired_at"] is None and row["active_spec"]["spec"]["schema_version"] == 1
+    ]
+
+
 class Journal:
     """Retain exact command bodies and preconditions so an interrupted invocation can replay."""
 

@@ -3,7 +3,7 @@
 Everything is resolved by name and role from what the API reports, never from a generated
 sidecar, so the same rule plans the same content after a rebuild of the corpus.
 
-Only live studies with bound runs and a response are considered. The lead overlay shows
+Only live studies with bound runs and a scalar response are considered. The lead overlay shows
 one study: among those with six to twelve bound runs and at least two distinct treatments
 (any such study when none varies), the one with the most runs, then the most treatments,
 then the first name. Its metrics are the metrics of that study's responses, primary
@@ -18,7 +18,7 @@ as the workspace's report.
 """
 
 from app.db.demo_board_finding import lead_finding
-from app.db.study_api import StudyApi
+from app.db.study_api import StudyApi, active_scalar_responses
 
 LEAD_RUN_BOUNDS = (6, 12)
 SERIES_CEILING = 48
@@ -136,11 +136,7 @@ def _read_study(api: StudyApi, row: dict) -> dict:
         key=lambda factor: factor["position"],
     )
     responses = sorted(
-        (
-            response
-            for response in api.page(path + "/responses", "responses")
-            if response["retired_at"] is None
-        ),
+        active_scalar_responses(api, path),
         key=lambda response: (not response["is_primary"], response["position"]),
     )
     return {
