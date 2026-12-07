@@ -164,6 +164,9 @@ experiment and revision names, and timestamp column defaults.
   (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
   (`services/retained_execution.py`) for input resolution. The version is what marks
   stored results stale (`docs/contracts/scientific-specifications.md`).
+- A spec or pull request that adds or changes a computed number names the published
+  method or standard it follows, cites it in the contract, and adds a reference case where
+  the convention changes the answer (leftover substrate, a lost run, several blocks).
 - Bump `DATA_GENERATION` (`core/data_generation.py`) when a release cannot read data
   the previous release wrote. `deploy.sh` then refuses the in-place deploy, and alpha
   is rebuilt through a slot (`docs/ops/empty-database-bootstrap.md`).
