@@ -14,13 +14,11 @@ export function ResponseDefinitionDetails({
   response,
   units,
   metricName,
-  balanceRoleLabels,
 }: {
   experimentId: string;
   response: ResponseDefinition;
   units: readonly DesignCatalogUnit[];
   metricName: (id: string) => string;
-  balanceRoleLabels: boolean;
 }) {
   const [open, setOpen] = useState(false);
   if ('inputs' in response.active_spec) {
@@ -30,7 +28,7 @@ export function ResponseDefinitionDetails({
         <ul className="mt-2">
           {response.active_spec.inputs.map((input) => (
             <li key={input.input_key}>
-              {balanceRoleLabels && isBalanceRole(input.input_key)
+              {isBalanceRole(input.input_key)
                 ? BALANCE_ROLE_LABELS[input.input_key]
                 : input.input_key}{' '}
               · {metricName(input.metric_id)}

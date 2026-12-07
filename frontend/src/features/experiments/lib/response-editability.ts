@@ -5,6 +5,7 @@ import {
   ResponseObjectiveSchema,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
+import { balanceDraft, buildBalanceSpec, sameBalanceSpec } from './balance-drafts';
 
 export function supportsResponseEditing(
   row: ResponseDefinition,
@@ -15,8 +16,11 @@ export function supportsResponseEditing(
     !AnalysisScaleSchema.safeParse(row.analysis_scale).success
   )
     return false;
-  if ('inputs' in row.active_spec)
-    return balanceMethods.some(({ method }) => method === row.active_spec.method);
+  if ('inputs' in row.active_spec) {
+    const stored = row.active_spec.spec;
+    const rebuilt = buildBalanceSpec(balanceDraft(stored), balanceMethods);
+    return rebuilt.ok && sameBalanceSpec(stored, rebuilt.spec);
+  }
   const parsed = ScientificSpecV1Schema.safeParse(row.active_spec.spec);
   return (
     parsed.success ||

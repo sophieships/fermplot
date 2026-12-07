@@ -161,7 +161,6 @@ function ResponseTable({
                   response={row}
                   units={units}
                   metricName={metricName}
-                  balanceRoleLabels={balanceMethods.length > 0}
                 />
               </td>
               <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>

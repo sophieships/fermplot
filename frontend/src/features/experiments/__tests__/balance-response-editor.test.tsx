@@ -12,8 +12,10 @@ import {
   balanceOptions,
   delivered,
   glucose,
+  glucoseInput,
   opticalDensity,
   storedBalance,
+  storedBalanceSpec,
 } from './balance-response-fixtures';
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
@@ -299,12 +301,29 @@ it('edits an offered stored balance in the active batch and saves only a changed
       output_unit_symbol: 'g/(g·h)',
     },
   };
-  const { user, save, rendered } = setup([storedBalance, unsupported]);
+  const withSolutions: ResponseDefinition = {
+    ...storedBalance,
+    id: 'eeeeeeee-1111-4222-8333-444444444446',
+    label: 'Fed glucose',
+    position: 3,
+    is_primary: false,
+    active_spec: {
+      ...storedBalance.active_spec,
+      method: 'net_formation:v1',
+      metric_id: null,
+      inputs: [{ input_key: 'concentration', metric_id: glucose.id }],
+      spec: { ...storedBalanceSpec, solutions: { feed: glucoseInput } },
+      output_basis: null,
+      output_unit_symbol: 'g',
+    },
+  };
+  const { user, save, rendered } = setup([storedBalance, unsupported, withSolutions]);
   await rendered;
   const row = await screen.findByRole('row', { name: /Glucose formed/ });
   await user.click(within(row).getByText('Definition details'));
   expect(await within(row).findByText('Concentration · Glucose')).toBeVisible();
   expect(screen.getByRole('button', { name: 'Edit response Specific rate' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit response Fed glucose' })).toBeDisabled();
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Edit all active' })).toBeEnabled()
   );
