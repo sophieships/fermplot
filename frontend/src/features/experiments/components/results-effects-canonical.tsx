@@ -37,7 +37,7 @@ export function CanonicalAnalysis({
               )}
               <thead className="text-muted-foreground border-b text-xs">
                 <tr>
-                  {['Factor', 'Coded', 'Natural units', 'Studied range'].map((heading) => (
+                  {['Factor', 'Coded', 'Natural units', 'Factor range'].map((heading) => (
                     <th key={heading} scope="col" className="px-3 py-2 font-medium">
                       {heading}
                     </th>
@@ -61,7 +61,7 @@ export function CanonicalAnalysis({
                           factorCoding.kind === 'numeric' ? factorCoding.unit : null
                         )}
                       </td>
-                      <td className="px-3 py-2">{in_range ? 'Inside' : 'Outside'}</td>
+                      <td className="px-3 py-2">{in_range ? 'Within' : 'Outside'}</td>
                     </tr>
                   );
                 })}
