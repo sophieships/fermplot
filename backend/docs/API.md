@@ -283,6 +283,11 @@ is `409 scientific_catalogue_changed` with `Retry-After: 1`.
 | `GET`/`PUT` | `/api/metric-types/{id}/quality-rules` | Ingestion quality rules; `PUT` audits and writes a revision |
 | `GET`, `GET`/`PUT` | `/api/units`, `/api/units/{unit_id}` | Units and conversion metadata |
 
+`GET /api/metrics` accepts repeatable `quantity_kind` (any supplied kind matches) and
+`species` (an exact catalog code). An unknown kind returns `422`. `total` counts all
+filtered matches before pagination. `GET /api/metric-types/selected` includes each
+selected metric's `quantity_kind` and `species` where set.
+
 Quality-rule entries are `{rule, params, severity}` and are validated on write:
 `impossible` needs at least one bound; `spike.window` and `flatline.min_consecutive` are
 positive integers; `spike.threshold_sigma` is positive; `flatline.epsilon` and
@@ -312,6 +317,7 @@ remaps update the mapping and reprocess the data source. Rules: `docs/contracts/
 ### Analysis
 
 `GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-choices.md).
+`GET /api/balance-methods` lists the [inputs for authoring balance responses](../../docs/contracts/scientific-specifications.md#balance-quantities-on-several-inputs-2026-11-16).
 `GET /api/analysis-runs` (filter by `run_id`) and `GET /api/analysis-runs/{id}` read
 retained response executions. Each execution keeps its method version, spec, input
 manifest, quality filter, warnings and scalar result. Run and result warnings carry

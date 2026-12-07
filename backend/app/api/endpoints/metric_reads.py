@@ -1,7 +1,7 @@
 """Endpoints that read and resolve metric catalog definitions."""
 
 import logging
-from typing import Optional
+from typing import Annotated, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
+from app.core.quantity_kinds import QuantityKind
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
@@ -30,6 +31,7 @@ from app.schemas.metrics import (
     QualityRuleConfigList,
     SubMetricResponse,
 )
+from app.schemas.species import SpeciesCode
 from app.services.command_transactions import is_command_busy_error
 from app.services.metric_resolver import MetricResolver
 
@@ -130,6 +132,8 @@ def list_metrics(
     request: Request,
     category: Optional[str] = Query(None, alias="measurement_category"),
     search: Optional[str] = Query(None),
+    quantity_kind: Annotated[list[QuantityKind] | None, Query()] = None,
+    species: Annotated[SpeciesCode | None, Query()] = None,
     include_inactive: bool = Query(False),
     include_unreviewed: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
@@ -146,6 +150,11 @@ def list_metrics(
 
     if category:
         query = query.filter(MeasurementType.measurement_category == category)
+
+    if quantity_kind:
+        query = query.filter(MeasurementType.quantity_kind.in_(quantity_kind))
+    if species is not None:
+        query = query.filter(MeasurementType.species == species)
 
     if search:
         search_pattern = f"%{escape_like(search)}%"

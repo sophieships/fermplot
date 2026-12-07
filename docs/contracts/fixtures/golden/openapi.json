@@ -4852,6 +4852,153 @@
         "title": "BalanceInputSnapshot",
         "type": "object"
       },
+      "BalanceMethodOption": {
+        "additionalProperties": false,
+        "description": "The authorable inputs and fixed output identity of one balance method.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "family": {
+            "enum": [
+              "amount",
+              "specific_rate",
+              "closure",
+              "mass_closure"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1",
+              "specific_rate:v1",
+              "mean_specific_rate:v1",
+              "closure:v1",
+              "mass_closure:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "unit": {
+            "enum": [
+              "1",
+              "g",
+              "1/h",
+              "g/(g·h)"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "volume_sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MassClosureVolumeOption"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Sources"
+          }
+        },
+        "required": [
+          "method",
+          "unit",
+          "basis",
+          "family",
+          "roles"
+        ],
+        "title": "BalanceMethodOption",
+        "type": "object"
+      },
+      "BalanceMethodsRead": {
+        "additionalProperties": false,
+        "description": "Methods and metric constraints for balance response authoring.",
+        "properties": {
+          "entry_roles": {
+            "items": {
+              "$ref": "#/components/schemas/EntryRoleOption"
+            },
+            "title": "Entry Roles",
+            "type": "array"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceMethodOption"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "solution_quantity_kind": {
+            "enum": [
+              "concentration",
+              "cell_content",
+              "mass_fraction",
+              "active_titer",
+              "amount_in_vessel",
+              "cumulative_amount_delivered",
+              "cumulative_amount_removed",
+              "cumulative_net_gas_exchange",
+              "inlet_gas_fraction",
+              "outlet_gas_fraction",
+              "volumetric_consumption_rate",
+              "volumetric_evolution_rate",
+              "vessel_consumption_rate",
+              "vessel_evolution_rate",
+              "optical_density",
+              "volume",
+              "cumulative_volume_withdrawn",
+              "vessel_mass",
+              "bottle_mass",
+              "density",
+              "cumulative_mass_delivered",
+              "cumulative_volume_delivered",
+              "vessel_volume_feed_rate",
+              "broth_volume_feed_rate",
+              "vessel_mass_feed_rate",
+              "broth_mass_feed_rate",
+              "inlet_gas_flow",
+              "inlet_gas_flow_setpoint",
+              "outlet_gas_flow",
+              "analyser_sample_flow"
+            ],
+            "title": "Solution Quantity Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "methods",
+          "entry_roles",
+          "solution_quantity_kind"
+        ],
+        "title": "BalanceMethodsRead",
+        "type": "object"
+      },
       "BalanceParameters": {
         "additionalProperties": false,
         "description": "The widest gap between consecutive online readings a value or an integral spans.",
@@ -5016,6 +5163,153 @@
           "result"
         ],
         "title": "BalanceResponsePreview",
+        "type": "object"
+      },
+      "BalanceRoleOption": {
+        "additionalProperties": false,
+        "description": "A top-level input and its metric constraints.",
+        "properties": {
+          "quantity_kind": {
+            "enum": [
+              "concentration",
+              "cell_content",
+              "mass_fraction",
+              "active_titer",
+              "amount_in_vessel",
+              "cumulative_amount_delivered",
+              "cumulative_amount_removed",
+              "cumulative_net_gas_exchange",
+              "inlet_gas_fraction",
+              "outlet_gas_fraction",
+              "volumetric_consumption_rate",
+              "volumetric_evolution_rate",
+              "vessel_consumption_rate",
+              "vessel_evolution_rate",
+              "optical_density",
+              "volume",
+              "cumulative_volume_withdrawn",
+              "vessel_mass",
+              "bottle_mass",
+              "density",
+              "cumulative_mass_delivered",
+              "cumulative_volume_delivered",
+              "vessel_volume_feed_rate",
+              "broth_volume_feed_rate",
+              "vessel_mass_feed_rate",
+              "broth_mass_feed_rate",
+              "inlet_gas_flow",
+              "inlet_gas_flow_setpoint",
+              "outlet_gas_flow",
+              "analyser_sample_flow"
+            ],
+            "title": "Quantity Kind",
+            "type": "string"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "volume",
+              "sampled_volume",
+              "concentration",
+              "delivered",
+              "formed_concentration",
+              "formed_optical_density",
+              "formed_delivered",
+              "consumed_concentration",
+              "consumed_delivered",
+              "vessel_mass",
+              "density",
+              "mass_removed",
+              "oxygen_uptake",
+              "carbon_dioxide_release",
+              "species",
+              "biomass"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "same_species_as": {
+            "anyOf": [
+              {
+                "enum": [
+                  "volume",
+                  "sampled_volume",
+                  "concentration",
+                  "delivered",
+                  "formed_concentration",
+                  "formed_optical_density",
+                  "formed_delivered",
+                  "consumed_concentration",
+                  "consumed_delivered",
+                  "vessel_mass",
+                  "density",
+                  "mass_removed",
+                  "oxygen_uptake",
+                  "carbon_dioxide_release",
+                  "species",
+                  "biomass"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same Species As"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          "stands_in_for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "volume",
+                  "sampled_volume",
+                  "concentration",
+                  "delivered",
+                  "formed_concentration",
+                  "formed_optical_density",
+                  "formed_delivered",
+                  "consumed_concentration",
+                  "consumed_delivered",
+                  "vessel_mass",
+                  "density",
+                  "mass_removed",
+                  "oxygen_uptake",
+                  "carbon_dioxide_release",
+                  "species",
+                  "biomass"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stands In For"
+          }
+        },
+        "required": [
+          "role",
+          "quantity_kind",
+          "required",
+          "same_species_as",
+          "species",
+          "stands_in_for"
+        ],
+        "title": "BalanceRoleOption",
         "type": "object"
       },
       "BalanceSelection-Input": {
@@ -13773,6 +14067,64 @@
         "title": "EmptyParameters",
         "type": "object"
       },
+      "EntryRoleOption": {
+        "additionalProperties": false,
+        "description": "An input and its metric kind within an element closure's species entry.",
+        "properties": {
+          "quantity_kind": {
+            "enum": [
+              "concentration",
+              "cell_content",
+              "mass_fraction",
+              "active_titer",
+              "amount_in_vessel",
+              "cumulative_amount_delivered",
+              "cumulative_amount_removed",
+              "cumulative_net_gas_exchange",
+              "inlet_gas_fraction",
+              "outlet_gas_fraction",
+              "volumetric_consumption_rate",
+              "volumetric_evolution_rate",
+              "vessel_consumption_rate",
+              "vessel_evolution_rate",
+              "optical_density",
+              "volume",
+              "cumulative_volume_withdrawn",
+              "vessel_mass",
+              "bottle_mass",
+              "density",
+              "cumulative_mass_delivered",
+              "cumulative_volume_delivered",
+              "vessel_volume_feed_rate",
+              "broth_volume_feed_rate",
+              "vessel_mass_feed_rate",
+              "broth_mass_feed_rate",
+              "inlet_gas_flow",
+              "inlet_gas_flow_setpoint",
+              "outlet_gas_flow",
+              "analyser_sample_flow"
+            ],
+            "title": "Quantity Kind",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "concentration",
+              "optical_density",
+              "delivered",
+              "removed"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "quantity_kind"
+        ],
+        "title": "EntryRoleOption",
+        "type": "object"
+      },
       "EquivalenceFactorOption": {
         "additionalProperties": false,
         "description": "A factor and its non-center planned levels for target authoring.",
@@ -19069,6 +19421,46 @@
           "volume_source"
         ],
         "title": "MassClosureParameters",
+        "type": "object"
+      },
+      "MassClosureVolumeOption": {
+        "additionalProperties": false,
+        "description": "A source's required roles and the density input used without a declaration.",
+        "properties": {
+          "density_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceRoleOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceRoleOption"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "volume_source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Volume Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "volume_source",
+          "roles",
+          "density_role"
+        ],
+        "title": "MassClosureVolumeOption",
         "type": "object"
       },
       "MatrixCompletionSource": {
@@ -38238,7 +38630,7 @@
       },
       "SelectedMetric": {
         "additionalProperties": false,
-        "description": "A selected global metric's current label and state, without approval inference.",
+        "description": "A selected global metric's label, classification and state.",
         "properties": {
           "assay_type": {
             "anyOf": [
@@ -38327,6 +38719,49 @@
             ],
             "title": "Method"
           },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "cell_content",
+                  "mass_fraction",
+                  "active_titer",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "cumulative_amount_removed",
+                  "cumulative_net_gas_exchange",
+                  "inlet_gas_fraction",
+                  "outlet_gas_fraction",
+                  "volumetric_consumption_rate",
+                  "volumetric_evolution_rate",
+                  "vessel_consumption_rate",
+                  "vessel_evolution_rate",
+                  "optical_density",
+                  "volume",
+                  "cumulative_volume_withdrawn",
+                  "vessel_mass",
+                  "bottle_mass",
+                  "density",
+                  "cumulative_mass_delivered",
+                  "cumulative_volume_delivered",
+                  "vessel_volume_feed_rate",
+                  "broth_volume_feed_rate",
+                  "vessel_mass_feed_rate",
+                  "broth_mass_feed_rate",
+                  "inlet_gas_flow",
+                  "inlet_gas_flow_setpoint",
+                  "outlet_gas_flow",
+                  "analyser_sample_flow"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
           "rate_choices": {
             "anyOf": [
               {
@@ -38340,6 +38775,17 @@
               }
             ],
             "title": "Rate Choices"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
           },
           "updated_at": {
             "format": "date-time",
@@ -52086,6 +52532,72 @@
         "summary": "Request Access",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/balance-methods": {
+      "get": {
+        "description": "Return the methods and inputs available when authoring a balance response.",
+        "operationId": "list_balance_methods_api_balance_methods_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceMethodsRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnprocessableContent"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Balance Methods",
+        "tags": [
+          "balance-methods"
         ]
       }
     },
@@ -67954,6 +68466,75 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quantity_kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "concentration",
+                      "cell_content",
+                      "mass_fraction",
+                      "active_titer",
+                      "amount_in_vessel",
+                      "cumulative_amount_delivered",
+                      "cumulative_amount_removed",
+                      "cumulative_net_gas_exchange",
+                      "inlet_gas_fraction",
+                      "outlet_gas_fraction",
+                      "volumetric_consumption_rate",
+                      "volumetric_evolution_rate",
+                      "vessel_consumption_rate",
+                      "vessel_evolution_rate",
+                      "optical_density",
+                      "volume",
+                      "cumulative_volume_withdrawn",
+                      "vessel_mass",
+                      "bottle_mass",
+                      "density",
+                      "cumulative_mass_delivered",
+                      "cumulative_volume_delivered",
+                      "vessel_volume_feed_rate",
+                      "broth_volume_feed_rate",
+                      "vessel_mass_feed_rate",
+                      "broth_mass_feed_rate",
+                      "inlet_gas_flow",
+                      "inlet_gas_flow_setpoint",
+                      "outlet_gas_flow",
+                      "analyser_sample_flow"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Quantity Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "species",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 50,
+                  "pattern": "^[a-z][a-z0-9_]*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Species"
             }
           },
           {

@@ -41,6 +41,9 @@ Deactivating a metric does not by itself hide its observations.
 The metric list (`GET /api/metrics`) leaves out inactive
 metrics unless the request asks for them. It is an offset list, ordered by name and then
 code, and its `total` counts the rows the same filters select.
+Repeat `quantity_kind` to match any of the supplied kinds. `species` matches one
+species catalog code exactly. An unknown kind returns `422`. A valid species code
+with no matching metrics gives an empty list.
 
 ## Catalog changes
 

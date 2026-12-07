@@ -416,6 +416,8 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
         MeasurementType.code,
         MeasurementType.name.label("display_name"),
         MeasurementType.measurement_category,
+        MeasurementType.quantity_kind,
+        MeasurementType.species,
         MeasurementType.default_unit_id,
         MeasurementType.method,
         MeasurementType.basis,

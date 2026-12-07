@@ -13,6 +13,7 @@
   "GET /api/event-kinds": {"scope": "global", "owner": "event kind catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/operation-modes": {"scope": "global", "owner": "operation mode catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-choices": {"scope": "global", "owner": "analysis choice register", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
+  "GET /api/balance-methods": {"scope": "global", "owner": "balance method options", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-conventions": {"scope": "global", "owner": "analysis conventions", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/analysis-conventions/{version}": {"scope": "global", "owner": "analysis conventions", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/settings": {"scope": "global", "owner": "system settings", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
