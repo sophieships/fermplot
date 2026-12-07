@@ -20,7 +20,7 @@ def _target(study, response=None):
     [factor] = study.client.get(study.root + "/factors").json()["factors"]
     plan = _read(study.client, study.experiment_id)
     return {
-        "response_id": response or plan["equivalence_responses"][0]["id"],
+        "response_id": response or plan["response_options"][0]["id"],
         "factor_id": factor["id"],
         "level": "10",
         "reference_level": "2",

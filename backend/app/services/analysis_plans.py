@@ -471,7 +471,7 @@ def read_analysis_plan(
         effects_model_suggestion=effects_model_suggestion,
         effects_factor_coding_suggestions=effects_factor_coding_suggestions,
         equivalence_factors=equivalence_options(db, workspace_id, experiment_id),
-        equivalence_responses=list(response_options(db, workspace_id, experiment_id).values()),
+        response_options=list(response_options(db, workspace_id, experiment_id).values()),
         revisions=revisions,
         total=total,
         limit=limit,

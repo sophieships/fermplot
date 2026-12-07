@@ -106,7 +106,7 @@ it('adds a ratio target to the selected response and removes it in the next revi
         ...plan,
         current: revision === 2 ? current : initial,
         equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
-        equivalence_responses: [
+        response_options: [
           { id: 'raw', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
           { id: 'ratio', label: 'Titer', scale: 'log', retired: false, unit_symbol: 'g/L' },
         ],
@@ -176,7 +176,7 @@ it('sets a one-sided response limit and removes it in the next revision', async 
         ...plan,
         current: revision === 2 ? current : initial,
         revisions: revision === 2 ? [current] : [initial],
-        equivalence_responses: [
+        response_options: [
           { id: 'raw', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
           { id: 'titer', label: 'Titer', scale: 'log', retired: false, unit_symbol: 'g/L' },
         ],
@@ -243,7 +243,7 @@ it('labels retired responses in both editors and lets their declarations be remo
           },
         },
         equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
-        equivalence_responses: [
+        response_options: [
           { id: 'retired-id', label: 'Titer', scale: 'raw', retired: true, unit_symbol: 'g/L' },
           { id: 'active-id', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
         ],

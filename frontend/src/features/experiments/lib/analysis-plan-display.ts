@@ -5,7 +5,7 @@ import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
-export type PlanResponse = components['schemas']['EquivalenceResponseOption'];
+export type PlanResponse = components['schemas']['AnalysisPlanResponseOption'];
 
 export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
 

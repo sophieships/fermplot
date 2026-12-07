@@ -27,7 +27,7 @@ def _current(study):
 
 
 def _response_id(study):
-    return _read(study.client, study.experiment_id)["equivalence_responses"][0]["id"]
+    return _read(study.client, study.experiment_id)["response_options"][0]["id"]
 
 
 def _save(study, *limits):
@@ -209,7 +209,7 @@ def test_retired_response_declarations_can_only_be_carried_forward_or_removed(st
     )
     assert retired.status_code == 200, retired.text
     plan = _read(study.client, study.experiment_id)
-    assert next(item for item in plan["equivalence_responses"] if item["id"] == other) == {
+    assert next(item for item in plan["response_options"] if item["id"] == other) == {
         "id": other,
         "label": "Other response",
         "scale": "raw",

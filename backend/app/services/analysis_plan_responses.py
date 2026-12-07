@@ -8,13 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import ExperimentResponseDefinition, Unit
-from app.schemas.analysis_plans import AnalysisPlanV1, EquivalenceResponseOption
+from app.schemas.analysis_plans import AnalysisPlanResponseOption, AnalysisPlanV1
 from app.services.response_spec_versions import latest_spec_versions
 
 
 def response_options(
     db: Session, workspace_id: UUID, experiment_id: UUID, *, ids: set[UUID] | None = None
-) -> dict[UUID, EquivalenceResponseOption]:
+) -> dict[UUID, AnalysisPlanResponseOption]:
     """List scoped response labels, scales, retirement status, and units for plan reads."""
     response = ExperimentResponseDefinition
     query = select(response).where(
@@ -40,7 +40,7 @@ def response_options(
             )
         }
     return {
-        item.id: EquivalenceResponseOption(
+        item.id: AnalysisPlanResponseOption(
             id=item.id,
             label=item.label,
             scale=item.analysis_scale,
@@ -54,7 +54,7 @@ def response_options(
 def validate_response_declarations(
     document: AnalysisPlanV1,
     before: AnalysisPlanV1,
-    responses: Mapping[UUID, EquivalenceResponseOption],
+    responses: Mapping[UUID, AnalysisPlanResponseOption],
 ) -> None:
     """Require visible responses and permit only unchanged declarations for retired ones."""
     for field, entries, previous in (

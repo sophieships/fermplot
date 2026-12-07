@@ -9,7 +9,7 @@ import { planBound, planResponseLabel, responseLimitLabel } from '../lib/analysi
 import { designSelectClass } from '../lib/design-utils';
 
 type Limit = components['schemas']['AnalysisPlanResponseLimit'];
-type Responses = components['schemas']['AnalysisPlanRead']['equivalence_responses'];
+type Responses = components['schemas']['AnalysisPlanRead']['response_options'];
 
 const optionalBound = z
   .literal('')

@@ -177,11 +177,11 @@ class EquivalenceFactorOption(ClosedStrict):
 
 
 @choice_bearing()
-class EquivalenceResponseOption(ClosedStrict):
-    """A response and the scale its target margins must use."""
+class AnalysisPlanResponseOption(ClosedStrict):
+    """Response metadata for limits and equivalence targets in an analysis plan."""
 
-    id: Annotated[UUID, NotAChoice("Identifies a response available for target authoring.")]
-    label: Annotated[str, NotAChoice("Labels a response available for target authoring.")]
+    id: Annotated[UUID, NotAChoice("Identifies the response used in plan declarations.")]
+    label: Annotated[str, NotAChoice("Labels the response used in plan declarations.")]
     scale: Annotated[Literal["raw", "log"], NotAChoice("Echoes the response's declared scale.")]
     retired: Annotated[bool, NotAChoice("Reports whether the response was retired.")]
     unit_symbol: Annotated[str | None, NotAChoice("Shows the current response's output unit.")]
@@ -196,7 +196,7 @@ class AnalysisPlanRead(OffsetPage):
     effects_model_suggestion: EffectsModelSuggestion | None
     effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion]
     equivalence_factors: list[EquivalenceFactorOption]
-    equivalence_responses: list[EquivalenceResponseOption]
+    response_options: list[AnalysisPlanResponseOption]
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

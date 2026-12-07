@@ -17,9 +17,9 @@ from app.models.domain import (
     FactorKind,
 )
 from app.schemas.analysis_plans import (
+    AnalysisPlanResponseOption,
     AnalysisPlanV1,
     EquivalenceFactorOption,
-    EquivalenceResponseOption,
 )
 from app.services.study_effects import StudyUnit, effects_coding_defaults
 
@@ -121,7 +121,7 @@ def validate_equivalence_targets(
     workspace_id: UUID,
     experiment_id: UUID,
     document: AnalysisPlanV1,
-    responses: Mapping[UUID, EquivalenceResponseOption],
+    responses: Mapping[UUID, AnalysisPlanResponseOption],
 ) -> None:
     """Check active response targets against planned contrasts and the response scale."""
     targets = [

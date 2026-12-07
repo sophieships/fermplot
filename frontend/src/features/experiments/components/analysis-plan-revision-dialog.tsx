@@ -46,7 +46,7 @@ const RevisionForm = z
 
 type RevisionTarget = Pick<
   components['schemas']['AnalysisPlanRead'],
-  'equivalence_factors' | 'equivalence_responses'
+  'equivalence_factors' | 'response_options'
 > & {
   etag: string;
   document: AnalysisPlanRevise['document'];
@@ -234,7 +234,7 @@ export function AnalysisPlanRevisionDialog({
                 onChange={(equivalenceTargets) => setDraft({ ...draft, equivalenceTargets })}
               />
               <AnalysisPlanLimitsEditor
-                responses={draft.equivalence_responses}
+                responses={draft.response_options}
                 limits={draft.responseLimits}
                 onChange={(responseLimits) => setDraft({ ...draft, responseLimits })}
               />

@@ -1137,13 +1137,6 @@
             "title": "Equivalence Factors",
             "type": "array"
           },
-          "equivalence_responses": {
-            "items": {
-              "$ref": "#/components/schemas/EquivalenceResponseOption"
-            },
-            "title": "Equivalence Responses",
-            "type": "array"
-          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -1159,6 +1152,13 @@
           "offset": {
             "title": "Offset",
             "type": "integer"
+          },
+          "response_options": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseOption"
+            },
+            "title": "Response Options",
+            "type": "array"
           },
           "revisions": {
             "items": {
@@ -1179,7 +1179,7 @@
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
           "equivalence_factors",
-          "equivalence_responses",
+          "response_options",
           "revisions",
           "total",
           "limit",
@@ -1224,6 +1224,53 @@
           "response_id"
         ],
         "title": "AnalysisPlanResponseLimit",
+        "type": "object"
+      },
+      "AnalysisPlanResponseOption": {
+        "additionalProperties": false,
+        "description": "Response metadata for limits and equivalence targets in an analysis plan.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scale",
+          "retired",
+          "unit_symbol"
+        ],
+        "title": "AnalysisPlanResponseOption",
         "type": "object"
       },
       "AnalysisPlanResultEvidence": {
@@ -12334,53 +12381,6 @@
           "levels"
         ],
         "title": "EquivalenceFactorOption",
-        "type": "object"
-      },
-      "EquivalenceResponseOption": {
-        "additionalProperties": false,
-        "description": "A response and the scale its target margins must use.",
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "retired": {
-            "title": "Retired",
-            "type": "boolean"
-          },
-          "scale": {
-            "enum": [
-              "raw",
-              "log"
-            ],
-            "title": "Scale",
-            "type": "string"
-          },
-          "unit_symbol": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit Symbol"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "scale",
-          "retired",
-          "unit_symbol"
-        ],
-        "title": "EquivalenceResponseOption",
         "type": "object"
       },
       "EvaporationFromRate": {

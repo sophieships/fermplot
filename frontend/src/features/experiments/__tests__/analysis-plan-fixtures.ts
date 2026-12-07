@@ -37,7 +37,7 @@ export const plan: AnalysisPlanRead = {
   effects_model_suggestion: { model: 'main_effects', reason: 'screening_design' },
   effects_factor_coding_suggestions: [],
   equivalence_factors: [],
-  equivalence_responses: [],
+  response_options: [],
   revisions: [initial],
   total: 1,
   limit: 20,

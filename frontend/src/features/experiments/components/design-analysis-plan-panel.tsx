@@ -117,7 +117,7 @@ export function DesignAnalysisPlanPanel({
     ) ?? []),
     ...(plan?.equivalence_factors.map(({ id, name }) => [id, name] as const) ?? []),
   ]);
-  const responses = new Map(plan?.equivalence_responses.map((item) => [item.id, item]));
+  const responses = new Map(plan?.response_options.map((item) => [item.id, item]));
   const limits = current?.document.response_limits ?? [];
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
@@ -147,7 +147,7 @@ export function DesignAnalysisPlanPanel({
                   effectsSuggestion: plan.effects_model_suggestion,
                   codingSuggestions: plan.effects_factor_coding_suggestions,
                   equivalence_factors: plan.equivalence_factors,
-                  equivalence_responses: plan.equivalence_responses,
+                  response_options: plan.response_options,
                 }
               : undefined
           }

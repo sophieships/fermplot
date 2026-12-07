@@ -156,7 +156,7 @@ def test_response_limit_migration_preserves_plans_and_refuses_to_drop_authored_l
         assert result.returncode == 0, result.stderr
     assert study.client.get(path).json()["current"] == before["current"]
 
-    [response] = before["equivalence_responses"]
+    [response] = before["response_options"]
     study.write(
         "PUT",
         "/analysis-plan",

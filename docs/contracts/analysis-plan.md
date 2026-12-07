@@ -35,7 +35,7 @@ convention versions and experiment-wide fields.
 the current organization convention version, missing declarations, `effects_model_suggestion`,
 and `effects_factor_coding_suggestions`.
 It also lists response labels, scales, output unit symbols from the latest response
-specifications, and retirement status in `equivalence_responses`,
+specifications, and retirement status in `response_options`,
 and factors with at least two planned non-center levels for declaring equivalence targets.
 Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the

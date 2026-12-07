@@ -15,11 +15,11 @@ import { designSelectClass } from '../lib/design-utils';
 type Target = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type Options = Pick<
   components['schemas']['AnalysisPlanRead'],
-  'equivalence_factors' | 'equivalence_responses'
+  'equivalence_factors' | 'response_options'
 >;
 
 export function AnalysisPlanEquivalenceEditor({
-  options: { equivalence_factors: factors, equivalence_responses: responses },
+  options: { equivalence_factors: factors, response_options: responses },
   targets,
   onChange,
 }: {
