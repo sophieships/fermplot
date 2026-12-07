@@ -168,7 +168,7 @@ def test_product_formation_uses_the_declared_volume(declared_run, source, expect
         assert result.opening_amount.time_hours == 0
 
 
-def _feed(case, channel, amounts, *, name="feed", species="glucose", **fields):
+def _feed(case, channel, amounts, *, hours=HOURS, name="feed", species="glucose", **fields):
     _, write, metrics = case
     metric, _ = metrics[channel]
     write(
@@ -180,7 +180,25 @@ def _feed(case, channel, amounts, *, name="feed", species="glucose", **fields):
         lines=[{**GLUCOSE, "species": species, "value": 400}],
         **fields,
     )
-    return {metric: Series(HOURS, amounts)}
+    return {metric: Series(hours, amounts)}
+
+
+@pytest.mark.parametrize(
+    ("hours", "amounts", "reason", "time"),
+    [
+        ((1, 10), (0, 0.050), "no_online_bracket", 0),
+        ((0, 10), (0.050, 0.040), "decreasing_counter", 0),
+        ((), (), "no_online_bracket", None),
+    ],
+)
+def test_pump_log_refusal_names_its_solution(declared_run, hours, amounts, reason, time):
+    channels = _probe(declared_run, (2, 2.05)) | _feed(
+        declared_run, "pump_liters", amounts, hours=hours
+    )
+    result = _evaluate(
+        declared_run, NET, channels, {"concentration": ("glucose", _assays(HOURS, (10, 5)))}
+    )
+    assert (result.reason, result.role, result.time_hours) == (reason, "solutions.feed", time)
 
 
 def _add(case, name, hour, liters, strength, kind="addition"):

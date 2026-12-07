@@ -163,7 +163,7 @@ def test_a_rate_volume_gap_names_the_feed(client, feed_run):
     assert (result.reason, result.channel, result.solution) == (
         "bracket_too_wide",
         "volume",
-        "Pump A",
+        "solutions.Pump A",
     )
     assert (result.segment_start_hours, result.segment_end_hours) == (1, 11)
 
@@ -188,6 +188,6 @@ def test_rate_per_initial_litre_needs_inoculation_and_names_the_solution(client,
     assert (result.reason, result.run_id, result.solution, result.inoculation_event_count) == (
         "inoculation_event_missing",
         run_id,
-        "Pump A",
+        "solutions.Pump A",
         0,
     )

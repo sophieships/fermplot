@@ -48,7 +48,6 @@ from app.services.reactor_inputs import (
 from app.services.reactor_record import (
     OpeningContext,
     Pairs,
-    RateDeliveryEvidence,
     ReactorRecord,
     SampleOrderAssumption,
     Series,
@@ -174,7 +173,6 @@ def _solution_deliveries(
 ) -> dict[str, SolutionDelivery]:
     deliveries: list[Delivery] = []
     strengths: dict[str, Strengths] = {}
-    evidence: defaultdict[str, list[RateDeliveryEvidence]] = defaultdict(list)
     for solution in solutions:
         declaration, kind = solution.declaration, solution.channel_kind
         codes = solution.delivered_species
@@ -185,7 +183,9 @@ def _solution_deliveries(
         if series is None or not series.times_hours:
             raise BalanceRefused(
                 Refusal(
-                    RefusalReason.NO_ONLINE_BRACKET, Channel.DELIVERED, solution=declaration.name
+                    RefusalReason.NO_ONLINE_BRACKET,
+                    Channel.DELIVERED,
+                    solution=f"solutions.{declaration.name}",
                 )
             )
         if solution.rate_conversion is not None:
@@ -211,13 +211,7 @@ def _solution_deliveries(
                 code: v for code, v in solution.strengths.per_liter.items() if code in species
             },
         )
-        if item.rate_evidence is not None:
-            for code in codes & species:
-                evidence[code].append(item.rate_evidence)
-    return {
-        code: SolutionDelivery(grams, tuple(evidence[code]))
-        for code, grams in delivered_species(deliveries, strengths).items()
-    }
+    return delivered_species(deliveries, strengths)
 
 
 def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOrder | None:

@@ -23,6 +23,7 @@ from app.services.reactor_record import (
     RateDeliveryEvidence,
     ReactorRecord,
     Series,
+    SolutionDelivery,
     WithdrawalSource,
 )
 from app.services.reactor_refusals import RefusalReason
@@ -276,7 +277,9 @@ def delivery(
                 series, basis, record, max_bracket_gap_hours=max_bracket_gap_hours
             )
         except BalanceRefused as error:
-            raise BalanceRefused(replace(error.refusal, solution=declaration.name)) from error
+            raise BalanceRefused(
+                replace(error.refusal, solution=f"solutions.{declaration.name}")
+            ) from error
         evidence = RateDeliveryEvidence(declaration.name, basis, initial_volume)
         return Delivery(declaration.name, amount, rate.weighed, evidence)
     match kind:
@@ -346,14 +349,21 @@ def _sum_deliveries(species: str, contributions: Sequence[tuple[Delivery, float]
 
 def delivered_species(
     deliveries: Sequence[Delivery], strengths: Mapping[str, Strengths]
-) -> dict[str, Series]:
-    """Return cumulative grams per species, summing its deliveries on their shared span."""
+) -> dict[str, SolutionDelivery]:
+    """Return each species' cumulative grams on the shared span and its source channels."""
     by_species: defaultdict[str, list[tuple[Delivery, float]]] = defaultdict(list)
     for item in deliveries:
         recipe = strengths_on_basis(item.solution, item.weighed, strengths[item.solution])
         for species, strength in recipe.items():
             by_species[species].append((item, strength))
-    return {species: _sum_deliveries(species, parts) for species, parts in by_species.items()}
+    return {
+        species: SolutionDelivery(
+            _sum_deliveries(species, parts),
+            {f"solutions.{item.solution}": item.amount for item, _ in parts},
+            tuple(item.rate_evidence for item, _ in parts if item.rate_evidence is not None),
+        )
+        for species, parts in by_species.items()
+    }
 
 
 def amount_basis(unit: Unit) -> bool | None:

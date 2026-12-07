@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 
 from app.core.opening_amount_rules import (
     OPENING_ASSAY_MAX_HOURS,
@@ -77,10 +78,15 @@ class _Species:
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
         before, during = self._delivered(self.feed, start, end)
-        if self.solution_delivery is not None:
-            solution_before, solution_during = self._delivered(
-                self.solution_delivery.grams, start, end
-            )
+        if (solution := self.solution_delivery) is not None:
+            for name, channel in solution.channels.items():
+                try:
+                    distinct(channel, Channel.DELIVERED, self.species)
+                    self._delivered(channel, start, end)
+                except BalanceRefused as error:
+                    raise BalanceRefused(replace(error.refusal, solution=name)) from error
+            solution_before = linear(solution.grams, start)
+            solution_during = linear(solution.grams, end) - solution_before
             before += solution_before
             during += solution_during
         return before, during
@@ -225,17 +231,25 @@ def _first_supply(reader: _Species, inoculation: float) -> float | None:
     if any(grams > 0 for _, grams in charges):
         return None
     solution = reader.solution_delivery
-    feeds = (reader.feed, solution.grams) if solution is not None else (reader.feed,)
+    feeds = [(reader.feed, {})]
+    if solution is not None:
+        feeds.append((solution.grams, solution.channels))
     first = []
-    for feed in feeds:
+    for feed, channels in feeds:
         if isinstance(feed, Series):
             if not feed.times_hours or feed.times_hours[0] > inoculation or feed.values[0] != 0:
                 return None
-            amounts = zip(feed.times_hours[:-1], feed.values[1:], strict=True)
+            amounts = zip(feed.times_hours[:-1], feed.times_hours[1:], feed.values[1:], strict=True)
         else:
-            amounts = iter(feed or ())
-        for time, grams in amounts:
-            check_step(time, grams, Channel.DELIVERED, reader.species)
+            amounts = ((time, time, grams) for time, grams in feed or ())
+        for time, read_at, grams in amounts:
+            try:
+                check_step(time, grams, Channel.DELIVERED, reader.species)
+            except BalanceRefused as error:
+                if not channels:
+                    raise
+                name = min(channels, key=lambda name: linear(channels[name], read_at))
+                raise BalanceRefused(replace(error.refusal, solution=name)) from error
             if grams > 0:
                 first.append(time)
                 break

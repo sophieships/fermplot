@@ -359,7 +359,7 @@ def test_a_weighed_mass_fraction_feed_delivers_its_glucose():
 
     built = delivered_species([feed], {"Feed": Strengths({"glucose": 0.55}, {}, None, (), {})})
 
-    assert built["glucose"].values == pytest.approx((0, 268.4))
+    assert built["glucose"].grams.values == pytest.approx((0, 268.4))
 
 
 def test_a_weighed_per_volume_feed_needs_its_density():
@@ -374,7 +374,7 @@ def test_a_weighed_per_volume_feed_needs_its_density():
     with pytest.raises(SolutionRefused) as error:
         delivered_species([feed], {"Feed": Strengths({}, {"glucose": 500}, None, (), {})})
 
-    assert round(built["glucose"].values[-1], 1) == 421.4
+    assert round(built["glucose"].grams.values[-1], 1) == 421.4
     assert error.value.code == "solution_density_missing"
     assert error.value.context["solution"] == "Feed"
 
@@ -388,7 +388,7 @@ def test_a_pumped_per_volume_feed_needs_no_density():
 
     built = delivered_species([feed], {"Feed": Strengths({}, {"glucose": 500}, None, (), {})})
 
-    assert built == {"glucose": Series([0, 1], [0, 50.0])}
+    assert built["glucose"].grams == Series([0, 1], [0, 50.0])
 
 
 def test_pumped_ammonia_is_weighed_through_its_density():
@@ -401,7 +401,7 @@ def test_pumped_ammonia_is_weighed_through_its_density():
 
     built = delivered_species([base], {"Base": Strengths({"ammonia": 0.28}, {}, density, (), {})})
 
-    assert round(built["ammonia"].values[-1], 2) == 25.14
+    assert round(built["ammonia"].grams.values[-1], 2) == 25.14
 
 
 @pytest.mark.parametrize(
@@ -428,7 +428,7 @@ def test_two_solutions_that_carry_one_species_add(second_hours, expected):
         "B": Strengths({"glucose": 0.1}, {}, None, (), {}),
     }
 
-    assert delivered_species([first, second], strengths) == {"glucose": expected}
+    assert delivered_species([first, second], strengths)["glucose"].grams == expected
 
 
 def test_deliveries_for_one_species_with_no_shared_time_are_refused():

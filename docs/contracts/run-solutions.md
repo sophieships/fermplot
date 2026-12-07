@@ -151,6 +151,8 @@ disjoint deliveries raises `solution_deliveries_disjoint`. The evaluator reads t
 named by the spec’s metrics. The result lists delivered species outside those roles in
 `ignored_delivered_species`. A run solution and an explicit delivered role for its species
 give `delivered_twice` with the names of both inputs.
+Each channel must bracket the interval and its delivered counter must be nondecreasing.
+A reading refusal names the `solutions.<name>` input that caused it.
 
 Stated deliveries give the balance elapsed-hour and gram pairs for each species.
 The builder converts each amount to grams or liters, applies the strength on that

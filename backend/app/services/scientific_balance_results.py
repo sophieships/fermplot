@@ -189,7 +189,7 @@ def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> Balanc
         result,
         outcome=_REFUSAL_OUTCOME[refusal.reason],
         reason=refusal.reason,
-        role=refusal.sources[0] if refusal.sources else role or refusal.solution,
+        role=refusal.solution or (refusal.sources[0] if refusal.sources else role),
         time_hours=refusal.time_hours,
         segment_start_hours=refusal.segment_start_hours,
         segment_end_hours=refusal.segment_end_hours,

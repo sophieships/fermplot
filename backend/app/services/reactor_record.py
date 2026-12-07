@@ -238,9 +238,10 @@ class RateDeliveryEvidence:
 
 @dataclass(frozen=True, slots=True)
 class SolutionDelivery:
-    """Cumulative grams of a species from solution channels and any rate evidence."""
+    """Cumulative grams of a species, its source channels and any rate evidence."""
 
     grams: Series
+    channels: Mapping[str, Series]
     evidence: tuple[RateDeliveryEvidence, ...] = ()
 
 
