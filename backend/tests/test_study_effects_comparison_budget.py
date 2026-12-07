@@ -72,19 +72,17 @@ def test_an_expensive_product_family_is_refused():
     assert ComparisonCriticals(1, 0.05).admit(shape, one_sided=True) is None
 
 
-def test_each_response_and_the_whole_read_have_a_comparison_budget():
+def test_a_read_shares_one_comparison_budget_and_charges_a_family_once():
     budget = ComparisonBudget()
-    counts = iter(range(3, 100))
-    for _ in range(3):
-        response = ComparisonCriticals(12, 0.05, budget)
-        assert all(response.admit_tukey(next(counts)) for _ in range(9))
-        assert not response.admit_tukey(next(counts))
-        response.charge_response()
+    first = ComparisonCriticals(12, 0.05, budget)
+    assert all(first.admit_tukey(count) for count in range(3, 12))
+    assert not first.admit_tukey(12)
+    first.charge_response()
 
-    last = ComparisonCriticals(12, 0.05, budget)
+    second = ComparisonCriticals(12, 0.05, budget)
 
-    assert not last.admit_tukey(next(counts))
-    assert last.admit_tukey(3)
+    assert not second.admit_tukey(12)
+    assert second.admit_tukey(3)
 
 
 def test_a_read_reuses_its_critical_value_through_process_cache_eviction(monkeypatch):

@@ -15,8 +15,7 @@ from scipy.stats import chi, chi2, multivariate_t, norm, qmc, studentized_range,
 
 from app.core.digests import sha256_hex
 
-_RESPONSE_BUDGET = 3600
-_READ_BUDGET = 10_800
+_COMPARISON_BUDGET = 3600
 _INTEGRATION_LIMIT = 7
 _SIMULATION_DRAWS = 2**18
 _DRAW_CHUNK = 2**14
@@ -36,7 +35,7 @@ _cache_lock = Lock()
 class ComparisonBudget:
     """Work already admitted by one Effects read."""
 
-    remaining: int = _READ_BUDGET
+    remaining: int = _COMPARISON_BUDGET
     families: set[_CacheKey] = field(default_factory=set)
     values: dict[_CacheKey, _FallbackValue] = field(default_factory=dict)
 
@@ -338,7 +337,7 @@ class ComparisonCriticals:
         key = self._key(family)
         if key in self._admitted:
             return True
-        if self._cost + cost > _RESPONSE_BUDGET:
+        if self._cost + cost > _COMPARISON_BUDGET:
             return False
         charged = key not in self._budget.families
         if charged and not self._read_unbounded and self._spent + cost > self._budget.remaining:

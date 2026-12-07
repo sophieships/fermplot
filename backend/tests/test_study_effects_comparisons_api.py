@@ -100,7 +100,7 @@ def test_over_budget_response_leaves_room_for_the_next_response(study):
 
 @pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
 @pytest.mark.parametrize("one_value_missing", [False, True])
-def test_two_responses_near_the_comparison_cap_both_fit(study, one_value_missing):
+def test_comparison_budget_shares_only_identical_families(study, one_value_missing):
     _choose_quadratic(study)
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
     if one_value_missing:
@@ -131,6 +131,9 @@ def test_two_responses_near_the_comparison_cap_both_fit(study, one_value_missing
     assert read.status_code == 200, read.text
     peak, other = read.json()["responses"]
     assert (peak["label"], peak["outcome"], len(peak["fit"]["effects"])) == ("Peak", "fitted", 57)
-    assert (other["label"], other["outcome"]) == ("Other response", "fitted")
-    if not one_value_missing:
+    if one_value_missing:
+        assert (other["label"], other["outcome"]) == ("Other response", "refused")
+        assert other["refusal"]["reason"] == "comparison_family_too_large"
+    else:
+        assert (other["label"], other["outcome"]) == ("Other response", "fitted")
         assert other["fit"]["effects"] == peak["fit"]["effects"]
