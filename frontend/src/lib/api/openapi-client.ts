@@ -4,8 +4,8 @@ import createClient, {
   defaultBodySerializer,
   type FetchOptions,
   type MaybeOptionalInit,
-  type MethodResponse,
 } from 'openapi-fetch';
+import type { SuccessResponse } from 'openapi-typescript-helpers';
 import { apiClient, appendQueryParams, type ConditionalGetResult, combineSignals } from './client';
 import type { paths } from './generated/openapi';
 import type { RequestConfig } from './types';
@@ -23,7 +23,13 @@ class ReplayableRequest extends Request {
 type Api = Client<paths>;
 type Method = Parameters<Api['request']>[0];
 type Route<M extends Method> = ClientPathsWithMethod<Api, M>;
-type Data<M extends Method, P extends Route<M>> = MethodResponse<Api, M, P>;
+type EmptyResponseAsNull<T> = T extends undefined ? null : T;
+// The fetch library's response transform widens tuples and drops null-only fields.
+type Data<M extends Method, P extends Route<M>> = paths[P][M] extends {
+  responses: infer Responses extends Record<string | number, unknown>;
+}
+  ? EmptyResponseAsNull<SuccessResponse<Responses>>
+  : never;
 const controls = ['Request', 'baseUrl', 'fetch', 'middleware', 'requestInitExt'] as const;
 const codecs = ['bodySerializer', 'pathSerializer', 'querySerializer', 'parseAs'] as const;
 const ownedOptions = [...controls, ...codecs] as const;
