@@ -55,7 +55,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 3.236493730769231,
       "s": 0.7344491961973081,
       "screening": true,
@@ -73,8 +72,7 @@
       "columns": 28,
       "family": "definitive_screening",
       "n": 13,
-      "refusal": "no_residual_degrees_of_freedom",
-      "region_kind": "convex_hull"
+      "refusal": "no_residual_degrees_of_freedom"
     }
   },
   "inputs": {
@@ -114,7 +112,7 @@
     ]
   },
   "provenance": {
-    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
+    "commit": "35896fb7e13a0f708fc8aece01a69a5007cf4f54",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 58187,
@@ -166,7 +164,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 3.2364937307692307,
       "s": 0.734449196197308,
       "screening": true,
@@ -184,8 +181,7 @@
       "columns": 28,
       "family": "definitive_screening",
       "n": 13,
-      "refusal": "no_residual_degrees_of_freedom",
-      "region_kind": "convex_hull"
+      "refusal": "no_residual_degrees_of_freedom"
     }
   },
   "truth": {

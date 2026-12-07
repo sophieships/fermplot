@@ -22,9 +22,7 @@ def compute(inputs, model, *, reference=None):
     def fit(columns):
         return OLS(y, columns).fit()
 
-    status = design.admission(x, np.linalg.matrix_rank) | {
-        "region_kind": predictions.region_kind(design, model),
-    }
+    status = design.admission(x, np.linalg.matrix_rank)
     if "refusal" in status:
         return status
 
@@ -74,19 +72,21 @@ def compute(inputs, model, *, reference=None):
         result["unused_ss"] = rss
     if "probes" in inputs:
 
-        def predict(points, one_sided=False):
-            rows = design.prediction_rows(points)
-            mean = full.get_prediction(rows.mean(axis=0))
-            alpha = 2 * design.level if one_sided else design.level
-            bands = np.stack(
-                [full.get_prediction(row).conf_int(obs=True, alpha=alpha) for row in rows]
-            )
+        def predict(points, *, block, runs):
+            rows = design.prediction_rows(points, block=block)
+            predicted = full.get_prediction(rows)
+            if rss == 0:
+                predicted.var_pred_mean = np.zeros(len(rows))
+                predicted.var_resid = 0.0
+            one_sided = predicted.conf_int(obs=True, alpha=2 * design.level)
+            predicted.var_resid /= runs
             return [
-                predictions.display(design, value, ci, pi)
-                for value, ci, pi in zip(
-                    mean.predicted_mean,
-                    mean.conf_int(alpha=design.level),
-                    bands.swapaxes(0, 1),
+                predictions.display(design, value, ci, pi, bounds, block)
+                for value, ci, pi, bounds in zip(
+                    predicted.predicted_mean,
+                    predicted.conf_int(alpha=design.level),
+                    predicted.conf_int(obs=True, alpha=design.level),
+                    one_sided,
                     strict=True,
                 )
             ]
@@ -96,6 +96,7 @@ def compute(inputs, model, *, reference=None):
             model,
             design,
             predict,
+            full.normalized_cov_params,
             coefficients=result["coefficients"],
             reference=reference,
         )

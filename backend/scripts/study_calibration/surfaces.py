@@ -88,7 +88,7 @@ def _surface(
     coding_scale = np.max(np.abs(rows.astype(float)), axis=0)
     np.testing.assert_allclose(
         selection.matrix,
-        reference.prediction_rows(reference.coded * coding_scale)[0],
+        reference.prediction_rows(reference.coded * coding_scale),
         rtol=0,
         atol=1e-14,
     )
@@ -172,7 +172,7 @@ def _campaign(name: str, surface: Surface, index: int, seeds: tuple[int, int]) -
         ("center", "factorial"), predictions[:2], surface.probe_means, new_runs, strict=True
     ):
         outcomes[f"{probe}_mean"] = _covers(prediction["confidence"], mean)
-        outcomes[f"{probe}_prediction"] = _covers(prediction["prediction_by_block"]["all"], new_run)
+        outcomes[f"{probe}_prediction"] = _covers(prediction["prediction"], new_run)
     if surface.maximum is not None:
         outcomes["stationary_mean"] = stationary is not None and _covers(
             predictions[-1]["confidence"], PEAK_RESPONSE

@@ -1,151 +1,148 @@
-"""Pointwise predictions, region checks, and block-aware limit verdicts."""
-
-from itertools import product
+"""Pointwise predictions and limit verdicts at fitted or requested settings."""
 
 import numpy as np
 from scipy.stats import t
 
-from .hull import TOLERANCE, Region, point_contains
-from .optimum import exact, interpolate, polynomial, refined
+from .leverage import Region
+from .optimum import interpolate, polynomial, search
 
 
-def display(design, estimate, confidence, limits):
-    """Report the block-averaged mean and the single-run interval at each block."""
+def display(design, estimate, confidence, prediction, one_sided, block):
+    """Report estimates and intervals on the response scale."""
     transform = np.exp if design.log_scale else np.asarray
     return {
         "scale": "response",
-        "mean_label": "average block" if design.blocked else "mean",
+        "mean_label": block if block is not None else "average block" if design.blocked else "mean",
         "estimate": transform(estimate).item(),
         "confidence": transform(confidence).tolist(),
-        "prediction_by_block": {
-            label: transform(interval).tolist()
-            for label, interval in zip(design.block_levels, limits, strict=True)
-        },
+        "prediction": transform(prediction).tolist(),
+        "one_sided": transform(one_sided).tolist(),
     }
 
 
-def intervals(design, rows, estimate, se, s, df, one_sided=False):
-    """Evaluate confidence and prediction intervals from model rows and their standard errors."""
-    mean = rows.mean(axis=0)
+def intervals(design, rows, estimate, se, s, df, *, runs=1, block=None):
+    """Evaluate confidence and prediction intervals for a mean of new runs."""
     spread = np.array([-1, 1])
     critical = t.isf(design.level / 2, df)
-    bound = t.isf(design.level, df) if one_sided else critical
-    estimates = estimate(mean)
-    confidence = estimates[:, None] + critical * se(mean)[:, None] * spread
-    prediction = estimate(rows)[..., None] + bound * np.hypot(s, se(rows))[..., None] * spread
+    bound = t.isf(design.level, df)
+    estimates = estimate(rows)
+    errors = se(rows)
+    mean = estimates[:, None]
+    new_run_error = np.hypot(s / np.sqrt(runs), errors)[:, None]
     return [
-        display(design, value, ci, pi)
-        for value, ci, pi in zip(estimates, confidence, prediction.swapaxes(0, 1), strict=True)
+        display(design, value, ci, pi, one, block)
+        for value, ci, pi, one in zip(
+            estimates,
+            mean + critical * errors[:, None] * spread,
+            mean + critical * new_run_error * spread,
+            mean + bound * np.hypot(s, errors)[:, None] * spread,
+            strict=True,
+        )
     ]
 
 
-def region_kind(design, model):
-    """Choose the region rule at the model boundary."""
-    return "convex_hull" if model["terms"] == "quadratic" and design.squares else "box"
+def limit_verdict(predicted, kind, limits):
+    """Use one-sided bounds for a single limit and a two-sided interval for a range."""
+    bounds = predicted["prediction" if kind == "range" else "one_sided"]
+    lo, hi = bounds
+    lower = limits[0] if kind != "maximum" else -np.inf
+    upper = limits[-1] if kind != "minimum" else np.inf
+    if hi <= lower or lo >= upper:
+        verdict = "fail"
+    elif lower < lo and hi < upper:
+        verdict = "pass"
+    else:
+        verdict = "unknown"
+    return {"scale": "response", "bounds": bounds, "verdict": verdict}
 
 
-def _region(points, kind, family):
-    if kind == "box":
-        points = np.array(list(product(*zip(points.min(0), points.max(0), strict=True))))
-        family = "cube"
-    return Region(points, family)
+def evaluate(
+    inputs,
+    model,
+    design,
+    predict,
+    covariance_factor,
+    *,
+    coefficients=None,
+    values=None,
+    reference=None,
+):
+    """Evaluate requests and pointwise intervals at the supported optima."""
+    region = Region(design, covariance_factor)
 
-
-def _limit(predict, request):
-    kind = request["kind"]
-    predicted = predict([request["coded"]], one_sided=kind != "range")[0]
-    bounds = predicted["prediction_by_block"]
-    lower = request["bounds"][0] if kind != "maximum" else -np.inf
-    upper = request["bounds"][-1] if kind != "minimum" else np.inf
-    labels = ("pass", "unknown", "fail")
-    grades = {
-        block: 0 if lower <= lo and hi <= upper else 2 if hi < lower or lo > upper else 1
-        for block, (lo, hi) in bounds.items()
-    }
-    return {
-        "scale": "response",
-        "bounds_by_block": bounds,
-        "verdict": labels[max(grades.values())],
-        "verdict_by_block": {block: labels[grade] for block, grade in grades.items()},
-    }
-
-
-def evaluate(inputs, model, design, predict, *, coefficients=None, values=None, reference=None):
-    """Evaluate predictions, limits, and pointwise intervals at the estimated optima."""
-    fitted = np.unique(design.coded[:, : design.factor_width], axis=0)
-    categories = fitted[:, design.categorical]
-    contexts = {}
-    kind = region_kind(design, model)
-    natural = values is not None
-    for rank, category in enumerate(np.unique(categories, axis=0), start=1):
-        context = np.zeros(design.factor_width)
-        context[design.categorical] = category
-        group = fitted[(categories == category).all(axis=1)][:, design.numeric]
-        family = "factorial" if natural else design.family
-        contexts[tuple(category)] = (f"cell-{rank}", context, _region(group, kind, family))
-
-    requested = {
-        "cells": [context for _, context, _ in contexts.values()],
-        "design_points": fitted.tolist(),
-        "probes": inputs["probes"],
-    }
-    results = {}
-    for name, rows in requested.items():
-        points = np.asarray(rows)
-        results[name] = []
-        for point, item in zip(points, predict(points), strict=True):
-            _, _, region = contexts[tuple(point[design.categorical])]
-            numeric = point[design.numeric]
-            inside = (
-                point_contains(region.points, numeric) if natural else region.contains(numeric)[0]
-            )
-            results[name].append(
-                {"coded": point.tolist(), "extrapolation": bool(not inside), **item}
-            )
-
-    if "limits" in inputs:
-        results["limits"] = {
-            request["name"]: _limit(predict, request) for request in inputs["limits"]
+    def at(coded, *, block=None, runs=1):
+        if type(runs) is not int or runs < 1:
+            raise ValueError("A prediction requires a positive integer run count")
+        point = np.asarray(coded)
+        return {
+            "coded": point.tolist(),
+            **predict(point[None, :], block=block, runs=runs)[0],
+            "support": region.support(point, block=block),
         }
-    if kind != "convex_hull" or "objective" not in inputs:
+
+    categories = np.unique(region.categories, axis=0)
+    contexts = np.zeros((len(categories), design.factor_width))
+    contexts[:, design.categorical] = categories
+    results = {
+        "cells": [at(context) for context in contexts],
+        "design_points": [at(point) for point in region.points],
+        "probes": [
+            at(**request) if isinstance(request, dict) else at(request)
+            for request in inputs["probes"]
+        ],
+    }
+    if "limits" in inputs:
+        results["limits"] = {}
+        for request in inputs["limits"]:
+            predicted = at(request["coded"])
+            results["limits"][request["name"]] = limit_verdict(
+                predicted, request["kind"], request["bounds"]
+            ) | {"support": predicted["support"]}
+
+    if model["terms"] != "quadratic" or not design.squares or "objective" not in inputs:
         return results
 
     results["optima"] = {}
-    for name, context, region in contexts.values():
+    for rank, context in enumerate(contexts, start=1):
+        name = f"cell-{rank}"
+        if reference is not None:
+            point = reference["optima"][name]["coded"]
+            results["optima"][name] = {
+                "prediction": at(point),
+                "interval_scope": "pointwise at the chosen point",
+            }
+            continue
 
         def point_at(numeric, context=context):
             points = np.tile(context, (len(numeric), 1))
             points[:, design.numeric] = numeric
             return points
 
-        if len(design.numeric) > 5:
-            results["optima"][name] = {"refusal": "optimum_too_many_factors"}
-            continue
-        if reference is not None:
-            point = reference["optima"][name]["coded"]
-            results["optima"][name] = {
-                "prediction": predict([point])[0],
-                "interval_scope": "pointwise at the chosen point",
-            }
-            continue
-        if natural:
+        if values is None:
+            _, linear, quadratic = polynomial(design, coefficients, context)
+        else:
             _, linear, quadratic = interpolate(
                 lambda points: values(point_at(points)), len(design.numeric)
             )
-        else:
-            _, linear, quadratic = polynomial(design, coefficients, context)
-        solver = refined if natural else exact
-        optimum = solver(region, linear, quadratic, maximize=inputs["objective"] == "maximize")
+        fitted = region.points[(region.categories == context[design.categorical]).all(axis=1)]
+        optimum = search(
+            region,
+            point_at,
+            fitted[:, design.numeric],
+            linear,
+            quadratic,
+            maximize=inputs["objective"] == "maximize",
+        )
         numeric = np.asarray(optimum["coded"])
-        point = point_at(numeric[None, :])[0]
-        observed = (abs(fitted - point) <= TOLERANCE).all(axis=1).any()
+        prediction = at(point_at(numeric[None, :])[0])
+        support = prediction["support"]
         results["optima"][name] = optimum | {
             "scale": "coded",
             "eigenvalue_scale": "log" if design.log_scale else "response",
-            "coded": point.tolist(),
-            "label": "run design point" if observed else "predicted, not run",
-            "boundary": region.boundary(numeric),
+            "coded": prediction["coded"],
+            "label": "run design point" if support["status"] == "tested" else "predicted, not run",
+            "boundary": region.boundary(numeric, support["leverage"]),
             "interval_scope": "pointwise at the chosen point",
-            "prediction": predict(point[None, :])[0],
+            "prediction": prediction,
         }
     return results

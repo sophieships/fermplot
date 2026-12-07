@@ -292,11 +292,18 @@ class Design:
             ]
         return []
 
-    def prediction_rows(self, points, *, natural=False):
-        """Evaluate model rows at each observed block in block order."""
+    def prediction_rows(self, points, *, natural=False, block=None):
+        """Evaluate model rows for the named block or the equal-weight block mean."""
         points = np.atleast_2d(points)
-        indicators = np.eye(len(self.block_levels))[:, 1:]
-        rows = [np.column_stack([points, np.tile(row, (len(points), 1))]) for row in indicators]
+        levels = self.block_levels
+        indicators = np.full(len(levels) - 1, 1 / len(levels))
+        if block is not None:
+            indicators = np.asarray([level == block for level in levels[1:]], dtype=float)
+            if block not in levels:
+                raise ValueError(f"Unknown fitted block {block!r}")
+        rows = np.column_stack(
+            [points, np.broadcast_to(indicators, (len(points), len(indicators)))]
+        )
         if natural:
-            rows = [self.midpoints + row * self.half_ranges for row in rows]
-        return np.array([monomial_columns(row, self.terms.values()) for row in rows])
+            rows = self.midpoints + rows * self.half_ranges
+        return monomial_columns(rows, self.terms.values())

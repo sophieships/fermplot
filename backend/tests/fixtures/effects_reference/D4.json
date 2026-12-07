@@ -3,7 +3,7 @@
     "quadratic": {
       "aliases": {},
       "cells": [
-        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543875,3.572315079666491],"estimate": 3.521360439560439,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.3655639809570594,3.677156898163819]},"scale": "response"}
+        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543875,3.572315079666491],"estimate": 3.521360439560439,"mean_label": "mean","one_sided": [3.395112578528906,3.6476083005919726],"prediction": [3.3655639809570594,3.677156898163819],"scale": "response","support": {"leverage": 0.11978021978021977,"max_leverage": 0.9736263736263735,"status": "tested"}}
       ],
       "coefficient_se": {
         "A": 0.025067706408861853,
@@ -32,20 +32,20 @@
       "columns": 10,
       "curvature": null,
       "design_points": [
-        {"coded": [-1.0,-1.0,1.0],"confidence": [1.997704735129238,2.266800759376258],"estimate": 2.132252747252748,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.9328051884022934,2.3317003061032024]},"scale": "response"},
-        {"coded": [-1.0,0.0,0.0],"confidence": [2.2655970513902264,2.48775679476362],"estimate": 2.376676923076923,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.192245637610085,2.5611082085437613]},"scale": "response"},
-        {"coded": [-1.0,1.0,-1.0],"confidence": [0.5849047351292378,0.8540007593762575],"estimate": 0.7194527472527477,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [0.5200051884022932,0.9189003061032022]},"scale": "response"},
-        {"coded": [-1.0,1.0,1.0],"confidence": [0.8450115093445869,1.1162236554905771],"estimate": 0.980617582417582,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [0.7804547281731047,1.1807804366620593]},"scale": "response"},
-        {"coded": [0.0,-1.0,0.0],"confidence": [3.1981970513902263,3.4203567947636198],"estimate": 3.309276923076923,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.124845637610085,3.493708208543761]},"scale": "response"},
-        {"coded": [0.0,0.0,-1.0],"confidence": [2.7647970513902265,2.98695679476362],"estimate": 2.875876923076923,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.691445637610085,3.0603082085437614]},"scale": "response"},
-        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543875,3.572315079666491],"estimate": 3.521360439560439,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.3655639809570594,3.677156898163819]},"scale": "response"},
-        {"coded": [0.0,0.0,1.0],"confidence": [3.0962335357712356,3.3078499807122808],"estimate": 3.202041758241758,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.0207366532187914,3.383346863264725]},"scale": "response"},
-        {"coded": [0.0,1.0,0.0],"confidence": [2.637833535771235,2.84944998071228],"estimate": 2.7436417582417576,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.562336653218791,2.9249468632647244]},"scale": "response"},
-        {"coded": [1.0,-1.0,-1.0],"confidence": [1.8531047351292373,2.122200759376257],"estimate": 1.9876527472527472,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.7882051884022927,2.187100306103202]},"scale": "response"},
-        {"coded": [1.0,-1.0,1.0],"confidence": [2.2432115093445875,2.5144236554905772],"estimate": 2.3788175824175823,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.178654728173105,2.57898043666206]},"scale": "response"},
-        {"coded": [1.0,0.0,0.0],"confidence": [3.038433535771235,3.25004998071228],"estimate": 3.1442417582417574,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.9629366532187906,3.3255468632647243]},"scale": "response"},
-        {"coded": [1.0,1.0,-1.0],"confidence": [1.8724115093445872,2.143623655490577],"estimate": 2.0080175824175823,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.807854728173105,2.20818043666206]},"scale": "response"},
-        {"coded": [1.0,1.0,1.0],"confidence": [2.1479965116946294,2.4385441476460286],"estimate": 2.293270329670329,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.086435508244501,2.500105151096157]},"scale": "response"}
+        {"coded": [-1.0,-1.0,1.0],"confidence": [1.997704735129238,2.266800759376258],"estimate": 2.132252747252748,"mean_label": "mean","one_sided": [1.9706327212357735,2.2938727732697224],"prediction": [1.9328051884022934,2.3317003061032024],"scale": "response","support": {"leverage": 0.8351648351648351,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [-1.0,0.0,0.0],"confidence": [2.2655970513902264,2.48775679476362],"estimate": 2.376676923076923,"mean_label": "mean","one_sided": [2.2272251607826337,2.5261286853712126],"prediction": [2.192245637610085,2.5611082085437613],"scale": "response","support": {"leverage": 0.5692307692307692,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [-1.0,1.0,-1.0],"confidence": [0.5849047351292378,0.8540007593762575],"estimate": 0.7194527472527477,"mean_label": "mean","one_sided": [0.5578327212357731,0.8810727732697222],"prediction": [0.5200051884022932,0.9189003061032022],"scale": "response","support": {"leverage": 0.8351648351648351,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [-1.0,1.0,1.0],"confidence": [0.8450115093445869,1.1162236554905771],"estimate": 0.980617582417582,"mean_label": "mean","one_sided": [0.8184179250385688,1.1428172397965952],"prediction": [0.7804547281731047,1.1807804366620593],"scale": "response","support": {"leverage": 0.8483516483516484,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [0.0,-1.0,0.0],"confidence": [3.1981970513902263,3.4203567947636198],"estimate": 3.309276923076923,"mean_label": "mean","one_sided": [3.1598251607826335,3.4587286853712125],"prediction": [3.124845637610085,3.493708208543761],"scale": "response","support": {"leverage": 0.5692307692307692,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [0.0,0.0,-1.0],"confidence": [2.7647970513902265,2.98695679476362],"estimate": 2.875876923076923,"mean_label": "mean","one_sided": [2.7264251607826337,3.0253286853712127],"prediction": [2.691445637610085,3.0603082085437614],"scale": "response","support": {"leverage": 0.5692307692307692,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543875,3.572315079666491],"estimate": 3.521360439560439,"mean_label": "mean","one_sided": [3.395112578528906,3.6476083005919726],"prediction": [3.3655639809570594,3.677156898163819],"scale": "response","support": {"leverage": 0.11978021978021977,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [0.0,0.0,1.0],"confidence": [3.0962335357712356,3.3078499807122808],"estimate": 3.202041758241758,"mean_label": "mean","one_sided": [3.0551232601678198,3.3489602563156966],"prediction": [3.0207366532187914,3.383346863264725],"scale": "response","support": {"leverage": 0.5164835164835164,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [0.0,1.0,0.0],"confidence": [2.637833535771235,2.84944998071228],"estimate": 2.7436417582417576,"mean_label": "mean","one_sided": [2.596723260167819,2.890560256315696],"prediction": [2.562336653218791,2.9249468632647244],"scale": "response","support": {"leverage": 0.5164835164835165,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [1.0,-1.0,-1.0],"confidence": [1.8531047351292373,2.122200759376257],"estimate": 1.9876527472527472,"mean_label": "mean","one_sided": [1.8260327212357725,2.149272773269722],"prediction": [1.7882051884022927,2.187100306103202],"scale": "response","support": {"leverage": 0.8351648351648351,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [1.0,-1.0,1.0],"confidence": [2.2432115093445875,2.5144236554905772],"estimate": 2.3788175824175823,"mean_label": "mean","one_sided": [2.216617925038569,2.5410172397965956],"prediction": [2.178654728173105,2.57898043666206],"scale": "response","support": {"leverage": 0.8483516483516482,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [1.0,0.0,0.0],"confidence": [3.038433535771235,3.25004998071228],"estimate": 3.1442417582417574,"mean_label": "mean","one_sided": [2.997323260167819,3.291160256315696],"prediction": [2.9629366532187906,3.3255468632647243],"scale": "response","support": {"leverage": 0.5164835164835164,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [1.0,1.0,-1.0],"confidence": [1.8724115093445872,2.143623655490577],"estimate": 2.0080175824175823,"mean_label": "mean","one_sided": [1.8458179250385691,2.1702172397965955],"prediction": [1.807854728173105,2.20818043666206],"scale": "response","support": {"leverage": 0.8483516483516482,"max_leverage": 0.9736263736263735,"status": "tested"}},
+        {"coded": [1.0,1.0,1.0],"confidence": [2.1479965116946294,2.4385441476460286],"estimate": 2.293270329670329,"mean_label": "mean","one_sided": [2.125664120736364,2.460876538604294],"prediction": [2.086435508244501,2.500105151096157],"scale": "response","support": {"leverage": 0.9736263736263735,"max_leverage": 0.9736263736263735,"status": "tested"}}
       ],
       "df": 9,
       "effects": {
@@ -64,17 +64,16 @@
       "missing": ["run-01"],
       "n": 19,
       "optima": {
-        "cell-1": {"boundary": false,"coded": [0.21201738274864307,-0.23337040875641685,0.17675992944684726],"eigenvalue_scale": "response","eigenvalues": [-0.8163610090029266,-0.484922798217723,-0.43691948948264686],"interval_scope": "pointwise at the chosen point","label": "predicted, not run","prediction": {"confidence": [3.557103942823377,3.6618131714564552],"estimate": 3.609458557139916,"mean_label": "mean","prediction_by_block": {"all": [3.4531986236788685,3.7657184906009635]},"scale": "response"},"scale": "coded","stationary": [0.21201738274864307,-0.23337040875641685,0.17675992944684726]}
+        "cell-1": {"boundary": false,"coded": [0.21201738274864307,-0.23337040875641685,0.17675992944684726],"eigenvalue_scale": "response","eigenvalues": [-0.8163610090029266,-0.484922798217723,-0.43691948948264686],"interval_scope": "pointwise at the chosen point","label": "predicted, not run","prediction": {"coded": [0.21201738274864307,-0.23337040875641685,0.17675992944684726],"confidence": [3.557103942823377,3.6618131714564552],"estimate": 3.609458557139916,"mean_label": "mean","one_sided": [3.4828351246098586,3.7360819896699735],"prediction": [3.4531986236788685,3.7657184906009635],"scale": "response","support": {"leverage": 0.12645254015998023,"max_leverage": 0.9736263736263735,"message": "Within tested ranges. Combination untested.","status": "untested"}},"scale": "coded","stationary": [0.21201738274864307,-0.23337040875641685,0.17675992944684726]}
       },
       "probes": [
-        {"coded": [-1,-1,-1],"confidence": [1.4768502251364053,2.053501423215245],"estimate": 1.765175824175825,"extrapolation": true,"mean_label": "mean","prediction_by_block": {"all": [1.4414354772518472,2.088916171099803]},"scale": "response"}
+        {"coded": [-1,-1,-1],"confidence": [1.4768502251364053,2.053501423215245],"estimate": 1.765175824175825,"mean_label": "mean","one_sided": [1.5028365727246236,2.0275150756270266],"prediction": [1.4414354772518472,2.088916171099803],"scale": "response","support": {"leverage": 3.835164835164834,"max_leverage": 0.9736263736263735,"status": "hidden_extrapolation"}}
       ],
       "pure_error": {
         "available": true,
         "df": 5,
         "ss": 0.01172800000000002
       },
-      "region_kind": "convex_hull",
       "rss": 0.0381223208791209,
       "s": 0.06508312708385663,
       "screening": false,
@@ -131,7 +130,7 @@
     ]
   },
   "provenance": {
-    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
+    "commit": "35896fb7e13a0f708fc8aece01a69a5007cf4f54",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 58321,
@@ -140,7 +139,7 @@
   "statsmodels": {
     "quadratic": {
       "cells": [
-        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543884,3.5723150796664918],"estimate": 3.52136043956044,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.3655639809570603,3.67715689816382]},"scale": "response"}
+        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543884,3.5723150796664918],"estimate": 3.52136043956044,"mean_label": "mean","one_sided": [3.3951125785289067,3.6476083005919735],"prediction": [3.3655639809570603,3.67715689816382],"scale": "response","support": {"leverage": 0.11978021978021983,"max_leverage": 0.9736263736263745,"status": "tested"}}
       ],
       "coefficient_se": {
         "A": 0.025067706408861874,
@@ -169,20 +168,20 @@
       "columns": 10,
       "curvature": null,
       "design_points": [
-        {"coded": [-1.0,-1.0,1.0],"confidence": [1.9977047351292438,2.2668007593762636],"estimate": 2.1322527472527537,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.9328051884022992,2.331700306103208]},"scale": "response"},
-        {"coded": [-1.0,0.0,0.0],"confidence": [2.2655970513902264,2.48775679476362],"estimate": 2.376676923076923,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.192245637610085,2.5611082085437613]},"scale": "response"},
-        {"coded": [-1.0,1.0,-1.0],"confidence": [0.5849047351292387,0.8540007593762584],"estimate": 0.7194527472527485,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [0.5200051884022939,0.9189003061032032]},"scale": "response"},
-        {"coded": [-1.0,1.0,1.0],"confidence": [0.8450115093445907,1.116223655490581],"estimate": 0.9806175824175858,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [0.7804547281731085,1.1807804366620631]},"scale": "response"},
-        {"coded": [0.0,-1.0,0.0],"confidence": [3.198197051390229,3.4203567947636224],"estimate": 3.3092769230769257,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.1248456376100875,3.493708208543764]},"scale": "response"},
-        {"coded": [0.0,0.0,-1.0],"confidence": [2.7647970513902274,2.986956794763621],"estimate": 2.875876923076924,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.691445637610086,3.0603082085437623]},"scale": "response"},
-        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543884,3.5723150796664918],"estimate": 3.52136043956044,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.3655639809570603,3.67715689816382]},"scale": "response"},
-        {"coded": [0.0,0.0,1.0],"confidence": [3.096233535771238,3.307849980712283],"estimate": 3.2020417582417604,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [3.0207366532187936,3.3833468632647272]},"scale": "response"},
-        {"coded": [0.0,1.0,0.0],"confidence": [2.6378335357712377,2.849449980712283],"estimate": 2.7436417582417603,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.5623366532187934,2.924946863264727]},"scale": "response"},
-        {"coded": [1.0,-1.0,-1.0],"confidence": [1.8531047351292382,2.1222007593762577],"estimate": 1.987652747252748,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.7882051884022936,2.187100306103203]},"scale": "response"},
-        {"coded": [1.0,-1.0,1.0],"confidence": [2.243211509344589,2.5144236554905786],"estimate": 2.3788175824175837,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.1786547281731066,2.578980436662061]},"scale": "response"},
-        {"coded": [1.0,0.0,0.0],"confidence": [3.038433535771234,3.250049980712279],"estimate": 3.1442417582417566,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.9629366532187897,3.3255468632647234]},"scale": "response"},
-        {"coded": [1.0,1.0,-1.0],"confidence": [1.8724115093445899,2.1436236554905803],"estimate": 2.008017582417585,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [1.8078547281731077,2.2081804366620625]},"scale": "response"},
-        {"coded": [1.0,1.0,1.0],"confidence": [2.1479965116946307,2.43854414764603],"estimate": 2.2932703296703303,"extrapolation": false,"mean_label": "mean","prediction_by_block": {"all": [2.0864355082445023,2.5001051510961583]},"scale": "response"}
+        {"coded": [-1.0,-1.0,1.0],"confidence": [1.9977047351292434,2.266800759376263],"estimate": 2.1322527472527533,"mean_label": "mean","one_sided": [1.9706327212357786,2.2938727732697277],"prediction": [1.9328051884022988,2.3317003061032078],"scale": "response","support": {"leverage": 0.8351648351648355,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [-1.0,0.0,0.0],"confidence": [2.2655970513902264,2.48775679476362],"estimate": 2.376676923076923,"mean_label": "mean","one_sided": [2.2272251607826337,2.5261286853712126],"prediction": [2.192245637610085,2.5611082085437613],"scale": "response","support": {"leverage": 0.56923076923077,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [-1.0,1.0,-1.0],"confidence": [0.5849047351292387,0.8540007593762584],"estimate": 0.7194527472527485,"mean_label": "mean","one_sided": [0.557832721235774,0.8810727732697231],"prediction": [0.5200051884022939,0.9189003061032032],"scale": "response","support": {"leverage": 0.8351648351648361,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [-1.0,1.0,1.0],"confidence": [0.8450115093445907,1.116223655490581],"estimate": 0.9806175824175858,"mean_label": "mean","one_sided": [0.8184179250385726,1.142817239796599],"prediction": [0.7804547281731085,1.1807804366620631],"scale": "response","support": {"leverage": 0.8483516483516483,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [0.0,-1.0,0.0],"confidence": [3.198197051390229,3.4203567947636224],"estimate": 3.3092769230769257,"mean_label": "mean","one_sided": [3.159825160782636,3.458728685371215],"prediction": [3.1248456376100875,3.493708208543764],"scale": "response","support": {"leverage": 0.5692307692307699,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [0.0,0.0,-1.0],"confidence": [2.7647970513902274,2.986956794763621],"estimate": 2.875876923076924,"mean_label": "mean","one_sided": [2.7264251607826346,3.0253286853712136],"prediction": [2.691445637610086,3.0603082085437623],"scale": "response","support": {"leverage": 0.5692307692307694,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [0.0,0.0,0.0],"confidence": [3.4704057994543884,3.5723150796664918],"estimate": 3.52136043956044,"mean_label": "mean","one_sided": [3.3951125785289067,3.6476083005919735],"prediction": [3.3655639809570603,3.67715689816382],"scale": "response","support": {"leverage": 0.11978021978021983,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [0.0,0.0,1.0],"confidence": [3.096233535771238,3.307849980712283],"estimate": 3.2020417582417604,"mean_label": "mean","one_sided": [3.055123260167822,3.348960256315699],"prediction": [3.0207366532187936,3.3833468632647272],"scale": "response","support": {"leverage": 0.5164835164835169,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [0.0,1.0,0.0],"confidence": [2.6378335357712377,2.849449980712283],"estimate": 2.7436417582417603,"mean_label": "mean","one_sided": [2.596723260167822,2.8905602563156987],"prediction": [2.5623366532187934,2.924946863264727],"scale": "response","support": {"leverage": 0.5164835164835164,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [1.0,-1.0,-1.0],"confidence": [1.8531047351292382,2.122200759376258],"estimate": 1.987652747252748,"mean_label": "mean","one_sided": [1.8260327212357734,2.1492727732697228],"prediction": [1.7882051884022936,2.187100306103203],"scale": "response","support": {"leverage": 0.8351648351648355,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [1.0,-1.0,1.0],"confidence": [2.243211509344589,2.5144236554905786],"estimate": 2.3788175824175837,"mean_label": "mean","one_sided": [2.2166179250385705,2.541017239796597],"prediction": [2.1786547281731066,2.578980436662061],"scale": "response","support": {"leverage": 0.8483516483516482,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [1.0,0.0,0.0],"confidence": [3.038433535771234,3.250049980712279],"estimate": 3.1442417582417566,"mean_label": "mean","one_sided": [2.997323260167818,3.291160256315695],"prediction": [2.9629366532187897,3.3255468632647234],"scale": "response","support": {"leverage": 0.5164835164835163,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [1.0,1.0,-1.0],"confidence": [1.8724115093445899,2.1436236554905803],"estimate": 2.008017582417585,"mean_label": "mean","one_sided": [1.8458179250385718,2.170217239796598],"prediction": [1.8078547281731077,2.2081804366620625],"scale": "response","support": {"leverage": 0.8483516483516492,"max_leverage": 0.9736263736263745,"status": "tested"}},
+        {"coded": [1.0,1.0,1.0],"confidence": [2.1479965116946307,2.43854414764603],"estimate": 2.2932703296703303,"mean_label": "mean","one_sided": [2.1256641207363653,2.4608765386042952],"prediction": [2.0864355082445023,2.5001051510961583],"scale": "response","support": {"leverage": 0.9736263736263745,"max_leverage": 0.9736263736263745,"status": "tested"}}
       ],
       "df": 9,
       "effects": {
@@ -201,17 +200,16 @@
       "missing": ["run-01"],
       "n": 19,
       "optima": {
-        "cell-1": {"interval_scope": "pointwise at the chosen point","prediction": {"confidence": [3.5571039428233777,3.661813171456456],"estimate": 3.609458557139917,"mean_label": "mean","prediction_by_block": {"all": [3.4531986236788694,3.7657184906009644]},"scale": "response"}}
+        "cell-1": {"interval_scope": "pointwise at the chosen point","prediction": {"coded": [0.21201738274864307,-0.23337040875641685,0.17675992944684726],"confidence": [3.5571039428233777,3.661813171456456],"estimate": 3.609458557139917,"mean_label": "mean","one_sided": [3.4828351246098594,3.7360819896699744],"prediction": [3.4531986236788694,3.7657184906009644],"scale": "response","support": {"leverage": 0.12645254015998025,"max_leverage": 0.9736263736263745,"message": "Within tested ranges. Combination untested.","status": "untested"}}}
       },
       "probes": [
-        {"coded": [-1,-1,-1],"confidence": [1.476850225136406,2.0535014232152458],"estimate": 1.765175824175826,"extrapolation": true,"mean_label": "mean","prediction_by_block": {"all": [1.4414354772518476,2.0889161710998043]},"scale": "response"}
+        {"coded": [-1,-1,-1],"confidence": [1.476850225136406,2.0535014232152458],"estimate": 1.765175824175826,"mean_label": "mean","one_sided": [1.5028365727246242,2.0275150756270275],"prediction": [1.4414354772518476,2.0889161710998043],"scale": "response","support": {"leverage": 3.8351648351648393,"max_leverage": 0.9736263736263745,"status": "hidden_extrapolation"}}
       ],
       "pure_error": {
         "available": true,
         "df": 5,
         "ss": 0.01172800000000002
       },
-      "region_kind": "convex_hull",
       "rss": 0.03812232087912091,
       "s": 0.06508312708385665,
       "screening": false,

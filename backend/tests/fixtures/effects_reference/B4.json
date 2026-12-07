@@ -49,7 +49,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -67,7 +66,6 @@
       "family": "regular_fraction",
       "n": 8,
       "refusal": "rank_deficient",
-      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -119,7 +117,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -178,7 +175,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 2.8425039999999986,
       "s": 0.9733968015836774,
       "screening": true,
@@ -194,8 +190,7 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom",
-      "region_kind": "box"
+      "refusal": "no_residual_degrees_of_freedom"
     }
   },
   "inputs": {
@@ -240,7 +235,7 @@
     ]
   },
   "provenance": {
-    "commit": "9113b2954b9177561e73ae2768f1acc03ac096c1",
+    "commit": "35896fb7e13a0f708fc8aece01a69a5007cf4f54",
     "numpy": "2.3.5",
     "scipy": "1.16.3",
     "seed": 47147,
@@ -288,7 +283,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -306,7 +300,6 @@
       "family": "regular_fraction",
       "n": 8,
       "refusal": "rank_deficient",
-      "region_kind": "box",
       "term": "C:D"
     },
     "cd": {
@@ -350,7 +343,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 0.019816,
       "s": 0.09953893710503443,
       "screening": true,
@@ -401,7 +393,6 @@
         "df": 0,
         "ss": 0.0
       },
-      "region_kind": "box",
       "rss": 2.8425039999999986,
       "s": 0.9733968015836774,
       "screening": true,
@@ -417,8 +408,7 @@
       "columns": 11,
       "family": "regular_fraction",
       "n": 8,
-      "refusal": "no_residual_degrees_of_freedom",
-      "region_kind": "box"
+      "refusal": "no_residual_degrees_of_freedom"
     }
   },
   "truth": {
