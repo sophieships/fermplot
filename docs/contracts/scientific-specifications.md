@@ -436,15 +436,15 @@ other reading outside the window is `outside_window`.
 as `rate:v1` does. An input whose unit, acquisition or window did not resolve refuses the
 result with its reason and role, and no input's observations are read.
 
-`balance_repeat_mean:v1` reduces admitted quantitative assays for one input and
-acquisition to one value per sample time. It averages injections in an aliquot, aliquot
-means within a sample, and sample means at the same time, giving equal weight at each
-level. A missing aliquot label groups the unlabeled injections of that sample. The
-means use exact rational arithmetic on the decimal readings and round to a float only
-at the end. Each sample's withdrawal still contributes its own volume. Corrections
-replace the reading in its history. Coincident readings with a censored value or
-without sample identity retain the usual `repeated_time` refusal, as do repeated
-online readings.
+`balance_repeat_mean:v1` reduces admitted quantitative assay readings that carry
+sample identity to one value per time for one input and acquisition. The current assay
+loader omits sample identity, so its admitted readings that share a time give
+`repeated_time`. For readings with sample identity, the evaluator averages injections
+in an aliquot, aliquot means within a sample, and sample means at the same time, giving
+equal weight at each level. A missing aliquot label groups the unlabeled injections of
+that sample. The means use exact rational arithmetic on the decimal readings and round
+to a float at the end. Corrections replace the reading in its history. A coincident
+admitted censored reading or a repeated online reading also gives `repeated_time`.
 
 The result keeps the pooled value, sample codes, and each source reading with its ID,
 aliquot, and injection. `pooled_groups` counts the times with a pooled value and
@@ -459,11 +459,15 @@ acceptance limit gives `repeats_disagree` with the input, time, level, and readi
 Without a supplied limit, a spread above 10% reports the same evidence as an advisory
 and the mean remains available.
 
-The method follows the practice of averaging co-valid replicate injections and
-applying a method's variability limit described in FDA's May 2022 guidance
-[*Investigating Out-of-Specification (OOS) Test Results for Pharmaceutical Production*,
-sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download). The balance's
-level-by-level weighting, relative spread, and 10% advisory are fermPlot conventions.
+FDA describes when a test method may average replicate injections or repeat
+preparations of one sample and calls for withholding a result when replicate
+variability exceeds the method's limit. It also cautions that averaging can conceal
+variation. [*Investigating Out-of-Specification (OOS) Test Results for Pharmaceutical
+Production*, Revision 1 (May 2022), sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download).
+
+Level-by-level weighting, relative spread, and the 10% advisory are fermPlot
+conventions. Averaging distinct samples at one time into one value is also a fermPlot
+convention, and each sample contributes its own withdrawal volume. [Decision #72](https://github.com/sophieships/fermplot/issues/72)
 
 A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
 (`contracts/reactor-balance.md`) is a no-result reason of the same name, with the role and
