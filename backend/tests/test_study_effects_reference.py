@@ -105,7 +105,7 @@ def _fit(
         ("Three-level", "two_factor"),
     ],
 )
-def test_production_matches_reference_contrasts(name, model):
+def test_production_matches_reference_contrast_estimates(name, model):
     fixture = _fixture(name)
     inputs = fixture["inputs"]
     expected = fixture["expected"][model]
@@ -117,8 +117,12 @@ def test_production_matches_reference_contrasts(name, model):
     keys = (
         ["A", "B[10]", "B[12]"] if name == "Three-level" else [f["name"] for f in inputs["factors"]]
     )
-    for effect, key in zip(result.effects, keys, strict=True):
+    effects = result.effects[: len(keys)]
+    for effect, key in zip(effects, keys, strict=True):
         ref = expected["effects"][key]
+        assert effect.estimate == pytest.approx(ref["estimate"], rel=1e-9, abs=1e-12), key
+        if name == "Three-level" and key.startswith("B["):
+            continue
         assert (
             effect.estimate,
             effect.low,
@@ -227,13 +231,19 @@ def test_centered_fits_match_reference_coefficients_and_intervals(name, referenc
         observed[f"{label} coefficient"] = (estimate, expected["coefficients"][label])
         observed[f"{label} coefficient SE"] = (se, expected["coefficient_se"][label])
     endpoints = {factor["name"]: factor["levels"][-1] for factor in inputs["factors"]}
+    starts = {factor["name"]: factor["levels"][0] for factor in inputs["factors"]}
     effects = {
         effect.factor: effect
         for effect in result.effects
-        if effect.level == endpoints[effect.factor]
+        if effect.level == endpoints[effect.factor] and effect.reference == starts[effect.factor]
     }
     for factor, ref in expected["effects"].items():
         effect = effects[factor]
+        if sum(margin.factor == factor for margin in result.margins) > 2:
+            assert effect.estimate == pytest.approx(ref["estimate"], rel=1e-9, abs=1e-12)
+            assert effect.low <= ref["interval"][0] + 1e-12
+            assert effect.high >= ref["interval"][1] - 1e-12
+            continue
         for label, actual, value in zip(
             ("estimate", "low", "high", "threshold", "detectable"),
             (
@@ -263,7 +273,7 @@ def test_two_level_grid_reports_equivalent_numeric_and_categorical_effects():
         assert coded.resolved == treatment.resolved
 
 
-def test_crossed_multilevel_factor_keeps_its_reference_contrasts():
+def test_crossed_multilevel_factor_reports_the_extra_pair():
     fixture = _fixture("Three-level")
     inputs = fixture["inputs"]
     inputs["factors"][1]["kind"] = "numeric"
@@ -271,10 +281,15 @@ def test_crossed_multilevel_factor_keeps_its_reference_contrasts():
 
     ref = fixture["expected"]["two_factor"]["effects"]
     assert result.residual_df == 6
-    for effect, key in zip(result.effects, ("A", "B[10]", "B[12]"), strict=True):
-        assert (effect.estimate, effect.low, effect.high) == pytest.approx(
-            (ref[key]["estimate"], *ref[key]["interval"]), rel=1e-9, abs=1e-12
-        )
+    a, b10, b12, extra = result.effects
+    assert (a.estimate, a.low, a.high) == pytest.approx(
+        (ref["A"]["estimate"], *ref["A"]["interval"]), rel=1e-9, abs=1e-12
+    )
+    assert (b10.estimate, b12.estimate) == pytest.approx(
+        (ref["B[10]"]["estimate"], ref["B[12]"]["estimate"])
+    )
+    assert (extra.factor, extra.level, extra.reference) == ("B", "12", "10")
+    assert extra.estimate == pytest.approx(ref["B[12]"]["estimate"] - ref["B[10]"]["estimate"])
 
 
 @pytest.mark.parametrize(
@@ -299,11 +314,10 @@ def test_effects_and_calls_survive_affine_changes_to_natural_units(shift, scale)
     effect = next(
         effect for effect in result.effects if effect.factor == "A" and effect.level == endpoint
     )
-    expected = fixture["expected"]["two_factor"]["effects"]["A"]
     assert (effect.estimate, effect.low, effect.high) == pytest.approx(
-        (expected["estimate"], *expected["interval"]), rel=1e-9, abs=1e-12
+        (1.142375, -0.2477541148, 2.5325041148), rel=1e-9, abs=1e-12
     )
-    assert effect.resolved
+    assert not effect.resolved
 
 
 @pytest.mark.parametrize(
@@ -345,13 +359,14 @@ def test_box_behnken_preserves_the_estimable_categorical_model(model):
         ("C", "3.75"): (0.9059999999999999, 0.7590981783596844, 1.0529018216403154),
         ("C", "6.15"): (1.28725, 1.122146605787411, 1.452353394212589),
     }
-    actual = {
-        (effect.factor, effect.level): (effect.estimate, effect.low, effect.high)
-        for effect in result.effects
+    first = {
+        name: next(m.level for m in result.margins if m.factor == name) for name in result.factors
     }
+    actual = {(e.factor, e.level): e for e in result.effects if e.reference == first[e.factor]}
     assert actual.keys() == expected.keys()
-    for key, interval in expected.items():
-        assert actual[key] == pytest.approx(interval, rel=1e-9, abs=1e-12)
+    for key, (estimate, low, high) in expected.items():
+        assert actual[key].estimate == pytest.approx(estimate, rel=1e-9, abs=1e-12)
+        assert actual[key].low < low < high < actual[key].high
 
 
 FIT_CHECK_CASES = [

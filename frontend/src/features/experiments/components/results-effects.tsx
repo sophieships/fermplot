@@ -52,6 +52,12 @@ function termLabel(factors: readonly string[]) {
 }
 const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
 
+const ADJUSTMENT_LABELS = {
+  dunnett: 'Dunnett-adjusted',
+  tukey_kramer: 'Tukey–Kramer-adjusted',
+  pointwise: 'Pointwise',
+};
+
 function cellText(refusal: EffectsRefusal): string {
   if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
   return refusal.factors
@@ -153,8 +159,11 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
 function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
   const value = (input: number) =>
     fit.scale === 'log' ? `×${formatMeasurementValue(input)}` : formatMeasurement(input, unit);
-  const level = (input: string | null, factor: string | null) =>
-    factor === null ? blockLabel(input) : (input ?? NO_VALUE);
+  const level = (input: string | null, factor: string | null) => {
+    if (factor === null) return blockLabel(input);
+    const symbol = fit.numeric_factor_units[factor];
+    return input === null ? NO_VALUE : `${input}${symbol ? ` ${symbol}` : ''}`;
+  };
   return (
     <div
       className="overflow-x-auto rounded-md border bg-card"
@@ -167,7 +176,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
           <tr>
             {[
               'Factor',
-              'Level',
+              'Comparison',
               'Estimate',
               `${percent(1 - fit.test_level)} interval`,
               'Detection threshold (t × SE)',
@@ -183,12 +192,32 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
         </thead>
         <tbody className="divide-y">
           {fit.effects.map((effect) => (
-            <tr key={`${effect.factor ?? ''}:${effect.level ?? ''}`}>
+            <tr
+              key={JSON.stringify([
+                effect.factor,
+                effect.level,
+                effect.reference,
+                effect.adjustment,
+              ])}
+            >
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {effect.factor ?? 'Block'}
               </th>
               <td className="px-3 py-2">
                 {level(effect.level, effect.factor)} vs {level(effect.reference, effect.factor)}
+                {effect.best_vs_runner_up && (
+                  <span className="text-muted-foreground block text-xs">Best vs runner-up</span>
+                )}
+                {effect.priority && (
+                  <span className="text-muted-foreground block text-xs">
+                    {effect.priority === 'primary' ? 'Primary' : 'Secondary'}
+                  </span>
+                )}
+                {effect.adjustment && (
+                  <span className="text-muted-foreground block text-xs">
+                    {ADJUSTMENT_LABELS[effect.adjustment]}
+                  </span>
+                )}
               </td>
               <td className="px-3 py-2 font-mono tabular-nums">{value(effect.estimate)}</td>
               <td className="px-3 py-2 font-mono tabular-nums">
@@ -365,7 +394,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
         return (
           <>
             <h4 className="text-sm font-medium">
-              Each {fit.model === 'main_effects' ? 'factor' : 'effect'} judged alone at{' '}
+              Each {fit.model === 'main_effects' ? 'factor' : 'term'} judged alone at{' '}
               {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />

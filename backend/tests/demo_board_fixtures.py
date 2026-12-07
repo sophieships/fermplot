@@ -333,6 +333,7 @@ class FakeDemoApi(StudyApi):
                 runs = {unit["id"]: unit["current_run_id"] for unit in units}
                 for unit in fit["units"]:
                     unit["run_ids"] = [runs[unit["unit_id"]]]
+                fit["design_points"] = [point.model_dump() for point in result.design_points]
         return {"responses": [{"response_id": primary_id, "outcome": outcome, "fit": fit}]}
 
     def _matrix(self, study, units, conditions, primary_id):

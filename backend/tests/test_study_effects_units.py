@@ -396,7 +396,7 @@ def test_fitted_responses_share_one_cell_budget(prepared_studies, monkeypatch):
         return cell
 
     monkeypatch.setattr(study_effects_cell_means, "CellMean", record_prediction)
-    monkeypatch.setattr(study_effects_read, "PREPARED_BYTES", 200)
+    monkeypatch.setattr(study_effects_read, "PREPARED_BYTES", 270)
     with pytest.raises(ExperimentRefused) as refused:
         study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
 
@@ -414,11 +414,7 @@ def test_a_small_grid_reports_cell_and_effect_intervals(prepared_studies, titer)
     cell_half_width = t_critical * 2
     effect_half_width = t_critical * math.sqrt(8)
 
-    assert (fit.comparison_family, fit.test_level, fit.power) == (
-        "each_effect_alone",
-        0.05,
-        0.80,
-    )
+    assert (fit.test_level, fit.power) == (0.05, 0.80)
     assert [(cell.levels, cell.units, cell.run) for cell in fit.cells] == [
         (["1"], 2, True),
         (["2"], 2, True),

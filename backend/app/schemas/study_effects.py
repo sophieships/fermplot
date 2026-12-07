@@ -32,6 +32,8 @@ EffectsRefusalReason = Literal[
     "interaction_not_estimable",
 ]
 WithheldReason = Literal["responses_not_current", "no_current_values"]
+EffectAdjustment = Literal["dunnett", "tukey_kramer", "pointwise"]
+EffectPriority = Literal["primary", "secondary"]
 
 
 class EffectsTerm(ClosedStrict):
@@ -93,7 +95,7 @@ class EffectsInteractionMeans(ClosedStrict):
 
 
 class EffectsEffect(ClosedStrict):
-    """A contrast with the reference level, with its detection threshold and detectable effect."""
+    """A contrast between fitted margins, with its detection threshold and detectable effect."""
 
     factor: Annotated[
         str | None, NotAChoice("Reports a value or identifier from the fitted model.")
@@ -110,6 +112,15 @@ class EffectsEffect(ClosedStrict):
     resolution_threshold: FiniteFloat
     detectable_effect: FiniteFloat
     resolved: Annotated[bool, NotAChoice("Reports the significance decision for this contrast.")]
+    adjustment: EffectAdjustment | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    priority: Annotated[
+        EffectPriority | None, NotAChoice("Identifies the order of the leading comparisons.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
+    best_vs_runner_up: Annotated[
+        bool, NotAChoice("Identifies the comparison between the best level and the runner-up.")
+    ] = Field(default=False, exclude_if=lambda value: not value)
 
 
 class EffectsUnit(ClosedStrict):
@@ -327,7 +338,10 @@ class EffectsFit(ClosedStrict):
     scale: Annotated[
         Literal["raw", "log"], NotAChoice("Echoes the scale declared on the response.")
     ]
-    comparison_family: Literal["each_effect_alone"]
+    comparison_family: Literal["by_factor", "each_effect_alone"]
+    best_levels: Annotated[
+        dict[str, str], NotAChoice("Reports the best fitted level for each optimizing factor.")
+    ] = Field(default_factory=dict, exclude_if=lambda value: not value)
     test_level: FiniteFloat
     power: FiniteFloat
     screening: bool

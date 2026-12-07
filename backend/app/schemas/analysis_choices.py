@@ -107,6 +107,7 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "declared_run_origin": "Declared run origin",
         "design_blocks_and_factors": "Design blocks and factors",
         "design_levels": "Design levels",
+        "control_levels": "Declared control levels",
         "effect_residuals": "Effects model residuals",
         "factor_kinds": "Declared factor kinds",
         "import_timezone_setting": "Import time zone setting",

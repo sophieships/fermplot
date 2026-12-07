@@ -1,7 +1,6 @@
 """Write the demo lead board finding from its response matrix and Effects read."""
 
 from math import exp, floor, log, log10
-from statistics import fmean
 from urllib.parse import urlencode
 
 from app.db.study_api import StudyApi
@@ -123,15 +122,28 @@ def _top_two_interval(
         for unit in fit["units"]
     ):
         return None
-    best = {units[run_id]["unit_id"]: units[run_id]["response"] for run_id in best_runs}
-    other = {units[run_id]["unit_id"]: units[run_id]["response"] for run_id in other_runs}
-    difference = fmean(best.values()) - fmean(other.values())
-    # In a balanced one-factor fit, all pairs have the same standard error as a reference contrast.
-    effect = fit["effects"][0]
+    levels = {point["unit_id"]: point["levels"][0] for point in fit["design_points"]}
+    best = {levels[units[run_id]["unit_id"]] for run_id in best_runs}
+    other = {levels[units[run_id]["unit_id"]] for run_id in other_runs}
+    if len(best) != 1 or len(other) != 1:
+        return None
+    top, second = best.pop(), other.pop()
     log_scale = fit["scale"] == "log"
     transform = log if log_scale else float
-    half_width = (transform(effect["high"]) - transform(effect["low"])) / 2
-    return difference - half_width, difference + half_width, log_scale, fit["test_level"]
+    for effect in fit["effects"]:
+        if effect["factor"] is None:
+            continue
+        pair = (effect["level"], effect["reference"])
+        if pair == (top, second):
+            return transform(effect["low"]), transform(effect["high"]), log_scale, fit["test_level"]
+        if pair == (second, top):
+            return (
+                -transform(effect["high"]),
+                -transform(effect["low"]),
+                log_scale,
+                fit["test_level"],
+            )
+    return None
 
 
 def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:

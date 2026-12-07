@@ -109,6 +109,65 @@ def test_fitted_responses_join_to_their_planned_levels_blocks_and_center_points(
     }
 
 
+@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
+def test_the_control_pair_leads_when_it_also_compares_the_best_and_runner_up(study):
+    units = {
+        u["position"]: u["id"]
+        for u in study.client.get(study.root + "/design-units").json()["units"]
+    }
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {"id": units[3], "design_role": "factorial", "sample_role": "control"},
+            ]
+        },
+    )
+    with Session(study.engine) as db:
+        for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
+            reading = db.scalars(
+                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+            ).one()
+            reading.value_numeric = value
+            assert reading.normalized_measurement_id is not None
+            normalized = db.get_one(MeasurementNormalized, reading.normalized_measurement_id)
+            normalized.value_numeric = value
+            rewrite_run_channels(db, run_id)
+        db.commit()
+    study.refresh(study.run_ids)
+
+    default = study.effects()
+    assert default["fit"]["best_levels"] == {"Dose": "6"}
+
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {
+            "document": {
+                "schema_version": 1,
+                "primary_question": "difference_from_control",
+            }
+        },
+    )
+    control_first = study.effects()
+    assert control_first["inputs_digest"] != default["inputs_digest"]
+    for response in (default, control_first):
+        assert [
+            (
+                e["level"],
+                e["reference"],
+                e["adjustment"],
+                e.get("priority"),
+                e.get("best_vs_runner_up"),
+            )
+            for e in response["fit"]["effects"]
+        ] == [
+            ("10", "6", "dunnett", "primary", True),
+            ("2", "6", "dunnett", None, None),
+        ]
+
+
 @pytest.mark.parametrize("refresh_status", ["needed", "running"])
 def test_a_stale_run_withholds_only_its_response(study, refresh_status):
     peak = _versions(study.client, study.experiment_id)["Peak"]
@@ -158,7 +217,7 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
 
     assert (fitted["analysis_plan_revision"], fitted["convention_version"]) == (1, 1)
     assert (fitted["fit"]["test_level"], fitted["fit"]["power"]) == (0.05, 0.80)
-    assert fitted["fit"]["comparison_family"] == "each_effect_alone"
+    assert fitted["fit"]["effects"][0]["adjustment"] == "pointwise"
     register = study.client.get("/api/analysis-choices").json()["choices"]
     assert register["effects_test_level_and_power"]["settable_at"] == ["organisation"]
     assert register["effects_test_level_and_power"]["made_before_results"]

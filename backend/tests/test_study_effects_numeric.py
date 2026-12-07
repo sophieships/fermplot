@@ -107,10 +107,17 @@ def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepare
             (reference["df"], reference["rss"]), rel=1e-9, abs=1e-12
         )
         for factor, expected in reference["effects"].items():
-            high = next(item["levels"][-1] for item in inputs["factors"] if item["name"] == factor)
+            levels = next(item["levels"] for item in inputs["factors"] if item["name"] == factor)
             effect = next(
-                item for item in fit.effects if item.factor == factor and item.level == high
+                item
+                for item in fit.effects
+                if (item.factor, item.level, item.reference) == (factor, levels[-1], levels[0])
             )
+            if sum(margin.factor == factor for margin in fit.margins) > 2:
+                assert effect.estimate == pytest.approx(expected["estimate"], rel=1e-9, abs=1e-12)
+                assert effect.low <= expected["interval"][0] + 1e-12
+                assert effect.high >= expected["interval"][1] - 1e-12
+                continue
             assert (
                 effect.estimate,
                 effect.low,

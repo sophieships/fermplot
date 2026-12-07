@@ -108,7 +108,6 @@ def test_balanced_blocked_factorial_matches_the_textbook_two_way_analysis():
         for k, value in enumerate(values, start=1)
     ]
     result = _fit(units)
-    assert result.comparison_family == "each_effect_alone"
     assert (result.test_level, result.power, result.screening) == (0.05, 0.80, False)
 
     y = {(a, b, k): v for (a, b), vs in BLOCKED.items() for k, v in enumerate(vs, start=1)}
@@ -262,15 +261,8 @@ def test_unbalanced_one_way_reports_group_means_and_ratios_on_the_log_scale(scal
             _margin(result, "A", level), mean, t * math.sqrt(mse / counts[level]), back
         )
         assert _cell(result, level).units == counts[level]
-    for level in ("10", "20"):
-        difference = means[level] - means["5"]
-        error = math.sqrt(mse * (1 / counts[level] + 1 / counts["5"]))
-        effect = _effect(result, "A", level)
-        assert effect.reference == "5"
-        _assert_interval(effect, difference, t * error, back)
-        assert effect.resolution_threshold == pytest.approx(back(t * error))
-        assert effect.detectable_effect == pytest.approx(back(_resolvable(df) * error), rel=1e-7)
-        assert effect.resolved is bool(abs(difference) > t * error)
+    for effect in result.effects:
+        assert effect.estimate == pytest.approx(back(means[effect.level] - means[effect.reference]))
     for unit in result.units:
         level, index = unit.unit_id.split("-")
         residual = data[level][int(index)] - means[level]
@@ -321,7 +313,9 @@ def test_noiseless_design_recovers_every_planted_effect(counts):
         ("B", "b2"): BETA["b2"],
         ("B", "b3"): BETA["b3"] + fmean(ALPHA_BETA.get((a, "b3"), 0.0) for a in ALPHA),
     }
-    assert {(e.factor, e.level) for e in result.effects} == set(planted)
+    assert len(result.effects) == 5
+    (extra,) = [e for e in result.effects if (e.level, e.reference) == ("b3", "b2")]
+    _assert_interval(extra, planted[("B", "b3")] - planted[("B", "b2")], 0.0)
     for key, value in planted.items():
         _assert_interval(_effect(result, *key), value, 0.0)
     for a in ALPHA:

@@ -248,7 +248,8 @@ was withheld. For `responses_not_current`, `not_current` lists each blocking run
 results matrix. The status can be null. The list is empty for other outcomes.
 Fits report `model`, `comparison_family`, `test_level`, `power`, and `screening`.
 Main-effects fits include `omitted_interactions` with any design-column aliases.
-Each effect includes its interval, `resolution_threshold`, and `detectable_effect`.
+Each effect includes its interval, `adjustment`, `resolution_threshold`, and `detectable_effect`.
+An optimizing response includes `best_levels`. A leading comparison gives its `priority`.
 Cell means include their fitted unit count, with `run: false` when no fitted unit sits
 at those levels. [Effects contract](../../docs/contracts/study-effects.md)
 

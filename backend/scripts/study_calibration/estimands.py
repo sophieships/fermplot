@@ -24,9 +24,16 @@ from itertools import product
 from statistics import fmean, variance
 
 from app.services.study_effects import Refusal, Scale, fit_study_effects
-from scripts.study_calibration.design import NUMERIC_FACTORS, UNUSED_FACTOR, DesignUnit, study_units
+from app.services.study_effects_contrasts import ComparisonPlan
+from scripts.study_calibration.design import (
+    CONTROL_LEVELS,
+    NUMERIC_FACTORS,
+    UNUSED_FACTOR,
+    DesignUnit,
+    study_units,
+)
 
-EffectKey = tuple[str | None, str]
+EffectKey = tuple[str | None, str, str]
 Point = Mapping[str | None, str | None]
 TRUTHS = ("expected_estimate", "equal_weight_design", "equal_weight_normal")
 
@@ -73,6 +80,7 @@ def _fit(units: Sequence[DesignUnit], factors: tuple[str, ...], expected: Mappin
         test_level=0.05,
         power=0.80,
         declared_numeric=NUMERIC_FACTORS,
+        comparisons=ComparisonPlan(controls=CONTROL_LEVELS),
     )
     if isinstance(fit, Refusal):
         raise ValueError(f"the design refuses: {fit.reason} {fit.factors} {fit.levels}")
@@ -93,7 +101,10 @@ def expected_estimate(
 ) -> dict[EffectKey, float | None]:
     """The model's effects fitted to the expected response of each unit."""
     fit = _fit(units, factors, expected)
-    return {(effect.factor, str(effect.level)): effect.estimate for effect in fit.effects}
+    return {
+        (effect.factor, str(effect.level), str(effect.reference)): effect.estimate
+        for effect in fit.effects
+    }
 
 
 def _variables(units: Sequence[DesignUnit], factors: tuple[str, ...]) -> dict[str | None, list]:
@@ -128,7 +139,7 @@ def equal_weight(
                 differences = None
                 break
             differences.append(high - low)
-        truths[(effect.factor, effect.level)] = (
+        truths[(effect.factor, effect.level, effect.reference)] = (
             None if differences is None else math.fsum(differences) / len(differences)
         )
     return truths

@@ -26,6 +26,7 @@ FACTS: Mapping[FactName, FactClass] = {
     "anchor_event_type": "declared",
     "block_selection": "declared",
     "comparison_series": "recorded",
+    "control_levels": "declared",
     "declared_run_origin": "declared",
     "design_blocks_and_factors": "declared",
     "design_levels": "declared",

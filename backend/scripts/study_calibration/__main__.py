@@ -47,6 +47,7 @@ from scripts.study_calibration.design import (
     truth_runs,
 )
 from scripts.study_calibration.estimands import KindStats, functionals, linear_truths
+from scripts.study_calibration.known_null import known_null_counts
 from scripts.study_calibration.tally import MODELS, SCALES, fit_campaign, tally
 from scripts.synth_data.models import GENERATOR_REVISION, CampaignRun
 
@@ -270,12 +271,20 @@ def _failures(records: Iterable[Record]) -> dict[str, dict[str, int]]:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run or resume the draws, then write the result recomputed from the checkpoint."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--campaigns", type=int, required=True, help="campaign indices per variant")
-    parser.add_argument("--truth-replicates", type=int, required=True)
-    parser.add_argument("--out", type=Path, required=True, help="result JSON path")
+    parser.add_argument(
+        "--known-null", action="store_true", help="count false calls for equal means"
+    )
+    parser.add_argument("--campaigns", type=int, help="campaign indices per variant")
+    parser.add_argument("--truth-replicates", type=int)
+    parser.add_argument("--out", type=Path, help="result JSON path")
     parser.add_argument("--base-seed", type=int, default=DEFAULT_BASE_SEED)
     parser.add_argument("--workers", type=int, default=1, help="processes simulating units")
     args = parser.parse_args(argv)
+    if args.known_null:
+        print(canonical_bytes(known_null_counts(), ASCII_SPACED).decode())
+        return 0
+    if args.campaigns is None or args.truth_replicates is None or args.out is None:
+        parser.error("pilot calibration requires --campaigns, --truth-replicates and --out")
     if args.campaigns < 0 or args.truth_replicates < 2 or args.workers < 1:
         parser.error("campaigns must be at least 0, truth replicates 2 and workers 1")
     largest = max(args.campaigns, args.truth_replicates) - 1

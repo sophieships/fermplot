@@ -100,16 +100,15 @@ class EffectsOLS:
         residuals = responses - _projection(self.x[kept], responses)
         return float(residuals @ residuals)
 
-    def detectable_multiplier(self, power: float) -> float:
+    def detectable_multiplier(self, power: float, critical: float) -> float:
         """Return the effect per standard error detected at the requested power."""
-        if power == self.test_level:
+        if critical == self.critical and power == self.test_level:
             return 0.0
 
         def shortfall(delta: float) -> float:
             return (
                 float(
-                    stats.nct.sf(self.critical, self.df, delta)
-                    + stats.nct.sf(self.critical, self.df, -delta)
+                    stats.nct.sf(critical, self.df, delta) + stats.nct.sf(critical, self.df, -delta)
                 )
                 - power
             )

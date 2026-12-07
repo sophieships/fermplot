@@ -13,15 +13,15 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from scipy import stats
-
 from app.services.study_effects import (
     Refusal,
     Scale,
     StudyEffects,
     fit_study_effects,
 )
+from app.services.study_effects_contrasts import ComparisonPlan
 from scripts.study_calibration.design import (
+    CONTROL_LEVELS,
     FACTORS,
     NUMERIC_FACTORS,
     RESPONSES,
@@ -59,6 +59,8 @@ def summarize(result: StudyEffects | Refusal) -> Summary:
                 analysis(effect.high),
                 analysis(effect.detectable_effect),
                 effect.resolved,
+                effect.standard_error,
+                effect.adjustment,
             ]
             for effect in result.effects
         ],
@@ -85,6 +87,7 @@ def fit_campaign(
                         test_level=CALIBRATION_TEST_LEVEL,
                         power=0.80,
                         declared_numeric=NUMERIC_FACTORS,
+                        comparisons=ComparisonPlan(controls=CONTROL_LEVELS),
                     )
                 )
                 for scale in SCALES
@@ -99,7 +102,7 @@ def is_null(variant: Variant, factors: Sequence[str]) -> bool:
 
 @dataclass
 class _EffectCount:
-    reference: str
+    adjustment: str
     fits: int = 0
     estimate: float = 0.0
     half_width: float = 0.0
@@ -128,6 +131,7 @@ def tally(
     refusals: Counter[str] = Counter()
     effects: dict[EffectKey, _EffectCount] = {}
     terms: dict[tuple[str, ...], list[int]] = {}
+    families: dict[tuple[str | None, str], Counter[str]] = {}
     fits = incomplete = 0
     for summary in summaries:
         if "refusal" in summary:
@@ -135,23 +139,38 @@ def tally(
             continue
         fits += 1
         incomplete += summary["left_out"] > 0
-        critical = float(stats.t.isf(CALIBRATION_TEST_LEVEL / 2, summary["df"]))
-        for factor, level, reference, estimate, low, high, smallest, resolved in summary["effects"]:
-            count = effects.setdefault((factor, level), _EffectCount(reference))
+        family_coverage: dict[tuple[str | None, str], list[bool | None]] = {}
+        family_false_calls: set[tuple[str | None, str]] = set()
+        for row in summary["effects"]:
+            factor, level, reference, estimate, low, high, smallest, resolved, se, adjustment = row
+            key = (factor, level, reference)
+            family = (factor, adjustment)
+            count = effects.setdefault(key, _EffectCount(adjustment))
             half_width = (high - low) / 2
             count.fits += 1
             count.estimate += estimate
             count.half_width += half_width
-            count.standard_error += half_width / critical
+            count.standard_error += se
             count.resolved += resolved
             for name in TRUTHS:
-                truth = truths[name].get((factor, level))
+                truth = truths[name].get(key)
                 if truth is not None and low <= truth.value <= high:
                     count.covered[name] += 1
-            expected = truths["expected_estimate"].get((factor, level))
+            expected = truths["expected_estimate"].get(key)
+            family_coverage.setdefault(family, []).append(
+                None if expected is None else low <= expected.value <= high
+            )
+            if resolved and is_null(variant, () if factor is None else (factor,)):
+                family_false_calls.add(family)
             if expected is not None and abs(expected.value) >= smallest:
                 count.powered += 1
                 count.powered_resolved += resolved
+        for family, covered in family_coverage.items():
+            row = families.setdefault(family, Counter())
+            row["fits"] += 1
+            row["truth_available"] += None not in covered
+            row["covered"] += all(covered)
+            row["false_calls"] += family in family_false_calls
         for factors, _, resolved in summary["terms"]:
             row = terms.setdefault(tuple(factors), [0, 0])
             row[0] += 1
@@ -161,6 +180,10 @@ def tally(
         "fits_with_units_left_out": incomplete,
         "refusals": dict(sorted(refusals.items())),
         "effects": [_effect_row(variant, key, count, truths) for key, count in effects.items()],
+        "families": [
+            {"factor": factor, "adjustment": adjustment, **counts}
+            for (factor, adjustment), counts in families.items()
+        ],
         "terms": [
             {
                 "factors": list(factors),
@@ -179,7 +202,7 @@ def _effect_row(
     count: _EffectCount,
     truths: Mapping[str, Mapping[EffectKey, Truth | None]],
 ) -> dict[str, Any]:
-    factor, level = key
+    factor, level, reference = key
     truth_rows: dict[str, Any] = {}
     for name in TRUTHS:
         truth = truths[name].get(key)
@@ -195,7 +218,8 @@ def _effect_row(
     return {
         "factor": factor,
         "level": level,
-        "reference": count.reference,
+        "reference": reference,
+        "adjustment": count.adjustment,
         "null": is_null(variant, () if factor is None else (factor,)),
         "fits": count.fits,
         "mean_estimate": _mean(count.estimate, count.fits),
