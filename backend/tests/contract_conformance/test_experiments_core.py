@@ -446,7 +446,22 @@ def test_pin_experiments_core_final_branches(candidate, series_study, authed_cli
         headers=headers,
         **kwargs,
     )
-    response = check_case(case, client)
+    reason_error = {
+        "unassign-whitespace": "string_too_short",
+        "unassign-reason-long": "string_too_long",
+    }.get(candidate)
+    response = check_case(case, client, invalid_body=candidate == "unassign-reason-long")
+    if reason_error is not None:
+        assert (response.status_code, response.json()) == (
+            422,
+            {
+                "detail": {
+                    "code": "design_validation_failed",
+                    "errors": [{"pointer": "/reason", "code": reason_error}],
+                    "error_total": 1,
+                }
+            },
+        )
     if nul_location:
         assert_nul_refused(response, *nul_location)
     if candidate in MISSING_BRANCHES:

@@ -124,11 +124,12 @@ cohorts. A successful changed binding activates a planned experiment and advance
 record/context revisions once. Same-binding no-ops advance neither counter.
 
 A running unhomed execution may be bound; a new archived binding is rejected. Existing
-archived binding no-ops remain valid in editable experiments. Unassign requires a reason
-and a non-running, non-archived run; it closes the old interval, clears home/current
-pointer, and retains the planned unit, roles, conditions, placement and all scientific
-execution data. Run.data_revision never changes. Rebinding creates a new interval
-without rewriting previous evidence. Existing unclassified roles are not inferred.
+archived binding no-ops remain valid in editable experiments. Unassignment requires a
+nonblank reason of at most 2,000 characters before trimming and a non-running,
+non-archived run. It closes the old interval, clears home/current pointer, and retains
+the planned unit, roles, conditions, placement and all scientific execution data.
+Run.data_revision never changes. Rebinding creates a new interval without rewriting
+previous evidence. Existing unclassified roles are not inferred.
 
 When a run gets a new binding, the command copies its unsuperseded recorded values from
 its latest closed binding in the same experiment. The new rows keep the original author,
