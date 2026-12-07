@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -11,20 +12,13 @@ from scipy import stats
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,
-    ETHANOL,
-    GLUCOSE,
-    GLUCOSE_DELIVERED,
     OUR,
+    SAMPLED_VOLUME,
     VOLUME,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
-from scripts.analysis_scoring.quantities import (
-    QUANTITIES,
-    Interval,
-    Measured,
-    Quantity,
-    Refused,
-)
+from scripts.analysis_scoring.quantities import QUANTITIES
+from scripts.analysis_scoring.results import Interval, Measured, Quantity, Refused
 from scripts.analysis_scoring.score import main
 from scripts.analysis_scoring.scoring import (
     ALL_MODELS,
@@ -347,6 +341,60 @@ def test_a_withheld_or_refused_rate_is_a_coverage_refusal_with_the_products_reas
     }
 
 
+def test_net_formation_scores_inventory_change_plus_withdrawals_against_the_ledger():
+    quantity = next(q for q in QUANTITIES if q.key == "net_formation")
+    channels = {
+        DRY_CELL_WEIGHT: Readings((0.0, 1.0), (2.0, 4.0)),
+        VOLUME: Readings((0.0, 0.5, 1.0), (2.0, 1.75, 1.5)),
+        SAMPLED_VOLUME: Readings((0.0, 0.5, 1.0), (0.0, 0.25, 0.5)),
+    }
+    truth = {
+        "events": [{"event_type": "inoculation", "time_hours": 0.0}],
+        "balance": {"species_ledger": {"biomass": {"formed_g": 5.5, "consumed_g": 2.0}}},
+    }
+    correct = CorpusRun("correct", "hand", truth, channels)
+    wrong = replace(
+        correct,
+        name="wrong",
+        channels={**channels, DRY_CELL_WEIGHT: Readings((0.0, 1.0), (2.0, 5.0))},
+    )
+    missing_volume = replace(
+        correct, name="missing", channels={DRY_CELL_WEIGHT: channels[DRY_CELL_WEIGHT]}
+    )
+    limits = {quantity.key: {"median": 0.05, "p95": 0.12}}
+    measured, inaccurate, refused = score_runs([correct, wrong, missing_volume], [quantity])
+
+    assert measured.outcome == Measured(3.5, 3.5)
+    assert inaccurate.outcome == Measured(5.25, 3.5)
+    assert refused.outcome == Refused("no_volume_channel")
+    assert _rows([measured], limits, (quantity,))[(quantity.key, ALL_MODELS)].passed
+    assert not _rows([inaccurate], limits, (quantity,))[(quantity.key, ALL_MODELS)].passed
+
+
+def test_growth_on_amounts_interval_covers_only_the_near_dilution_corrected_truth():
+    quantity = next(q for q in QUANTITIES if q.key == "growth_rate_on_amounts_interval_coverage")
+    times = (0.0, 0.5, 1.0, 1.5, 2.0)
+    residuals = (0.01, -0.02, 0.02, -0.02, 0.01)
+    values = [math.exp(0.3 * time + error) for time, error in zip(times, residuals, strict=True)]
+    volume = Readings(times, tuple(math.exp(0.05 * time) for time in times))
+    correct = _run(times, values, 0.3, (0.0, 2.0))
+    wrong = _run(times, values, 0.45, (0.0, 2.0))
+    near = replace(correct, channels={**correct.channels, VOLUME: volume})
+    far = replace(wrong, channels={**wrong.channels, VOLUME: volume})
+
+    covered, missed, refused = score_runs([near, far, correct], [quantity])
+
+    interval = covered.outcome
+    assert isinstance(interval, Interval)
+    assert interval.truth == pytest.approx(0.35)
+    assert interval.low == pytest.approx(0.30652, abs=1e-5)
+    assert interval.high == pytest.approx(0.39348, abs=1e-5)
+    assert interval.covers
+    assert isinstance(missed.outcome, Interval)
+    assert not missed.outcome.covers
+    assert refused.outcome == Refused("no_volume_channel")
+
+
 def test_a_bound_row_fails_on_one_value_above_its_ceiling_and_ignores_refusals():
     below = [RunResult("ceiling", "yeast", f"r{i}", Measured(0.25 + i / 16)) for i in range(4)]
     above = [RunResult("ceiling", "yeast", "high", Measured(0.75))]
@@ -409,46 +457,15 @@ def test_an_unreadable_truth_exits_with_status_two_naming_the_file(
     assert message in capsys.readouterr().err
 
 
-def _anaerobic_run(*, off_gas: bool) -> CorpusRun:
-    """The anaerobic hand case of the element closure as an exported run of one litre.
-
-    1.0 mol of glucose is fed over ten hours; at the end the vessel holds 1.8 mol of
-    ethanol and 0.5 C-mol of CH1.8O0.5N0.2 biomass, and 1.8 mol of carbon dioxide left at
-    a constant 180 mmol/(L·h). 0.1 mol of carbon went to a by-product no column shows.
-    """
-    online = tuple(hour / 2 for hour in range(21))
-    flat = Readings(online, tuple(1.0 for _ in online))
-    channels = {
-        VOLUME: flat,
-        GLUCOSE: Readings((0.0, 10.0), (0.0, 0.0)),
-        GLUCOSE_DELIVERED: Readings(online, tuple(0.180156 * hour / 10 for hour in online)),
-        ETHANOL: Readings((0.0, 10.0), (0.0, 1.8 * 46.069)),
-        DRY_CELL_WEIGHT: Readings((0.0, 10.0), (0.0, 0.5 * 24.6263)),
-    }
-    if off_gas:
-        channels[CER] = Readings(online, tuple(180.0 for _ in online))
-        channels[OUR] = Readings(online, tuple(0.0 for _ in online))
-    biomass = {"formula": "CH1.8O0.5N0.2", "ash_fraction": 0.0}
-    truth = {
-        "balance": {
-            "element_closure": {
-                "biomass": biomass,
-                "carbon": {"expected": {"closure": 5.9 / 6.0}},
-                "electrons": {"expected": {"closure": 23.7 / 24.0}},
-                "nitrogen": None,
-            }
-        }
-    }
-    return CorpusRun("anaerobic", "hand", truth, channels)
-
-
 def _closure_rows(run):
     rows = [quantity for quantity in QUANTITIES if quantity.key.endswith("_closure")]
     return {result.quantity: result.outcome for result in score_runs([run], rows)}
 
 
-def test_the_closure_rows_read_the_hand_case_below_one_by_the_hidden_by_product():
-    scored = _closure_rows(_anaerobic_run(off_gas=True))
+def test_the_closure_rows_read_the_hand_case_below_one_by_the_hidden_by_product(
+    anaerobic_scoring_run,
+):
+    scored = _closure_rows(anaerobic_scoring_run)
 
     assert scored.keys() == {"carbon_closure", "electron_closure"}
     assert scored["carbon_closure"].value == pytest.approx(5.9 / 6.0, abs=5e-7)
@@ -456,8 +473,13 @@ def test_the_closure_rows_read_the_hand_case_below_one_by_the_hidden_by_product(
     assert scored["carbon_closure"].truth == pytest.approx(0.983333, abs=5e-7)
 
 
-def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure():
-    scored = _closure_rows(_anaerobic_run(off_gas=False))
+def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure(anaerobic_scoring_run):
+    channels = {
+        column: readings
+        for column, readings in anaerobic_scoring_run.channels.items()
+        if column not in {CER, OUR}
+    }
+    scored = _closure_rows(replace(anaerobic_scoring_run, channels=channels))
 
     assert scored == {
         "carbon_closure": Refused("partial_coverage"),

@@ -526,3 +526,47 @@ def effects_prediction_fit(monkeypatch):
         return (*fit, settings), result.factors
 
     return from_inputs
+
+
+@pytest.fixture
+def anaerobic_scoring_run():
+    """The anaerobic hand case of the element closure as an exported run of one litre.
+
+    1.0 mol of glucose is fed over ten hours; at the end the vessel holds 1.8 mol of
+    ethanol and 0.5 C-mol of CH1.8O0.5N0.2 biomass, and 1.8 mol of carbon dioxide left at
+    a constant 180 mmol/(L·h). 0.1 mol of carbon went to a by-product no column shows.
+    """
+    from scripts.analysis_scoring.columns import (
+        CER,
+        DRY_CELL_WEIGHT,
+        ETHANOL,
+        GLUCOSE,
+        GLUCOSE_DELIVERED,
+        OUR,
+        VOLUME,
+    )
+    from scripts.analysis_scoring.corpus import CorpusRun, Readings
+
+    online = tuple(hour / 2 for hour in range(21))
+    flat = Readings(online, tuple(1.0 for _ in online))
+    channels = {
+        VOLUME: flat,
+        GLUCOSE: Readings((0.0, 10.0), (0.0, 0.0)),
+        GLUCOSE_DELIVERED: Readings(online, tuple(0.180156 * hour / 10 for hour in online)),
+        ETHANOL: Readings((0.0, 10.0), (0.0, 1.8 * 46.069)),
+        DRY_CELL_WEIGHT: Readings((0.0, 10.0), (0.0, 0.5 * 24.6263)),
+        CER: Readings(online, tuple(180.0 for _ in online)),
+        OUR: Readings(online, tuple(0.0 for _ in online)),
+    }
+    biomass = {"formula": "CH1.8O0.5N0.2", "ash_fraction": 0.0}
+    truth = {
+        "balance": {
+            "element_closure": {
+                "biomass": biomass,
+                "carbon": {"expected": {"closure": 5.9 / 6.0}},
+                "electrons": {"expected": {"closure": 23.7 / 24.0}},
+                "nitrogen": None,
+            }
+        }
+    }
+    return CorpusRun("anaerobic", "hand", truth, channels)

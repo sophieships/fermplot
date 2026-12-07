@@ -376,8 +376,9 @@ four forms and a declared density with no source are the caller's defect.
 
 ## Scoring
 
-`make analysis-scoring` scores growth on amounts and the biomass and ethanol yields against
-generator truth and each yield's electron-balance ceiling (`docs/analysis-scoring.md`); the
+`make analysis-scoring` scores growth on amounts, its interval coverage, biomass net
+formation and the biomass and ethanol yields against generator truth. It checks each
+yield's electron-balance ceiling (`docs/analysis-scoring.md`). The
 first holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` and
 `docs/evidence/2026-11-15-biomass-yield-holdout.md`.
 

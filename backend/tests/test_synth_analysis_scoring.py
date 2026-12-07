@@ -9,7 +9,8 @@ import pytest
 from scripts.analysis_scoring.closures import ClosureSpec
 from scripts.analysis_scoring.columns import DRY_CELL_WEIGHT, VOLUME
 from scripts.analysis_scoring.corpus import read_corpus
-from scripts.analysis_scoring.quantities import Interval, Measured, Refused, carbon_closure
+from scripts.analysis_scoring.quantities import carbon_closure
+from scripts.analysis_scoring.results import Interval, Measured, Refused
 from scripts.analysis_scoring.score import score_corpus
 from scripts.analysis_scoring.scoring import ALL_MODELS, exit_status, render
 from scripts.synth_data.campaign_factory import build_campaign

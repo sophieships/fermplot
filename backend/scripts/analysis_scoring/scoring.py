@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from scripts.analysis_scoring.corpus import CorpusRun
-from scripts.analysis_scoring.quantities import Interval, Measured, Quantity, Refused
+from scripts.analysis_scoring.results import Interval, Measured, Quantity, Refused
 
 ALL_MODELS = "ALL"
 MEDIAN = Fraction(1, 2)

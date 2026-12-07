@@ -33,6 +33,15 @@ MAX_BRACKET_GAP_HOURS = 0.5
 SERIES = UUID(int=0)
 
 
+def biomass_readings(run: CorpusRun) -> Readings | None:
+    """Return dry weight or, if unavailable, viable cell density from a run."""
+    for column in BIOMASS_COLUMNS:
+        readings = run.channels.get(column)
+        if readings is not None and readings.values:
+            return readings
+    return None
+
+
 def vessel_facts(run: CorpusRun) -> tuple[RunFacts, dict[UUID, Series]]:
     """Build the run facts and working-volume channel for a generated run."""
     volume = run.channels.get(VOLUME)
