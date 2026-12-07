@@ -326,6 +326,7 @@ def gate(
     env["CORE_ONLY_TEST_PATHS"] = " ".join(
         t.removeprefix("backend/") for t in sorted(set(core) - set(selected))
     )
+    env.pop("FRONTEND_TEST_PATHS", None)
     if frontend_tests:
         env["FRONTEND_TEST_PATHS"] = " ".join(
             shlex.quote(t.removeprefix("frontend/")) for t in frontend_tests
