@@ -30,6 +30,35 @@ class CorpusRun:
     channels: Mapping[str, Readings]
 
 
+def signature(run: CorpusRun, field: str) -> object:
+    """Return the generator's signature value for one field."""
+    return run.truth.get("signatures", {}).get(field)
+
+
+def growth_truth(run: CorpusRun) -> float | None:
+    """Return the generator's fitted concentration growth rate."""
+    mu = signature(run, "mu_max_fit_1_per_h")
+    return float(mu) if isinstance(mu, (int, float)) else None
+
+
+def truth_window(run: CorpusRun) -> tuple[float, float, float] | None:
+    """Return the fitted growth rate and the endpoints of its exponential window."""
+    mu = growth_truth(run)
+    window = signature(run, "exponential_window_h")
+    if mu is None or not isinstance(window, list):
+        return None
+    start, end = window
+    return mu, float(start), float(end)
+
+
+def ledger_net_formed_g(run: CorpusRun, pool: str) -> float | None:
+    """Return integrated net formation for a ledger pool recorded in grams."""
+    amounts = run.truth.get("balance", {}).get("species_ledger", {}).get(pool, {})
+    if "formed_g" not in amounts:
+        return None
+    return amounts["formed_g"] - amounts["consumed_g"]
+
+
 def _number(cell: str, path: Path, column: str, line: int) -> float:
     try:
         return float(cell)

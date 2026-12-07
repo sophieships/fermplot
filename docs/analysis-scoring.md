@@ -35,6 +35,8 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_interval_coverage` | the 95% interval `rate_interval` derives for that same result (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |
+| `growth_rate_on_amounts_interval_coverage` | the 95% Student t interval of the same least-squares fit (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h + D` | runs with both fields |
+| `net_formation` | `net_formation:v1` on dry cell weight over an `all` window, using Doran's unsteady-state material balance (`contracts/reactor-balance.md`) | `balance.species_ledger.biomass.formed_g − consumed_g` | runs whose biomass ledger is in grams |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | `balance.element_closure.carbon.expected.closure` | runs with enough carbon consumed in the truth pools |
@@ -80,6 +82,11 @@ which divides by every carbon source of the model; the balance is asked for gluc
 The ledger covers the whole simulation and the balance the span between the first and last
 shared observation.
 
+Net formation reads the inoculation event from the run's truth metadata. It uses the
+opening dry-cell-weight assay and the last assay to measure inventory change, plus the
+biomass withdrawn between them. The ledger has the simulator's integrated formation and
+consumption for the full run.
+
 The truth growth rate is fitted on concentrations, while growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is
 therefore the truth rate plus the mean slope of `ln V + ∫ dVs/V` over the window:
@@ -90,6 +97,12 @@ where `τ_0 … τ_m` are the `Vessel Volume (L)` readings inside the truth wind
 is `Sampled Volume (L)` interpolated linearly onto them. Sampling cancels, since `V`
 falls by what `Vs` gains, so `D` is the dilution by feed, base and evaporation over the
 window.
+
+On the 180-run `alpha_studies` campaign at generator revision `v4-mechanistic-10`,
+net formation scored 3.51% median error and 8.92% at p95. The same campaign with every
+seed raised by 7,310,000 scored 3.51% and 9.44%. The limits are 5% and 12%.
+The growth-on-amounts intervals covered 167 and 169 of 180 runs, respectively,
+within the 90% to 98% band from #203.
 
 ## Pass, fail and refusals
 
@@ -170,7 +183,7 @@ other `synth` tests run there only when the generator or a `synth` test changes.
 
 ## Adding a quantity
 
-Add one function to `scripts/analysis_scoring/quantities.py` that returns `Measured`,
-`Refused`, or `None` for a run with nothing to score, list it in `QUANTITIES`, and give it
+Add one function in `scripts/analysis_scoring/` that returns `Measured`,
+`Refused`, or `None` for a run with nothing to score, list it in `quantities.QUANTITIES`, and give it
 limits in `tolerances.json`; a bound sets `ceiling` instead and has no limits. A coverage
 quantity sets `coverage`, returns `Interval`, and has a band.
