@@ -9,6 +9,36 @@ vi.mock('@/hooks/use-analysis-choices', () => ({
 }));
 
 describe('Effects comparisons', () => {
+  it('leads with the Hsu interval and shows its best-level call', async () => {
+    const payload = structuredClone(effectsPayload);
+    const fit = payload.responses[0].fit!;
+    const comparison = fit.effects.find((effect) => effect.factor === 'Temperature')!;
+    fit.effects = [
+      {
+        ...comparison,
+        level: '37',
+        reference: '33',
+        estimate: 0.48,
+        low: 0,
+        high: 0.897631276,
+        detectable_effect: null,
+        resolution_threshold: null,
+        adjustment: 'hsu',
+        priority: 'primary',
+        best_call: 'best',
+        resolved: true,
+      },
+    ];
+    await renderAt('/', <EffectsView effects={payload} />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    const [, first] = within(table).getAllByRole('row');
+
+    expect(first).toHaveTextContent('37 °C vs best of others');
+    expect(first).toHaveTextContent('Hsu-adjusted');
+    expect(first).toHaveTextContent('Primary');
+    expect(within(first).getByRole('cell', { name: 'The best' })).toBeVisible();
+  });
+
   it('shows the FP-510 best-versus-runner-up contrast first with its adjusted detection call', async () => {
     const payload = structuredClone(effectsPayload);
     const fit = payload.responses[0].fit!;

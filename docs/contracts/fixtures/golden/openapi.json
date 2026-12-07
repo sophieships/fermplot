@@ -9970,13 +9970,14 @@
       },
       "EffectsEffect": {
         "additionalProperties": false,
-        "description": "A contrast between fitted margins, with its detection threshold and detectable effect.",
+        "description": "A contrast between fitted margins or a comparison with the best.",
         "properties": {
           "adjustment": {
             "anyOf": [
               {
                 "enum": [
                   "dunnett",
+                  "hsu",
                   "tukey_kramer",
                   "pointwise"
                 ],
@@ -9988,14 +9989,37 @@
             ],
             "title": "Adjustment"
           },
+          "best_call": {
+            "anyOf": [
+              {
+                "enum": [
+                  "best",
+                  "not_best",
+                  "could_be_best"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Call"
+          },
           "best_vs_runner_up": {
             "default": false,
             "title": "Best Vs Runner Up",
             "type": "boolean"
           },
           "detectable_effect": {
-            "title": "Detectable Effect",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detectable Effect"
           },
           "estimate": {
             "title": "Estimate",
@@ -10058,8 +10082,15 @@
             "title": "Reference"
           },
           "resolution_threshold": {
-            "title": "Resolution Threshold",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Threshold"
           },
           "resolved": {
             "title": "Resolved",

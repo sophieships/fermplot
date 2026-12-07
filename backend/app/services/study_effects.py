@@ -51,7 +51,7 @@ from app.services.study_effects_matrix import (
 from app.services.study_effects_ols import ROUNDING, EffectsOLS, TermTest, term_tests
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 13
+STUDY_MODEL_VERSION = 14
 
 
 class Scale(StrEnum):

@@ -135,6 +135,7 @@ def fit_payload(
                 adjustment=effect.adjustment,
                 priority=effect.priority,
                 best_vs_runner_up=effect.best_vs_runner_up,
+                best_call=effect.best_call,
             )
             for effect in effects.effects
         ],

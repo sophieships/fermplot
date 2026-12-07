@@ -115,6 +115,8 @@ def _top_two_interval(
     fit = response["fit"]
     if fit is None or len({cell["units"] for cell in fit["cells"]}) != 1:
         return None
+    if any(effect.get("adjustment") == "hsu" for effect in fit["effects"]):
+        return None
     units = {run_id: unit for unit in fit["units"] for run_id in unit["run_ids"]}
     if not observed_runs <= units.keys() or any(
         unit["value_count"] != sum(run_id in observed_runs for run_id in unit["run_ids"])

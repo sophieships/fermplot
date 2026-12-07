@@ -51,11 +51,19 @@ function termLabel(factors: readonly string[]) {
   return factors.length ? factors.join(' × ') : 'Block';
 }
 const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
+const FIGURE = 'px-3 py-2 font-mono tabular-nums';
 
 const ADJUSTMENT_LABELS = {
   dunnett: 'Dunnett-adjusted',
+  hsu: 'Hsu-adjusted',
   tukey_kramer: 'Tukey–Kramer-adjusted',
   pointwise: 'Pointwise',
+};
+
+const BEST_CALL_LABELS = {
+  best: 'The best',
+  not_best: 'Not the best',
+  could_be_best: 'Could be the best',
 };
 
 function cellText(refusal: EffectsRefusal): string {
@@ -140,13 +148,13 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
               <th scope="row" className="px-3 py-2 text-left font-medium">
                 {termLabel(term.factors)}
               </th>
-              <td className="px-3 py-2 font-mono tabular-nums">
+              <td className={FIGURE}>
                 {term.f_statistic === null ? '—' : formatMeasurementValue(term.f_statistic)}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">
+              <td className={FIGURE}>
                 {term.numerator_df}, {term.denominator_df}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">{formatPValue(term.p_value)}</td>
+              <td className={FIGURE}>{formatPValue(term.p_value)}</td>
               <td className="px-3 py-2">{detection(term.resolved)}</td>
             </tr>
           ))}
@@ -157,8 +165,12 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
 }
 
 function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
-  const value = (input: number) =>
-    fit.scale === 'log' ? `×${formatMeasurementValue(input)}` : formatMeasurement(input, unit);
+  const value = (input: number | null) => {
+    if (input === null) return '—';
+    return fit.scale === 'log'
+      ? `×${formatMeasurementValue(input)}`
+      : formatMeasurement(input, unit);
+  };
   const level = (input: string | null, factor: string | null) => {
     if (factor === null) return blockLabel(input);
     const symbol = fit.numeric_factor_units[factor];
@@ -204,7 +216,8 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
                 {effect.factor ?? 'Block'}
               </th>
               <td className="px-3 py-2">
-                {level(effect.level, effect.factor)} vs {level(effect.reference, effect.factor)}
+                {level(effect.level, effect.factor)} vs{' '}
+                {effect.best_call ? 'best of others' : level(effect.reference, effect.factor)}
                 {effect.best_vs_runner_up && (
                   <span className="text-muted-foreground block text-xs">Best vs runner-up</span>
                 )}
@@ -219,17 +232,15 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
                   </span>
                 )}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">{value(effect.estimate)}</td>
-              <td className="px-3 py-2 font-mono tabular-nums">
+              <td className={FIGURE}>{value(effect.estimate)}</td>
+              <td className={FIGURE}>
                 {value(effect.low)} to {value(effect.high)}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">
-                {value(effect.resolution_threshold)}
+              <td className={FIGURE}>{value(effect.resolution_threshold)}</td>
+              <td className={FIGURE}>{value(effect.detectable_effect)}</td>
+              <td className="px-3 py-2">
+                {effect.best_call ? BEST_CALL_LABELS[effect.best_call] : detection(effect.resolved)}
               </td>
-              <td className="px-3 py-2 font-mono tabular-nums">
-                {value(effect.detectable_effect)}
-              </td>
-              <td className="px-3 py-2">{detection(effect.resolved)}</td>
               <td className="px-3 py-2 capitalize">
                 {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
               </td>

@@ -1,5 +1,7 @@
 """Independent reference cases for adjusted Effects comparisons."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.core.response_objective import ResponseObjective
@@ -70,7 +72,7 @@ def test_adjusted_intervals_match_independent_unequal_group_references(
     ("objective", "best", "runner_up"),
     [(ResponseObjective.MAXIMIZE, "3", "1.5"), (ResponseObjective.MINIMIZE, "5", "0.5")],
 )
-def test_methanol_setpoint_comparisons_lead_with_the_best_and_runner_up(objective, best, runner_up):
+def test_methanol_setpoint_comparisons_lead_with_the_observed_best(objective, best, runner_up):
     values = {
         "0.5": [1.1, 1.2, 1.3],
         "1.5": [2.2, 2.5, 2.2],
@@ -94,13 +96,14 @@ def test_methanol_setpoint_comparisons_lead_with_the_best_and_runner_up(objectiv
     assert isinstance(fit, StudyEffects)
     assert len(fit.units) == 12
     assert fit.best_levels == {"Methanol setpoint": best}
-    assert (fit.effects[0].level, fit.effects[0].reference) == (best, runner_up)
-    assert not fit.effects[0].resolved
-    assert {
-        effect.reference
-        for effect in fit.effects
-        if effect.factor == "Methanol setpoint" and effect.level == best
-    } == values.keys() - {best}
+    lead = fit.effects[0]
+    assert (lead.level, lead.reference, lead.priority, lead.best_call) == (
+        best,
+        runner_up,
+        "primary",
+        "could_be_best",
+    )
+    assert {e.level for e in fit.effects if e.factor == "Methanol setpoint"} == values.keys()
 
 
 @pytest.fixture
@@ -159,6 +162,106 @@ def test_four_unequal_groups_match_independent_intervals(unequal_four_levels, co
         )
 
 
+@pytest.mark.parametrize(
+    ("scale", "expected"),
+    [
+        (
+            Scale.RAW,
+            [
+                (-3.0741, 0),
+                (-1.6706, 0),
+                (-0.0838, 0.8402),
+                (-0.8402, 0.0838),
+            ],
+        ),
+        (
+            Scale.LOG,
+            [
+                (0.4851, 1),
+                (0.7100, 1),
+                (0.9768, 1.1805),
+                (0.8471, 1.0238),
+            ],
+        ),
+    ],
+)
+def test_hsu_matches_one_sided_dunnett_intervals_for_unequal_groups(
+    unequal_four_levels, scale, expected
+):
+    units = [
+        replace(unit, responses=(unit.responses[0] - 0.42,)) if unit.levels["A"] == "c" else unit
+        for unit in unequal_four_levels
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A",),
+        scale,
+        test_level=0.05,
+        power=0.8,
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
+    )
+    assert isinstance(fit, StudyEffects)
+    by_level = {e.level: e for e in fit.effects}
+    for level, bounds in zip("abcd", expected, strict=True):
+        effect = by_level[level]
+        assert (effect.low, effect.high) == pytest.approx(bounds, abs=1e-4)
+    assert by_level["a"].best_call == "not_best"
+    assert by_level["c"].best_call == by_level["d"].best_call == "could_be_best"
+    assert not by_level["c"].resolved
+    assert all(e.adjustment == "hsu" for e in fit.effects)
+
+
+@pytest.mark.parametrize(
+    ("objective", "sign", "expected"),
+    [
+        (
+            ResponseObjective.MAXIMIZE,
+            1,
+            [(-2.8976, 0), (-1.8976, 0), (0, 0.8976), (-0.8976, 0)],
+        ),
+        (
+            ResponseObjective.MINIMIZE,
+            -1,
+            [(0, 2.8976), (0, 1.8976), (-0.8976, 0), (0, 0.8976)],
+        ),
+    ],
+)
+def test_balanced_hsu_separates_the_best_when_tukey_kramer_does_not(objective, sign, expected):
+    units = [
+        _unit(f"{level}{i}", {"A": level}, sign * (mean + error))
+        for level, mean in zip("abcd", (3, 4, 5.48, 5), strict=True)
+        for i, error in enumerate((-0.3, -0.1, 0.1, 0.3))
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A",),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        comparisons=ComparisonPlan(objective=objective),
+    )
+    assert isinstance(fit, StudyEffects)
+    lead = fit.effects[0]
+    assert (lead.level, lead.reference, lead.priority, lead.best_call) == (
+        "c",
+        "d",
+        "primary",
+        "best",
+    )
+    assert lead.resolved
+    by_level = {e.level: e for e in fit.effects}
+    for level, bounds in zip("abcd", expected, strict=True):
+        effect = by_level[level]
+        assert (effect.low, effect.high) == pytest.approx(bounds, abs=1e-4)
+    assert by_level["d"].best_call == "not_best"
+
+    tukey = fit_study_effects(units, ("A",), Scale.RAW, test_level=0.05, power=0.8)
+    assert isinstance(tukey, StudyEffects)
+    runner_up = next(e for e in tukey.effects if (e.level, e.reference) == ("d", "c"))
+    assert runner_up.low < 0 < runner_up.high
+    assert not runner_up.resolved
+
+
 @pytest.mark.parametrize("question", [None, "difference_from_control"])
 def test_runner_up_control_appears_once_with_the_dunnett_interval(question):
     groups = {
@@ -213,7 +316,7 @@ def test_single_contrast_and_exact_fit_intervals_are_pointwise(controls, exact):
         Scale.RAW,
         test_level=0.05,
         power=0.8,
-        comparisons=ComparisonPlan(controls, ResponseObjective.MAXIMIZE),
+        comparisons=ComparisonPlan(controls, None if exact else ResponseObjective.MAXIMIZE),
     )
     assert isinstance(result, StudyEffects)
     assert all(effect.adjustment == "pointwise" for effect in result.effects)
@@ -225,7 +328,29 @@ def test_single_contrast_and_exact_fit_intervals_are_pointwise(controls, exact):
         assert (effect.low, effect.high) == pytest.approx((-4.08486984, 8.08486984))
 
 
-@pytest.mark.parametrize(("controls", "budget"), [({}, 10), ({"A": "b"}, 8), ({"A": "d"}, 7)])
+def test_exact_tied_best_levels_keep_the_neutral_endpoint():
+    units = [
+        _unit(f"{level}{i}", {"A": level}, value)
+        for level, value in zip("abc", (1, 2, 2), strict=True)
+        for i in range(2)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("A",),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        comparisons=ComparisonPlan(objective=ResponseObjective.MAXIMIZE),
+    )
+    assert isinstance(fit, StudyEffects)
+    assert {e.level: (round(e.low, 8), e.high, e.best_call) for e in fit.effects} == {
+        "a": (-1, 0, "not_best"),
+        "b": (0, 0, "could_be_best"),
+        "c": (0, 0, "could_be_best"),
+    }
+
+
+@pytest.mark.parametrize(("controls", "budget"), [({}, 8), ({"A": "b"}, 8), ({"A": "d"}, 7)])
 def test_output_budget_charges_only_reported_contrasts(unequal_four_levels, controls, budget):
     plan = ComparisonPlan(controls, ResponseObjective.MAXIMIZE)
     fit = fit_study_effects(

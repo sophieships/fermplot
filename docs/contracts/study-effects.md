@@ -137,30 +137,42 @@ factor, each grid point weighted equally, however many units sit at it. A cell w
 units counts no more than a cell with one. In a balanced design the margin is the raw
 marginal mean; in an unbalanced design it is not.
 
-**Effects.** A factor contrast is a difference between two fitted margins. The read
-gives its interval, detection threshold, detectable effect, and detection call.
-Interactions report their nested test, including in a 2 × 2 design. Blocks keep
-pointwise contrasts with the first block.
+**Effects.** A factor comparison uses its fitted margins. Pairwise contrasts report
+an interval, detection threshold, detectable effect, and detection call. Interactions
+report their nested test, including in a 2 × 2 design. Blocks keep pointwise contrasts
+with the first block.
 
-For a factor with a control level, the comparison family includes each other level
-against the control. Every active unit with the control role must declare the same
-planned level for that factor. The level must be in the fitted model's design.
-Otherwise the family includes every pair of levels of the factor.
+The comparison family follows the question for each factor, as specified by
+[decision D7](https://github.com/sophieships/fermplot/issues/333).
+
+- A declared control gives Dunnett comparisons of each other level with the control.
+  Every active unit with the control role must declare the same planned level for
+  that factor, and the level must be in the fitted model's design.
+- Maximizing or minimizing with neither a declared control nor response limits gives
+  Hsu's comparison with the best.
+- Maximizing or minimizing with response limits gives all-pairs comparisons over
+  every level before applying the limits. The analysis plan has no response limits
+  yet, so no response takes this family today.
+- Other questions give Tukey–Kramer all-pairs comparisons.
+
+A family with one contrast uses a pointwise interval.
 
 For a response that maximizes or minimizes, `best_levels` gives the level with the
-highest or lowest fitted margin for each factor. Only levels with a fitted unit can
-be best or runner-up. In an all-pairs family, contrasts with the best level put it
-first. Other pairs put the later level in design order first.
+highest or lowest fitted margin among levels with a fitted unit for each factor.
+The Hsu family gives one row per level and uses the observed best level's row to
+answer the optimizing question.
+In an all-pairs family, contrasts with the observed best level put it first. Other
+pairs put the later level in design order first.
 
-For an optimizing response the tab leads with the best level against the runner-up.
-If the plan selects `difference_from_control`, a control comparison leads instead.
-It compares the best level with the control, or the runner-up when the control is best.
-If the control is the best level or the runner-up, the read reports that pair once.
-The control contrast leads and uses the control family's interval. When the two
-comparisons use different pairs, the tab labels the second choice secondary.
-In that case the best-versus-runner-up interval uses the all-pairs critical value.
-The read marks the comparison between the best level and the runner-up with
-`best_vs_runner_up`, independent of the adjustment.
+When a factor has a control and an optimizing objective, the Dunnett lead compares
+the observed best level with the control, or the runner-up when the control is best.
+If the control is neither the best nor the runner-up, the read also
+reports the best-versus-runner-up contrast using the Tukey–Kramer all-pairs critical
+value. The saved primary question selects the leading row, with the other row marked
+secondary. The separate best-versus-runner-up row leads when no question is saved.
+If the control is the best or the runner-up, their Dunnett comparison leads and the
+read shows the pair once. The read marks the pairwise comparison between the
+observed best level and runner-up with `best_vs_runner_up`.
 
 The block is additive, so its effect is one number for the whole design. With two blocks
 and two factors, where every cell has its own mean, it is the average of the cells'
@@ -220,8 +232,8 @@ standard error and the fit's residual degrees of freedom.
   the number of levels, divided by `√2`. Each pair uses its own model standard error.
   The range adjustment is approximate for correlated margins. [Kramer (1956),
   *Biometrics* 12:307–310.](https://doi.org/10.2307/3001469)
-- **Pointwise.** Block contrasts, families of one contrast, and exact fits use the
-  two-sided Student's `t` critical value.
+- **Pointwise.** Block contrasts, families of one contrast, and exact-fit pairwise
+  contrasts use the two-sided Student's `t` critical value.
 
 The detection threshold (`resolution_threshold`) is the critical value times the effect's
 standard error. The test calls an effect **Detected** when the absolute estimate on the
@@ -235,13 +247,48 @@ standard deviation. The Effects table labels the detectable effect as an estimat
 the noise this experiment measured. Using this estimate for planning can bias the power
 calculation for a new experiment.
 
+### Comparison with the best
+
+Hsu's constrained interval for level `i` estimates `μᵢ − maxⱼ≠ᵢ μⱼ` on a maximizing
+response. Let `Δᵢⱼ` be the fitted difference and `SEᵢⱼ` its standard error. The critical
+value `cᵢ` is the one-sided Dunnett quantile with `i` as control, from the fit's residual
+degrees of freedom and contrast correlation matrix. It uses the same seeded integration
+as Dunnett. The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
+hold the levels with positive upper endpoints. The lower endpoint is
+`min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
+Exact ties at the best in a zero-residual fit stay in `G`.
+
+The endpoints determine the call for a maximizing response.
+
+- **The best** when only the lower endpoint is zero. This level's mean is at least
+  as high as every other level's mean.
+- **Not the best** when only the upper endpoint is zero. Some other level's mean
+  is at least as high as this level's mean.
+- **Could be the best** otherwise. Neither assertion is shown.
+
+A minimizing response uses the same calculation on negated margins, then negates
+and swaps the endpoints to report `μᵢ − minⱼ≠ᵢ μⱼ`. The calls compare means in
+the minimizing direction. The point estimate compares the level with its best fitted
+competitor, which the row names as `reference`. Hsu rows carry `best_call`. Their
+`resolved` flag is true for **The best** and **Not the best**. The detection threshold
+and detectable effect are null because each interval uses several contrasts.
+
+[Hsu (1984), “Constrained simultaneous confidence intervals for multiple comparisons
+with the best,” *Annals of Statistics* 12:1136–1144](https://doi.org/10.1214/aos/1176346732)
+derives the constrained intervals. [Hsu, *Multiple Comparisons: Theory and Methods*,
+chapter 4 (Chapman & Hall, 1996)](https://doi.org/10.1201/b15074) describes their
+construction and interpretation. [Edwards and Hsu (1983), *Journal of the American
+Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
+develops simultaneous bounds from comparisons with each level as control.
+
 ## The log scale
 
 Cell means and margins are back-transformed: the exponential of a mean of logarithms, a
 geometric mean, not an arithmetic one. Effects are ratios, the exponential of the
 difference, and their intervals are the exponentials of its bounds. The read also
 exponentiates the detection threshold and detectable effect. The test detects a ratio
-above the threshold or below its reciprocal. The residual figures are in natural-log units.
+above the threshold or below its reciprocal. The neutral endpoint for a Hsu interval
+is one. The residual figures are in natural-log units.
 
 ## A residual of zero
 
@@ -250,8 +297,9 @@ such errors is not a test statistic. So a sum of squares whose root mean square 
 most 10⁻¹² of the responses' root mean square is zero, and an estimate that small is zero:
 the residual, a term's sum of squares, an effect.
 
-When the residual sum of squares is zero every interval has zero width. The detection
-threshold and detectable effect are zero, or one on the log scale. A term with a non-zero sum of
+When the residual sum of squares is zero, pointwise and pairwise intervals have zero
+width. Hsu intervals still include the neutral endpoint. For pairwise contrasts the
+detection threshold and detectable effect are zero, or one on the log scale. A term with a non-zero sum of
 squares then has `F` infinite and `p` zero, a term with a zero sum of squares has `F` zero
 and `p` one, and no unit has a standardised residual. The experiment read reports every term's
 `F` as null then.
@@ -432,10 +480,13 @@ on regenerated campaigns of the pilot's design with and without its planted effe
 `backend/tests/test_study_effects_reference.py` checks numeric and categorical two-level
 models against independent coefficient, standard error, and interval calculations,
 including designs with center runs and a missing response.
-`backend/tests/test_study_effects_comparisons.py` checks both adjustments against independent
-intervals for unequal group sizes. It also checks the order of the comparisons for FP-510.
+`backend/tests/test_study_effects_comparisons.py` checks the adjustments against independent
+intervals, including Hsu intervals for equal and unequal group sizes. It also checks the
+order of the comparisons for FP-510.
 The [comparison calibration](../evidence/2026-12-07-effects-comparison-calibration.md)
-reports family coverage and false calls for version 12.
+reports family coverage and false calls for version 12. The
+[Hsu calibration](../evidence/2026-12-07-effects-hsu-calibration.md) reports false calls
+for version 14.
 
 ## Not covered
 

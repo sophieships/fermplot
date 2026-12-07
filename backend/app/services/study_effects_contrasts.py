@@ -14,6 +14,7 @@ from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
 from app.schemas.study_effects import (
     EffectAdjustment,
+    EffectBestCall,
     EffectPriority,
     EffectsEquivalence,
     EffectsEquivalenceResult,
@@ -38,7 +39,7 @@ class LevelMean:
 
 @dataclass(frozen=True, slots=True)
 class Effect:
-    """A contrast of two margins: a difference, or a ratio on the log scale.
+    """A margin compared with a reference or with the best of the other margins.
 
     ``factor`` is ``None`` for the block.
     """
@@ -49,13 +50,14 @@ class Effect:
     estimate: float
     low: float
     high: float
-    resolution_threshold: float
-    detectable_effect: float
+    resolution_threshold: float | None
+    detectable_effect: float | None
     resolved: bool
     standard_error: float
     adjustment: EffectAdjustment
     priority: EffectPriority | None = None
     best_vs_runner_up: bool = False
+    best_call: EffectBestCall | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +75,15 @@ def _tukey_critical(count: int, df: int, test_level: float) -> float:
 
 
 @lru_cache(maxsize=256)
-def _dunnett_critical(correlation: tuple[tuple[float, ...], ...], df: int, alpha: float) -> float:
+def _dunnett_critical(
+    correlation: tuple[tuple[float, ...], ...], df: int, alpha: float, *, one_sided: bool
+) -> float:
     size = len(correlation)
     target = 1 - alpha
     shape = np.asarray(correlation)
     if np.allclose(np.abs(shape), 1, rtol=0, atol=1e-12):
-        return float(t.isf(alpha / 2, df))
+        tails = 1 if one_sided and np.all(shape > 0) else 2
+        return float(t.isf(alpha / tails, df))
 
     def difference(critical: float) -> float:
         return (
@@ -88,7 +93,7 @@ def _dunnett_critical(correlation: tuple[tuple[float, ...], ...], df: int, alpha
                     shape=shape,
                     df=df,
                     allow_singular=True,
-                    lower_limit=np.full(size, -critical),
+                    lower_limit=None if one_sided else np.full(size, -critical),
                     maxpts=50_000,
                     random_state=0,
                 )
@@ -96,14 +101,80 @@ def _dunnett_critical(correlation: tuple[tuple[float, ...], ...], df: int, alpha
             - target
         )
 
-    return brentq(difference, 0, float(t.isf(alpha / (2 * size), df)), xtol=1e-6)
+    lower = float(t.ppf(target / 2, df)) if one_sided else 0.0
+    tails = 1 if one_sided else 2
+    return brentq(difference, lower, float(t.isf(alpha / (tails * size), df)), xtol=1e-6)
 
 
-def _control_critical(fit: EffectsOLS, rows: np.ndarray, control: int) -> float:
+def _control_critical(
+    fit: EffectsOLS, rows: np.ndarray, control: int, *, one_sided: bool = False
+) -> float:
     contrasts = np.delete(rows - rows[control], control, axis=0) @ fit.r_inv
-    standardized = contrasts / np.linalg.norm(contrasts, axis=1, keepdims=True)
+    norms = np.linalg.norm(contrasts, axis=1)
+    nonzero = norms > 0
+    if not nonzero.any():
+        return 0.0
+    standardized = contrasts[nonzero] / norms[nonzero, None]
     correlation = tuple(map(tuple, np.round(standardized @ standardized.T, 14)))
-    return _dunnett_critical(correlation, fit.df, fit.test_level)
+    return _dunnett_critical(correlation, fit.df, fit.test_level, one_sided=one_sided)
+
+
+def _compare_with_best(
+    fit: EffectsOLS,
+    factor: str,
+    levels: Sequence[Level],
+    rows: np.ndarray,
+    best: int | None,
+    *,
+    minimize: bool,
+) -> list[Effect]:
+    direction = -1 if minimize else 1
+    indices = range(len(levels))
+    criticals = [
+        _control_critical(fit, rows, i, one_sided=True) if fit.sd else 0.0 for i in indices
+    ]
+    contrasts = [
+        {j: fit.estimate(direction * (rows[i] - rows[j])) for j in indices if j != i}
+        for i in indices
+    ]
+    upper = [
+        min(estimate + critical * se for estimate, se in pairs.values())
+        for critical, pairs in zip(criticals, contrasts, strict=True)
+    ]
+    candidates = [i for i, bound in enumerate(upper) if bound > 0 or (bound == 0 and not fit.sd)]
+    effects = []
+    for i, pairs in enumerate(contrasts):
+        reference = min(pairs, key=lambda j: pairs[j][0])
+        estimate, se = pairs[reference]
+        low = min(
+            (pairs[j][0] - criticals[j] * pairs[j][1] for j in candidates if j != i), default=0
+        )
+        low, high = min(0.0, low), max(0.0, upper[i])
+        call: EffectBestCall = "could_be_best"
+        if low == 0 < high:
+            call = "best"
+        elif low < 0 == high:
+            call = "not_best"
+        if minimize:
+            low, high = -high, -low
+        effects.append(
+            Effect(
+                factor,
+                levels[i],
+                levels[reference],
+                fit.back(direction * estimate),
+                fit.back(low),
+                fit.back(high),
+                None,
+                None,
+                call != "could_be_best",
+                se,
+                "hsu",
+                priority="primary" if i == best else None,
+                best_call=call,
+            )
+        )
+    return effects
 
 
 def fitted_margins(
@@ -120,6 +191,7 @@ def fitted_margins(
     best_levels: dict[str, str] = {}
     multipliers: dict[float, float] = {}
     control_first = plan.primary_question == "difference_from_control"
+    optimizing = plan.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
 
     def compare(
         factor: str | None,
@@ -153,10 +225,7 @@ def fitted_margins(
         indices = range(len(levels))
         best = None
         best_pair = None
-        if factor is not None and plan.objective in (
-            ResponseObjective.MAXIMIZE,
-            ResponseObjective.MINIMIZE,
-        ):
+        if factor is not None and optimizing:
             observed = {cell[variable] for cell in cells}
             ranked = sorted(
                 (i for i in indices if levels[i] in observed),
@@ -173,18 +242,34 @@ def fitted_margins(
         control_level = plan.controls.get(factor) if factor is not None else None
         control = levels.index(control_level) if control_level in levels else None
         separate_lead = best_pair is not None and control not in best_pair
+        use_mcb = factor is not None and optimizing and control is None and len(levels) > 2
         if max_contrasts is not None:
-            max_contrasts -= (
-                math.comb(len(levels), 2)
-                if factor is not None and control is None
-                else len(levels) - 1 + int(separate_lead)
-            )
+            if use_mcb:
+                max_contrasts -= len(levels)
+            else:
+                max_contrasts -= (
+                    math.comb(len(levels), 2)
+                    if factor is not None and control is None
+                    else len(levels) - 1 + int(separate_lead)
+                )
             if max_contrasts < 0:
                 raise CellBudgetExceeded
         margins.extend(LevelMean(factor, level, *fit.interval(row)) for level, row in points)
         if factor is None:
             effects.extend(
                 compare(None, point, points[0], "pointwise", fit.critical) for point in points[1:]
+            )
+            continue
+        if use_mcb:
+            effects.extend(
+                _compare_with_best(
+                    fit,
+                    factor,
+                    levels,
+                    rows,
+                    best,
+                    minimize=plan.objective is ResponseObjective.MINIMIZE,
+                )
             )
             continue
 
