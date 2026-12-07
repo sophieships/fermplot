@@ -13,7 +13,16 @@ import type {
 type BalanceResult = components['schemas']['RetainedBalanceResult'];
 type DisplayedBalance = Pick<
   BalanceResult,
-  'schema_version' | 'outcome' | 'value' | 'unit' | 'basis' | 'bounds' | 'reason' | 'missing_terms'
+  | 'schema_version'
+  | 'outcome'
+  | 'value'
+  | 'unit'
+  | 'basis'
+  | 'bounds'
+  | 'reason'
+  | 'missing_terms'
+  | 'role'
+  | 'time_hours'
 >;
 type ReasonCode = components['schemas']['ReasonCode'];
 
@@ -116,12 +125,21 @@ const VALUE_CHANGE_CAUSE_LABELS: Record<ResponseValueChange['causes'][number], s
   data: 'Run data',
 };
 
-function exactOutcome(outcome: Outcome, value: number | null, reason: ReasonCode | null): string {
+function exactOutcome(
+  outcome: ResponseValueChange['previous_outcome'],
+  value: number | null,
+  reason: string | null
+): string {
   if (outcome === 'value' && value !== null) return String(value);
-  const label = Object.hasOwn(OUTCOME_LABELS, outcome)
-    ? OUTCOME_LABELS[outcome]
-    : 'Unknown outcome';
-  return reason === null ? label : `${label} (${reasonLabel(reason)})`;
+  const label =
+    outcome === 'bounded'
+      ? 'Bounded'
+      : Object.hasOwn(OUTCOME_LABELS, outcome)
+        ? OUTCOME_LABELS[outcome]
+        : 'Unknown outcome';
+  return reason === null
+    ? label
+    : `${label} (${isReasonCode(reason) ? reasonLabel(reason) : reason})`;
 }
 
 export function valueChangeDetail(change: ResponseValueChange): string {
@@ -183,10 +201,15 @@ export type CellDisplay = {
 };
 
 export function balanceDisplay(result: DisplayedBalance): CellDisplay {
-  const { outcome, value, unit, basis, bounds, reason, missing_terms } = result;
+  const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
   if (outcome === 'value') {
     return { outcome, text: formatMeasurement(value, symbol), detail: null };
+  }
+  if (reason === 'run_fact_acquisition_ambiguous') {
+    const channel = role ? ` for ${role}` : '';
+    const time = time_hours == null ? '' : ` at ${time_hours} h`;
+    return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
   }
   const explanation =
     reason === null ? null : isReasonCode(reason) ? reasonLabel(reason) : UNKNOWN_REASON;

@@ -167,6 +167,8 @@ def _seed(lab, outcome, *, included=0):
             analysis_run=execution,
             result_type="scientific_scalar",
             scalar_outputs=stored.model_dump(mode="json"),
+            catalogue_digest=prepared.input_digests.catalogue,
+            plan_approval_digest=prepared.input_digests.approval,
         )
         batch = ResponseJobBatch(
             id=uuid4(),

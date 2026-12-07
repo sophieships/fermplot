@@ -25434,6 +25434,42 @@
       "RecomputeGeneration": {
         "description": "The numerical releases, catalogue and active registration one sweep covers.",
         "properties": {
+          "balance_method_versions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "net_formation:v1",
+                    "yield:v1",
+                    "growth_rate_on_amounts:v1",
+                    "specific_rate:v1",
+                    "mean_specific_rate:v1",
+                    "closure:v1",
+                    "mass_closure:v1"
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Method Versions"
+          },
+          "balance_resolver_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Resolver Version"
+          },
           "catalogue_epoch": {
             "pattern": "^(0|[1-9][0-9]*)$",
             "title": "Catalogue Epoch",
@@ -26836,6 +26872,20 @@
         "additionalProperties": false,
         "description": "A retained balance with its per-input resolution and analysis conventions.",
         "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
           "convention_digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Convention Digest",
@@ -27190,18 +27240,6 @@
             "minimum": 0.0,
             "title": "Total",
             "type": "integer"
-          },
-          "unavailable_reason": {
-            "anyOf": [
-              {
-                "const": "method_not_runnable",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unavailable Reason"
           }
         },
         "required": [
@@ -28481,17 +28519,27 @@
             "type": "string"
           },
           "new_outcome": {
-            "$ref": "#/components/schemas/Outcome"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "const": "bounded",
+                "type": "string"
+              }
+            ],
+            "title": "New Outcome"
           },
           "new_reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReasonCode"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "New Reason"
           },
           "new_value": {
             "anyOf": [
@@ -28505,17 +28553,27 @@
             "title": "New Value"
           },
           "previous_outcome": {
-            "$ref": "#/components/schemas/Outcome"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "const": "bounded",
+                "type": "string"
+              }
+            ],
+            "title": "Previous Outcome"
           },
           "previous_reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReasonCode"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Previous Reason"
           },
           "previous_value": {
             "anyOf": [
@@ -40999,11 +41057,6 @@
             "title": "Spec Digest",
             "type": "string"
           },
-          "unavailable_reason": {
-            "const": "method_not_runnable",
-            "title": "Unavailable Reason",
-            "type": "string"
-          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -41019,8 +41072,7 @@
           "output_dimensionless",
           "created_at",
           "inputs",
-          "output_basis",
-          "unavailable_reason"
+          "output_basis"
         ],
         "title": "SpecVersionV2Read",
         "type": "object"

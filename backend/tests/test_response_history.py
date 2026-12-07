@@ -295,8 +295,7 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
     _admit(fixture)
     publish_next_response(fixture)
     before = _history(fixture).json()["entries"][0]
-    for module in (retained_execution, response_control):
-        monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
+    monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", "1" * 64)
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["resolver_changed"]
     _admit(fixture)

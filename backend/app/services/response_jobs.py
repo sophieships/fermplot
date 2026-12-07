@@ -29,7 +29,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.models.experiments import experiment_allows_system_refresh
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.experiment_responses import RESPONSE_SPEC
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
     CommandContext,
@@ -44,10 +44,10 @@ from app.services.pilot_catalogue_plans import (
     ActivePlan,
     active_plan,
     changed_plan_rows,
-    plan_admission_refusal,
 )
 from app.services.prepared_cells import prepared_cell
 from app.services.prepared_study import _responses, _retained
+from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -65,7 +65,6 @@ from app.services.scientific_admission import (
     lock_workspace_control,
 )
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
-from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 
 _MAX_ATTEMPTS = FAMILY_POLICIES["response"].max_attempts
 _MAX_SYSTEM_ATTEMPTS = 3
@@ -216,10 +215,6 @@ def _prepare_admission(
 ) -> _Admission:
     body = request.body
     versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
-    if mode != "system" and any(
-        version.spec.get("schema_version") == 2 for version in versions.values()
-    ):
-        raise HTTPException(409, detail={"code": "method_not_runnable"})
     plan = active_plan(db)
     if plan is None:
         raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
@@ -261,7 +256,6 @@ def _prepare_admission(
             )
         ).scalars()
     )
-    eligible_run_ids = []
     for index, run_id in enumerate(run_ids):
         run = runs[run_id]
         if run.status == ARCHIVED_RUN_STATUS:
@@ -269,7 +263,6 @@ def _prepare_admission(
         elif run.experiment_id != experiment_id and run.id not in references:
             refusal = "run_not_in_study"
         else:
-            eligible_run_ids.append(run_id)
             continue
         if mode != "system":
             _selection_conflict(f"/run_ids/{index}", refusal)
@@ -289,23 +282,38 @@ def _prepare_admission(
         ).scalars()
     }
     eligible_versions = []
+    approval = ResponsePlanAdmission(db, plan.registration.plan)
+    specs = {}
     for index, version in enumerate(ordered_versions):
+        pointer = f"/spec_version_ids/{index}"
         definition = definitions[version.response_id]
         if definition.retired_at is not None:
             refusal = "response_retired"
         elif latest_spec_version(db, version.response_id).id != version.id:
             refusal = "response_version_stale"
-        elif version.spec.get("schema_version") == 2:
-            refusal = "method_not_runnable"
         else:
-            refusal = plan_admission_refusal(
-                plan.registration.plan,
-                spec=ScientificSpecV1.model_validate(version.spec),
-            )
+            spec = RESPONSE_SPEC.validate_python(version.spec)
+            specs[version.id] = spec
+            issue = approval.spec_refusal(spec)
+            refusal = issue[0] if issue else None
+            if issue and issue[1] is not None:
+                pointer += f"/inputs/{issue[1]}"
         if refusal is None:
             eligible_versions.append(version)
         elif mode != "system":
-            _selection_conflict(f"/spec_version_ids/{index}", refusal)
+            _selection_conflict(pointer, refusal)
+    eligible = set()
+    for run_index, run_id in enumerate(run_ids):
+        if run_id not in runs:
+            continue
+        for version in eligible_versions:
+            key = approval.run_refusal(workspace_id, run_id, specs[version.id])
+            if key is None:
+                eligible.add((run_id, version.id))
+            elif mode != "system":
+                _selection_conflict(
+                    f"/run_ids/{run_index}/inputs/{key}", "run_fact_metric_unapproved"
+                )
     dependencies = {
         (run_id, version.id): current_response_dependencies(
             workspace_id=workspace_id,
@@ -320,8 +328,9 @@ def _prepare_admission(
             plan_registration_id=plan.registration.id,
             plan_digest=plan.registration.plan_digest,
         )
-        for run_id in eligible_run_ids
+        for run_id in run_ids
         for version in eligible_versions
+        if (run_id, version.id) in eligible
     }
     matching = matching_response_jobs(
         db,
@@ -333,9 +342,10 @@ def _prepare_admission(
     found = {pair: matching.get(identity.digest) for pair, identity in dependencies.items()}
     pairs = [
         (run_id, version)
-        for run_id in eligible_run_ids
+        for run_id in run_ids
         for version in eligible_versions
-        if (job := found[run_id, version.id]) is None or JOB_TERMINAL.holds(job.state)
+        if (run_id, version.id) in found
+        and ((job := found[run_id, version.id]) is None or JOB_TERMINAL.holds(job.state))
     ]
     if mode == "refresh":
         current = _current_pairs(
@@ -423,11 +433,12 @@ def _enqueue_jobs(
                 spec_version_id=version.id,
                 spec_digest=version.spec_digest,
                 method=version.method,
-                implementation_digest=IMPLEMENTATION_DIGEST,
+                implementation_digest=admission.dependencies[
+                    run_id, version.id
+                ].evaluator_implementation_digest,
                 plan_digest=plan.registration.plan_digest,
             ),
             method=version.method,
-            implementation_digest=IMPLEMENTATION_DIGEST,
             plan_registration_id=plan.registration.id,
             plan_digest=plan.registration.plan_digest,
         )

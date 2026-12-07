@@ -1,16 +1,17 @@
 """Content digests for consumed catalogue rows and response approvals."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest
+from app.core.feed_rates import FEED_RATES
 from app.core.quantity_kinds import (
     PAIRED_TITER_PARTNER_UNITS,
     PAIRED_TITER_SOURCE_UNITS,
@@ -25,11 +26,16 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
+from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.retained_inputs import ConsumedApprovalV1
-from app.schemas.scientific_specs import ScientificSpecV1
+from app.schemas.run_solutions import SpeciesLineDeclaration
+from app.schemas.scientific_specs import BalanceMethod, ScientificSpecV1
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
+
+if TYPE_CHECKING:
+    from app.services.run_balance_inputs import RunFacts
 
 type CatalogueRow = MeasurementType | ScientificRateUnit | Species | SpeciesPart | Unit | UnitAlias
 
@@ -47,7 +53,6 @@ class ResponseInputDigests:
 
     catalogue: str | None
     approval: str | None
-    balance_generation: tuple[int, UUID | None] | None = None
 
 
 def _row_content(row: CatalogueRow) -> dict[str, object]:
@@ -103,9 +108,9 @@ class ResponseCatalogue:
         return found
 
     def _species_rows(
-        self, metrics: Sequence[MeasurementType]
+        self, metrics: Sequence[MeasurementType], extra: Iterable[str]
     ) -> tuple[list[Species], list[SpeciesPart]]:
-        pending = {
+        pending = set(extra) | {
             code for metric in metrics for code in (metric.species, metric.reported_as) if code
         }
         codes: set[str] = set()
@@ -161,13 +166,59 @@ class ResponseCatalogue:
             return None
         return self._digest_rows(metric, (metric.default_unit_id, *unit_ids))
 
+    def balance_digest(
+        self,
+        metric_ids: set[UUID],
+        approvals: Mapping[str, PilotMetricApproval],
+        facts: "RunFacts",
+        species: set[str],
+        method: BalanceMethod,
+        output_unit_id: UUID | None,
+    ) -> str:
+        """Hash the balance's metrics, conversions, recipe ingredients and closure species."""
+        metrics = self.db.scalars(
+            select(MeasurementType)
+            .where(MeasurementType.id.in_(metric_ids))
+            .execution_options(populate_existing=True)
+        ).all()
+        output_symbol, _ = balance_output_identity(method)
+        symbols = {output_symbol}
+        species = set(species)
+        if facts.solutions:
+            symbols.update(("g", "L"))
+        for solution in facts.solutions:
+            symbols.update(item.unit for item in solution.declared_additions)
+            for line in solution.declaration.lines:
+                symbols.add(line.unit)
+                if isinstance(line, SpeciesLineDeclaration):
+                    species.add(line.species)
+            rate = FEED_RATES.get(solution.channel_kind or "")
+            if rate is not None:
+                symbols.add(rate.unit)
+        scope = self._scope_rows(
+            metrics,
+            (
+                output_unit_id,
+                *(metric.default_unit_id for metric in metrics),
+                *(entry.canonical_unit_id for entry in approvals.values()),
+                *(unit for entry in approvals.values() for unit in entry.source_unit_ids),
+            ),
+            (),
+            species_codes=species,
+            lookup_keys={symbol_lookup_key(symbol) for symbol in symbols},
+        )
+        return self._digest_scope(scope)
+
     def _digest_rows(
         self,
         metric: MeasurementType | None,
         seeds: Iterable[UUID | None],
         rates: Iterable[ScientificRateUnit] = (),
     ) -> str:
-        scope = self._scope_rows([metric] if metric else [], seeds, rates)
+        return self._digest_scope(self._scope_rows([metric] if metric else [], seeds, rates))
+
+    @staticmethod
+    def _digest_scope(scope: dict[str, Iterable[CatalogueRow]]) -> str:
         return canonical_digest(
             {table: _ordered_rows(rows) for table, rows in scope.items()},
             ASCII_COMPACT_FINITE_STR,
@@ -223,9 +274,28 @@ class ResponseCatalogue:
         metrics: Sequence[MeasurementType],
         seeds: Iterable[UUID | None],
         rates: Iterable[ScientificRateUnit],
+        *,
+        species_codes: Iterable[str] = (),
+        lookup_keys: Collection[str] = (),
     ) -> dict[str, Iterable[CatalogueRow]]:
+        if lookup_keys:
+            seeds = (
+                *seeds,
+                *(
+                    unit.id
+                    for unit in self.units.values()
+                    if symbol_lookup_key(unit.symbol) in lookup_keys
+                ),
+                *(
+                    alias.unit_id
+                    for alias in self.aliases
+                    if symbol_lookup_key(alias.alias) in lookup_keys
+                ),
+            )
         tree = self._walk_units(seeds, tree=True)
-        keys = {symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree}
+        keys = set(lookup_keys) | {
+            symbol_lookup_key(self.units[unit_id].symbol) for unit_id in tree
+        }
         keys.update(
             symbol_lookup_key(alias.alias) for alias in self.aliases if alias.unit_id in tree
         )
@@ -235,7 +305,7 @@ class ResponseCatalogue:
         }
         claimants.update(alias.unit_id for alias in aliases)
         unit_ids = tree | self._walk_units(claimants - tree, tree=False)
-        species, parts = self._species_rows(metrics)
+        species, parts = self._species_rows(metrics, species_codes)
         return {
             "measurement_types": metrics,
             "units": (self.units[unit_id] for unit_id in unit_ids),
@@ -246,18 +316,31 @@ class ResponseCatalogue:
         }
 
 
-def plan_approval_digest(
-    spec: ScientificSpecV1, approval: PilotMetricApproval | None, rate_pin: RateUnitPin | None
-) -> str | None:
-    """Hash the metric approval and the exact rate approval and pin, when applicable."""
-    if approval is None:
-        return None
+def _approval_content(approval: PilotMetricApproval) -> dict:
     content = approval.model_dump(mode="json", exclude={"rate_approvals"})
     content["source_unit_ids"] = sorted(content["source_unit_ids"])
     content["conversions"] = sorted(
         content["conversions"],
         key=lambda item: (item["source_unit_id"], item["input_value"], item["expected_value"]),
     )
+    return content
+
+
+def balance_approval_digest(approvals: Mapping[str, PilotMetricApproval]) -> str:
+    """Hash the approvals consumed by the named inputs in a stable order."""
+    return canonical_digest(
+        [(key, _approval_content(approval)) for key, approval in sorted(approvals.items())],
+        ASCII_COMPACT_FINITE_STR,
+    )
+
+
+def plan_approval_digest(
+    spec: ScientificSpecV1, approval: PilotMetricApproval | None, rate_pin: RateUnitPin | None
+) -> str | None:
+    """Hash the metric approval and the exact rate approval and pin, when applicable."""
+    if approval is None:
+        return None
+    content = _approval_content(approval)
     rate = matching_rate_approval(spec, approval)
     if rate is not None:
         content["rate_approval"] = rate.model_dump(mode="json")

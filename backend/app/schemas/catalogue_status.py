@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.models.responses import RecomputeState
 from app.schemas.common import Digest, Revision
+from app.schemas.scientific_specs import BalanceMethod
 
 PilotPlanState = Literal["none", "current", "stale"]
 
@@ -16,6 +17,8 @@ class RecomputeGeneration(BaseModel):
 
     evaluator_version: int
     resolver_version: int
+    balance_method_versions: dict[BalanceMethod, int] | None = None
+    balance_resolver_version: int | None = None
     catalogue_epoch: Revision
     plan_registration_id: UUID | None
     plan_digest: Digest | None

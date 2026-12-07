@@ -74,6 +74,7 @@ def history_science(
             spec=context.spec,
             input_evidence=_input_evidence(row),
             scalar=balance,
+            choices=context.choices,
             units=context.units,
             inputs=context.inputs,
             convention_version=context.convention_version,

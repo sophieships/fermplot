@@ -319,12 +319,12 @@ export const PreparedCellSchema = z.object({
     .optional(),
   value_change: z
     .object({
-      previous_outcome: OutcomeSchema,
+      previous_outcome: OutcomeSchema.or(z.literal('bounded')),
       previous_value: z.number().finite().nullable(),
-      previous_reason: ReasonCodeSchema.nullable(),
-      new_outcome: OutcomeSchema,
+      previous_reason: z.string().nullable(),
+      new_outcome: OutcomeSchema.or(z.literal('bounded')),
       new_value: z.number().finite().nullable(),
-      new_reason: ReasonCodeSchema.nullable(),
+      new_reason: z.string().nullable(),
       causes: z.array(z.enum(['release', 'catalogue', 'plan', 'data'])).min(1),
       created_at: z.string(),
     })

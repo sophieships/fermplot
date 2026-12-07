@@ -4,44 +4,30 @@ from __future__ import annotations
 
 import platform
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
-from time import monotonic
 from typing import cast
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic_core import to_jsonable_python
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
-    active_workspace,
-    assert_live_response_authority,
-    workspace_not_found,
-)
-from app.core.capabilities import require_capability_enabled
+from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.analysis_conventions import AnalysisConventionVersion
-from app.models.domain import (
-    ExperimentResponseSpecMetric,
-    ExperimentResponseSpecVersion,
-    Run,
-    ScientificManifestAcquisition,
-)
+from app.models.domain import Run
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.auth import Principal
 from app.schemas.balance_specs import ScientificSpecV2, SpecificRateCalculation, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
-    BalanceManifestContext,
     BalanceResponsePreview,
     BalanceSnapshotContext,
     RetainedBalanceAccounting,
     RunFactRefusal,
 )
 from app.schemas.retained_inputs import (
-    RetainedChunkReference,
     RetainedPlanIdentity,
     RetainedProvenance,
     RetainedSourceReference,
@@ -53,6 +39,11 @@ from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.experiments import visible_experiment
+from app.services.response_input_digests import (
+    ResponseCatalogue,
+    ResponseInputDigests,
+    balance_approval_digest,
+)
 from app.services.retained_assays import AssayInputs
 from app.services.retained_balance_observations import (
     _collect,
@@ -65,12 +56,10 @@ from app.services.retained_channels import ChannelInputs
 from app.services.retained_execution import (
     CHUNKED_OBSERVATIONS,
     PREVIEW_ROW_LIMIT,
-    RETAINED_BUDGET,
-    _scientific_snapshot,
 )
 from app.services.retained_input_files import RetainedFile
-from app.services.retained_publication import PreparationGuard, _ChunkWriter, _root_digest
-from app.services.retained_reservation import ScalarReservation, retained_bytes
+from app.services.retained_publication import _ChunkWriter
+from app.services.retained_reservation import retained_bytes
 from app.services.retained_run_facts import (
     RUN_FACT_METRIC_UNAPPROVED,
     balance_identities,
@@ -88,7 +77,7 @@ from app.services.retained_snapshot import (
     resolve_window,
     select_acquisition,
 )
-from app.services.retained_storage import RetainedStorageError, storage_transaction
+from app.services.retained_storage import RetainedStorageError
 from app.services.run_balance_inputs import read_run_facts, volume_sample_order
 from app.services.run_gas_sources import find_gas_source
 from app.services.scientific_balance_results import BalanceResult
@@ -96,48 +85,14 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-__all__ = ["prepare_retained_balance", "preview_balance"]
+__all__ = ["balance_resolver_digest", "preview_balance"]
 
 BALANCE_RESOLVER_VERSION = 1
-BALANCE_RESOLVER_IMPLEMENTATION_DIGEST = version_digest(
-    "balance_resolver", BALANCE_RESOLVER_VERSION
-)
 
 
-@dataclass(frozen=True, slots=True)
-class PreparedBalanceManifest:
-    """A frozen manifest and its verified files, ready for an atomic publication."""
-
-    manifest_id: UUID
-    context: BalanceManifestContext
-    chunks: tuple[RetainedChunkReference, ...]
-    sources: tuple[RetainedSourceReference, ...]
-    file_proofs: tuple[RetainedFile, ...]
-    root_sha256: str
-    acquisitions: tuple[ScientificManifestAcquisition, ...]
-    result: BalanceResult
-
-
-def _pinned_spec(
-    db: Session, workspace_id: UUID, version_id: UUID
-) -> tuple[ScientificSpecV2, UUID]:
-    version = db.scalar(
-        select(ExperimentResponseSpecVersion).where(
-            ExperimentResponseSpecVersion.id == version_id,
-            ExperimentResponseSpecVersion.workspace_id == workspace_id,
-        )
-    )
-    if version is None:
-        raise workspace_not_found()
-    spec = ScientificSpecV2.model_validate(version.spec)
-    pin = ExperimentResponseSpecMetric
-    pins = select(pin.input_key, pin.metric_id).where(
-        pin.spec_version_id == version_id, pin.workspace_id == workspace_id
-    )
-    pinned = dict(db.execute(pins).tuples().all())
-    if pinned != {key: given.metric_id for key, given in spec_inputs(spec).items()}:
-        raise RetainedStorageError("retained_balance_metric_pins")
-    return spec, version.experiment_id
+def balance_resolver_digest() -> str:
+    """Return the current balance input resolver identity."""
+    return version_digest("balance_resolver", BALANCE_RESOLVER_VERSION)
 
 
 def _stream(
@@ -152,12 +107,14 @@ def _stream(
     experiment_id: UUID,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
+    output_unit_id: UUID | None = None,
 ) -> tuple[
     BalanceSnapshotContext,
     BalanceResult,
     tuple[ScalarSourceEvidence, ...],
     tuple[RetainedSourceReference, ...],
     tuple[RetainedFile, ...],
+    ResponseInputDigests | None,
 ]:
     run_query = select(
         Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind, Run.operation_mode
@@ -205,7 +162,7 @@ def _stream(
         selected_count=0,
         runtime_python=platform.python_version(),
         runtime_implementation=platform.python_implementation(),
-        resolver_implementation_digest=BALANCE_RESOLVER_IMPLEMENTATION_DIGEST,
+        resolver_implementation_digest=balance_resolver_digest(),
     )
     balance_advisory(context)
     opening = facts.opening if spec.calculation.method == "net_formation:v1" else None
@@ -408,7 +365,20 @@ def _stream(
     if len(encoded) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
     checkpoint()
-    return context, result, tuple(evidence), tuple(references), tuple(proofs)
+    digests = None
+    if writer is not None:
+        digests = ResponseInputDigests(
+            ResponseCatalogue.load(db).balance_digest(
+                {given.metric_id for given in (spec_inputs(spec) | fact_inputs).values()},
+                {key: item[3] for key, item in pending.items()},
+                facts,
+                set(species),
+                spec.calculation.method,
+                output_unit_id,
+            ),
+            balance_approval_digest({key: item[3] for key, item in pending.items()}),
+        )
+    return context, result, tuple(evidence), tuple(references), tuple(proofs), digests
 
 
 def preview_balance(
@@ -423,7 +393,7 @@ def preview_balance(
     checkpoint: Callable[[], None],
 ) -> BalanceResponsePreview:
     """Resolve and evaluate an unsaved spec without publishing evidence."""
-    context, result, evidence, _, _ = _stream(
+    context, result, evidence, _, _, _ = _stream(
         db,
         workspace_id,
         run_id,
@@ -437,68 +407,4 @@ def preview_balance(
         snapshot=context,
         sources=evidence,
         result=to_jsonable_python(result, fallback=dict),
-    )
-
-
-def prepare_retained_balance(
-    bind: Engine,
-    actor: Principal,
-    run_id: UUID,
-    spec_version_id: UUID,
-    reservation: ScalarReservation,
-    guard: PreparationGuard,
-    *,
-    catalogue_plan: PilotCataloguePlan | UUID,
-    storage_root: Path,
-) -> PreparedBalanceManifest:
-    """Freeze a stored spec's inputs and chunk references for later publication."""
-    require_capability_enabled("responses")
-    workspace_id = active_workspace(actor).id
-    with storage_transaction(bind) as db:
-        assert_live_response_authority(db, actor)
-    deadline = monotonic() + RETAINED_BUDGET.wall_seconds
-
-    def checkpoint() -> None:
-        if monotonic() >= deadline:
-            raise RetainedStorageError("retained_snapshot_timeout")
-        guard.check_active()
-
-    writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
-    with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
-        spec, experiment_id = _pinned_spec(db, workspace_id, spec_version_id)
-        snapshot, result, _, sources, proofs = _stream(
-            db,
-            workspace_id,
-            run_id,
-            spec,
-            catalogue_plan,
-            storage_root,
-            checkpoint,
-            experiment_id=experiment_id,
-            writer=writer,
-            version_id=spec_version_id,
-        )
-        writer.flush()
-    context = BalanceManifestContext(reservation_id=reservation.held, **dict(snapshot))
-    chunks = tuple(writer.chunks)
-    manifest_id = uuid4()
-    return PreparedBalanceManifest(
-        manifest_id,
-        context,
-        chunks,
-        sources,
-        (*proofs, *writer.proofs),
-        _root_digest(context, chunks, sources),
-        acquisitions=tuple(
-            ScientificManifestAcquisition(
-                manifest_id=manifest_id,
-                input_key=key,
-                acquisition_id=info.acquisition.id,
-                workspace_id=workspace_id,
-                run_id=run_id,
-            )
-            for key, info in context.inputs.items()
-            if info.acquisition is not None
-        ),
-        result=result,
     )

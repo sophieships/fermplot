@@ -82,6 +82,7 @@ const jobDiagnostics: Record<string, string> = {
   response_retired: 'This response has been retired. Reload the results.',
   response_version_stale: 'This response has a newer version. Reload the results.',
   metric_not_approved: 'This metric is not covered by the approved plan.',
+  run_fact_metric_unapproved: 'This run channel is not covered by the approved plan.',
   output_conversion_not_approved: 'This output unit is not covered by the approved plan.',
 };
 const jobFailures: Record<string, string> = {

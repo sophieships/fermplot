@@ -32,7 +32,11 @@ from app.services.reactor_refusals import Refusal
 from app.services.retained_balance_observations import balance_input
 from app.services.retained_channels import ChannelInputs
 from app.services.run_balance_inputs import RunFacts
-from app.services.scientific_balance import evaluate_balance
+from app.services.scientific_balance import (
+    BALANCE_METHODS,
+    evaluate_balance,
+    method_implementation_digest,
+)
 from app.services.scientific_balance_results import BalanceInputAccounting, BalanceResult, refused
 from app.services.scientific_catalog import metric_identity
 from app.services.scientific_closure import _entries, evaluate_closure, unused_closure_species
@@ -287,13 +291,16 @@ def evaluate_retained_balance(
     facts = _FACTS.validate_json(canonical_bytes(context.run_facts, ASCII_COMPACT_FINITE))
     facts.check_run(context.run_id)
     spec = effective_spec(context.spec, context.run_gas_source)
+    method = spec.calculation.method
     run_accounting: dict[str, BalanceInputAccounting] = {}
     base = BalanceResult(
         context.run_id,
-        spec.calculation.method,
+        method,
         Outcome.MISSING,
         run_accounting,
         operation_mode=facts.operation_mode,
+        evaluator_version=BALANCE_METHODS[method].version,
+        implementation_digest=method_implementation_digest(method),
     )
     if refusal := context.run_fact_refusal:
         outcome = {
@@ -370,4 +377,9 @@ def evaluate_retained_balance(
             channels=channels,
             gas_totals=gas,
         )
-    return replace(result, accounting={**result.accounting, **run_accounting})
+    return replace(
+        result,
+        accounting={**result.accounting, **run_accounting},
+        evaluator_version=base.evaluator_version,
+        implementation_digest=base.implementation_digest,
+    )

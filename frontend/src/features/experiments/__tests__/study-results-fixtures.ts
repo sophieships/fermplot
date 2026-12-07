@@ -241,7 +241,7 @@ export const preparedResponse = {
   spec_version_id: ids.specVersion,
 };
 
-export function withBalance(matrix: PreparedStudy): PreparedStudy {
+export function withBalance(matrix: PreparedStudy, refresh = false): PreparedStudy {
   const response = {
     ...preparedResponse,
     id: ids.secondResponse,
@@ -275,11 +275,13 @@ export function withBalance(matrix: PreparedStudy): PreparedStudy {
         cell({
           response_id: response.id,
           spec_version_id: response.spec_version_id,
-          freshness: 'unavailable',
-          unavailable_reason: 'method_not_runnable',
+          freshness: refresh ? 'uncomputed' : 'unavailable',
+          unavailable_reason: refresh ? null : 'method_not_runnable',
           scalar: null,
           evidence: null,
-          refresh: null,
+          refresh: refresh
+            ? { dependency_digest: digest('b'), status: 'needed', job_id: null }
+            : null,
           analysis_run_id: null,
           analysis_result_id: null,
           input_manifest_id: null,

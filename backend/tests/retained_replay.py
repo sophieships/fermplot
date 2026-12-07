@@ -37,7 +37,7 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedSourceReference,
 )
-from app.services.retained_balance import BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+from app.services.retained_balance import balance_resolver_digest
 from app.services.retained_balance_observations import balance_input, balance_observation
 from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.retained_input_files import (
@@ -277,7 +277,7 @@ def replay_retained_balance(
         context, chunks, sources, formats = _load_retained_graph(db, workspace_id, manifest_id)
     if (
         not isinstance(context, BalanceManifestContext)
-        or context.resolver_implementation_digest != BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+        or context.resolver_implementation_digest != balance_resolver_digest()
         or context.runtime_python != platform.python_version()
         or context.runtime_implementation != platform.python_implementation()
     ):

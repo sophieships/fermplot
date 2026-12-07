@@ -26,7 +26,6 @@ import { useResponseRefresh } from '../hooks/use-response-refresh';
 import {
   emptyMatrixSelection,
   type MatrixSelection,
-  runnableResponses,
   updateMatrixSelection,
   useStudyMatrix,
   useStudyReferences,
@@ -141,8 +140,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
     [study]
   );
   const responses = study?.responses ?? [];
-  const runnable = runnableResponses(study);
-  const chosenRecompute = runnable
+  const chosenRecompute = responses
     .filter(({ id }) => recomputeIds?.includes(id) ?? true)
     .map(({ id }) => id);
 
@@ -159,7 +157,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
     kind: 'recompute',
     body: {
       run_ids: [...selectedRunIds],
-      spec_version_ids: runnable
+      spec_version_ids: responses
         .filter((response) => chosenRecompute.includes(response.id))
         .map((response) => response.spec_version_id),
     },
@@ -327,7 +325,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
                   save it as an artifact.
                 </p>
               )}
-              {canRecompute && runnable.length > 0 && (
+              {canRecompute && responses.length > 0 && (
                 <section
                   aria-label="Recompute selection"
                   className="space-y-3 rounded-md border p-4"
@@ -338,7 +336,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
                       Responses ({chosenRecompute.length} of {responses.length} shown columns)
                     </legend>
                     <ul className="flex flex-wrap gap-x-4 gap-y-2">
-                      {runnable.map((response) => (
+                      {responses.map((response) => (
                         <li key={response.id}>
                           <label className="flex items-center gap-2 text-sm">
                             <input

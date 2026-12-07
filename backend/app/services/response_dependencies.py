@@ -4,7 +4,6 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
-from typing import cast
 from uuid import UUID
 
 from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
@@ -24,24 +23,32 @@ from app.models.domain import (
     ScientificInputManifest,
 )
 from app.models.experiments import experiment_allows_system_refresh
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
-from app.schemas.scientific_specs import BalanceMethod, MethodName, ScientificSpecV1
-from app.services import retained_balance, retained_execution, scientific_methods
+from app.schemas.scientific_specs import MethodName
+from app.services import retained_execution, scientific_methods
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
     changed_plan_rows,
     current_schema,
-    plan_admission_refusal,
     registered_plan,
 )
+from app.services.response_balance_inputs import (
+    BalanceRunInputs,
+    ResponsePlanAdmission,
+    balance_approvals,
+)
+from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import (
     ResponseCatalogue,
     ResponseInputDigests,
+    balance_approval_digest,
     plan_approval_digest,
 )
-from app.services.scientific_balance import BALANCE_METHODS, method_implementation_digest
+from app.services.scientific_balance import BALANCE_METHODS
 
 
 @dataclass(frozen=True)
@@ -146,6 +153,7 @@ class ResponseDependencies(ClosedStrict):
     def job_fields(self) -> dict:
         """Return immutable admission pins stored on a new response job."""
         return {
+            "implementation_digest": self.evaluator_implementation_digest,
             "run_data_revision": int(self.run_data_revision),
             "catalogue_epoch": int(self.catalogue_epoch),
             "resolver_implementation_digest": self.resolver_implementation_digest,
@@ -168,6 +176,7 @@ def current_response_dependencies(
     plan_digest: str,
 ) -> ResponseDependencies:
     """Pin current numerical generations and both executing implementations."""
+    evaluator, resolver = response_implementation_digests(method)
     return ResponseDependencies(
         workspace_id=workspace_id,
         experiment_id=experiment_id,
@@ -180,8 +189,8 @@ def current_response_dependencies(
         catalogue_epoch=str(catalogue_epoch),
         plan_registration_id=plan_registration_id,
         plan_digest=plan_digest,
-        evaluator_implementation_digest=scientific_methods.IMPLEMENTATION_DIGEST,
-        resolver_implementation_digest=retained_execution.RESOLVER_IMPLEMENTATION_DIGEST,
+        evaluator_implementation_digest=evaluator,
+        resolver_implementation_digest=resolver,
     )
 
 
@@ -212,13 +221,16 @@ def prepared_refresh_dependencies(
     ):
         return {}
     result = {}
+    admission = ResponsePlanAdmission(db, plan.plan)
     for response in responses:
         spec = specs[response.id]
-        if spec.spec.schema_version != 1 or plan_admission_refusal(plan.plan, spec=spec.spec):
+        if admission.spec_refusal(spec.spec):
             continue
         for run in runs:
             reference = references.get(run["id"]) if run["membership"] == "reference" else None
             if run["archived"] or (reference is not None and reference.removed_at is not None):
+                continue
+            if admission.run_refusal(workspace_id, run["id"], spec.spec):
                 continue
             result[run["id"], response.id] = current_response_dependencies(
                 workspace_id=workspace_id,
@@ -241,6 +253,8 @@ class ConsumedDependencies:
     """The numerical identities one retained result was computed against."""
 
     spec_version_id: UUID
+    workspace_id: UUID
+    run_id: UUID
     spec_version: int
     method: str
     evaluator_implementation_digest: str
@@ -276,6 +290,8 @@ def consumed_dependencies(
     """Return what a published pointer and its retained manifest say the result consumed."""
     return ConsumedDependencies(
         spec_version_id=pointer.spec_version_id,
+        workspace_id=pointer.workspace_id,
+        run_id=pointer.run_id,
         spec_version=pointer.spec_version,
         method=pointer.method,
         evaluator_implementation_digest=pointer.implementation_digest,
@@ -283,13 +299,7 @@ def consumed_dependencies(
         run_data_revision=pointer.run_data_revision,
         catalogue_epoch=pointer.catalogue_epoch,
         plan_registration_id=pointer.plan_registration_id,
-        input_digests=(
-            ResponseInputDigests(
-                None, None, (pointer.catalogue_epoch, pointer.plan_registration_id)
-            )
-            if pointer.method in BALANCE_METHODS
-            else input_digests
-        ),
+        input_digests=input_digests,
     )
 
 
@@ -301,7 +311,8 @@ class CurrentResponseDigests:
         self.epoch = epoch
         self.plan_id = plan_id
         self.plan = plan
-        self.specs: dict[UUID, ScientificSpecV1] = {}
+        self.specs: dict[UUID, tuple[ResponseSpec, UUID | None]] = {}
+        self.balance = BalanceRunInputs(db)
         self.registrations: dict[UUID, PilotCataloguePlan] = {}
         self.catalogue_digests: dict[tuple[UUID, UUID], str] = {}
         self.approval_digests: dict[UUID, str | None] = {}
@@ -323,8 +334,6 @@ class CurrentResponseDigests:
     def inputs(self, consumed: ConsumedDependencies) -> ResponseInputDigests:
         """Compute current content using the spec and catalogue scope the result consumed."""
         digests = consumed.input_digests
-        if digests.balance_generation is not None:
-            return ResponseInputDigests(None, None, (self.epoch, self.plan_id))
         if digests.catalogue is None:
             return ResponseInputDigests(None, None)
         spec_id, registration_id = consumed.spec_version_id, consumed.plan_registration_id
@@ -334,19 +343,50 @@ class CurrentResponseDigests:
             return digests
         if spec_id not in self.specs:
             version = self.db.get_one(ExperimentResponseSpecVersion, spec_id)
-            self.specs[spec_id] = ScientificSpecV1.model_validate(version.spec)
-        spec = self.specs[spec_id]
+            self.specs[spec_id] = (
+                RESPONSE_SPEC.validate_python(version.spec),
+                version.output_unit_id,
+            )
+        spec, output_unit_id = self.specs[spec_id]
+        if isinstance(spec, ScientificSpecV2):
+            fact_inputs, facts, species = self.balance.inputs(
+                consumed.workspace_id, consumed.run_id, spec
+            )
+            metric_ids = {
+                key: item.metric_id for key, item in (spec_inputs(spec) | fact_inputs).items()
+            }
+            catalogue, approval = digests.catalogue, digests.approval
+            if not same_catalogue:
+                original = self._registration(registration_id)
+                catalogue = self.catalogue.balance_digest(
+                    set(metric_ids.values()),
+                    balance_approvals(
+                        metric_ids, {item.metric_id: item for item in original.metrics}
+                    ),
+                    facts,
+                    species,
+                    spec.calculation.method,
+                    output_unit_id,
+                )
+            if not same_plan:
+                active = self.active
+                approval = (
+                    balance_approval_digest(
+                        balance_approvals(
+                            metric_ids, {item.metric_id: item for item in active.metrics}
+                        )
+                    )
+                    if active is not None
+                    else None
+                )
+            return ResponseInputDigests(catalogue, approval)
         catalogue = digests.catalogue
         if not same_catalogue:
             key = (spec_id, registration_id)
             if key not in self.catalogue_digests:
-                if registration_id not in self.registrations:
-                    self.registrations[registration_id] = registered_plan(
-                        self.db.get_one(PilotCatalogueRegistration, registration_id)
-                    )
                 approval = next(
                     item
-                    for item in self.registrations[registration_id].metrics
+                    for item in self._registration(registration_id).metrics
                     if item.metric_id == spec.input.metric_id
                 )
                 self.catalogue_digests[key] = self.catalogue.digest(spec, approval)
@@ -378,6 +418,13 @@ class CurrentResponseDigests:
             self.approval_digests[spec_id] = plan_approval_digest(spec, approval, rate)
         return ResponseInputDigests(catalogue, self.approval_digests[spec_id])
 
+    def _registration(self, registration_id: UUID) -> PilotCataloguePlan:
+        if registration_id not in self.registrations:
+            self.registrations[registration_id] = registered_plan(
+                self.db.get_one(PilotCatalogueRegistration, registration_id)
+            )
+        return self.registrations[registration_id]
+
 
 def stale_reasons(
     consumed: ConsumedDependencies, current: CurrentCellInputs
@@ -396,8 +443,7 @@ def stale_reasons(
     evaluator = current.evaluator_implementation_digest
     resolver = current.resolver_implementation_digest
     if current.method in BALANCE_METHODS:
-        evaluator = method_implementation_digest(cast(BalanceMethod, current.method))
-        resolver = retained_balance.BALANCE_RESOLVER_IMPLEMENTATION_DIGEST
+        evaluator, resolver = response_implementation_digests(current.method)
     if consumed.method != current.method or consumed.evaluator_implementation_digest != evaluator:
         reasons.append("method_changed")
     if consumed.resolver_implementation_digest != resolver:
@@ -405,14 +451,6 @@ def stale_reasons(
     if consumed.run_data_revision != current.run_data_revision:
         reasons.append("run_changed")
     previous, now = consumed.input_digests, current.input_digests
-    if previous.balance_generation is not None and now.balance_generation is not None:
-        old_epoch, old_plan = previous.balance_generation
-        epoch, plan = now.balance_generation
-        if old_epoch != epoch:
-            reasons.append("catalogue_changed")
-        if old_plan != plan:
-            reasons.append("plan_changed")
-        return reasons
     if previous.catalogue is None or previous.catalogue != now.catalogue:
         reasons.append("catalogue_changed")
     if previous.approval is not None and previous.approval != now.approval:

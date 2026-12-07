@@ -67,12 +67,11 @@ def _assert_matrix(before, after, scalar, balance):
         assert _for_response(run["cells"], scalar) == _for_response(original[run["id"]], scalar)
         [blocked] = _for_response(run["cells"], balance)
         assert (blocked["freshness"], blocked["unavailable_reason"], blocked["scalar"]) == (
-            "unavailable",
-            "method_not_runnable",
+            "uncomputed",
+            None,
             None,
         )
-        assert blocked["spec_version_id"] == spec["id"]
-        assert blocked["analysis_run_id"] is blocked["refresh"] is None
+        assert blocked["analysis_run_id"] is None
 
 
 @pytest.mark.core
@@ -82,10 +81,10 @@ def test_matrix_and_definition_list_read_a_balance_alongside_a_current_scalar(mi
     balance = add_balance()
     _assert_matrix(before, _get(study, "/matrix"), scalar["id"], balance["id"])
     assert _get(study, "/responses")["responses"][0] == scalar
-    assert balance["active_spec"]["unavailable_reason"] == "method_not_runnable"
+    assert balance["active_spec"]["spec"]["calculation"]["method"] == "net_formation:v1"
 
 
-def test_summary_counts_balance_values_as_unavailable(mixed):
+def test_summary_counts_balance_values_as_uncomputed(mixed):
     study, scalar, add_balance = mixed
     before = _get(study, "/summary")["responses"][0]
     balance = add_balance()
@@ -94,10 +93,10 @@ def test_summary_counts_balance_values_as_unavailable(mixed):
     assert current["response"]["id"] == scalar["id"]
     assert blocked["response"]["id"] == balance["id"]
     assert blocked["eligible_count"] == 0 and blocked["members"] == []
-    assert blocked["exclusions"]["method_not_runnable"] == len(study.run_ids)
+    assert blocked["exclusions"]["uncomputed"] == len(study.run_ids)
 
 
-def test_science_query_lists_unavailable_balances_without_a_recompute_command(mixed):
+def test_science_query_points_to_recompute_for_uncomputed_balances(mixed):
     study, scalar, add_balance = mixed
     query = {
         "kind": "responses",
@@ -114,7 +113,7 @@ def test_science_query_lists_unavailable_balances_without_a_recompute_command(mi
     balance = add_balance()
     after = read()
     _assert_matrix(before, after, scalar["id"], balance["id"])
-    assert after["recompute"] is None
+    assert after["recompute"]["spec_version_ids"] == [balance["active_spec"]["id"]]
 
 
 def test_effects_withholds_the_balance_and_keeps_the_scalar_fit(mixed):
@@ -127,7 +126,7 @@ def test_effects_withholds_the_balance_and_keeps_the_scalar_fit(mixed):
     assert blocked["response_id"] == balance["id"]
     assert (blocked["outcome"], blocked["withheld"], blocked["fit"]) == (
         "withheld",
-        "method_not_runnable",
+        "responses_not_current",
         None,
     )
 
@@ -142,9 +141,7 @@ def test_export_carries_the_balance_definition_and_unavailable_cells(mixed):
         study.root + "/export", params={"representation": "matrix", "format": "csv"}
     )
     assert exported.status_code == 200, exported.text
-    assert "method_not_runnable" in {
-        row.get("unavailable_reason") for row in csv.DictReader(StringIO(exported.text))
-    }
+    assert "uncomputed" in {row["freshness"] for row in csv.DictReader(StringIO(exported.text))}
 
 
 def test_table_evidence_carries_balance_definitions_without_result_edges(mixed, monkeypatch):
@@ -184,7 +181,7 @@ def test_completion_and_capture_keep_the_scalar_and_record_the_balance_refusal(m
     manifest = snapshot["response_manifest"]
     _assert_matrix(before, manifest["matrix"], scalar["id"], balance["id"])
     [outcome] = _for_response(manifest["effects"], balance["id"])
-    assert outcome["capture_id"] is None and outcome["refusal"] == "method_not_runnable"
+    assert outcome["capture_id"] is None and outcome["refusal"] == "responses_not_current"
     [capture] = snapshot["effects_captures"]
     assert _get(study, f"/effects/captures/{capture['id']}")["response"] == effect_before
 
@@ -223,4 +220,4 @@ def test_history_keeps_scalar_entries_and_has_no_balance_execution(mixed):
     balance = add_balance()
     assert _get(study, f"/responses/{scalar['id']}/history", run_id=run) == before
     blocked = _get(study, f"/responses/{balance['id']}/history", run_id=run)
-    assert blocked["entries"] == [] and blocked["unavailable_reason"] == "method_not_runnable"
+    assert blocked["entries"] == [] and blocked["total"] == 0

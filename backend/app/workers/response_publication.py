@@ -38,6 +38,7 @@ from app.models.domain import (
 from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import FreshnessReason
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -50,7 +51,7 @@ from app.services.response_dependencies import (
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_spec_versions import latest_spec_version
 from app.services.result_values import same_value
-from app.services.retained_publication import PublishedScalarExecution
+from app.services.retained_publication import PublishedRetainedExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused
@@ -151,7 +152,7 @@ def _record_value_change(
     db: Session,
     pointer: ExperimentResponseResult,
     subject: ResponseJob,
-    published: PublishedScalarExecution,
+    published: PublishedRetainedExecution,
 ) -> None:
     if pointer.spec_version_id != subject.spec_version_id:
         return
@@ -173,9 +174,12 @@ def _record_value_change(
         )
         .where(AnalysisResult.id == pointer.analysis_result_id)
     ).one()
-    previous = RetainedScalarResult.model_validate_json(
-        canonical_bytes(scalar, ASCII_COMPACT_FINITE)
+    result_schema = (
+        RetainedBalanceResult
+        if isinstance(published.scalar, RetainedBalanceResult)
+        else RetainedScalarResult
     )
+    previous = result_schema.model_validate_json(canonical_bytes(scalar, ASCII_COMPACT_FINITE))
     if same_value(previous, published.scalar):
         return
     reasons = stale_reasons(
@@ -220,7 +224,7 @@ def _advance_pointer(
     guard: ResponseGuard,
     job: Job,
     subject: ResponseJob,
-    published: PublishedScalarExecution,
+    published: PublishedRetainedExecution,
 ) -> bool:
     pointer = guard.pointer
     allowed = (
@@ -276,7 +280,7 @@ def _advance_pointer(
 def publish_job_outcome(
     db: Session,
     guard: ResponseGuard,
-    published: PublishedScalarExecution,
+    published: PublishedRetainedExecution,
     actor: Principal,
     audit: AuditContext,
 ) -> bool:

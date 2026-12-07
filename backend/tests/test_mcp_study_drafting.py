@@ -155,7 +155,9 @@ def test_find_study_design_lists_balance_availability_through_the_api(studio):
     [current, balance] = studio.design(stored, "responses")["responses"]
     assert current == before
     assert balance["active_spec"]["spec"]["calculation"]["method"] == "net_formation:v1"
-    assert balance["active_spec"]["unavailable_reason"] == "method_not_runnable"
+    assert balance["active_spec"]["inputs"] == [
+        {"input_key": "concentration", "metric_id": str(metric)}
+    ]
 
 
 def test_an_agent_drafts_a_whole_planned_study_through_mcp_alone(studio):

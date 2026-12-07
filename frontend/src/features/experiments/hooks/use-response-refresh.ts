@@ -9,7 +9,37 @@ import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { OpenPreparedRefreshStatusSchema } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useResponseJobCommand } from './use-response-jobs';
-import { runnableResponses } from './use-study-results';
+
+function refreshBatches(
+  rows: PreparedStudy['rows'],
+  versions: ReadonlyMap<string, string>,
+  retry: boolean
+) {
+  const batches = new Map<
+    string,
+    { run_ids: string[]; spec_version_ids: string[]; identities: string[] }
+  >();
+  for (const row of rows) {
+    const pairs = row.cells.flatMap(({ response_id, refresh }) => {
+      const version = versions.get(response_id);
+      const eligible = retry
+        ? refresh?.status === 'failed' || refresh?.status === 'cancelled'
+        : refresh?.status === 'needed';
+      return refresh && version && eligible ? [[version, refresh.dependency_digest]] : [];
+    });
+    if (!pairs.length) continue;
+    const spec_version_ids = pairs.map(([version]) => version).sort();
+    const key = JSON.stringify(spec_version_ids);
+    const batch = batches.get(key) ?? { run_ids: [], spec_version_ids, identities: [] };
+    batch.run_ids.push(row.id);
+    batch.identities.push(...pairs.map(([version, digest]) => `${row.id}:${version}:${digest}`));
+    batches.set(key, batch);
+  }
+  return [...batches.values()].map(({ run_ids, spec_version_ids, identities }) => ({
+    body: { run_ids: run_ids.sort(), spec_version_ids },
+    identities: identities.sort(),
+  }));
+}
 
 export function useResponseRefresh(
   experiment: Experiment,
@@ -35,62 +65,35 @@ export function useResponseRefresh(
       (row) => openedPage.current?.key !== pageSelectionKey || openedPage.current.runIds.has(row.id)
     );
     const currentCells = currentRows.flatMap((row) => row.cells);
-    const cells = rows.flatMap((row) => row.cells.map((cell) => ({ runId: row.id, cell })));
-    const specVersionIds = runnableResponses(study)
-      .map((response) => response.spec_version_id)
-      .sort();
+    const versions = new Map(
+      study?.responses.map(({ id, spec_version_id }) => [id, spec_version_id])
+    );
     return {
-      currentBody: {
-        run_ids: currentRows.map((row) => row.id).sort(),
-        spec_version_ids: specVersionIds,
-      },
-      body: {
-        run_ids: rows.map((row) => row.id).sort(),
-        spec_version_ids: specVersionIds,
-      },
-      identities: cells
-        .filter(({ cell }) => cell.refresh)
-        .map(({ runId, cell }) => `${runId}:${cell.response_id}:${cell.refresh!.dependency_digest}`)
-        .sort(),
-      needed: cells.some(({ cell }) => cell.refresh?.status === 'needed'),
-      failed: currentCells.some(
-        (cell) => cell.refresh?.status === 'failed' || cell.refresh?.status === 'cancelled'
-      ),
+      runIds: rows.map((row) => row.id),
+      needed: refreshBatches(rows, versions, false),
+      failed: refreshBatches(currentRows, versions, true),
       active: currentCells.some(
         (cell) => OpenPreparedRefreshStatusSchema.safeParse(cell.refresh?.status).success
       ),
     };
   }, [study, pageSelectionKey]);
-  const key = JSON.stringify([scopeKey, experiment.id, selection.body, selection.identities]);
   const editable = enabled && isExperimentEditable(experiment) && !study?.over_capacity;
 
   useEffect(() => {
-    if (
-      study &&
-      selection.currentBody.run_ids.length > 0 &&
-      openedPage.current?.key !== pageSelectionKey
-    ) {
-      openedPage.current = { key: pageSelectionKey, runIds: new Set(selection.body.run_ids) };
+    if (study && selection.runIds.length > 0 && openedPage.current?.key !== pageSelectionKey) {
+      openedPage.current = { key: pageSelectionKey, runIds: new Set(selection.runIds) };
     }
-    if (
-      !editable ||
-      !selection.needed ||
-      !selection.body.run_ids.length ||
-      !selection.body.spec_version_ids.length ||
-      issued.current.has(key) ||
-      commandRef.current.busy ||
-      commandRef.current.pendingRetry
-    )
-      return;
-    issued.current.add(key);
-    void commandRef.current.run({
-      kind: 'refresh',
-      body: selection.body,
-      etag: experimentEtag(experiment),
-    });
+    if (!editable || commandRef.current.busy || commandRef.current.pendingRetry) return;
+    for (const { body, identities } of selection.needed) {
+      const key = JSON.stringify([scopeKey, experiment.id, body, identities]);
+      if (issued.current.has(key)) continue;
+      issued.current.add(key);
+      void commandRef.current.run({ kind: 'refresh', body, etag: experimentEtag(experiment) });
+      break;
+    }
   }, [
     editable,
-    key,
+    scopeKey,
     selection,
     experiment,
     command.busy,
@@ -125,23 +128,21 @@ export function useResponseRefresh(
   }, [study, client, scopeKey, experiment.id]);
 
   async function resubmit() {
-    if (
-      !editable ||
-      !selection.currentBody.run_ids.length ||
-      !selection.currentBody.spec_version_ids.length
-    )
-      return;
+    if (!editable || !selection.failed.length) return;
     command.discardPending();
-    await command.run({
-      kind: 'refresh',
-      body: { ...selection.currentBody, retry_failed: true },
-      etag: experimentEtag(experiment),
-    });
+    for (const { body } of selection.failed) {
+      const accepted = await command.run({
+        kind: 'refresh',
+        body: { ...body, retry_failed: true },
+        etag: experimentEtag(experiment),
+      });
+      if (!accepted) break;
+    }
   }
   return {
     command,
     updated,
-    failed: selection.failed,
+    failed: selection.failed.length > 0,
     refreshing: selection.active || command.busy,
     resubmit,
     editable,

@@ -47,14 +47,12 @@ IN_PROCESS_WALL_SECONDS = 600
 def resolver_without_choices(monkeypatch):
     from app.services import retained_execution
     from app.services.scientific_methods import version_digest
-    from app.workers import response_control
 
     with monkeypatch.context() as previous_release:
         previous_release.setattr(retained_execution, "RESOLVER_VERSION", 10)
-        for module in (retained_execution, response_control):
-            previous_release.setattr(
-                module, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 10)
-            )
+        previous_release.setattr(
+            retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 10)
+        )
         previous_release.setattr(retained_execution, "result_choices", lambda *_: None)
         yield previous_release
 

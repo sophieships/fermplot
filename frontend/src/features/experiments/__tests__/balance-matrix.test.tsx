@@ -60,6 +60,23 @@ it('reads point values, ranges and partial coverage alongside a frozen scalar re
       name: 'Run C',
       cells: [cell(), { ...balanceCell, method: partial.method, scalar: partial }],
     }),
+    run({
+      id: ids.referenceEntry,
+      name: 'Run D',
+      cells: [
+        cell(),
+        {
+          ...balanceCell,
+          scalar: balanceResult({
+            outcome: 'ambiguous',
+            value: null,
+            reason: 'run_fact_acquisition_ambiguous',
+            role: 'run.volume',
+            time_hours: 5,
+          }),
+        },
+      ],
+    }),
   ];
   const stored = { ...snapshot, rows };
   expect(PreparedStudySchema.safeParse(stored).success).toBe(true);
@@ -73,6 +90,7 @@ it('reads point values, ranges and partial coverage alongside a frozen scalar re
   expect(screen.getByText('0.5 g/g')).toBeInTheDocument();
   expect(screen.getByText('0.5000 to 0.5051')).toBeInTheDocument();
   expect(screen.getByText('Missing terms: liquid_outflow')).toBeInTheDocument();
+  expect(screen.getByText('Multiple acquisitions for run.volume at 5 h')).toBeInTheDocument();
   expect(
     within(screen.getByRole('row', { name: /Run A/ })).getByText('13.5 frozen g/L')
   ).toBeInTheDocument();

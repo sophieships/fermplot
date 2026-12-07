@@ -246,7 +246,7 @@ describe('Responses section', () => {
     await render();
     const row = await screen.findByRole('row', { name: /Yield/ });
     expect(row).toHaveTextContent('in g/g');
-    expect(row).toHaveTextContent('Method not runnable');
+    expect(row).toHaveTextContent('Active');
     await userEvent.click(within(row).getByText('Definition details'));
     expect(within(row).getByText('formed_concentration · Titer')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit response Yield' })).toBeDisabled();

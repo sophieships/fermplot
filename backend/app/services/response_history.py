@@ -383,9 +383,6 @@ def read_response_history(
                 _entry(row, workspace_id=workspace_id, run_id=run_id, published=published)
                 for row in rows
             ],
-            unavailable_reason="method_not_runnable"
-            if total == 0 and active.spec.get("schema_version") == 2
-            else None,
             total=total,
             limit=limit,
             offset=offset,

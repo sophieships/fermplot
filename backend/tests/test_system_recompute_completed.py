@@ -20,7 +20,7 @@ from app.models.domain import (
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from app.services.system_recompute import check_recompute
-from app.workers import job_queue, response_control
+from app.workers import job_queue
 from tests.migration_fixtures import _alembic
 from tests.planning_fixtures import (
     _planning_role,
@@ -86,8 +86,7 @@ def _recompute_status(study):
 def resolver_release(monkeypatch):
     def release():
         digest = version_digest("resolver", retained_execution.RESOLVER_VERSION + 1)
-        for module in (retained_execution, response_control):
-            monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
+        monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
 
     return release
 

@@ -32,7 +32,7 @@ from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.retained_execution import prepare_retained_scalar
-from app.services.retained_publication import begin_retained_publication, publish_retained_scalar
+from app.services.retained_publication import begin_retained_publication, publish_retained_execution
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import retained_file_exclusion
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
@@ -333,6 +333,6 @@ def publish(fixture, prepared, guard):
             publication = begin_retained_publication(
                 db, fixture.actor, prepared, storage_root=fixture.root
             )
-            return publish_retained_scalar(
+            return publish_retained_execution(
                 db, publication, guard, audit=AuditContext.test(fixture.actor)
             )

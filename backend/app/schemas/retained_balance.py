@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue
 
+from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2
@@ -127,6 +128,7 @@ class BalanceManifestContext(BalanceSnapshotContext):
     """The retained balance snapshot and the storage reservation that funded its chunks."""
 
     reservation_id: UUID
+    choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class BalanceResponsePreview(ClosedStrict, ResponseModel):
