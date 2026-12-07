@@ -3,13 +3,102 @@
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Run
+from app.models.domain import Measurement, MeasurementNormalized, Run
 from tests.analysis_plan_fixtures import study as study
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
+@pytest.mark.parametrize("has_control", [False, True])
+def test_optimization_comparisons_follow_the_saved_primary_question(study, has_control):
+    document = {"schema_version": 1, "effects_model": "full_quadratic"}
+    study.write("PUT", "/analysis-plan", {"document": document})
+    units = {
+        u["position"]: u["id"]
+        for u in study.client.get(study.root + "/design-units").json()["units"]
+    }
+    if has_control:
+        study.write(
+            "PUT",
+            "/design-units",
+            {
+                "units": [
+                    {
+                        "id": units[1],
+                        "design_role": "factorial",
+                        "sample_role": "control",
+                    },
+                ]
+            },
+        )
+    with Session(study.engine) as db:
+        for run_id, value in zip(study.run_ids, (4.0, 5.0, 6.0, 3.5), strict=True):
+            reading = db.scalars(
+                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+            ).one()
+            reading.value_numeric = value
+            assert reading.normalized_measurement_id is not None
+            normalized = db.get_one(MeasurementNormalized, reading.normalized_measurement_id)
+            normalized.value_numeric = value
+            rewrite_run_channels(db, run_id)
+        db.commit()
+    study.refresh(study.run_ids)
+
+    default = study.effects()
+    assert default["fit"]["best_levels"] == {"Dose": "6"}
+    if not has_control:
+        lead, *others = default["fit"]["effects"]
+        assert (lead["level"], lead["reference"], lead["priority"], lead["adjustment"]) == (
+            "6",
+            "10",
+            "primary",
+            "hsu",
+        )
+        assert lead["low"] <= 0 < lead["high"]
+        assert lead["best_call"] == "could_be_best"
+        assert {effect["level"] for effect in others if effect["adjustment"] == "hsu"} == {
+            "2",
+            "10",
+        }
+        assert len(others) == 2
+        return
+
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {**document, "primary_question": "difference_from_control"}},
+    )
+    control_first = study.effects()
+    assert control_first["inputs_digest"] != default["inputs_digest"]
+
+    def comparisons(response):
+        return [
+            (
+                e["level"],
+                e["reference"],
+                e["adjustment"],
+                e.get("priority"),
+                e.get("best_vs_runner_up"),
+            )
+            for e in response["fit"]["effects"]
+        ]
+
+    assert comparisons(default) == [
+        ("6", "10", "tukey_kramer", "primary", True),
+        ("6", "2", "dunnett", "secondary", None),
+        ("10", "2", "dunnett", None, None),
+    ]
+    assert comparisons(control_first) == [
+        ("6", "2", "dunnett", "primary", None),
+        ("6", "10", "tukey_kramer", "secondary", True),
+        ("10", "2", "dunnett", None, None),
+    ]
 
 
 @pytest.mark.core

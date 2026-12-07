@@ -124,6 +124,7 @@ def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence(
         12,
         levels=4,
         values=values,
+        objective="descriptive",
         test_level=test_level,
     )
     plan = plan_workspace(FakeDemoApi([lead, FEED]))
@@ -151,7 +152,7 @@ def test_a_blocked_lead_compares_setpoints_across_blocks():
     # the additive block fit leaves SSE 0.01875 on 6 df. The Tukey-Kramer half-width is
     # q(0.95; 4, 6) / sqrt(2) * sqrt(2 * 0.003125 / 3) = 3.4617 * 0.045644 = 0.1580.
     values = (1.0, 1.55, 1.75, 1.8, 1.05, 1.3, 1.95, 2.0, 0.95, 1.35, 2.0, 1.75)
-    study = demo_study("Screen", 12, levels=4, blocks=3, values=values)
+    study = demo_study("Screen", 12, levels=4, blocks=3, values=values, objective="descriptive")
 
     assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
         "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "
@@ -160,10 +161,20 @@ def test_a_blocked_lead_compares_setpoints_across_blocks():
     )
 
 
+def test_an_optimizing_lead_with_hsu_reports_the_two_observed_means():
+    values = (0.9, 1.4, 1.6, 0.9, 1.3, 1.8, 2.0, 1.3, 1.1, 1.6, 1.8, 1.1)
+    study = demo_study("Screen", 12, levels=4, values=values)
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, the observed mean Titer at harvest was "
+        "1.80 g/L over 3 runs for Setpoint 2 g/L and 1.60 g/L over 3 runs for Setpoint 1 g/L."
+    )
+
+
 def test_the_lead_report_makes_no_call_when_the_interval_excludes_zero_below_the_power_threshold():
     # The 0.55 gap exceeds the adjusted half-width of 0.523 and falls below the 80% power threshold.
     values = (0.9, 1.4, 1.95, 0.9, 1.3, 1.8, 2.35, 1.3, 1.1, 1.6, 2.15, 1.1)
-    study = demo_study("Screen", 12, levels=4, values=values)
+    study = demo_study("Screen", 12, levels=4, values=values, objective="descriptive")
 
     assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
         "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "

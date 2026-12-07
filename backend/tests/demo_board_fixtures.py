@@ -4,6 +4,7 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
+from app.core.response_objective import ResponseObjective
 from app.db.study_api import StudyApi
 from app.schemas.artifact_templates import TemplateRequest
 from app.schemas.artifacts import ArtifactCreate
@@ -11,6 +12,7 @@ from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
 from app.services.starter_templates import TEMPLATES
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_matrix import Refusal
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)
@@ -327,6 +329,7 @@ class FakeDemoApi(StudyApi):
                 study["scale"],
                 test_level=study["test_level"],
                 power=0.80,
+                comparisons=ComparisonPlan(objective=ResponseObjective(study["objective"])),
             )
             outcome = "refused"
             if not isinstance(result, Refusal):

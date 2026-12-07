@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
@@ -61,7 +62,9 @@ def test_interaction_means_predict_unrun_numeric_pairs_with_pointwise_intervals(
 def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepared_studies):
     inputs = _fixture("F")["inputs"]
     factors = [ActiveFactor(uuid4(), factor["name"], 1, "numeric") for factor in inputs["factors"]]
-    titer = prepared_studies.response("Titer")
+    titer = prepared_studies.response("Titer").model_copy(
+        update={"objective": ResponseObjective.DESCRIPTIVE}
+    )
     runs = [
         prepared_studies.run(
             {titer.id: row["response"]},

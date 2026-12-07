@@ -272,7 +272,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run or resume the draws, then write the result recomputed from the checkpoint."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--known-null", action="store_true", help="count false calls for equal means"
+        "--known-null",
+        action="store_true",
+        help="calibrate pairwise and best-level comparison calls",
     )
     parser.add_argument("--campaigns", type=int, help="campaign indices per variant")
     parser.add_argument("--truth-replicates", type=int)

@@ -91,12 +91,13 @@ const fit = z.strictObject({
       factor: label,
       level: label,
       reference: label,
-      resolution_threshold: number,
-      detectable_effect: number,
+      resolution_threshold: number.nullable(),
+      detectable_effect: number.nullable(),
       resolved: z.boolean(),
-      adjustment: z.enum(['dunnett', 'tukey_kramer', 'pointwise']).optional(),
+      adjustment: z.enum(['dunnett', 'hsu', 'tukey_kramer', 'pointwise']).optional(),
       priority: z.enum(['primary', 'secondary']).optional(),
       best_vs_runner_up: z.boolean().optional(),
+      best_call: z.enum(['best', 'not_best', 'could_be_best']).optional(),
     })
   ),
   equivalence: z.array(

@@ -32,8 +32,10 @@ EffectsRefusalReason = Literal[
     "interaction_not_estimable",
 ]
 WithheldReason = Literal["responses_not_current", "no_current_values"]
-EffectAdjustment = Literal["dunnett", "tukey_kramer", "pointwise"]
+EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
 EffectPriority = Literal["primary", "secondary"]
+EffectBestCall = Literal["best", "not_best", "could_be_best"]
+_COMPARISON_VALUE = NotAChoice("Reports a value or identifier from the fitted comparison.")
 
 
 class EffectsTerm(ClosedStrict):
@@ -95,22 +97,16 @@ class EffectsInteractionMeans(ClosedStrict):
 
 
 class EffectsEffect(ClosedStrict):
-    """A contrast between fitted margins, with its detection threshold and detectable effect."""
+    """A contrast between fitted margins or a comparison with the best."""
 
-    factor: Annotated[
-        str | None, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    level: Annotated[str | None, NotAChoice("Reports a value or identifier from the fitted model.")]
-    reference: Annotated[
-        str | None, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    estimate: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    low: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
-    high: Annotated[FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")]
-    resolution_threshold: FiniteFloat
-    detectable_effect: FiniteFloat
+    factor: Annotated[str | None, _COMPARISON_VALUE]
+    level: Annotated[str | None, _COMPARISON_VALUE]
+    reference: Annotated[str | None, _COMPARISON_VALUE]
+    estimate: Annotated[FiniteFloat, _COMPARISON_VALUE]
+    low: Annotated[FiniteFloat, _COMPARISON_VALUE]
+    high: Annotated[FiniteFloat, _COMPARISON_VALUE]
+    resolution_threshold: FiniteFloat | None
+    detectable_effect: FiniteFloat | None
     resolved: Annotated[bool, NotAChoice("Reports the significance decision for this contrast.")]
     adjustment: EffectAdjustment | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -121,6 +117,9 @@ class EffectsEffect(ClosedStrict):
     best_vs_runner_up: Annotated[
         bool, NotAChoice("Identifies the comparison between the best level and the runner-up.")
     ] = Field(default=False, exclude_if=lambda value: not value)
+    best_call: Annotated[
+        EffectBestCall | None, NotAChoice("Reports the comparison with the best decision.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EffectsUnit(ClosedStrict):
