@@ -47,6 +47,53 @@ contributed to those units. A run with no value can still appear among its group
 The [Effects models contract](study-effects-models.md) defines the candidate terms,
 coding, model suggestion, and canonical analysis.
 
+## Saturated two-level designs
+
+A fitted model with zero residual degrees of freedom reports an exploratory
+screening fit when it has full rank, every factor has two designed levels, and
+the effect estimates are uncorrelated with equal standard errors. Effects
+checks that the Gram matrix of the ±1 effect columns after adjustment for the
+intercept and blocks is a positive multiple of the identity, within a relative
+tolerance of 10⁻¹². Block terms use degrees of freedom and are excluded from
+the effect count. fermPlot requires at least seven effects, the smallest
+count in [Lenth (1989), “Quick and Easy Analysis of Unreplicated
+Factorials,” *Technometrics* 31:469–473, Table 1][lenth].
+
+A main effect is the difference between the second and first fitted level
+means in design order. An interaction uses the product of its factors' ±1
+codes. Both contrasts are twice the corresponding coefficient in the ±1 model.
+For the `m` contrasts `c`, Lenth's method uses:
+
+- `s₀ = 1.5 × median(|c|)`.
+- `PSE = 1.5 × median(|c| where |c| < 2.5 × s₀)`. When `s₀ = 0`, Effects
+  uses zero, the limit as the median approaches zero.
+- `d = m / 3`, with fractional degrees of freedom retained.
+- `ME = t(1 − α/2, d) × PSE` and `SME = t(γ, d) × PSE`, where
+  `γ = (1 + (1 − α)^(1/m)) / 2` and `α` is the pinned test level.
+
+The half-normal plot introduced by [Daniel (1959)][daniel] uses
+`Φ⁻¹(0.5 + 0.5 × (i − 0.5) / m)` for the `i`th smallest absolute
+contrast, following the [midpoint plotting positions][positions]. Ties
+follow model order. The read gives each term's contrast, magnitude and
+plotting position and flags magnitudes strictly greater than ME or SME.
+On the log scale, the read gives the signed contrast, its magnitude, PSE,
+ME, and SME in log units in `log_*` fields and exponentiates them for
+reporting as ratios. The plot uses the magnitude ratio on that scale.
+
+The fit has kind `exploratory` and the tab shows “Exploratory: noise
+estimated from the effects,” the half-normal plot with both margins, and a
+table marking effects beyond ME. Probabilities, intervals, detection
+thresholds, detection calls, and power require residual degrees of freedom.
+The usual Effects report below applies when those degrees of freedom are
+available.
+
+The external reference is [Lenth (1989), Example IV, Tables 2–3][lenth],
+with PSE 0.114, ME 0.29, and SME 0.60 as printed in Section 3.
+
+[lenth]: https://stat.cmu.edu/technometrics/80-89/VOL-31-04/v3104469.pdf
+[daniel]: https://doi.org/10.1080/00401706.1959.10489866
+[positions]: https://mjmoon.gitlab.io/sta305/modules/08-introduction-to-factorial-designs/assessing-significance-in-unreplicated-factorial-designs-using-half-normal-plots/
+
 ## What it reports
 
 **Omitted interactions.** A main-effects fit names every two-factor interaction as
@@ -317,7 +364,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | `non_positive_response` | on the log scale, a unit has a value at or below zero |
 | `single_level_factor` | a factor has fewer than two designed levels |
 | `empty_cell` | No fitted unit is present at a block or categorical factor level, or at a pair of categorical factor levels required by the full model. For a block the factors are empty and the level is the block label |
-| `no_residual_degrees_of_freedom` | units used do not exceed the model's columns |
+| `no_residual_degrees_of_freedom` | units used do not exceed the model's columns and the fit does not qualify for [exploratory screening](#saturated-two-level-designs) |
 | `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
 
 A call with no factor, a factor named twice, a repeated unit id, a unit without exactly
@@ -415,7 +462,8 @@ terms and cites the design rule or the revision that set `effects_model`. Defaul
 cite their rules and the facts the read can name. The comparison rule cites the declared
 control levels. The design levels follow the coefficient reference level rule's order.
 Raw scale cites the default rule. Log scale cites the change that created the response
-and carries `non_default: true`. The fit also reports the test level and power it used.
+and carries `non_default: true`. The fit also reports the test level it used. Fits
+with residual degrees of freedom also report power.
 A response without a plan has null versions and omits the convention choice. It retains
 its exclusions and the available design facts.
 

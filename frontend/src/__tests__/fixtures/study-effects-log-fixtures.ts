@@ -1,5 +1,7 @@
 import type { EffectsFit, ResponseEffects } from '@/lib/api/endpoints/study-results';
 
+export type InferentialResponse = Omit<ResponseEffects, 'fit'> & { fit: EffectsFit | null };
+
 export const factorialDesignPoints: EffectsFit['design_points'] = Array.from(
   { length: 17 },
   (_, index) => {
@@ -21,7 +23,7 @@ export const testLevelChoice: ResponseEffects['choices'][number] = {
   non_default: false,
 };
 
-export const logResponse: ResponseEffects = {
+export const logResponse: InferentialResponse = {
   response_id: '00000000-0000-0000-0000-000000000002',
   label: 'Titer (log)',
   scale: 'log',

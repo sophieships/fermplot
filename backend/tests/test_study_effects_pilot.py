@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
@@ -99,6 +99,7 @@ def test_titer_on_the_log_scale_has_a_block_ratio_near_one():
         units, ("Induction temperature", "IPTG"), Scale.LOG, test_level=0.05, power=0.80
     )
 
+    assert isinstance(result, StudyEffects)
     block = next(effect for effect in result.effects if effect.factor is None)
     assert [round(value, 3) for value in (block.estimate, block.low, block.high)] == [
         0.920,

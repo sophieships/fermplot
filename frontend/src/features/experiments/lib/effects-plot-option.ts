@@ -1,5 +1,5 @@
 import type { EChartsOption, LineSeriesOption, ScatterSeriesOption } from 'echarts';
-import type { EffectsFit } from '@/lib/api/endpoints/study-results';
+import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { baseSeries, baseValueAxis, CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { countLabel } from '@/lib/count-label';
@@ -62,7 +62,8 @@ function plotOption(
   vertical: string,
   values: number[],
   series: (ScatterSeriesOption | LineSeriesOption)[],
-  theme: ChartTheme
+  theme: ChartTheme,
+  minimum?: { x: number; y: number }
 ): EChartsOption {
   const axisStroke = { lineStyle: { color: theme.axis } };
   const axisName = {
@@ -87,6 +88,7 @@ function plotOption(
         ? {
             ...baseValueAxis(),
             ...plotExtent(axis.levels.map(Number)),
+            ...(minimum && { min: minimum.x }),
             axisLabel: valueLabel,
             splitLine: { show: false },
           }
@@ -103,6 +105,7 @@ function plotOption(
     yAxis: {
       ...baseValueAxis(),
       ...plotExtent(values),
+      ...(minimum && { min: minimum.y }),
       ...axisName,
       name: vertical,
       nameGap: 58,
@@ -115,6 +118,62 @@ function plotOption(
 
 function tooltip(lines: string[]) {
   return lines.map(escapeHtml).join('<br/>');
+}
+
+export function halfNormalPlot(
+  fit: EffectsScreeningFit,
+  unit: string | undefined,
+  theme: ChartTheme
+): EffectsPlot {
+  const axis = {
+    label: 'Half-normal quantile',
+    numeric: true,
+    levels: fit.effects.map(({ plotting_position }) => String(plotting_position)),
+    unit: null,
+  };
+  const vertical =
+    fit.scale === 'log' ? 'Effect magnitude (ratio)' : labelWithUnit('|Effect|', unit);
+  const margins = [
+    { label: 'Margin of error', value: fit.me, color: theme.series[1] },
+    { label: 'Simultaneous margin of error', value: fit.sme, color: theme.series[2] },
+  ];
+  const series: ScatterSeriesOption = {
+    type: 'scatter',
+    symbolSize: 9,
+    itemStyle: { color: theme.series[0], opacity: 1 },
+    data: fit.effects.map((effect) => ({
+      value: [effect.plotting_position, effect.abs_effect],
+      symbol: effect.beyond_me ? 'diamond' : 'circle',
+    })),
+    markLine: {
+      silent: true,
+      symbol: 'none',
+      label: { show: false },
+      data: margins.map(({ value, color }) => ({
+        yAxis: value,
+        lineStyle: { color, width: 2 },
+      })),
+    },
+    tooltip: {
+      formatter: (params) => {
+        const effect = fit.effects[Array.isArray(params) ? params[0].dataIndex : params.dataIndex];
+        return tooltip([effect.term, `${vertical}: ${formatMeasurementValue(effect.abs_effect)}`]);
+      },
+    },
+  };
+  return {
+    title: 'Half-normal plot',
+    description: `${vertical} by half-normal quantile, with margin of error and simultaneous margin of error.`,
+    legend: margins.map(({ label, color }) => ({ label, color, symbol: 'line' })),
+    option: plotOption(
+      axis,
+      vertical,
+      [...fit.effects.map((effect) => effect.abs_effect), fit.me, fit.sme],
+      [series],
+      theme,
+      { x: 0, y: fit.scale === 'log' ? 1 : 0 }
+    ),
+  };
 }
 
 export function rawResponsePlot(

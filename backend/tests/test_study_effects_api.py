@@ -13,7 +13,7 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import Measurement, MeasurementNormalized, Run, Unit
-from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import insert_convention_version_two
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
@@ -484,6 +484,7 @@ def test_a_log_response_is_fitted_on_its_declared_scale(study):
         power=0.80,
     )
     (effect,) = fitted["fit"]["effects"]
+    assert isinstance(expected, StudyEffects)
     assert effect["estimate"] == pytest.approx(expected.effects[0].estimate, rel=1e-12)
     mean = {
         level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in ("2", "10")

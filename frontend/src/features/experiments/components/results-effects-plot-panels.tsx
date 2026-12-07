@@ -7,10 +7,11 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { type CSSProperties, useId, useMemo } from 'react';
 import { EChart } from '@/components/charts/echart';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
-import type { EffectsFit } from '@/lib/api/endpoints/study-results';
+import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-results';
 import { useChartTheme } from '@/lib/chart-theme';
 import {
   type EffectsPlot,
+  halfNormalPlot,
   interactionPlots,
   mainEffectPlot,
   rawResponsePlot,
@@ -68,6 +69,12 @@ interface PlotsProps {
   fit: EffectsFit;
   label: string;
   unit?: string;
+}
+
+export function ScreeningPlot({ fit, unit }: { fit: EffectsScreeningFit; unit?: string }) {
+  const theme = useChartTheme();
+  const plot = useMemo(() => halfNormalPlot(fit, unit, theme), [fit, unit, theme]);
+  return <PlotPanel plot={plot} />;
 }
 
 export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {

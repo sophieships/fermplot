@@ -5,6 +5,8 @@ import { SVGRenderer } from 'echarts/renderers';
 import { expect, it, vi } from 'vitest';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
+import type { ResponseEffects } from '@/lib/api/endpoints/study-results';
+import { EffectsEvidenceSchema } from '@/lib/validation/effects-evidence.schema';
 import { EffectsView } from '../components/results-effects';
 
 vi.mock('@/hooks/use-analysis-choices', () => ({
@@ -39,6 +41,69 @@ function plottedResponses() {
   effects.responses = effects.responses.slice(0, 2);
   return effects;
 }
+
+it('renders the retained exploratory fit with both plot margins and a marked effect', async () => {
+  const response: ResponseEffects = {
+    ...effectsPayload.responses[0],
+    choices: [],
+    fit: {
+      kind: 'exploratory',
+      model_version: 15,
+      model: 'main_effects',
+      scale: 'raw',
+      test_level: 0.05,
+      residual_df: 0,
+      effect_count: 7,
+      pseudo_df: 7 / 3,
+      pse: 0.15,
+      me: 0.564,
+      sme: 1.352,
+      omitted_interactions: [],
+      effects: [
+        {
+          term: 'Feed',
+          effect: 0.1,
+          abs_effect: 0.1,
+          plotting_position: 0.09,
+          beyond_me: false,
+          beyond_sme: false,
+        },
+        {
+          term: 'Temperature',
+          effect: -1.6,
+          abs_effect: 1.6,
+          plotting_position: 1.8,
+          beyond_me: true,
+          beyond_sme: true,
+        },
+      ],
+    },
+  };
+  const retained = EffectsEvidenceSchema.parse(response);
+
+  await renderAt(
+    '/',
+    <EffectsView effects={{ responses: [{ ...response, fit: retained.fit }] }} />
+  );
+
+  expect(
+    panel('Titer').getByRole('heading', {
+      name: 'Exploratory: noise estimated from the effects',
+    })
+  ).toBeVisible();
+  const svg = await chart('Half-normal plot');
+  expect(svg.querySelectorAll('path[fill="blue"]')).toHaveLength(2);
+  expect(svg.querySelector('path[stroke="green"]')).toBeInTheDocument();
+  expect(svg.querySelector('path[stroke="magenta"]')).toBeInTheDocument();
+  const table = within(panel('Titer').getByRole('table', { name: 'Screening effects' }));
+  expect(table.getAllByRole('columnheader').map((column) => column.textContent)).toEqual([
+    'Term',
+    'Effect',
+    'Beyond margin of error',
+  ]);
+  expect(within(table.getByRole('row', { name: /^Temperature/ })).getByText('Yes')).toBeVisible();
+  expect(within(table.getByRole('row', { name: /^Feed/ })).getByText('No')).toBeVisible();
+});
 
 it('draws every fitted unit on each factor axis, offsets ties, and marks the center point and log scale', async () => {
   const effects = plottedResponses();

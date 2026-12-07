@@ -7,14 +7,17 @@ from numpy.random import default_rng
 from app.core.response_objective import ResponseObjective
 from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
+from app.services.study_effects_matrix import Refusal
 
 
 def _fit(sample: Sequence[StudyUnit], plan: ComparisonPlan) -> StudyEffects:
     result = fit_study_effects(
         sample, ("A",), Scale.RAW, test_level=0.05, power=0.8, comparisons=plan
     )
-    if not isinstance(result, StudyEffects):
+    if isinstance(result, Refusal):
         raise ValueError(f"The calibration fit refused: {result.reason.value}")
+    if not isinstance(result, StudyEffects):
+        raise ValueError("Comparison calibration requires residual degrees of freedom.")
     return result
 
 

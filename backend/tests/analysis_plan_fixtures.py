@@ -32,12 +32,15 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     variation = getattr(request, "param", "raw")
     variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
     factorial = variant in ("factorial", "screening")
+    saturated = variant in ("lenth", "lenth-log", "lenth-lost")
     quadratic = variant in ("quadratic", "quadratic-saturated")
     surface_name = {"box-behnken": "F", "central-composite": "E"}.get(variant)
     surface = _fixture(surface_name)["inputs"] if surface_name else None
     names = (
         [item["name"] for item in surface["factors"]]
         if surface
+        else list("ABCDEFG")
+        if saturated
         else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
     )
     absent = None
@@ -47,6 +50,13 @@ def study(scalar_fixture, monkeypatch, api_client, request):
             absent = 4
         midpoint = ["1.95", "0.35"] if absent is not None else ["1.95", "0.35", "3.75"]
         centers = {i for i, row in enumerate(settings) if row == midpoint}
+    elif saturated:
+        settings = [
+            ["2" if (index & column).bit_count() % 2 else "1" for column in range(1, 8)]
+            for index in range(8)
+        ]
+        absent = 0 if variant == "lenth-lost" else None
+        centers = set()
     elif variant == "grid":
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
@@ -186,7 +196,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "is_primary": True,
                     "objective": objective,
                     "spec": spec,
-                    "analysis_scale": "log" if variant == "log" else "raw",
+                    "analysis_scale": "log" if variant in ("log", "lenth-log") else "raw",
                 },
             ]
         },

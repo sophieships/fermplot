@@ -31,6 +31,7 @@ from app.schemas.study_effects import (
     ResponseEffects,
     StudyEffectsRead,
 )
+from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import current_value
 from app.services.study_effects import (
@@ -231,9 +232,9 @@ def _response_effects(
         ),
     }
 
-    def entry(fit: EffectsFit | None = None, **outcome) -> ResponseEffects:
+    def entry(fit: EffectsFit | EffectsScreeningFit | None = None, **outcome) -> ResponseEffects:
         facts: dict[FactName, JsonValue] = {**design_facts, "response_scale": scale.value}
-        if fit is not None:
+        if isinstance(fit, EffectsFit):
             facts["effect_residuals"] = {
                 "degrees_of_freedom": fit.residual_df,
                 "sum_of_squares": fit.residual_sum_of_squares,
@@ -316,6 +317,19 @@ def _response_effects(
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
     effective["effects_model_terms"] = (result.model, model_origin)
+    if isinstance(result, EffectsScreeningFit):
+        assert effective["effects_test_level_and_power"] is not None
+        _, origin = effective["effects_test_level_and_power"]
+        effective.update(
+            {
+                "effects_test_level_and_power": ({"test_level": result.test_level}, origin),
+                "effects_comparison_family": None,
+                "effects_equivalence_interval": None,
+                "effects_lack_of_fit": None,
+                "effects_outlier_test": None,
+            }
+        )
+        return entry(outcome="fitted", fit=result)
     fit = fit_payload(
         result,
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
@@ -391,12 +405,14 @@ def study_effects(
         except CellBudgetExceeded as exc:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
         responses.append(response)
-        if response.fit is not None:
+        if isinstance(response.fit, EffectsFit):
             remaining_cells -= (
                 len(response.fit.cells)
                 + len(response.fit.effects)
                 + sum(len(pair.cells) for pair in response.fit.interaction_means)
             )
+        elif isinstance(response.fit, EffectsScreeningFit):
+            remaining_cells -= len(response.fit.effects)
     if consumed_runs is not None and any(item.inputs_digest is not None for item in responses):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
     result = StudyEffectsRead(

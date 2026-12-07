@@ -179,6 +179,39 @@ const fit = z.strictObject({
   warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved'])),
 });
 
+const screeningFit = fit
+  .pick({
+    model_version: true,
+    model: true,
+    scale: true,
+    test_level: true,
+    omitted_interactions: true,
+  })
+  .extend({
+    kind: z.literal('exploratory'),
+    residual_df: z.literal(0),
+    effect_count: integer,
+    pseudo_df: number,
+    pse: number,
+    me: number,
+    sme: number,
+    log_pse: number.optional(),
+    log_me: number.optional(),
+    log_sme: number.optional(),
+    effects: z.array(
+      z.strictObject({
+        term: text,
+        effect: number,
+        abs_effect: number,
+        plotting_position: number,
+        beyond_me: z.boolean(),
+        beyond_sme: z.boolean(),
+        log_effect: number.optional(),
+        log_abs_effect: number.optional(),
+      })
+    ),
+  });
+
 const choice = z.strictObject({
   key: text,
   value: JsonValueSchema,
@@ -241,6 +274,11 @@ const outcome = {
 };
 
 export const EffectsEvidenceSchema = z.discriminatedUnion('outcome', [
-  z.strictObject({ ...outcome, outcome: z.literal('fitted'), fit, refusal: z.null() }),
+  z.strictObject({
+    ...outcome,
+    outcome: z.literal('fitted'),
+    fit: z.union([fit, screeningFit]),
+    refusal: z.null(),
+  }),
   z.strictObject({ ...outcome, outcome: z.literal('refused'), fit: z.null(), refusal }),
 ]);

@@ -18,9 +18,9 @@ from app.schemas.study_effects import (
     EffectsEquivalence,
     EffectsFitChecks,
     EffectsNumericCoding,
-    EffectsOmittedInteraction,
     FitWarning,
 )
+from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.services.study_effects_aliases import omitted_interactions
 from app.services.study_effects_canonical import canonical_analysis
 from app.services.study_effects_cell_means import CellMean, fitted_cell_means
@@ -49,9 +49,10 @@ from app.services.study_effects_matrix import (
     model_matrix,
 )
 from app.services.study_effects_ols import ROUNDING, EffectsOLS, TermTest, term_tests
+from app.services.study_effects_screening import fit_screening, screening_basis
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 14
+STUDY_MODEL_VERSION = 15
 
 
 class Scale(StrEnum):
@@ -235,7 +236,12 @@ class StudyEffectsDesign:
         self.default_quadratic = model is None and self.model == "full_quadratic"
         self.interaction_refusal = (
             interaction_refusal(full, cells)
-            if model == "two_factor_interactions" and self.screening
+            if model == "two_factor_interactions"
+            and isinstance(matrix, Refusal)
+            and (
+                matrix.reason is not RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
+                or screening_basis(full, cells) is None
+            )
             else None
         )
         self.design = full
@@ -318,7 +324,7 @@ def fit_study_effects(
     model: EffectsModel | None = None,
     declared_numeric: Collection[str] = (),
     comparisons: ComparisonPlan = ComparisonPlan(),
-) -> StudyEffects | Refusal:
+) -> StudyEffects | EffectsScreeningFit | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
     Use the requested model or the design's suggestion, and fit to the units with values.
@@ -354,7 +360,7 @@ def fit_effects_design(
     declared_numeric: Collection[str],
     equivalence: Sequence[EquivalenceContrast] = (),
     comparisons: ComparisonPlan = ComparisonPlan(),
-) -> StudyEffects | Refusal:
+) -> StudyEffects | EffectsScreeningFit | Refusal:
     """Fit response values supplied in the design's unit ID order."""
     scale = Scale(scale)
     if not 0 < test_level <= power < 1:
@@ -385,6 +391,21 @@ def fit_effects_design(
         design = selection.design
         x = model_matrix(design, cells) if isinstance(full, Refusal) else full
     if isinstance(x, Refusal):
+        if x.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM:
+            basis = screening_basis(design, cells)
+            if basis is not None:
+                if max_cells is not None and basis.shape[1] > max_cells:
+                    raise CellBudgetExceeded
+                return fit_screening(
+                    design,
+                    basis,
+                    np.array([response for _, response, _ in used]),
+                    model=selection.model,
+                    model_version=STUDY_MODEL_VERSION,
+                    scale=scale.value,
+                    test_level=test_level,
+                    omitted_interactions=selection.aliases(cells),
+                )
         return x
     screening = selection.screening
     if left_out and not screening and design is not selection.full_design:

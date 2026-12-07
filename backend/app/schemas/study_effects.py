@@ -14,6 +14,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
+from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
 EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
@@ -190,36 +191,6 @@ class EffectsOutlierUnavailable(ClosedStrict):
         ],
         NotAChoice("Reports a value or identifier from the fitted model."),
     ]
-
-
-class EffectsAlias(ClosedStrict):
-    """A correlation between an omitted interaction column and another model column."""
-
-    levels: Annotated[
-        list[str | None], NotAChoice("Reports a value or identifier from the fitted model.")
-    ] = Field(min_length=2, max_length=2)
-    with_factors: Annotated[
-        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    with_levels: Annotated[
-        list[str | None], NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    correlation: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    kind: Annotated[
-        Literal["full", "partial"],
-        NotAChoice("Reports a value or identifier from the fitted model."),
-    ]
-
-
-class EffectsOmittedInteraction(ClosedStrict):
-    """A two-factor interaction assumed absent from a main-effects fit."""
-
-    factors: Annotated[
-        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
-    ] = Field(min_length=2, max_length=2)
-    aliases: list[EffectsAlias]
 
 
 class EffectsCategoricalCoding(ClosedStrict):
@@ -434,7 +405,7 @@ class ResponseEffects(ClosedStrict, ResponseModel):
     inputs_digest: Digest | None
     exclusions: dict[EffectsExclusion, Annotated[int, Field(ge=1)]]
     outcome: Literal["fitted", "refused", "withheld"]
-    fit: EffectsFit | None = None
+    fit: EffectsFit | EffectsScreeningFit | None = None
     refusal: EffectsRefusal | None = None
     withheld: WithheldReason | None = None
     not_current: list[EffectsNotCurrentRun] = Field(default_factory=list)

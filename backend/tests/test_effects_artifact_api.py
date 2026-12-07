@@ -64,6 +64,7 @@ def _invalidate(study, run_id):
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("study", ["raw", "lenth"], indirect=True)
 def test_saving_a_fit_pins_the_live_outcome_and_reuses_the_capture_and_refresh(study):
     study.refresh(study.run_ids)
     live = study.effects()

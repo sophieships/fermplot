@@ -113,7 +113,9 @@ def _top_two_interval(
             return None
         raise
     fit = response["fit"]
-    if fit is None or len({cell["units"] for cell in fit["cells"]}) != 1:
+    if fit is None or fit.get("kind") == "exploratory":
+        return None
+    if len({cell["units"] for cell in fit["cells"]}) != 1:
         return None
     if any(effect.get("adjustment") == "hsu" for effect in fit["effects"]):
         return None

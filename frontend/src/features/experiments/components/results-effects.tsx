@@ -19,11 +19,13 @@ import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { formatPValue, percent } from '../lib/effects-display';
+import { formatPValue, percent, termLabel } from '../lib/effects-display';
+import { OmittedInteractions } from './results-effects-aliases';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { EquivalenceResults } from './results-effects-equivalence';
 import { FitChecksDetail } from './results-effects-fit-checks';
 import { ResultsEffectsPlots } from './results-effects-plots';
+import { ScreeningResults } from './results-effects-screening';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -46,10 +48,6 @@ const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {
   raw: 'Raw scale',
 };
 
-function termLabel(factors: readonly string[]) {
-  if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;
-  return factors.length ? factors.join(' × ') : 'Block';
-}
 const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
 const FIGURE = 'px-3 py-2 font-mono tabular-nums';
 
@@ -325,40 +323,6 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
   );
 }
 
-function OmittedInteractions({
-  interactions,
-}: {
-  interactions: EffectsFit['omitted_interactions'];
-}) {
-  return (
-    <div className="space-y-2">
-      <h4 className="text-sm font-medium">Interactions assumed absent</h4>
-      <ul className="divide-y rounded-md border bg-card px-3 text-sm">
-        {interactions.map(({ factors, aliases }) => (
-          <li key={JSON.stringify(factors)} className="space-y-1 py-2 wrap-anywhere">
-            <div className="font-medium">{termLabel(factors)}</div>
-            {aliases.length > 0 && (
-              <ul>
-                {aliases.map(({ levels, with_factors, with_levels, correlation, kind }) => (
-                  <li key={JSON.stringify([levels, with_factors, with_levels])}>
-                    {termLabel(factors.map((factor, i) => `${factor} (${levels[i] ?? 'linear'})`))}
-                    {' · '}
-                    {kind === 'full' ? 'Fully aliased with' : 'Partially aliased with'}{' '}
-                    {termLabel(
-                      with_factors.map((factor, i) => `${factor} (${with_levels[i] ?? 'linear'})`)
-                    )}{' '}
-                    (r = {formatMeasurementValue(correlation)})
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function WithheldFit({ response }: { response: ResponseEffects }) {
   return (
     <>
@@ -402,6 +366,16 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
       const { fit } = response;
       if (fit && (fit.scale === 'log' || fit.scale === 'raw')) {
         const unit = response.output_unit?.symbol;
+        if ('kind' in fit) {
+          return (
+            <>
+              <ScreeningResults fit={fit} unit={unit} />
+              {fit.omitted_interactions.length > 0 && (
+                <OmittedInteractions interactions={fit.omitted_interactions} />
+              )}
+            </>
+          );
+        }
         return (
           <>
             <h4 className="text-sm font-medium">
@@ -485,7 +459,7 @@ function ResponsePanel({
           analysisPlanRevision={response.analysis_plan_revision}
         />
       )}
-      {response.outcome === 'fitted' && response.fit && (
+      {response.outcome === 'fitted' && response.fit && !('kind' in response.fit) && (
         <ResultsEffectsPlots
           fit={response.fit}
           label={response.label}

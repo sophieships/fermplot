@@ -8,6 +8,7 @@ import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
+from app.schemas.study_effects import EffectsFit
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
 from scripts.effects_reference.least_squares import compute
@@ -82,7 +83,7 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
     plan = replace(EFFECTS_PLAN, model="two_factor_interactions")
     (requested,) = study_effects(study, factors, scales, plan).responses
 
-    assert suggested.fit is not None
+    assert isinstance(suggested.fit, EffectsFit)
     assert suggested.fit.model == "full_quadratic"
     assert all(coding.kind == "numeric" for coding in suggested.fit.factor_coding.values())
     effect = next(
@@ -94,7 +95,7 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
     assert (effect.estimate, effect.low, effect.high) == pytest.approx(
         (1.61925, 1.487202711134417, 1.7512972888655831)
     )
-    assert requested.fit is not None
+    assert isinstance(requested.fit, EffectsFit)
     assert requested.fit.model == "two_factor_interactions"
     assert all(coding.kind == "numeric" for coding in requested.fit.factor_coding.values())
 
@@ -112,7 +113,7 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
         (revised,) = study_effects(study, factors, scales, plan).responses
         reference = compute(inputs, {"terms": terms})
         fit = revised.fit
-        assert fit is not None
+        assert isinstance(fit, EffectsFit)
         assert fit.model == (model or "full_quadratic")
         assert all(coding.kind == "numeric" for coding in fit.factor_coding.values())
         assert (fit.residual_df, fit.residual_sum_of_squares) == pytest.approx(
@@ -187,7 +188,7 @@ def test_the_read_warns_at_the_pinned_test_level(prepared_studies, confidence, w
 
     (entry,) = study_effects(study, factors, prepared_studies.raw(study), plan).responses
 
-    assert entry.fit is not None
+    assert isinstance(entry.fit, EffectsFit)
     assert entry.fit.fit_checks.lack_of_fit.p_value == pytest.approx(0.004319071755194142)
     assert entry.fit.fit_checks.curvature.p_value == pytest.approx(0.0014425266771876158)
     assert [term.factors for term in entry.fit.terms] == [["A"], ["B"], ["C"]]
