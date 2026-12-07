@@ -1,4 +1,4 @@
-"""The study effects model on hand-built studies; every expected number is derived here."""
+"""The study effects model on hand-built studies."""
 
 import math
 import random
@@ -180,7 +180,7 @@ UNEQUAL = {
 }
 
 
-def test_unbalanced_terms_are_each_tested_against_the_model_without_them():
+def test_unbalanced_terms_match_type_ii_anova():
     units = [
         _unit(f"{a}{b}-{i}", {"A": a, "B": b}, v)
         for (a, b), values in UNEQUAL.items()
@@ -190,27 +190,26 @@ def test_unbalanced_terms_are_each_tested_against_the_model_without_them():
 
     n = {key: len(values) for key, values in UNEQUAL.items()}
     mean = {key: fmean(values) for key, values in UNEQUAL.items()}
-    within_cells = sum((v - mean[key]) ** 2 for key, values in UNEQUAL.items() for v in values)
+    df = 7
+    mse = 7.604166666666667 / df
 
-    def adjusted(cell):
-        """Sum of squares of a two-level factor after the other: (Σ w d)² / Σ w per level."""
-        weights = [n[cell(1, j)] * n[cell(2, j)] / (n[cell(1, j)] + n[cell(2, j)]) for j in (1, 2)]
-        differences = [mean[cell(2, j)] - mean[cell(1, j)] for j in (1, 2)]
-        weighted = sum(w * d for w, d in zip(weights, differences, strict=True))
-        return weighted**2 / sum(weights)
+    # statsmodels anova_lm with sum-to-zero contrasts for both factors.
+    type_ii = (
+        (("A",), 15.501754385964896, 14.270108147080013, 0.006914100022877214),
+        (("B",), 30.568421052631518, 28.139697188175862, 0.0011176698652288419),
+        (("A", "B"), 2.027412280701743, 1.866330209084344, 0.21416187580481125),
+    )
+    type_iii_main_ss = (("A", 16.053728070175417), ("B", 31.316885964912217))
 
-    ss_a = adjusted(lambda i, j: (f"a{i}", f"b{j}"))
-    ss_b = adjusted(lambda i, j: (f"a{j}", f"b{i}"))
-    by_b = [UNEQUAL["a1", b] + UNEQUAL["a2", b] for b in ("b1", "b2")]
-    within_b = sum((v - fmean(values)) ** 2 for values in by_b for v in values)
-    ss_ab = within_b - ss_a - within_cells
-    df = 11 - 4
-    mse = within_cells / df
-
-    assert result.residual_sum_of_squares == pytest.approx(within_cells, rel=1e-9)
-    for factors, ss in ((("A",), ss_a), (("B",), ss_b), (("A", "B"), ss_ab)):
-        assert _term(result, *factors).sum_of_squares == pytest.approx(ss, rel=1e-9)
-        assert _term(result, *factors).f_statistic == pytest.approx(ss / mse, rel=1e-9)
+    assert result.residual_sum_of_squares == pytest.approx(7.604166666666667, rel=1e-9)
+    for factors, ss, f, p in type_ii:
+        term = _term(result, *factors)
+        assert (term.numerator_df, term.denominator_df) == (1, 7)
+        assert term.sum_of_squares == pytest.approx(ss, rel=1e-9)
+        assert term.f_statistic == pytest.approx(f, rel=1e-9)
+        assert term.p_value == pytest.approx(p, rel=1e-9)
+    for factor, ss in type_iii_main_ss:
+        assert _term(result, factor).sum_of_squares != pytest.approx(ss, rel=1e-9)
 
     difference = fmean(mean["a2", b] - mean["a1", b] for b in ("b1", "b2"))
     error = math.sqrt(mse * sum(1 / count for count in n.values()) / 4)

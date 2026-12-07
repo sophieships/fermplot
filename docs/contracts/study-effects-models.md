@@ -26,7 +26,9 @@ Effects selects the model once for all responses, before reading their values. A
 for `two_factor_interactions` on a screening design with interactions is refused for each
 response. The refusal names the first interaction whose model prefix lacks rank or residual
 degrees of freedom on the design's units. A response whose fitted units cannot support the
-selected model is refused. A single factor has no interaction. For a quadratic, residual
+selected model is refused. Each fit reports `screening` based on the units that supplied
+its response. It uses the same rank and residual degrees of freedom checks as the model
+suggestion. A single factor has no interaction. For a quadratic, residual
 degrees of freedom are checked before rank. A rank refusal names the first dependent term
 in model order, with a square represented by the factor twice. In a two-level factorial
 with center runs and spare residual degrees of freedom, the second square is dependent.
@@ -50,7 +52,7 @@ average each square over the numeric levels as the mean of their squared codes.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 10. Changes to authored
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 11. Changes to authored
 codings enter the Effects inputs digest through the analysis plan revision.
 
 ## Canonical analysis

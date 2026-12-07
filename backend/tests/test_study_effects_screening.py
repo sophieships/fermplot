@@ -1,10 +1,13 @@
 """The admitted design fixes the model before missing values are left out."""
 
 from dataclasses import replace
+from itertools import product
+from uuid import uuid4
 
 import pytest
 
 from app.services.study_effects import RefusalReason
+from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
@@ -73,10 +76,51 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     plan = replace(EFFECTS_PLAN, model="main_effects")
     main = study_effects(study, (A, B), prepared_studies.raw(study), plan)
 
-    for result, df in zip(main.responses, (5, 4), strict=True):
+    for result, df, correlations in zip(main.responses, (5, 4), ([], [1 / 6, 1 / 6]), strict=True):
         assert result.fit is not None and result.fit.model == "main_effects"
         assert result.fit.residual_df == df
         assert [term.factors for term in result.fit.terms] == [["A"], ["B"]]
         (omitted,) = result.fit.omitted_interactions
         assert omitted.factors == ["A", "B"]
-        assert omitted.aliases == []
+        assert [alias.correlation for alias in omitted.aliases] == pytest.approx(correlations)
+
+
+def test_one_lost_factorial_run_changes_only_its_responses_aliases(prepared_studies):
+    titer, acetate = prepared_studies.response("Titer"), prepared_studies.response("Acetate")
+    c = ActiveFactor(uuid4(), "C", 1)
+    runs = [
+        prepared_studies.run(
+            {titer.id: index + 1.0, acetate.id: index + 1.0 if index else None},
+            {A.id: a, B.id: b, c.id: level},
+        )
+        for index, (a, b, level) in enumerate(product(("1", "2"), repeat=3))
+    ]
+    study = prepared_studies.study([titer, acetate], runs)
+    plan = replace(EFFECTS_PLAN, model="main_effects")
+
+    complete, incomplete = study_effects(
+        study, (A, B, c), prepared_studies.raw(study), plan
+    ).responses
+
+    assert complete.fit is not None and incomplete.fit is not None
+    assert len(complete.fit.units) == 8
+    assert [unit.run_ids for unit in incomplete.fit.left_out] == [[runs[0].id]]
+    assert [(term.factors, term.aliases) for term in complete.fit.omitted_interactions] == [
+        (["A", "B"], []),
+        (["A", "C"], []),
+        (["B", "C"], []),
+    ]
+    assert [term.factors for term in incomplete.fit.omitted_interactions] == [
+        ["A", "B"],
+        ["A", "C"],
+        ["B", "C"],
+    ]
+    for term in incomplete.fit.omitted_interactions:
+        assert [(alias.with_factors, alias.kind) for alias in term.aliases] == [
+            (["A"], "partial"),
+            (["B"], "partial"),
+            (["C"], "partial"),
+        ]
+        assert [alias.correlation for alias in term.aliases] == pytest.approx([1 / 6] * 3)
+    assert complete.fit.screening is False
+    assert incomplete.fit.screening is True

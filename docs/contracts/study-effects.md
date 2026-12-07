@@ -53,9 +53,10 @@ assumed absent. The alias calculation uses each numeric factor's linear column. 
 categories it uses each nonreference level's indicator minus `1 / number of levels`.
 An interaction column is the product of two such columns. A null level in an alias
 identifies a numeric linear column.
-The reported correlation is signed Pearson `r` over all admitted design units, including
-units without a response value. Each omitted column lists its nonzero correlations with
-main-effect columns. The read also lists exact aliases between columns of different
+The reported correlation is signed Pearson `r` over the units that supplied the response.
+The contrast columns use the levels and coding of the admitted design.
+Each omitted column lists its nonzero correlations with main-effect columns.
+The read also lists exact aliases between columns of different
 omitted interactions once, in model order. An absolute correlation of one is a full
 alias. Other nonzero correlations with main effects are partial aliases. Zero correlations
 are implicit. The calculation treats correlations within `10⁻¹²` of zero or unit magnitude
@@ -95,10 +96,12 @@ reason when their own degrees of freedom and contrast permit a test. The fit's
 `warnings` include `lack_of_fit_resolved` and `curvature_resolved` when the respective
 test's `p` is below the fit's pinned test level.
 
-**Terms.** For each term, its sum of squares, degrees of freedom, `F` and `p`. Each row
-compares the model holding every term that does not contain this one, with and without
-this term. Type II sums of squares respect marginality by comparing terms by monomial
-divisibility. A divides both A² and A × B. A² does not divide A × B.
+**Type II term tests.** The Effects table labels the test statistic `F (Type II)`.
+For each term, the fit gives its sum of squares, degrees of freedom, `F` and `p`.
+Each row compares the model holding every term that does not contain this one, with
+and without this term. Type II sums of squares follow [Langsrud (2003)](https://doi.org/10.1023/A:1023260610025).
+Effects compares terms by monomial divisibility. A divides both A² and A × B.
+A² does not divide A × B.
 
 | Term | With | Without |
 | --- | --- | --- |

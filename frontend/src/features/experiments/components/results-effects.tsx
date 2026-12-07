@@ -121,7 +121,7 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
       <table className="w-full min-w-[560px] text-left text-sm">
         <thead className="text-muted-foreground border-b text-xs">
           <tr>
-            {['Term', 'F', 'df', 'p', 'Detection'].map((heading) => (
+            {['Term', 'F (Type II)', 'df', 'p', 'Detection'].map((heading) => (
               <th key={heading} scope="col" className="px-3 py-2 font-medium">
                 {heading}
               </th>
