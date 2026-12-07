@@ -126,11 +126,16 @@ export function hours(value: string, label: string, errors: string[]): number | 
   return finiteNumber(value, `${label}: enter a finite number of hours.`, errors);
 }
 
-export function buildInterval(startHours: string, endHours: string, errors: string[]) {
-  const start = hours(startHours, 'Window start', errors);
-  const end = hours(endHours, 'Window end', errors);
+export function buildInterval(
+  startHours: string,
+  endHours: string,
+  errors: string[],
+  name = 'Window'
+) {
+  const start = hours(startHours, `${name} start`, errors);
+  const end = hours(endHours, `${name} end`, errors);
   if (start === null || end === null) return;
-  if (start > end) errors.push('The window start must not exceed its end.');
+  if (start > end) errors.push(`The ${name.toLowerCase()} start must not exceed its end.`);
   return { kind: 'interval' as const, start_hours: start, end_hours: end };
 }
 

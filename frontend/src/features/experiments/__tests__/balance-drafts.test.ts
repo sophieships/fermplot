@@ -145,3 +145,18 @@ it.each([
     expect(Object.keys(built.spec.solutions ?? {})).toEqual(['Feed', 'Base']);
   }
 );
+
+it('sends a solution name without its surrounding spaces', () => {
+  const draft = balanceDraft(storedMassSpec);
+  const massClosure = draft.massClosure;
+  if (!massClosure) throw new Error('expected a mass closure draft');
+  const padded = massClosure.solutions.map((row, index) =>
+    index === 0 ? { ...row, name: ` ${row.name} ` } : row
+  );
+  const built = buildBalanceSpec(
+    { ...draft, massClosure: { ...massClosure, solutions: padded } },
+    massOptions.methods
+  );
+  if (!built.ok) throw new Error(built.errors.join(' '));
+  expect(Object.keys(built.spec.solutions ?? {})).toEqual(['Feed', 'Base']);
+});

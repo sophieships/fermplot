@@ -258,9 +258,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
             item.pointer
           )?.[1];
           const massParameter =
-            /^\/responses\/\d+\/spec\/calculation\/parameters\/(?:volume_source|volume_reading|tare_g|density)(?:\/|$)/.test(
-              item.pointer
-            );
+            /^\/responses\/\d+\/spec\/calculation\/parameters\/volume_source$/.test(item.pointer);
           if (
             item.code === 'balance_role_invalid' &&
             item.message &&
@@ -276,7 +274,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
             roles.push({
               label,
               role: 'volume_source',
-              message: item.message ?? diagnosticMessages[item.code] ?? 'Review the volume source.',
+              message: `${label} — Volume source: ${item.message ?? diagnosticMessages[item.code] ?? 'Review this value.'}`,
             });
           } else {
             messages.push(

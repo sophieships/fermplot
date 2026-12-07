@@ -84,7 +84,7 @@ function buildDensity(draft: MassClosureDraft, errors: string[]): Parameters['de
     if (!source) errors.push('Enter the density source.');
     return density === null ? undefined : { constant: density, source };
   }
-  const window = buildInterval(draft.densityStart, draft.densityEnd, errors);
+  const window = buildInterval(draft.densityStart, draft.densityEnd, errors, 'Density interval');
   if (density !== null && window) return { g_per_l: density, window };
 }
 
@@ -113,9 +113,11 @@ export function buildMassClosureSpec(
   }
   const solutions = new Map<string, ReturnType<typeof buildResponseInput>>();
   const names = new Set<string>();
-  for (const [index, { name, input }] of draft.solutions.entries()) {
+  for (const [index, solution] of draft.solutions.entries()) {
     const rowErrors: string[] = [];
-    if (!name.trim()) rowErrors.push('Enter a name.');
+    const name = solution.name.trim();
+    const input = solution.input;
+    if (!name) rowErrors.push('Enter a name.');
     if (name.includes('.')) rowErrors.push('Names cannot contain a dot.');
     if (names.has(name)) rowErrors.push('Names must be unique.');
     names.add(name);

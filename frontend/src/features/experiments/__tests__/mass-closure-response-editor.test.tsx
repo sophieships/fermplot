@@ -436,7 +436,7 @@ it('places server problems in the solution row and under the volume source', asy
     'Feed: needs a mass total'
   );
   expect(screen.getByLabelText('Volume source')).toHaveAccessibleDescription(
-    'Choose an independent measurement for the final mass.'
+    /— Volume source: Choose an independent measurement for the final mass\.$/
   );
 });
 
