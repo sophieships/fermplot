@@ -1,12 +1,12 @@
 """Build reactor balance inputs from a run's stored declarations and admitted channels."""
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from uuid import UUID
 
-from sqlalchemy import cast, func, select
+from sqlalchemy import Select, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as SqlUUID
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -18,6 +18,7 @@ from app.core.sample_order import (
     SAMPLE_ORDER_DEFAULT_VERSION,
     SampleOrder,
 )
+from app.core.withdrawal_kinds import WithdrawalKind
 from app.kernel.refusals import Refusal as CatalogRefusal
 from app.models.domain import (
     DataSource,
@@ -84,12 +85,14 @@ from app.services.unit_resolution import UnitResolver, load_unit_resolver
 class SolutionFacts:
     """A declared solution, its flattened strengths and its channel or stated amounts."""
 
+    id: UUID
     declaration: RunSolutionDeclare
     strengths: Strengths | SolutionNotBuilt
     channel_kind: str | None = None
     rate_conversion: tuple[Fraction, Fraction] | None = None
     additions: AddedSpecies = field(default_factory=lambda: AddedSpecies({}, {}))
     failed_species: frozenset[str] = frozenset()
+    declared_additions: tuple[AdditionDeclare, ...] = ()
 
     @property
     def delivered_species(self) -> set[str]:
@@ -99,6 +102,17 @@ class SolutionFacts:
         if self.channel_kind is None:
             return set(self.additions.delivered_g)
         return self.strengths.per_gram.keys() | self.strengths.per_liter.keys()
+
+
+@dataclass(frozen=True, slots=True)
+class SampleFacts:
+    """The identity, timing and withdrawal of one recorded sample."""
+
+    id: UUID
+    sample_code: str
+    sample_time_hours: float | None
+    volume_ml: float | None
+    withdrawal_kind: WithdrawalKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +133,10 @@ class RunFacts:
     solutions: tuple[SolutionFacts, ...] = ()
     calibrations: Mapping[UUID, RunCalibrationRead] = field(default_factory=dict)
     operation_mode: str | None = None
+    samples: tuple[SampleFacts, ...] = ()
+    sample_order_profiles: tuple[UUID, ...] = ()
+    sample_order_default: SampleOrder = DEFAULT_SAMPLE_ORDER
+    sample_order_rule: tuple[str, int] = (SAMPLE_ORDER_DEFAULT_RULE, SAMPLE_ORDER_DEFAULT_VERSION)
 
     def check_run(self, run_id: UUID) -> None:
         """Reject applying the facts to inputs of another run."""
@@ -153,15 +171,25 @@ def _load_solutions(db: Session, run_id: UUID) -> tuple[SolutionFacts, ...]:
     units.update({item.unit.symbol: item.unit for row in rows for item in row.additions})
     solutions = []
     for row in rows:
+        additions = tuple(
+            AdditionDeclare(
+                time_hours=item.time_hours,
+                kind=item.kind,
+                amount=item.amount,
+                unit=item.unit.symbol,
+            )
+            for item in row.additions
+        )
         try:
-            solution = _build_solution(row, recipes, units, catalog, resolver)
+            solution = _build_solution(row, recipes, units, catalog, resolver, additions)
         except (SolutionRefused, CatalogRefusal) as error:
             solution = SolutionFacts(
+                row.id,
                 recipes[row.id],
                 solution_not_built(error),
                 failed_species=_recipe_species(db, row.id, recipes),
             )
-        solutions.append(solution)
+        solutions.append(replace(solution, declared_additions=additions))
     return tuple(solutions)
 
 
@@ -171,6 +199,7 @@ def _build_solution(
     units: Mapping[str, Unit],
     catalog: SpeciesCatalog,
     resolver: UnitResolver,
+    additions: tuple[AdditionDeclare, ...],
 ) -> SolutionFacts:
     metric = row.channel
     kind = metric.quantity_kind if metric is not None else None
@@ -186,14 +215,8 @@ def _build_solution(
             )
         conversion = conversion_coefficients(*pair)
     strength = solution_strengths(row.id, recipes, units, catalog)
-    additions = [
-        AdditionDeclare(
-            time_hours=item.time_hours, kind=item.kind, amount=item.amount, unit=item.unit.symbol
-        )
-        for item in row.additions
-    ]
     added = added_species({row.name: additions}, {row.name: strength}, units)
-    return SolutionFacts(recipes[row.id], strength, kind, conversion, added)
+    return SolutionFacts(row.id, recipes[row.id], strength, kind, conversion, added)
 
 
 def _recipe_species(
@@ -267,29 +290,48 @@ def _solution_deliveries(
     return delivered_species(deliveries, strengths)
 
 
-def _volume_sample_order(db: Session, run_id: UUID, metric_id: UUID) -> SampleOrder | None:
+def volume_sample_order(
+    db: Session, generations: Collection[UUID] | Select[tuple[UUID | None]]
+) -> tuple[SampleOrder | None, tuple[UUID, ...]]:
+    """Read the common order and profile revisions of the admitted volume generations."""
     generation_pin = IngestionJob.step_details["published_profile_revision_id"].astext
     revision_id = func.coalesce(
         cast(generation_pin, SqlUUID), DataSource.source_profile_revision_id
     )
-    orders = db.scalars(
-        select(cast(SourceProfileRevision.body, JSONB)["sample_order"].astext)
-        .select_from(Measurement)
-        .outerjoin(IngestionJob, IngestionJob.id == Measurement.ingestion_job_id)
+    rows = db.execute(
+        select(revision_id, cast(SourceProfileRevision.body, JSONB)["sample_order"].astext)
+        .select_from(IngestionJob)
         .outerjoin(DataSource, DataSource.id == IngestionJob.data_source_id)
         .outerjoin(SourceProfileRevision, SourceProfileRevision.id == revision_id)
-        .where(
-            Measurement.run_id == run_id,
-            Measurement.measurement_type_id == metric_id,
-            Measurement.value_numeric.is_not(None),
-        )
+        .where(IngestionJob.id.in_(generations))
         .distinct()
     ).all()
-    return SampleOrder(orders[0]) if len(orders) == 1 and orders[0] is not None else None
+    orders = {order for _, order in rows}
+    order = next(iter(orders)) if len(orders) == 1 else None
+    return (
+        SampleOrder(order) if order is not None else None,
+        tuple(sorted(revision for revision, _ in rows if revision is not None)),
+    )
 
 
 def load_run_facts(db: Session, run_id: UUID) -> RunFacts:
     """Read the stored run facts needed to build a reactor record."""
+    facts = read_run_facts(db, run_id)
+    if facts.volume is None:
+        return facts
+    generations = select(Measurement.ingestion_job_id).where(
+        Measurement.run_id == run_id,
+        Measurement.measurement_type_id == facts.volume.metric_id,
+        Measurement.value_numeric.is_not(None),
+    )
+    if db.scalar(select(generations.where(Measurement.ingestion_job_id.is_(None)).exists())):
+        return facts
+    order, profiles = volume_sample_order(db, generations)
+    return replace(facts, sample_order=order, sample_order_profiles=profiles)
+
+
+def read_run_facts(db: Session, run_id: UUID) -> RunFacts:
+    """Read the run's declarations and events before choosing its volume acquisition."""
     run = db.get_one(Run, run_id)
     row = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
     declaration = volume_declaration(row) if row is not None else None
@@ -300,7 +342,7 @@ def load_run_facts(db: Session, run_id: UUID) -> RunFacts:
                 MeasurementType.code == "broth_density", MeasurementType.quantity_kind == "density"
             )
         )
-    samples = db.scalars(select(Sample).where(Sample.run_id == run_id)).all()
+    samples = db.scalars(select(Sample).where(Sample.run_id == run_id).order_by(Sample.id)).all()
     return RunFacts(
         opening=run_opening_context(db, run_id),
         volume=declaration,
@@ -309,9 +351,6 @@ def load_run_facts(db: Session, run_id: UUID) -> RunFacts:
         sample_hours=frozenset(
             s.sample_time_hours for s in samples if s.sample_time_hours is not None
         ),
-        sample_order=_volume_sample_order(db, run_id, declaration.metric_id)
-        if declaration is not None
-        else None,
         broth_density_metric_id=density_metric,
         solutions=_load_solutions(db, run_id),
         calibrations={
@@ -319,6 +358,16 @@ def load_run_facts(db: Session, run_id: UUID) -> RunFacts:
             for calibration in read_calibrations(db, run.workspace_id, run_id).calibrations
         },
         operation_mode=run.operation_mode,
+        samples=tuple(
+            SampleFacts(
+                s.id,
+                s.sample_code,
+                s.sample_time_hours,
+                s.volume_ml,
+                WithdrawalKind(s.withdrawal_kind),
+            )
+            for s in samples
+        ),
     )
 
 
@@ -354,10 +403,11 @@ def apply_run_facts(
         and (series := channels.get(declaration.metric_id))
     ):
         if count := len(facts.sample_hours.intersection(series.times_hours)):
+            rule_id, rule_version = facts.sample_order_rule
             note = SampleOrderAssumption(
                 coincident_sample_times=count,
-                rule_id=SAMPLE_ORDER_DEFAULT_RULE,
-                rule_version=SAMPLE_ORDER_DEFAULT_VERSION,
+                rule_id=rule_id,
+                rule_version=rule_version,
             )
     sources: defaultdict[str, list[str]] = defaultdict(list)
     for solution in facts.solutions:
@@ -403,7 +453,7 @@ def apply_run_facts(
         withdrawals=withdrawals.withdrawals,
         harvested=withdrawals.harvested,
         final_harvest_hours=withdrawals.final_harvest_hours,
-        sample_order=order or DEFAULT_SAMPLE_ORDER,
+        sample_order=order or facts.sample_order_default,
         sample_order_assumption=note,
         opening=replace(
             opening,

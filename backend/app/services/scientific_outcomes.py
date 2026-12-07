@@ -99,6 +99,7 @@ REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {
     ReasonCode.NON_FINITE_VALUE: Outcome.INCOMPATIBLE,
     ReasonCode.UNTIMED_OBSERVATION: Outcome.INCOMPATIBLE,
     ReasonCode.TIED_WINNING_TIME: Outcome.AMBIGUOUS,
+    ReasonCode.REPEATED_TIME: Outcome.AMBIGUOUS,
     ReasonCode.TIED_WINNING_CANDIDATE: Outcome.AMBIGUOUS,
 }
 

@@ -16,7 +16,7 @@ from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure
-from app.services.reactor_record import ReactorRecord, WithdrawalSource
+from app.services.reactor_record import ReactorRecord, SampleOrderAssumption, WithdrawalSource
 from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -187,6 +187,7 @@ class BalanceResult:
     size_g: float | None = None
     repeat_groups: Mapping[str, tuple[RepeatGroup, ...]] = MappingProxyType({})
     repeat_disagreements: Mapping[str, tuple[RepeatDisagreement, ...]] = MappingProxyType({})
+    sample_order_assumption: SampleOrderAssumption | None = None
 
 
 def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:
@@ -195,6 +196,7 @@ def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceR
         result,
         withdrawal_source=record.withdrawal_source,
         ignored_delivered_species=record.ignored_delivered_species,
+        sample_order_assumption=record.sample_order_assumption,
     )
 
 

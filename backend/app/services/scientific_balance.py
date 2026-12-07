@@ -25,6 +25,7 @@ from app.schemas.balance_specs import (
 from app.schemas.scientific_specs import BalanceMethod
 from app.services import scientific_balance_admission
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
+from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.run_balance_inputs import RunFacts, apply_run_facts
@@ -199,6 +200,7 @@ def evaluate_balance(
     *,
     facts: RunFacts,
     channels: Mapping[UUID, Series],
+    gas_totals: GasTotals | None = None,
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -294,6 +296,7 @@ def evaluate_balance(
             if role in CONCENTRATION_ROLES
         },
         delivery_roles={names.get(role, role): given for role, given in SPECIES_ROLES.items()},
+        gas_totals=gas_totals,
     )
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))

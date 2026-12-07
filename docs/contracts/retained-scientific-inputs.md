@@ -267,8 +267,32 @@ and run as its manifest. Observations carry the input key. Assay observations al
 their sample identity and repeat labels. Co-selected inputs use the same source clock,
 the run's origin for timestamped observations, or a declared source alignment. An aligned
 relative source shares an absolute clock only with a declared run origin.
-Preview takes a slot from the shared interactive preparation allowance. It resolves
-the same input evidence without publishing a manifest or evaluating the balance.
+Preview takes a slot from the shared interactive preparation allowance. It evaluates
+the same retained input evidence as stored preparation without publishing a manifest.
+
+The snapshot also freezes the run facts the evaluator can read. These include the
+volume and solution declarations, flattened solution strengths, stated additions with
+their kinds, samples and their withdrawals, calibrations, opening context, and operation
+mode. The run origin, selected acquisitions, source clock alignments, and volume
+generation's sample order and profile revisions are part of the snapshot digest.
+The catalogue identities and formulas used during evaluation are retained with them.
+
+Run channels use the same approved catalogue, source eligibility, unit conversion, and
+acquisition selection as spec inputs. Their observation chunks and acquisition pins
+use the keys `run.volume`, `run.density`, `solutions.<name>`, and `gas.<path>`.
+Rebuilt volume can also read `run.evaporation` and a fallback `run.broth_density`.
+A run channel with no approval gives `run_fact_metric_unapproved`. One with no eligible
+acquisition gives `run_fact_acquisition_none`. An ambiguous selection gives
+`run_fact_acquisition_ambiguous`, with the channel key and the first time two eligible
+acquisitions both cover, when they overlap. Acquisitions are never combined to construct
+a series. A closure can use the run's retained gas declaration when the spec leaves gas
+unspecified. A run gas source and an explicit spec gas declaration give
+`run_fact_gas_conflict` with both declaration paths.
+
+Replay reconstructs the run facts and evaluator channels from the authenticated snapshot
+and observation bytes. It applies the same reactor record builder as prepare. Editing a
+declaration, replacing a profile revision, or changing a sample after preparation cannot
+change that replay.
 
 The assay method's optional relative `repeat_limit` lives on its pilot metric approval.
 The approval omits an unset limit from the bytes it hashes. An assay input averages

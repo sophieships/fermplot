@@ -68,6 +68,15 @@ def _entries(
     return entries
 
 
+def unused_closure_species(entries: Mapping[str, ClosureEntry], element: Element) -> set[str]:
+    """Identify entries that contribute no weight to the requested element."""
+    return {
+        code
+        for code, item in entries.items()
+        if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
+    }
+
+
 def _record(
     spec: ScientificSpecV2,
     codes: Sequence[str],
@@ -162,11 +171,7 @@ def evaluate_closure(
         for index in range(len(codes))
         for role in ("concentration", "optical_density")
     }
-    unused_species = {
-        code
-        for code, item in entries.items()
-        if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
-    }
+    unused_species = unused_closure_species(entries, element)
     unused = {
         entry_key(index, role)
         for index, code in enumerate(codes)

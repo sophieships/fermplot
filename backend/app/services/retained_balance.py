@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import platform
 from collections.abc import Callable
-from dataclasses import dataclass
-from fractions import Fraction
+from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
 from typing import cast
@@ -26,20 +25,19 @@ from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import (
     ExperimentResponseSpecMetric,
     ExperimentResponseSpecVersion,
-    MeasurementType,
     Run,
     ScientificManifestAcquisition,
-    Unit,
 )
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.auth import Principal
 from app.schemas.balance_specs import ScientificSpecV2, SpecificRateCalculation, spec_inputs
-from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
     BalanceManifestContext,
     BalanceResponsePreview,
     BalanceSnapshotContext,
+    RunFactRefusal,
 )
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
@@ -48,7 +46,6 @@ from app.schemas.retained_inputs import (
     RetainedSourceReference,
     ScalarSourceEvidence,
 )
-from app.schemas.scientific_specs import SpecOutput
 from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
@@ -56,7 +53,12 @@ from app.services.analysis_plans import current_analysis_plan
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.experiments import visible_experiment
 from app.services.retained_assays import AssayInputs
-from app.services.retained_balance_observations import _collect, _repeats, balance_advisory
+from app.services.retained_balance_observations import (
+    _collect,
+    _repeats,
+    balance_advisory,
+    balance_basis,
+)
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES, load_catalogue, retained_units
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_execution import (
@@ -68,22 +70,30 @@ from app.services.retained_execution import (
 from app.services.retained_input_files import RetainedFile
 from app.services.retained_publication import PreparationGuard, _ChunkWriter, _root_digest
 from app.services.retained_reservation import ScalarReservation, retained_bytes
+from app.services.retained_run_facts import (
+    RUN_FACT_METRIC_UNAPPROVED,
+    balance_identities,
+    effective_spec,
+    evaluate_retained_balance,
+    freeze_run_facts,
+    gas_source_conflict,
+    run_fact_acquisition_refusal,
+    run_fact_channels,
+)
 from app.services.retained_snapshot import (
     RecordContext,
     RetainedInputView,
     output_reason,
     resolve_window,
     select_acquisition,
-    titer_unit,
 )
 from app.services.retained_storage import RetainedStorageError, storage_transaction
-from app.services.run_opening_amounts import run_opening_context
+from app.services.run_balance_inputs import read_run_facts, volume_sample_order
+from app.services.run_gas_sources import find_gas_source
+from app.services.scientific_balance_results import BalanceResult
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
-from app.services.species_conversion import load_species_rows, root_pair, species_basis
-from app.services.species_rules import composition
-from app.services.unit_conversion import conversion_root
 
 __all__ = ["prepare_retained_balance", "preview_balance"]
 
@@ -91,17 +101,6 @@ BALANCE_RESOLVER_VERSION = 1
 BALANCE_RESOLVER_IMPLEMENTATION_DIGEST = version_digest(
     "balance_resolver", BALANCE_RESOLVER_VERSION
 )
-
-_BASIS = {
-    "concentration": "g/L",
-    "volume": "L",
-    "cumulative_volume_withdrawn": "L",
-    "cumulative_amount_delivered": "g",
-    "cumulative_amount_removed": "g",
-    "cumulative_mass_delivered": "g",
-    "vessel_mass": "g",
-    "density": "g/L",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +114,7 @@ class PreparedBalanceManifest:
     file_proofs: tuple[RetainedFile, ...]
     root_sha256: str
     acquisitions: tuple[ScientificManifestAcquisition, ...]
+    result: BalanceResult
 
 
 def _pinned_spec(
@@ -139,29 +139,6 @@ def _pinned_spec(
     return spec, version.experiment_id
 
 
-def _basis(
-    db: Session, metric: MeasurementType, approval: PilotMetricApproval, units: dict[UUID, Unit]
-) -> tuple[SpecOutput, Fraction | None]:
-    canonical = units[approval.canonical_unit_id]
-    symbol = _BASIS.get(metric.quantity_kind or "")
-    target = titer_unit(units, symbol) if symbol is not None else canonical
-    if target is None:
-        raise RetainedStorageError("retained_balance_basis_missing")
-    pair = root_pair(conversion_root(canonical).symbol, conversion_root(target).symbol)
-    factor = None
-    if pair is not None and pair.to_mass:
-        rows = load_species_rows(
-            db, {code for code in (metric.species, metric.reported_as) if code}
-        )
-        basis = species_basis(
-            metric.species,
-            metric.reported_as,
-            {code: composition(row) for code, row in rows.items()},
-        )
-        factor = pair.grams_per_molar_unit(basis.molar_mass)
-    return SpecOutput(unit_id=target.id), factor
-
-
 def _stream(
     db: Session,
     workspace_id: UUID,
@@ -174,7 +151,13 @@ def _stream(
     experiment_id: UUID,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
-) -> tuple[BalanceResponsePreview, tuple[RetainedSourceReference, ...], tuple[RetainedFile, ...]]:
+) -> tuple[
+    BalanceSnapshotContext,
+    BalanceResult,
+    tuple[ScalarSourceEvidence, ...],
+    tuple[RetainedSourceReference, ...],
+    tuple[RetainedFile, ...],
+]:
     run_query = select(
         Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind, Run.operation_mode
     ).where(Run.id == run_id, Run.workspace_id == workspace_id)
@@ -192,6 +175,11 @@ def _stream(
         if pin
         else current_analysis_convention(db)
     )
+    facts = read_run_facts(db, run_id)
+    gas = find_gas_source(db, workspace_id, run_id)
+    identities, species = balance_identities(db, effective_spec(spec, gas), metrics, gas)
+    fact_inputs = run_fact_channels(db, spec, facts, gas, identities, species)
+    fact_refusal = gas_source_conflict(spec, gas)
     context = BalanceSnapshotContext(
         workspace_id=workspace_id,
         run_id=run_id,
@@ -204,6 +192,12 @@ def _stream(
         spec_version_id=version_id,
         units=retained_units(units),
         inputs={},
+        run_facts={},
+        run_gas_source=gas,
+        run_fact_inputs={key: given.metric_id for key, given in fact_inputs.items()},
+        run_fact_refusal=None,
+        metric_identities=identities,
+        species_identities=species,
         convention_version=convention.version,
         convention_digest=convention.document_digest,
         convention=AnalysisConventionsV1.model_validate(convention.document),
@@ -213,21 +207,24 @@ def _stream(
         resolver_implementation_digest=BALANCE_RESOLVER_IMPLEMENTATION_DIGEST,
     )
     balance_advisory(context)
-    opening = (
-        run_opening_context(db, run_id) if spec.calculation.method == "net_formation:v1" else None
-    )
+    opening = facts.opening if spec.calculation.method == "net_formation:v1" else None
     limit = CHUNKED_OBSERVATIONS if writer else PREVIEW_ROW_LIMIT
     pending = {}
     all_sources = set()
     varying = 0
     selected_count = 0
-    for key, given in spec_inputs(spec).items():
+    for key, given in (spec_inputs(spec) | fact_inputs).items():
         checkpoint()
         approval = approvals.get(given.metric_id)
         if approval is None:
+            if key in fact_inputs:
+                fact_refusal = fact_refusal or RunFactRefusal(
+                    reason=RUN_FACT_METRIC_UNAPPROVED, role=key
+                )
+                continue
             raise RetainedStorageError("retained_metric_unapproved")
         metric = metrics[given.metric_id]
-        basis, factor = _basis(db, metric, approval, units)
+        basis, factor = balance_basis(db, metric, approval, units)
         allow_censored = (
             (spec.calculation.method == "yield:v1" and key == "consumed_concentration")
             or (
@@ -311,8 +308,20 @@ def _stream(
         acquisitions[key] = select_acquisition(
             db, workspace_id, run_id, view, *reader.eligible_acquisitions()
         )
+        if key in fact_inputs and fact_refusal is None:
+            assert isinstance(reader, ChannelInputs)
+            fact_refusal = run_fact_acquisition_refusal(
+                db, run_id, key, reader, acquisitions[key], run.origin_ts_utc, run.origin_kind
+            )
     frames = {key: acq.native_origin for key, (acq, _, _) in acquisitions.items() if acq}
+    run_clock = bool(
+        facts.sample_hours
+        or facts.opening.inoculation_hours is not None
+        or any(solution.declared_additions for solution in facts.solutions)
+    )
     physical = any(frame.kind != "source_relative" for frame in frames.values())
+    observations = {}
+    quality = frozenset(spec.selection.quality)
     for key, (view, reader, _, approval, metric) in pending.items():
         acquisition, acq_reason, eligible = acquisitions[key]
         frame = acquisition.native_origin if acquisition else None
@@ -321,10 +330,14 @@ def _stream(
         alignment = source_alignment(db, run_id, source_id) if source_id else None
         incompatible = (
             relative
-            and not all(
-                other == frame or pending[role][2] == [source_id] for role, other in frames.items()
+            and (
+                (key in fact_inputs and run_clock)
+                or not all(
+                    other == frame or pending[role][2] == [source_id]
+                    for role, other in frames.items()
+                )
             )
-            and (alignment is None or (physical and run.origin_kind != "declared"))
+            and (alignment is None or ((physical or run_clock) and run.origin_kind != "declared"))
         ) or (frame is not None and frame.kind == "absolute_utc" and run.origin_ts_utc is None)
         window_acquisition = acquisition
         if acquisition is not None and frame is not None and frame.kind == "manual_entry":
@@ -366,22 +379,30 @@ def _stream(
         records = reader.records(
             RecordContext(acquisition, reason is not None, view, units, run, checkpoint)
         )
-        info, assays = _collect(info, records, writer)
+        info, observations[key], generations = _collect(info, records, writer, quality)
         context.inputs[key] = info
-        context.inputs[key] = _repeats(
-            context, key, assays, opening.inoculation_hours if opening else None
-        )
+        if isinstance(reader, AssayInputs):
+            context.inputs[key] = _repeats(
+                context, key, observations[key], opening.inoculation_hours if opening else None
+            )
+        elif key == "run.volume":
+            order, profiles = volume_sample_order(db, generations)
+            facts = replace(facts, sample_order=order, sample_order_profiles=profiles)
     if sum(info.selected_count for info in context.inputs.values()) != selected_count:
         raise RetainedStorageError("retained_accounting_mismatch")
-    context = context.model_copy(update={"selected_count": selected_count})
+    context = context.model_copy(
+        update={
+            "selected_count": selected_count,
+            "run_facts": freeze_run_facts(facts),
+            "run_fact_refusal": fact_refusal,
+        }
+    )
     encoded = canonical_bytes(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     if len(encoded) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
-    return (
-        BalanceResponsePreview(snapshot=context, sources=tuple(evidence)),
-        tuple(references),
-        tuple(proofs),
-    )
+    result = evaluate_retained_balance(context, observations)
+    checkpoint()
+    return context, result, tuple(evidence), tuple(references), tuple(proofs)
 
 
 def preview_balance(
@@ -395,8 +416,8 @@ def preview_balance(
     storage_root: Path,
     checkpoint: Callable[[], None],
 ) -> BalanceResponsePreview:
-    """Resolve an unsaved spec without storing any evidence or evaluating a balance."""
-    preview, _, _ = _stream(
+    """Resolve and evaluate an unsaved spec without publishing evidence."""
+    context, result, evidence, _, _ = _stream(
         db,
         workspace_id,
         run_id,
@@ -406,7 +427,11 @@ def preview_balance(
         checkpoint,
         experiment_id=experiment_id,
     )
-    return preview
+    return BalanceResponsePreview(
+        snapshot=context,
+        sources=evidence,
+        result=to_jsonable_python(result, fallback=dict),
+    )
 
 
 def prepare_retained_balance(
@@ -435,7 +460,7 @@ def prepare_retained_balance(
     writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
     with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
         spec, experiment_id = _pinned_spec(db, workspace_id, spec_version_id)
-        preview, sources, proofs = _stream(
+        snapshot, result, _, sources, proofs = _stream(
             db,
             workspace_id,
             run_id,
@@ -448,7 +473,7 @@ def prepare_retained_balance(
             version_id=spec_version_id,
         )
         writer.flush()
-    context = BalanceManifestContext(reservation_id=reservation.held, **dict(preview.snapshot))
+    context = BalanceManifestContext(reservation_id=reservation.held, **dict(snapshot))
     chunks = tuple(writer.chunks)
     manifest_id = uuid4()
     return PreparedBalanceManifest(
@@ -469,4 +494,5 @@ def prepare_retained_balance(
             for key, info in context.inputs.items()
             if info.acquisition is not None
         ),
+        result=result,
     )

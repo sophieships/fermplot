@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue
 
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
@@ -18,6 +19,7 @@ from app.schemas.retained_inputs import (
     ScalarOutcomeReason,
     ScalarSourceEvidence,
 )
+from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.series import AcquisitionRead
 
 
@@ -70,6 +72,16 @@ class BalanceInputSnapshot(ClosedStrict):
     repeated_time_hours: float | None = None
 
 
+class RunFactRefusal(ClosedStrict):
+    """A run fact that prevents a balance, with the evidence locating it."""
+
+    reason: str
+    role: str
+    time_hours: float | None = None
+    sources: tuple[str, ...] = ()
+    clock_alignments: dict[UUID, dict[str, JsonValue]] = Field(default_factory=dict)
+
+
 class BalanceSnapshotContext(ClosedStrict, ResponseModel):
     """Detached balance input evidence taken in a single read snapshot."""
 
@@ -85,6 +97,12 @@ class BalanceSnapshotContext(ClosedStrict, ResponseModel):
     spec_version_id: UUID | None
     units: tuple[RetainedUnit, ...]
     inputs: dict[str, BalanceInputSnapshot]
+    run_facts: dict[str, JsonValue]
+    run_gas_source: RunGasSourceDeclare | None
+    run_fact_inputs: dict[str, UUID]
+    run_fact_refusal: RunFactRefusal | None
+    metric_identities: dict[UUID, MetricIdentity]
+    species_identities: dict[str, SpeciesIdentity]
     convention_version: int
     convention: AnalysisConventionsV1
     convention_digest: Digest
@@ -101,9 +119,10 @@ class BalanceManifestContext(BalanceSnapshotContext):
 
 
 class BalanceResponsePreview(ClosedStrict, ResponseModel):
-    """Resolved balance inputs returned without a computed balance result."""
+    """Resolved balance inputs with the result of evaluating them."""
 
     kind: Literal["balance_response_preview"] = "balance_response_preview"
     committed: Literal[False] = False
     snapshot: BalanceSnapshotContext
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
+    result: dict[str, JsonValue]

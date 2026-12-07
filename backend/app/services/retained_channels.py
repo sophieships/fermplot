@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Set
+from datetime import datetime
 from uuid import UUID
 
 import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import BigInteger, Select, cast, func, select
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, Measure
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_inputs import ResolverReason, RetainedNumber, RetainedObservation
 from app.services.acquisitions import source_cell_origin
+from app.services.balance_clock import balance_hours
 from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
 from app.services.retained_reservation import text_bytes
@@ -140,13 +143,52 @@ class ChannelInputs:
 
     def eligible_acquisitions(self) -> tuple[int, UUID | None]:
         """Count the acquisitions holding an admitted point, and name the only one."""
-        excluded = np.array([item is not None for item in self._exclusions], dtype=np.bool_)
-        admitted = (self._cells.reasons == None) & ~excluded[self._cells.channel]  # noqa: E711 - elementwise comparison of an object array
-        acquisitions = {
-            self._cells.channels[index].channel.acquisition_id
-            for index in np.unique(self._cells.channel[admitted]).tolist()
-        }
+        acquisitions = self.eligible_ids()
         return len(acquisitions), next(iter(acquisitions)) if len(acquisitions) == 1 else None
+
+    def _admitted(self) -> NDArray[np.bool_]:
+        excluded = np.array([item is not None for item in self._exclusions], dtype=np.bool_)
+        return (self._cells.reasons == None) & ~excluded[self._cells.channel]  # noqa: E711 - elementwise comparison of an object array
+
+    def eligible_ids(self) -> set[UUID]:
+        """Name acquisitions with at least one resolver-eligible observation."""
+        return {
+            self._cells.channels[index].channel.acquisition_id
+            for index in np.unique(self._cells.channel[self._admitted()]).tolist()
+        }
+
+    def eligible_spans(
+        self, origin: datetime | None, absolute: Set[UUID]
+    ) -> dict[UUID, tuple[float, float]]:
+        """Find the timed coverage of each eligible acquisition before choosing one."""
+        cells = self._cells
+        admitted = self._admitted()
+        spans: dict[UUID, tuple[float, float]] = {}
+        for index in np.unique(cells.channel[admitted]).tolist():
+            stored = cells.channels[index]
+            identity = stored.channel.acquisition_id
+            positions = cells.position[admitted & (cells.channel == index)]
+            times = stored.time_hours[positions]
+            bounds: list[float] = []
+            if identity in absolute and origin is not None:
+                instants = stored.instants[positions]
+                timed = instants != NO_INSTANT
+                times = times[~timed]
+                if timed.any():
+                    for instant in (instants[timed].min(), instants[timed].max()):
+                        time = balance_hours(None, EPOCH + int(instant) * MICROSECOND, origin)
+                        assert time is not None
+                        bounds.append(time)
+            finite = times[np.isfinite(times)]
+            if finite.size:
+                for bound in (finite.min(), finite.max()):
+                    time = balance_hours(float(bound))
+                    assert time is not None
+                    bounds.append(time)
+            if bounds:
+                low, high = spans.get(identity, (math.inf, -math.inf))
+                spans[identity] = min(low, *bounds), max(high, *bounds)
+        return spans
 
     def records(self, context: RecordContext) -> Iterator[RetainedObservation]:
         """Yield every point's complete record in source-cell order."""

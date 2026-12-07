@@ -30,15 +30,21 @@ GAS_SOURCE_MISSING = "gas_source_missing"
 
 def read_gas_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunGasSourceDeclare:
     """Return the visible run's declaration without resolving its inputs."""
-    run = visible_run(db, workspace_id, run_id)
-    row = db.get(RunGasSource, run.id)
-    if row is None:
+    declaration = find_gas_source(db, workspace_id, run_id)
+    if declaration is None:
         raise Refusal(
             RefusalKind.INVALID,
             GAS_SOURCE_MISSING,
             message="This run is missing a gas source declaration.",
         )
-    return RunGasSourceDeclare.model_validate(row.declaration)
+    return declaration
+
+
+def find_gas_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunGasSourceDeclare | None:
+    """Read the visible run's optional gas declaration."""
+    run = visible_run(db, workspace_id, run_id)
+    row = db.get(RunGasSource, run.id)
+    return None if row is None else RunGasSourceDeclare.model_validate(row.declaration)
 
 
 def invalid_source(field: str, message: str) -> Refusal:

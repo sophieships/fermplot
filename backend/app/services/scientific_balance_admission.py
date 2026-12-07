@@ -55,6 +55,8 @@ def _context_reason(
         raise ValueError(f"{key} values are in the input's basis, never dimensionless")
     if isinstance(unit, Unresolved) and unit.reason not in UNIT_REASONS:
         raise ValueError(f"{unit.reason} is not a reason for values_unit_id")
+    if isinstance(run_input, BalanceEvaluationInput) and run_input.resolver_reason is not None:
+        return run_input.resolver_reason
     context = input_context_reason(spec_input, window, run_input)
     return unit.reason if isinstance(unit, Unresolved) else context
 
@@ -158,7 +160,16 @@ def admit_inputs(
             allows_dimensionless=key in dimensionless,
         )
         if reason is not None and key not in unused:
-            return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
+            given = inputs[key]
+            return replace(
+                result,
+                outcome=REASON_OUTCOME[reason],
+                reason=reason,
+                role=key,
+                time_hours=given.resolver_time_hours
+                if isinstance(given, BalanceEvaluationInput)
+                else None,
+            )
 
     bounds = _bounds(spec, [inputs[key] for key in active])
     if opening_hours is not None:
