@@ -226,7 +226,7 @@ def test_metric_deactivation_preserves_balance_and_scalar_definitions(balance_st
     assert _versions(client, experiment) == before
 
 
-def test_refresh_refuses_a_stored_balance_version(balance_study):
+def test_balance_refresh_requires_an_active_plan(balance_study):
     client, _, _, experiment, runs, metrics = balance_study
     written = _write(
         client, experiment, _spec("net_formation:v1", concentration=metrics["product"])
@@ -235,7 +235,7 @@ def test_refresh_refuses_a_stored_balance_version(balance_study):
     version = _versions(client, experiment)["Balance"]["active_spec"]["id"]
     response = _refresh(client, experiment, runs, version)
     assert response.status_code == 409, response.text
-    assert response.json()["detail"]["code"] == "method_not_runnable"
+    assert response.json()["detail"]["code"] == "pilot_plan_inactive"
 
 
 def test_metric_pins_reject_changes_and_hard_deletes(balance_study):

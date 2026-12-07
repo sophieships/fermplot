@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 from app.core.choice_records import choice_record, person_origin
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
-from app.models.domain import AuditLog, ExperimentResponseSpecVersion, Run, RunEvent, TargetType
+from app.models.domain import (
+    AuditLog,
+    ExperimentResponseSpecVersion,
+    Run,
+    RunEvent,
+    RunVolumeSource,
+    TargetType,
+)
 from app.schemas.analysis_choice_records import (
     ChoiceFact,
     ChoiceRecord,
@@ -21,8 +28,10 @@ from app.schemas.analysis_choice_records import (
     PersonOrigin,
 )
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.retained_balance import BalanceSnapshotContext
 from app.schemas.retained_inputs import ScalarSnapshotContext
 from app.services.response_spec_choices import version_choices
+from app.services.scientific_balance_results import BalanceResult
 
 
 def _run_person(origin: dict) -> PersonOrigin:
@@ -31,7 +40,9 @@ def _run_person(origin: dict) -> PersonOrigin:
     )
 
 
-def _time_origin(db: Session, context: ScalarSnapshotContext) -> ChoiceRecord | None:
+def _time_origin(
+    db: Session, context: ScalarSnapshotContext | BalanceSnapshotContext
+) -> ChoiceRecord | None:
     timestamp = context.run_origin_ts_utc
     if timestamp is None:
         return None
@@ -144,6 +155,15 @@ def _rate_convention(db: Session, version: ExperimentResponseSpecVersion) -> Cho
     )
 
 
+def _operation_mode(db: Session, run_id: UUID) -> ChoiceRecord | None:
+    run = db.get_one(Run, run_id)
+    stamp = run.operation_mode_origin
+    if stamp is None:
+        return None
+    origin = _run_person(stamp) if stamp["kind"] == "person" else None
+    return choice_record("operation_mode", run.operation_mode, origin)
+
+
 def result_choices(
     db: Session, spec_version_id: UUID, context: ScalarSnapshotContext
 ) -> list[ChoiceRecord]:
@@ -183,11 +203,54 @@ def result_choices(
     time_origin = _time_origin(db, context)
     if time_origin is not None:
         choices.append(time_origin)
-    run = db.get_one(Run, context.run_id)
-    stamp = run.operation_mode_origin
-    if stamp is not None:
-        origin = _run_person(stamp) if stamp["kind"] == "person" else None
-        choices.append(choice_record("operation_mode", run.operation_mode, origin))
+    if (mode := _operation_mode(db, context.run_id)) is not None:
+        choices.append(mode)
     if method == "rate:v1" and (convention := _rate_convention(db, version)) is not None:
         choices.append(convention)
+    return choices
+
+
+def balance_result_choices(
+    db: Session,
+    version: ExperimentResponseSpecVersion,
+    context: BalanceSnapshotContext,
+    result: BalanceResult,
+) -> list[ChoiceRecord]:
+    """Freeze authored balance choices and the per-input acquisition evidence."""
+    choices = version_choices(db, version)
+    eligibility: dict = {
+        role: {
+            "eligible_count": item.eligible_acquisition_count,
+            "selected_id": str(item.acquisition.id) if item.acquisition else None,
+        }
+        for role, item in context.inputs.items()
+    }
+    for index, record in enumerate(choices):
+        if record.key == "response_acquisition" and isinstance(record.origin, DefaultOrigin):
+            choices[index] = choice_record(
+                record.key, record.value, facts={"acquisition_eligibility": eligibility}
+            )
+    choices.append(
+        choice_record(
+            "result_method_and_version",
+            {"method": result.method, "evaluator_version": result.evaluator_version},
+        )
+    )
+    if (time_origin := _time_origin(db, context)) is not None:
+        choices.append(time_origin)
+    if (mode := _operation_mode(db, context.run_id)) is not None:
+        choices.append(mode)
+    if "run.volume" in context.run_fact_inputs:
+        volume = db.scalars(
+            select(RunVolumeSource).where(RunVolumeSource.run_id == context.run_id)
+        ).one()
+        choices.append(
+            choice_record(
+                "working_volume_source",
+                context.run_facts["volume"],
+                person_origin(volume.actor_name, volume.principal_id, volume.declared_at, "run"),
+            )
+        )
+    if result.sample_order_assumption is not None:
+        choices.append(choice_record("sample_order", context.run_facts["sample_order_default"]))
     return choices

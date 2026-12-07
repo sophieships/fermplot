@@ -61,6 +61,7 @@ from app.schemas.experiment_responses import (
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
+from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
@@ -161,6 +162,13 @@ def _response_read(
         output_dimensionless=version.output_dimensionless,
         created_at=version.created_at,
     )
+    if isinstance(spec, ScientificSpecV1):
+        active_spec = SpecVersionV1Read.model_validate(fields)
+    else:
+        unit, basis = balance_output_identity(spec.calculation.method)
+        active_spec = SpecVersionV2Read.model_validate(
+            dict(fields, inputs=inputs or [], output_unit_symbol=unit, output_basis=basis)
+        )
     return ResponseDefinitionRead(
         id=row.id,
         label=row.label,
@@ -172,18 +180,7 @@ def _response_read(
         is_primary=row.is_primary,
         analysis_scale=row.analysis_scale,
         retired_at=row.retired_at,
-        active_spec=(
-            SpecVersionV1Read.model_validate(fields)
-            if isinstance(spec, ScientificSpecV1)
-            else SpecVersionV2Read.model_validate(
-                dict(
-                    fields,
-                    inputs=inputs or [],
-                    output_basis="g/g" if version.output_dimensionless else None,
-                    unavailable_reason="method_not_runnable",
-                )
-            )
-        ),
+        active_spec=active_spec,
     )
 
 

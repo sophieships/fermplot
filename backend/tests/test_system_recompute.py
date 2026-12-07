@@ -22,9 +22,9 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services import response_jobs, retained_execution, scientific_admission, scientific_methods
+from app.services import retained_execution, scientific_admission, scientific_methods
 from app.services.system_recompute import WAKE_KIND, check_recompute
-from app.workers import response_control, system_recompute
+from app.workers import system_recompute
 from app.workers.job_wake import JobWake
 from tests.factories.platform_admins import commit_platform_admin
 from tests.migration_fixtures import _alembic
@@ -153,8 +153,7 @@ def release(monkeypatch):
             version = scientific_methods.EVALUATOR_VERSION + 1
         digest = scientific_methods.version_digest("evaluator", version)
         monkeypatch.setattr(scientific_methods, "EVALUATOR_VERSION", version)
-        for module in (scientific_methods, response_jobs, response_control):
-            monkeypatch.setattr(module, "IMPLEMENTATION_DIGEST", digest)
+        monkeypatch.setattr(scientific_methods, "IMPLEMENTATION_DIGEST", digest)
 
         def changed_result(*args, **kwargs):
             return replace(

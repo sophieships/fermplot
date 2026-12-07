@@ -684,7 +684,8 @@ describe('refreshing the visible selection', () => {
     });
 
   it('submits a separate refresh once per selected dependency identity', async () => {
-    matrix.mockResolvedValue(withBalance(staleStudy()));
+    const mixed = withBalance(staleStudy(), true);
+    matrix.mockResolvedValue(mixed);
     vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
       ...recomputeReceipt(),
       operation: 'experiment.responses.refresh',
@@ -693,14 +694,17 @@ describe('refreshing the visible selection', () => {
     await waitFor(() => expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1));
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledWith(
       ids.experiment,
-      { run_ids: [ids.run], spec_version_ids: [ids.specVersion] },
+      {
+        run_ids: [ids.run],
+        spec_version_ids: [ids.specVersion, mixed.responses[1].spec_version_id],
+      },
       expect.any(String),
       `"experiment:${ids.experiment}:7"`,
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     );
     await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
-    matrix.mockResolvedValue(withBalance(staleStudy('e')));
+    matrix.mockResolvedValue(withBalance(staleStudy('e'), true));
     rendered.rerender(
       <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
     );

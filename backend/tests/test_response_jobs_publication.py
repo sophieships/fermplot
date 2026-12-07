@@ -252,10 +252,9 @@ def test_analysis_history_labels_and_groups_retained_response_executions(retaine
 @pytest.fixture
 def legacy_airflow_resolver(monkeypatch):
     with monkeypatch.context() as before_gas_checks:
-        for module in (retained_execution, response_control):
-            before_gas_checks.setattr(
-                module, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 8)
-            )
+        before_gas_checks.setattr(
+            retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", version_digest("resolver", 8)
+        )
         before_gas_checks.setattr(
             stored_channel_eligibility, "gas_flow_stamp_matches", lambda *_: True
         )
@@ -305,7 +304,7 @@ def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study
         study.engine, response_kind(wall_deadline_seconds=4, sql_deadline_seconds=3)
     )
     fenced = []
-    original = response_control.publish_retained_scalar
+    original = response_control.publish_retained_execution
 
     def cross_deadline(db, publication, guard, **kwargs):
         published = original(db, publication, guard, **kwargs)
@@ -314,7 +313,7 @@ def test_a_deadline_that_passes_after_the_fence_publishes_nothing(retained_study
         sleep(max(0, remaining) + 0.1)
         return published
 
-    monkeypatch.setattr(response_control, "publish_retained_scalar", cross_deadline)
+    monkeypatch.setattr(response_control, "publish_retained_execution", cross_deadline)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch, skew=-timedelta(hours=1))
         refused = _run(study, claim)

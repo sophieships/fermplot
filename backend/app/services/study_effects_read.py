@@ -206,9 +206,6 @@ def _response_effects(
     controls: Mapping[str, str],
     predictors: dict[UUID, EffectsPredictor],
 ) -> ResponseEffects:
-    runnable = all(
-        item.spec.schema_version == 1 for item in study.specs if item.id == response.spec_version_id
-    )
     scale = response_scale.scale
     requested_model = plan.model if plan is not None else None
     model = requested_model or (selection.model if selection is not None else None)
@@ -280,7 +277,7 @@ def _response_effects(
                     plan,
                     controls,
                 )
-                if runnable and units is not None and plan is not None
+                if units is not None and plan is not None
                 else None
             ),
             exclusions=dict(design.exclusions),
@@ -289,8 +286,6 @@ def _response_effects(
         )
 
     units = design.units
-    if not runnable:
-        return entry(outcome="withheld", withheld="method_not_runnable")
     if plan is None:
         return entry(outcome="refused", refusal=EffectsRefusal(reason="analysis_plan_missing"))
     if units is None or design.refusal is not None:

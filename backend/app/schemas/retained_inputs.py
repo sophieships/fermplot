@@ -37,12 +37,12 @@ ValueChangeCause = Literal["release", "catalogue", "plan", "data"]
 class ResponseValueChange(Closed):
     """The before and after outcomes and the input pins that changed between them."""
 
-    previous_outcome: Outcome
+    previous_outcome: Outcome | Literal["bounded"]
     previous_value: FiniteFloat | None
-    previous_reason: ScalarOutcomeReason
-    new_outcome: Outcome
+    previous_reason: str | None
+    new_outcome: Outcome | Literal["bounded"]
     new_value: FiniteFloat | None
-    new_reason: ScalarOutcomeReason
+    new_reason: str | None
     causes: list[ValueChangeCause] = Field(min_length=1)
     created_at: datetime
 

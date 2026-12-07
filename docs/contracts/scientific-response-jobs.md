@@ -145,7 +145,7 @@ A scientist asks fermPlot to calculate selected responses for selected runs agai
 `POST /api/experiments/{experiment_id}/responses/recompute` takes unique, ordered
 `run_ids` (1 to 512) and active `spec_version_ids` (1 to 12), so at most 6,144 pairs. A
 body outside those bounds gives `422 response_validation_failed`. Recompute and refresh
-of a version 2 definition give `409 method_not_runnable`.
+accept both specification versions.
 
 For a new command, send an [idempotency key](conventions.md#idempotency-keys-2026-11-22)
 in `Idempotency-Key` and the experiment's exact ETag in `If-Match`.
@@ -159,6 +159,11 @@ before replay. Admission stops at the first other selection fault. It gives
 - `response_retired` or `response_version_stale`: the version is not the newest version
   of an active response;
 - a plan refusal code: the active plan does not approve the selected specification.
+
+For a balance, every named input needs a metric approval. A missing approval gives
+`metric_not_approved` at `/spec_version_ids/{index}/inputs/{input_key}`. The run's declared
+channels used by that balance also need approvals. A missing one gives
+`run_fact_metric_unapproved` at `/run_ids/{index}/inputs/{input_key}`.
 
 The experiment must be editable (`409 experiment_not_editable`). Without an active current plan
 the command refuses with `pilot_plan_inactive` or `pilot_plan_stale`. The stale refusal
@@ -216,12 +221,13 @@ system failure lets the system check the pair again with the same cause.
 
 ## System recompute
 
-The worker checks the evaluator version, resolver version, catalogue epoch and active
-plan registration and digest at startup and every 30 seconds. Committed catalogue or
+The worker checks the generation at startup and every 30 seconds. The generation
+tracks the scalar evaluator and resolver versions and each balance implementation version.
+It also tracks the catalogue epoch and active plan registration and digest. Committed catalogue or
 plan changes also wake it. When this generation changes, the worker scans active
 workspaces for existing results eligible for system refresh. A data edit can make a
-result eligible at the next generation change. A worker with an older evaluator or
-resolver than either checkpoint leaves the work to the newer worker.
+result eligible at the next generation change. A worker with an older implementation
+than either checkpoint leaves the work to the newer worker.
 
 The worker submits the stale cells through `experiment.responses.system_refresh` for
 their owning experiments. Each command records a system receipt and audit entry.
@@ -318,6 +324,10 @@ transaction. Before the commit it rechecks authority, capability, session, run r
 catalog epoch and plan.
 
 Before calculation the worker checks the pinned evaluator and any pinned resolver.
+A balance pins its own method digest and the balance resolver digest. It publishes a
+version 2 input manifest and a balance result with the recorded choices. A scientific
+refusal such as overlapping acquisitions of the broth-weight channel publishes a
+withheld outcome identifying the channel and first overlapping time.
 A mismatch refuses the job with `implementation_changed`. Before publishing it checks
 the prepared run revision, catalog epoch and resolver for jobs with admission dependency
 pins. Older jobs without those pins keep that admission data absent.
@@ -442,12 +452,8 @@ the table. `resolved_run_ids` names that ordered cohort. `totals` reports comple
 disjoint counts by role, block, archive state and membership. `unexecuted_units` counts
 active planned units without a run, and no empty planned unit makes a run.
 
-An active version 2 definition appears with its specification and unavailable cells.
-The cells carry `method_not_runnable`, with no scalar result or refresh action.
-Summaries, table evidence, exports and completion snapshots preserve that state.
-Effects withholds the fit for that definition with the same reason, and completion
-records the reason in place of a capture. Response history still lists any earlier
-retained scalar executions.
+An active version 2 definition follows the same freshness and refresh states as version 1.
+Its published cell carries a balance result, including the input and refusal evidence.
 
 A cell is current when it consumed the active specification, version and method and
 resolver implementations and the current run data revision. Its catalogue and approval
@@ -805,8 +811,8 @@ before saving the response. It takes no receipt, no `If-Match` and makes no vers
 The `preview` job holds a null receipt ID. Its subject `response_previews` shares the
 job ID and holds the queued request and bounded payload.
 
-For a version 2 request the same route returns `200` with the run, specification and
-`unavailable_reason: method_not_runnable`. It admits no job and returns no value.
+For a version 2 request the same route returns `200` with the resolved input snapshot
+and the balance outcome. It publishes nothing.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or

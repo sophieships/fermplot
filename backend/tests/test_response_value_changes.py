@@ -21,7 +21,6 @@ from app.models.domain import (
 from app.schemas.prepared_study import PreparedStudy
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
-from app.workers import response_control
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.migration_fixtures import _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
@@ -71,8 +70,7 @@ def release(monkeypatch):
     def change(value=None):
         monkeypatch.setenv("IMAGE_TAG", "resolver-test-release")
         digest = version_digest("resolver", retained_execution.RESOLVER_VERSION + 1)
-        for module in (retained_execution, response_control):
-            monkeypatch.setattr(module, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
+        monkeypatch.setattr(retained_execution, "RESOLVER_IMPLEMENTATION_DIGEST", digest)
         if value is not None:
             evaluate = retained_execution.evaluate
 

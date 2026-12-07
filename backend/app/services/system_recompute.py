@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import Connection, func, or_, select
+from sqlalchemy import Connection, func, or_, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from app.core.capabilities import configured_capabilities
@@ -32,17 +32,16 @@ from app.models.domain import (
 )
 from app.models.experiments import SYSTEM_REFRESH_STATUSES
 from app.schemas.catalogue_status import RecomputeGeneration, RecomputeStatus
-from app.schemas.experiment_responses import SystemRefreshRequest
-from app.schemas.scientific_specs import ScientificSpecV1
-from app.services import retained_execution, scientific_methods
+from app.schemas.experiment_responses import RESPONSE_SPEC, SystemRefreshRequest
+from app.services import retained_balance, retained_execution, scientific_methods
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
     changed_plan_rows,
     current_schema,
-    plan_admission_refusal,
     registered_plan,
 )
+from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -52,10 +51,12 @@ from app.services.response_dependencies import (
     published_response_dependencies,
     system_result_is_stale,
 )
+from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_jobs import system_job_eligible
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
+from app.services.scientific_balance import BALANCE_METHODS
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.system_commands import execute_system_command
 
@@ -83,6 +84,8 @@ def _generation(db: Session, plan: PilotCatalogueRegistration | None) -> Recompu
     return RecomputeGeneration(
         evaluator_version=scientific_methods.EVALUATOR_VERSION,
         resolver_version=retained_execution.RESOLVER_VERSION,
+        balance_method_versions={key: item.version for key, item in BALANCE_METHODS.items()},
+        balance_resolver_version=retained_balance.BALANCE_RESOLVER_VERSION,
         catalogue_epoch=str(read_catalog_epoch(db)),
         plan_registration_id=None if plan is None else plan.id,
         plan_digest=None if plan is None else plan.plan_digest,
@@ -93,6 +96,12 @@ def _older_code(generation: RecomputeGeneration, previous: dict | None) -> bool:
     return previous is not None and (
         generation.evaluator_version < previous["evaluator_version"]
         or generation.resolver_version < previous["resolver_version"]
+        or (generation.balance_resolver_version or 0)
+        < (previous.get("balance_resolver_version") or 0)
+        or any(
+            (generation.balance_method_versions or {}).get(method, 0) < version
+            for method, version in (previous.get("balance_method_versions") or {}).items()
+        )
     )
 
 
@@ -155,7 +164,10 @@ def _stale_cells(
         )
         .execution_options(yield_per=512)
     )
-    approvals: dict[UUID, bool] = {}
+    admission = (
+        ResponsePlanAdmission(db, admitting_plan.plan) if admitting_plan is not None else None
+    )
+    specs = {}
     for result, resolver, catalogue, approval, version, data_revision in rows:
         consumed = consumed_dependencies(
             result, resolver, ResponseInputDigests(catalogue, approval)
@@ -171,15 +183,14 @@ def _stale_cells(
             ),
         ):
             continue
-        if admitting_plan is not None:
-            if result.spec_version_id not in approvals:
-                approvals[result.spec_version_id] = (
-                    plan_admission_refusal(
-                        admitting_plan.plan, spec=ScientificSpecV1.model_validate(version.spec)
-                    )
-                    is None
-                )
-            if not approvals[result.spec_version_id]:
+        if admission is not None:
+            if version.id not in specs:
+                document = RESPONSE_SPEC.validate_python(version.spec)
+                specs[version.id] = None if admission.spec_refusal(document) else document
+            document = specs[version.id]
+            if document is None or admission.run_refusal(
+                result.workspace_id, result.run_id, document
+            ):
                 continue
         yield (
             (result.workspace_id, result.experiment_id),
@@ -190,6 +201,9 @@ def _stale_cells(
 
 
 def _live_generation_jobs(db: Session, generation: RecomputeGeneration) -> bool:
+    implementations = [
+        response_implementation_digests(method) for method in (None, *BALANCE_METHODS)
+    ]
     return db.execute(
         select(
             select(Job.id)
@@ -197,9 +211,9 @@ def _live_generation_jobs(db: Session, generation: RecomputeGeneration) -> bool:
             .where(
                 Job.credential_kind == "system",
                 JOB_LIVE.sql(Job.state),
-                ResponseJob.implementation_digest == scientific_methods.IMPLEMENTATION_DIGEST,
-                ResponseJob.resolver_implementation_digest
-                == retained_execution.RESOLVER_IMPLEMENTATION_DIGEST,
+                tuple_(
+                    ResponseJob.implementation_digest, ResponseJob.resolver_implementation_digest
+                ).in_(implementations),
                 ResponseJob.catalogue_epoch == int(generation.catalogue_epoch),
                 ResponseJob.plan_registration_id == generation.plan_registration_id,
                 ResponseJob.plan_digest == generation.plan_digest,

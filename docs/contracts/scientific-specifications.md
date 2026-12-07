@@ -271,6 +271,12 @@ to the running one marks a result stale and refuses a queued job with
 
 ## Response result input digests
 
+For balance results the catalogue digest covers the specification and run-fact metrics
+and their unit conversion trees, the units used in solution recipes and additions, the
+recipe species and their ingredients, the closure species, and the output unit. The
+approval digest covers the consumed approvals keyed by input name. Freshness checks
+resolve the scope from the stored specification and the run's current declarations.
+
 Each published scalar stores two SHA-256 digests. The catalogue digest covers the
 metric row and the conversion trees rooted at its approved canonical, approved source
 and output units. A rate result also includes its output's rate relation and the tree
@@ -358,8 +364,7 @@ person in the choice record. Exact matching retains its zero-tolerance rule.
 read from several inputs (`contracts/reactor-balance.md`). `ScientificSpecV1` and every
 stored spec keep their meaning. The response definition PUT accepts either version,
 using `schema_version` to select the format. The definition GET returns the effective
-specification and the pinned metric for each input key. Refresh and recompute refuse
-version 2 definitions with `409 method_not_runnable`.
+specification and the pinned metric for each input key.
 
 A version 2 spec dumps no key for an optional field left at its default: `species`,
 `absent_gases` and `gas` on a spec that declares none, and `sort` on a measured entry.
@@ -375,9 +380,10 @@ read, fails validation. The method fixes the result unit, so the spec has no `ou
 Only `closure:v1` also reads a species list ("Closures" below).
 
 Stored definitions refuse `inputs.volume` with `422` and item code `volume_from_run`.
-The stored output identity is g for net formation, dimensionless with basis g/g for
-yield and either closure, and 1/h for growth and both specific rates. A rate definition
-can be stored before its 1/h catalog unit is available.
+The method supplies the output symbol and any basis to the definition and its results.
+Net formation pins the catalog unit for g. A balance rate pins the catalog row for its
+symbol when available and can be stored without that row. A dimensionless balance has
+no catalog unit.
 
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |

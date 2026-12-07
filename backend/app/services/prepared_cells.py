@@ -58,16 +58,6 @@ def prepared_cell(
     job: PreparedJob | None,
 ) -> PreparedCell:
     """Classify stored evidence without conflating scientific outcome and job failure."""
-    if retained is None and active_spec.spec.schema_version == 2:
-        return PreparedCell(
-            response_id=response.id,
-            spec_version_id=active_spec.id,
-            method=active_spec.spec.calculation.method,
-            freshness="unavailable",
-            unavailable_reason="method_not_runnable",
-            resolver_implementation_digest=None,
-            refresh=None,
-        )
     if retained is None:
         return PreparedCell(
             response_id=response.id,

@@ -29,6 +29,7 @@ from app.models.domain import (
     RetainedStorageCapacity,
     Run,
     ScientificInputManifest,
+    ScientificManifestAcquisition,
     ScientificManifestChunk,
     ScientificManifestSource,
     ScientificStorageBudget,
@@ -39,13 +40,13 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.retained_balance import BalanceManifestContext
+from app.schemas.retained_balance_results import RetainedResponseResult
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedChunkReference,
     RetainedManifestContext,
     RetainedObservation,
     RetainedProvenance,
-    RetainedScalarResult,
     RetainedSourceReference,
 )
 from app.services.audit import log_event
@@ -56,6 +57,7 @@ from app.services.response_input_digests import (
     ResponseInputDigests,
     plan_approval_digest,
 )
+from app.services.retained_balance_projection import retain_balance_result
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     MAX_CHUNKS,
@@ -65,6 +67,7 @@ from app.services.retained_input_files import (
 )
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import RetainedStorageError, lock_scientific_reservation
+from app.services.scientific_balance_results import BalanceResult
 from app.services.scientific_catalog import fence_catalog_epoch
 
 
@@ -107,7 +110,24 @@ class PreparedScalarExecution:
 
 
 @dataclass(frozen=True, slots=True)
-class PublishedScalarExecution:
+class PreparedBalanceManifest:
+    """A frozen balance and its verified files, ready for atomic publication."""
+
+    manifest_id: UUID
+    context: BalanceManifestContext
+    chunks: tuple[RetainedChunkReference, ...]
+    sources: tuple[RetainedSourceReference, ...]
+    file_proofs: tuple[RetainedFile, ...]
+    root_sha256: str
+    acquisitions: tuple[ScientificManifestAcquisition, ...]
+    result: BalanceResult
+    execution_id: UUID
+    result_id: UUID
+    input_digests: ResponseInputDigests
+
+
+@dataclass(frozen=True, slots=True)
+class PublishedRetainedExecution:
     """Published history identity and the generation against which it was computed."""
 
     execution_id: UUID
@@ -117,7 +137,7 @@ class PublishedScalarExecution:
     catalog_fingerprint: str
     catalog_epoch: int
     generation_matches: bool
-    scalar: RetainedScalarResult
+    scalar: RetainedResponseResult
     resolver_implementation_digest: str
     input_digests: ResponseInputDigests
 
@@ -129,7 +149,7 @@ class RetainedPublication:
     db: Session
     transaction: SessionTransaction
     actor: Principal
-    prepared: PreparedScalarExecution
+    prepared: PreparedScalarExecution | PreparedBalanceManifest
     storage_root: Path
     capacity: RetainedStorageCapacity
     budget: ScientificStorageBudget
@@ -219,7 +239,7 @@ def _root_digest(
 def begin_retained_publication(
     db: Session,
     actor: Principal,
-    prepared: PreparedScalarExecution,
+    prepared: PreparedScalarExecution | PreparedBalanceManifest,
     *,
     storage_root: Path,
 ) -> RetainedPublication:
@@ -258,13 +278,13 @@ def resolver_exclusion_warnings(counts: Mapping[ResolverReason, int]) -> list[An
     ]
 
 
-def publish_retained_scalar(
+def publish_retained_execution(
     db: Session,
     publication: RetainedPublication,
     attempt_guard: AttemptGuard,
     *,
     audit: AuditContext,
-) -> PublishedScalarExecution:
+) -> PublishedRetainedExecution:
     """Attach a complete retained graph after Experiment, before response/job/catalogue fences."""
     if (
         publication.db is not db
@@ -327,15 +347,26 @@ def publish_retained_scalar(
     if revision is None:
         raise workspace_not_found()
     attempt_guard.fence_publication(db)
-    approval = context.plan.consumed_approval
-    input_digests = ResponseInputDigests(
-        catalogue=ResponseCatalogue.load(db).digest(context.spec, approval),
-        approval=plan_approval_digest(
-            context.spec,
-            approval if isinstance(approval, PilotMetricApproval) else None,
-            context.rate.relation if context.rate is not None else None,
-        ),
-    )
+    if isinstance(prepared, PreparedScalarExecution):
+        scalar_context = prepared.context
+        approval = scalar_context.plan.consumed_approval
+        input_digests = ResponseInputDigests(
+            catalogue=ResponseCatalogue.load(db).digest(scalar_context.spec, approval),
+            approval=plan_approval_digest(
+                scalar_context.spec,
+                approval if isinstance(approval, PilotMetricApproval) else None,
+                scalar_context.rate.relation if scalar_context.rate is not None else None,
+            ),
+        )
+        scalar = scalar_context.result
+        acquisition_id = scalar_context.acquisition.id if scalar_context.acquisition else None
+        metric_id = scalar_context.spec.input.metric_id
+        warnings = resolver_exclusion_warnings(scalar_context.resolver_exclusions)
+    else:
+        input_digests = prepared.input_digests
+        scalar = retain_balance_result(prepared.result)
+        acquisition_id = metric_id = None
+        warnings = []
     fence_catalog_epoch(db, context.catalogue_epoch)
     for proof in prepared.file_proofs:
         attempt_guard.check_active()
@@ -346,8 +377,8 @@ def publish_retained_scalar(
         id=prepared.manifest_id,
         workspace_id=workspace_id,
         run_id=context.run_id,
-        acquisition_id=context.acquisition.id if context.acquisition else None,
-        schema_version=1,
+        acquisition_id=acquisition_id,
+        schema_version=2 if isinstance(context, BalanceManifestContext) else 1,
         root_sha256=prepared.root_sha256,
         context=context.model_dump(mode="json"),
         observed_count=context.selected_count,
@@ -357,6 +388,8 @@ def publish_retained_scalar(
     )
     db.add(manifest)
     db.flush()
+    if not isinstance(prepared, PreparedScalarExecution):
+        db.add_all(prepared.acquisitions)
     db.add_all(
         [
             ScientificManifestChunk(
@@ -405,10 +438,10 @@ def publish_retained_scalar(
             id=prepared.result_id,
             analysis_run_id=prepared.execution_id,
             result_type="scientific_scalar",
-            measurement_type_id=context.spec.input.metric_id,
-            scalar_outputs=context.result.model_dump(mode="json"),
+            measurement_type_id=metric_id,
+            scalar_outputs=scalar.model_dump(mode="json"),
             window_outputs=null(),
-            warnings=resolver_exclusion_warnings(context.resolver_exclusions),
+            warnings=warnings,
             catalogue_digest=input_digests.catalogue,
             plan_approval_digest=input_digests.approval,
         )
@@ -436,7 +469,7 @@ def publish_retained_scalar(
         workspace_id=workspace_id,
         strict=True,
     )
-    return PublishedScalarExecution(
+    return PublishedRetainedExecution(
         execution_id=prepared.execution_id,
         result_id=prepared.result_id,
         manifest_id=manifest.id,
@@ -444,7 +477,7 @@ def publish_retained_scalar(
         catalog_fingerprint=context.catalogue_fingerprint,
         catalog_epoch=context.catalogue_epoch,
         generation_matches=str(revision) == context.run_revision,
-        scalar=context.result,
+        scalar=scalar,
         resolver_implementation_digest=context.resolver_implementation_digest,
         input_digests=input_digests,
     )

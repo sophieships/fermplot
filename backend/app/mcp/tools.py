@@ -305,8 +305,7 @@ def build_server(
             "Read one page of a study's factors, design units or responses in position order, "
             "or of its current condition assignments, at most 200 per page, with the ids the "
             "edit_study_* tools patch and retire by. The study's status and record_revision "
-            "come from find_experiments. Balance definitions report method_not_runnable "
-            "in their active specification. " + UNTRUSTED_CONTENT
+            "come from find_experiments. " + UNTRUSTED_CONTENT
         ),
         annotations=read_only,
     )

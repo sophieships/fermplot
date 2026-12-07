@@ -2,7 +2,7 @@
 
 from uuid import UUID, uuid4
 
-from app.services.retained_balance import prepare_retained_balance
+from app.services.retained_balance_preparation import prepare_retained_balance
 from app.services.retained_reservation import ScalarReservation
 from tests.response_fixtures import _put_responses, _versions
 from tests.retained_execution_fixtures import SyntheticAttemptGuard

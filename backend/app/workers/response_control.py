@@ -47,19 +47,19 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan
+from app.services.response_implementations import response_implementation_digests
 from app.services.response_spec_versions import latest_spec_version
-from app.services.retained_execution import (
-    RESOLVER_IMPLEMENTATION_DIGEST,
-    prepare_retained_scalar,
-)
+from app.services.retained_balance_preparation import prepare_retained_balance
+from app.services.retained_execution import prepare_retained_scalar
 from app.services.retained_publication import (
     begin_retained_publication,
-    publish_retained_scalar,
+    publish_retained_execution,
 )
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import (
@@ -70,7 +70,6 @@ from app.services.retained_storage import (
 )
 from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
-from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.attempt_updates import (
     CONTROL_LOCK_TIMEOUT_MS,
@@ -105,7 +104,7 @@ def _resolve(
     ResponseRequest,
     Principal,
     AuditContext,
-    ScientificSpecV1,
+    ResponseSpec,
     UUID,
     tuple[int | None, int | None, str | None] | None,
 ]:
@@ -121,9 +120,10 @@ def _resolve(
         actor = initiating_actor(db, job)
         assert_live_response_authority(db, actor)
         require_capability_enabled("responses")
-        if subject.implementation_digest != IMPLEMENTATION_DIGEST or (
+        evaluator, resolver = response_implementation_digests(subject.method)
+        if subject.implementation_digest != evaluator or (
             subject.resolver_implementation_digest is not None
-            and subject.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST
+            and subject.resolver_implementation_digest != resolver
         ):
             raise _refuse(ResponseFailureCode.IMPLEMENTATION_CHANGED)
         if subject.dependency_digest is not None and (
@@ -143,9 +143,7 @@ def _resolve(
         version = db.get(ExperimentResponseSpecVersion, subject.spec_version_id)
         if version is None or latest_spec_version(db, subject.response_id).id != version.id:
             raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
-        spec = ScientificSpecV1.model_validate_json(
-            canonical_bytes(version.spec, ASCII_COMPACT_FINITE)
-        )
+        spec = RESPONSE_SPEC.validate_json(canonical_bytes(version.spec, ASCII_COMPACT_FINITE))
         request = ResponseRequest(
             experiment_id=subject.experiment_id,
             run_id=subject.run_id,
@@ -186,16 +184,29 @@ def _compute(
     committed = False
     try:
         try:
-            prepared = prepare_retained_scalar(
-                science,
-                actor,
-                request.run_id,
-                spec,
-                reservation,
-                guard,
-                catalogue_plan=registration_id,
-                spec_version_id=request.spec_version_id,
-                storage_root=storage_root,
+            prepared = (
+                prepare_retained_scalar(
+                    science,
+                    actor,
+                    request.run_id,
+                    spec,
+                    reservation,
+                    guard,
+                    catalogue_plan=registration_id,
+                    spec_version_id=request.spec_version_id,
+                    storage_root=storage_root,
+                )
+                if isinstance(spec, ScientificSpecV1)
+                else prepare_retained_balance(
+                    science,
+                    actor,
+                    request.run_id,
+                    request.spec_version_id,
+                    reservation,
+                    guard,
+                    catalogue_plan=registration_id,
+                    storage_root=storage_root,
+                )
             )
         except DBAPIError as exc:
             if guard.ended_at_sql_deadline(exc):
@@ -226,7 +237,7 @@ def _compute(
                     )
                     .with_for_update(read=True)
                 ).scalar_one()
-                published = publish_retained_scalar(db, publication, guard, audit=audit)
+                published = publish_retained_execution(db, publication, guard, audit=audit)
                 publish_job_outcome(db, guard, published, actor, audit)
                 db.commit()
                 committed = True

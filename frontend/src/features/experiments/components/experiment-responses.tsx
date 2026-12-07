@@ -118,9 +118,11 @@ function ResponseTable({
       : 'Metric unavailable';
   };
   const unitLabel = (version: ResponseDefinition['active_spec']) =>
-    version.output_dimensionless
-      ? (('output_basis' in version ? version.output_basis : null) ?? 'dimensionless')
-      : (units.find((unit) => unit.id === version.output_unit_id)?.symbol ?? 'unit unavailable');
+    'inputs' in version
+      ? (version.output_basis ?? version.output_unit_symbol)
+      : version.output_dimensionless
+        ? 'dimensionless'
+        : (units.find((unit) => unit.id === version.output_unit_id)?.symbol ?? 'unit unavailable');
   return (
     <div
       className="overflow-x-auto rounded-md border bg-card"
@@ -176,13 +178,7 @@ function ResponseTable({
                   metricName={metricName}
                 />
               </td>
-              <td className="px-3 py-3">
-                {row.retired_at
-                  ? 'Retired'
-                  : 'unavailable_reason' in row.active_spec
-                    ? 'Method not runnable'
-                    : 'Active'}
-              </td>
+              <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
               {onEdit && (
                 <td className="px-3 py-3">
                   <Button
