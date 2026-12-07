@@ -119,6 +119,8 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
             "EffectsCandidatePrediction.estimate",
             "EffectsCandidatePrediction.prediction",
             "EffectsCandidatePrediction.one_sided",
+            "EffectsConfirmationPrediction.estimate",
+            "EffectsConfirmationPrediction.interval",
         ),
     ),
     "effects_supported_region": ChoiceEntry.default(

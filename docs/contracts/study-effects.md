@@ -451,6 +451,52 @@ The live Effects tab shows “Predict at a setting” for each response with a p
 The form takes factor values and an optional block and shows the estimate, prediction
 interval, support message, and any plan limit verdict or block warning.
 
+## Confirmation runs
+
+Treatment and control runs with design role `validation` stay out of the fit.
+For each ordinary least squares fit, `confirmations` groups those runs with complete
+planned settings with the same factor units, identical categorical levels, and numeric
+coordinates within `10⁻⁹` coded units of the group's first setting in run ID order.
+When a condition's unit differs from the fit's unit for that factor, the read keeps
+its exact natural level and omits its coded coordinate. The group has no prediction.
+The prediction uses the common declared block when it contributed to the fit.
+Otherwise it uses the equal-weight block average.
+
+Each group reports its natural and coded setting, block, estimate, support with
+leverage, and the two-sided prediction interval for the mean of the observed
+independent units at the fitted test level. The interval uses `1/n` for `n` independent
+units with current values, as in [the prediction method above](#predictions-and-supported-region).
+The read reports the number of runs with current values (`m`) and the number of
+independent units (`units`). An `independent` declaration contributes one unit. A
+`grouped` declaration with a preparation name contributes one unit across all its
+runs, averaged on the analysis scale. It must have the same block label, exact
+planned setting and factor units across its runs, and the preparation name must be
+absent from the fitted units. When a declaration is missing or a preparation is inconsistent, the
+independent unit count and mean are null. The read flags grouped units in the fit or
+comparison so the interval is read in units when a unit can represent several runs.
+
+The read reports the observed mean on the response scale and whether it is inside
+the interval, including its endpoints. A nonpositive current value on a log response
+leaves the mean and comparison null. If the interval is unavailable, the comparison
+is null and the group reports a `reason`:
+
+- `factor_units_differ` when a planned condition uses a different factor unit.
+- `level_not_designed` when a categorical level is absent from the model.
+- `undeclared_replicates` when a run lacks an independent declaration or a named preparation.
+- `replicate_group_inconsistent` when a preparation spans settings or blocks or shares
+  a name with a fitted preparation.
+- `prediction_out_of_bounds` when the prediction or its interval exceeds the numeric
+  range. The estimate and support remain available when only the interval overflows.
+- `no_current_values` when every observation is stale or missing. The group has no mean.
+
+With an interval, `reason` is null.
+Each run reports its current observed value and its result against the response's
+plan limit, with equality at either bound passing. Stale and missing values are
+null and their limit result is `unknown`.
+
+The Effects tab lists these comparisons, support warnings, and unavailable interval
+reasons under “Confirmation runs.” Stored reads include the confirmation evidence.
+
 ## A residual of zero
 
 Arithmetic leaves rounding error where the model reproduces the data, and a ratio of two
@@ -593,6 +639,9 @@ cell's retained result ID, freshness and sorted freshness reasons from the resul
 version or replicate declaration, a cell that goes stale, or a new model, plan or
 convention version changes it. Run order and unit labels are outside the digest. The digest
 is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
+When the experiment has eligible validation runs, the digest also includes each one's
+identity, unit, block, replicate declaration, planned levels with their factor unit IDs
+and response cell evidence, and the preparation names of the fitted units.
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
 Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its

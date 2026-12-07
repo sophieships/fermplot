@@ -1,0 +1,268 @@
+"""Held-out confirmation comparisons in the Effects read."""
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import MeasurementType, Run, Unit
+from tests.analysis_plan_fixtures import refresh_effects_reference, set_retained_peak
+from tests.analysis_plan_fixtures import study as study
+from tests.response_fixtures import _versions
+from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.test_analysis_plans_api import EMPTY, _revise
+
+pytestmark = pytest.mark.integration
+
+
+def _confirm(study, root, rows, *, block=None, replicate_group=None, replicate_kind=None):
+    start = len(study.run_ids) + 1
+    ids = []
+    with Session(study.engine) as db:
+        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
+        for index, (_, value) in enumerate(rows, start):
+            run = retained_run(db, metric, name=f"Confirmation {index}")
+            attach_retained_source(db, run, root, quota=False)
+            set_retained_peak(db, run.id, value)
+            ids.append(run.id)
+        db.commit()
+    study.write(
+        "POST",
+        "/runs",
+        {
+            "bindings": [
+                {
+                    "run_id": str(run_id),
+                    "unit": {
+                        "position": index,
+                        "sample_role": "treatment",
+                        "design_role": "validation",
+                        "replicate_kind": replicate_kind
+                        or ("grouped" if replicate_group else "independent"),
+                        "replicate_group": replicate_group,
+                        "block_label": block,
+                    },
+                }
+                for index, run_id in enumerate(ids, start)
+            ]
+        },
+    )
+    units = study.client.get(study.root + "/design-units").json()["units"]
+    factors = study.client.get(study.root + "/factors").json()["factors"]
+    study.write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": factor["id"],
+                    "kind": "planned",
+                    "value_numeric": value,
+                }
+                for unit in units
+                if unit["position"] >= start
+                for factor, value in zip(factors, rows[unit["position"] - start][0], strict=True)
+            ]
+        },
+    )
+    study.refresh(ids)
+    return ids
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_confirmation_mean_uses_only_current_runs_and_judges_inclusive_limits(
+    study, scalar_fixture
+):
+    response_id = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    saved = _revise(
+        study.client,
+        study.experiment_id,
+        {**EMPTY, "response_limits": [{"response_id": response_id, "lower": 6.50, "upper": 6.62}]},
+    )
+    assert saved.status_code == 200, saved.text
+    refresh_effects_reference(study, "F")
+    before = study.effects()["fit"]
+    ids = _confirm(
+        study,
+        scalar_fixture.root,
+        [
+            (("3.1", "1.5", "6.05"), 6.50),
+            (("3.1000000001", "1.5", "6.05"), 6.62),
+            (("3.1", "1.5", "6.05"), 6.41),
+        ],
+    )
+
+    fresh = study.effects()
+    assert fresh["exclusions"]["validation"] == 3
+    assert fresh["fit"]["residual_df"] == before["residual_df"]
+    assert fresh["fit"]["residual_sd"] == before["residual_sd"]
+    [group] = fresh["fit"]["confirmations"]
+    assert group["block"] is None
+    assert group["m"] == 3
+    assert group["mean"] == pytest.approx(6.51)
+    assert group["inside"] is True
+    assert group["reason"] is None
+    assert group["prediction"]["estimate"] == pytest.approx(6.537932, abs=1e-6)
+    assert group["prediction"]["support"]["leverage"] == pytest.approx(0.745465, abs=1e-6)
+    assert group["prediction"]["interval"] == pytest.approx([6.384703, 6.691161], abs=1e-6)
+    runs = {run["run_id"]: run for run in group["runs"]}
+    assert [runs[str(run_id)]["limits"][0]["verdict"] for run_id in ids] == ["pass", "pass", "fail"]
+
+    with Session(study.engine) as db:
+        db.get_one(Run, ids[-1]).data_revision += 1
+        db.commit()
+
+    stale = study.effects()
+    assert stale["inputs_digest"] != fresh["inputs_digest"]
+    [group] = stale["fit"]["confirmations"]
+    assert group["m"] == 2
+    assert group["mean"] == pytest.approx(6.56)
+    assert group["prediction"]["interval"] == pytest.approx([6.373292, 6.702572], abs=1e-6)
+    run = next(run for run in group["runs"] if run["run_id"] == str(ids[-1]))
+    assert run["value"] is None
+    assert run["limits"][0]["verdict"] == "unknown"
+
+    with Session(study.engine) as db:
+        for identity in ids[:2]:
+            db.get_one(Run, identity).data_revision += 1
+        db.commit()
+
+    [group] = study.effects()["fit"]["confirmations"]
+    assert (group["m"], group["units"], group["mean"], group["inside"]) == (0, 0, None, None)
+    assert group["prediction"]["interval"] is None
+    assert group["reason"] == "no_current_values"
+
+
+@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+def test_grouped_confirmations_use_the_declared_fitted_block_and_one_new_unit(
+    study, scalar_fixture
+):
+    refresh_effects_reference(study, "E2")
+    _confirm(
+        study,
+        scalar_fixture.root,
+        [(("1.95", "0.35"), 5.25), (("1.95", "0.35"), 5.35)],
+        block="late",
+        replicate_group="Same preparation",
+    )
+
+    [group] = study.effects()["fit"]["confirmations"]
+    assert group["block"] == "late"
+    assert group["m"] == 2
+    assert group["units"] == 1
+    assert group["grouped_units"] is True
+    assert group["mean"] == pytest.approx(5.30)
+    assert group["prediction"]["estimate"] == pytest.approx(5.488452, abs=1e-6)
+    assert group["prediction"]["support"]["leverage"] == pytest.approx(0.2380952381)
+    assert group["inside"] is False
+
+
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_confirmation_with_a_different_factor_unit_has_no_prediction(study, scalar_fixture):
+    refresh_effects_reference(study, "F")
+    factor = study.client.get(study.root + "/factors").json()["factors"][0]
+    with Session(study.engine) as db:
+        grams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
+    assert grams_per_liter is not None
+    study.write(
+        "PUT",
+        "/factors",
+        {
+            "factors": [
+                {"id": factor["id"], "unit_id": str(grams_per_liter), "dimensionless": False}
+            ]
+        },
+    )
+    _confirm(
+        study,
+        scalar_fixture.root,
+        [(("3.1", "1.5", "6.05"), value) for value in (6.50, 6.62, 6.41)],
+    )
+
+    response = study.effects()
+    assert response["outcome"] == "fitted"
+    [group] = response["fit"]["confirmations"]
+    assert group["natural"]["A"] == "3.1"
+    assert "A" not in group["coded"]
+    assert group["m"] == 3
+    assert group["mean"] == pytest.approx(6.51)
+    assert (group["prediction"], group["inside"], group["reason"]) == (
+        None,
+        None,
+        "factor_units_differ",
+    )
+
+
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_unspecified_confirmation_runs_have_no_independent_unit_count(study, scalar_fixture):
+    refresh_effects_reference(study, "F")
+    _confirm(
+        study,
+        scalar_fixture.root,
+        [(("3.1", "1.5", "6.05"), value) for value in (6.28, 6.37, 6.46)],
+        replicate_kind="unspecified",
+    )
+
+    [group] = study.effects()["fit"]["confirmations"]
+    assert group["m"] == 3
+    assert group["units"] is None
+    assert group["prediction"]["estimate"] == pytest.approx(6.537932, abs=1e-6)
+    assert group["prediction"]["interval"] is None
+    assert group["inside"] is None
+    assert group["reason"] == "undeclared_replicates"
+
+
+@pytest.mark.parametrize("conflict", ["settings", "blocks", "fit"])
+def test_inconsistent_replication_withholds_intervals(study, scalar_fixture, conflict):
+    study.refresh(study.run_ids)
+    preparation = "Same preparation"
+    if conflict == "fit":
+        unit = study.client.get(study.root + "/design-units").json()["units"][0]
+        study.write(
+            "PUT",
+            "/design-units",
+            {
+                "units": [
+                    {"id": unit["id"], "replicate_kind": "grouped", "replicate_group": preparation}
+                ]
+            },
+        )
+    _confirm(
+        study,
+        scalar_fixture.root,
+        [(("2",), 4), (("10" if conflict == "settings" else "2",), 3)],
+        replicate_group=preparation,
+    )
+    if conflict == "blocks":
+        units = study.client.get(study.root + "/design-units").json()["units"]
+        study.write(
+            "PUT", "/design-units", {"units": [{"id": units[-1]["id"], "block_label": "late"}]}
+        )
+
+    groups = study.effects()["fit"]["confirmations"]
+    assert len(groups) == (2 if conflict == "settings" else 1)
+    for group in groups:
+        assert group["prediction"]["interval"] is None
+        assert group["inside"] is None
+        assert group["reason"] == "replicate_group_inconsistent"
+
+
+@pytest.mark.parametrize("study", ["log"], indirect=True)
+def test_log_confirmation_keeps_the_point_estimate_when_an_endpoint_overflows(
+    study, scalar_fixture
+):
+    with Session(study.engine) as db:
+        for run_id, value in zip(study.run_ids, (1.5, 6, 1.5, 6), strict=True):
+            set_retained_peak(db, run_id, value)
+        db.commit()
+    study.refresh(study.run_ids)
+    _confirm(study, scalar_fixture.root, [(("1000000",), 4)])
+
+    [group] = study.effects()["fit"]["confirmations"]
+    assert group["prediction"]["estimate"] == pytest.approx(3)
+    assert group["prediction"]["support"]["status"] == "outside_range"
+    assert group["prediction"]["interval"] is None
+    assert group["inside"] is None
+    assert group["reason"] == "prediction_out_of_bounds"

@@ -23,9 +23,7 @@ from app.schemas.analysis_plans import (
     PrimaryQuestion,
 )
 from app.schemas.prepared_study import (
-    PreparedCell,
     PreparedResponse,
-    PreparedRun,
     PreparedStudy,
 )
 from app.schemas.study_effects import (
@@ -38,7 +36,7 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.prepared_matrix_values import current_value
+from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
     Scale,
@@ -47,6 +45,7 @@ from app.services.study_effects import (
     fit_effects_design,
 )
 from app.services.study_effects_candidates import report_candidates
+from app.services.study_effects_confirmations import confirmation_inputs, report_confirmations
 from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
 from app.services.study_effects_design import CellBudgetExceeded
 from app.services.study_effects_matrix import Refusal
@@ -83,18 +82,6 @@ class EffectsScale:
 
     scale: Scale
     origin: PersonOrigin | None = None
-
-
-def _cell(run: PreparedRun, response_id: UUID) -> PreparedCell:
-    return next(cell for cell in run.cells if cell.response_id == response_id)
-
-
-def _cell_inputs(cell: PreparedCell) -> dict[str, object]:
-    return {
-        "result": cell.analysis_result_id,
-        "freshness": cell.freshness,
-        "reasons": sorted(cell.freshness_reasons),
-    }
 
 
 def _digest(
@@ -139,11 +126,20 @@ def _digest(
                         for factor, level in zip(factors, unit.levels, strict=True)
                     },
                     "cells": {
-                        str(run.id): _cell_inputs(_cell(run, response.id)) for run in unit.runs
+                        str(run.id): cell_inputs(response_cell(run, response.id))
+                        for run in unit.runs
                     },
                 }
                 for unit in units
             ],
+            "validation": {
+                "runs": confirmation_inputs(design.validation, response.id),
+                "fitted_preparations": sorted(
+                    {unit.replicate_group for unit in units if unit.replicate_group is not None}
+                ),
+            }
+            if design.validation
+            else None,
         },
         ARTIFACT_V1,
     )
@@ -293,7 +289,7 @@ def _response_effects(
     assert selection is not None
     if selection.interaction_refusal is not None:
         return entry(outcome="refused", refusal=_refusal(selection.interaction_refusal, units))
-    cells = [[(run, _cell(run, response.id)) for run in unit.runs] for unit in units]
+    cells = [[(run, response_cell(run, response.id)) for run in unit.runs] for unit in units]
     not_current = [
         EffectsNotCurrentRun(
             run_id=run.id,
@@ -451,6 +447,13 @@ def study_effects(
                 continue
             response = responses[item.id]
             report_candidates(response, item.objective, responses, predictors, plan.response_limits)
+            if design.validation and isinstance(response.fit, EffectsFit):
+                report_confirmations(
+                    response,
+                    predictors[item.id],
+                    design,
+                    plan.response_limits.get(item.id),
+                )
             dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
             if dependencies and isinstance(response.fit, EffectsFit) and response.fit.candidates:
                 digest = canonical_digest(
@@ -464,6 +467,13 @@ def study_effects(
     ]
     if consumed_runs is not None and any(item.inputs_digest is not None for item in requested):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
+        consumed_runs.update(
+            run.run_id
+            for item in requested
+            if isinstance(item.fit, EffectsFit)
+            for group in item.fit.confirmations
+            for run in group.runs
+        )
     result = StudyEffectsRead(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,

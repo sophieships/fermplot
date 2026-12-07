@@ -141,6 +141,11 @@ def _numeric_codes(
         )
 
 
+def coded_value(coding: EffectsNumericCoding, natural: Decimal) -> float:
+    """Convert a planned numeric value to its fitted coordinate."""
+    return float((natural - coding.center) / coding.half_range)
+
+
 def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
     """Convert a numeric coordinate to its planned units."""
     with localcontext() as context:

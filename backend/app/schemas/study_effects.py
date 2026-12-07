@@ -19,6 +19,7 @@ from app.schemas.study_effects_candidates import (
     EffectsCandidate,
     EffectsSupportedRegion,
 )
+from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
@@ -357,6 +358,9 @@ class EffectsFit(ClosedStrict):
         default=None, exclude_if=lambda value: value is None
     )
     candidates: list[EffectsCandidate] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+    confirmations: list[EffectsConfirmation] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
 

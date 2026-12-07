@@ -47,17 +47,19 @@ def add_other_response(study, experiment, *, primary):
     return _versions(study.client, experiment)["Other response"]["id"]
 
 
+def set_retained_peak(db, run_id, value):
+    reading = db.scalars(
+        select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+    ).one()
+    reading.value_numeric = value
+    db.get_one(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = value
+    rewrite_run_channels(db, run_id)
+
+
 def refresh_effects_reference(study, name):
     with Session(study.engine) as db:
         for run_id, unit in zip(study.run_ids, _fixture(name)["inputs"]["units"], strict=True):
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
-            reading.value_numeric = unit["response"]
-            db.get_one(
-                MeasurementNormalized, reading.normalized_measurement_id
-            ).value_numeric = unit["response"]
-            rewrite_run_channels(db, run_id)
+            set_retained_peak(db, run_id, unit["response"])
         db.commit()
     study.refresh(study.run_ids)
 

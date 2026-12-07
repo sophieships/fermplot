@@ -7,6 +7,19 @@ import { percent } from '../lib/effects-display';
 type Candidate = NonNullable<EffectsFit['candidates']>[number];
 type Prediction = Candidate['prediction'];
 type Limit = Candidate['limits'][number];
+type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
+
+const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, string> = {
+  level_not_designed: 'These runs use a factor level that is not in the fitted design.',
+  factor_units_differ:
+    'These runs plan a factor in a different unit from the fitted runs. Use the same unit for its planned levels.',
+  undeclared_replicates:
+    'A run has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit.',
+  replicate_group_inconsistent:
+    'A replicate group of these runs spans settings or blocks, or has the name of a fitted group. Give each group one setting and block, and its own name.',
+  prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
+  no_current_values: 'No run has a current value.',
+};
 
 export function boundsText(bounds: [number, number], unit?: string | null) {
   return `${formatMeasurementValue(bounds[0])} to ${formatMeasurement(bounds[1], unit)}`;
@@ -25,9 +38,13 @@ function supportText(support: Prediction['support']) {
   }
 }
 
-export function limitText({ lower, upper }: Pick<Limit, 'lower' | 'upper'>, unit?: string | null) {
-  if (lower === null) return `< ${formatMeasurement(upper, unit)}`;
-  if (upper === null) return `> ${formatMeasurement(lower, unit)}`;
+export function limitText(
+  { lower, upper }: Pick<Limit, 'lower' | 'upper'>,
+  unit?: string | null,
+  inclusive = false
+) {
+  if (lower === null) return `${inclusive ? '≤' : '<'} ${formatMeasurement(upper, unit)}`;
+  if (upper === null) return `${inclusive ? '≥' : '>'} ${formatMeasurement(lower, unit)}`;
   return boundsText([lower, upper], unit);
 }
 
@@ -51,13 +68,36 @@ function PredictionCell({
   );
 }
 
-export function EffectsCandidates({
+function Setting({
   fit,
-  response,
+  setting,
 }: {
   fit: EffectsFit;
-  response: ResponseEffects;
+  setting: Pick<Candidate, 'natural' | 'coded'>;
 }) {
+  return (
+    <dl className="flex flex-wrap gap-x-6 gap-y-2 px-3 py-2">
+      {fit.factors.map((factor) => {
+        const coded = setting.coded[factor];
+        const coding = fit.factor_coding[factor];
+        return (
+          <div key={factor}>
+            <dt className="text-muted-foreground text-xs">{factor}</dt>
+            <dd className="font-mono tabular-nums">
+              {coded === undefined
+                ? setting.natural[factor]
+                : coding.kind === 'numeric'
+                  ? `${formatMeasurement(Number(setting.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
+                  : coded}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffects }) {
   const heading = useId();
   if (!fit.candidates?.length) return null;
   return (
@@ -72,22 +112,7 @@ export function EffectsCandidates({
       )}
       {fit.candidates.map((candidate) => (
         <div key={JSON.stringify(candidate.coded)} className="rounded-md border bg-card">
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 px-3 py-2">
-            {fit.factors.map((factor) => {
-              const coded = candidate.coded[factor];
-              const coding = fit.factor_coding[factor];
-              return (
-                <div key={factor}>
-                  <dt className="text-muted-foreground text-xs">{factor}</dt>
-                  <dd className="font-mono tabular-nums">
-                    {coding.kind === 'numeric'
-                      ? `${formatMeasurement(Number(candidate.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
-                      : coded}
-                  </dd>
-                </div>
-              );
-            })}
-          </dl>
+          <Setting fit={fit} setting={candidate} />
           <div className="overflow-x-auto">
             <table aria-label="Candidate predictions" className="w-full border-t text-left">
               <thead className="text-muted-foreground border-b text-xs">
@@ -158,5 +183,149 @@ export function EffectsCandidates({
         </div>
       ))}
     </section>
+  );
+}
+
+function ConfirmationGroup({
+  fit,
+  group,
+  unit,
+}: {
+  fit: EffectsFit;
+  group: Confirmation;
+  unit?: string | null;
+}) {
+  const prediction = group.prediction;
+  const interval = prediction?.interval;
+  const block =
+    group.block ??
+    (fit.design_points.some((point) => point.block !== null) ? 'Average of blocks' : null);
+  const count = group.units;
+  const kind = group.grouped_units ? 'unit' : 'run';
+  const limit = group.runs[0]?.limits[0];
+  return (
+    <div className="rounded-md border bg-card">
+      <Setting fit={fit} setting={group} />
+      <dl className="flex flex-wrap gap-x-6 gap-y-2 border-t px-3 py-2">
+        {block !== null && (
+          <div>
+            <dt className="text-muted-foreground text-xs">Block</dt>
+            <dd>{block}</dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-muted-foreground text-xs">Runs with values</dt>
+          <dd className="font-mono tabular-nums">{group.m}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs">
+            {fit.scale === 'log' ? 'Geometric mean' : 'Mean'}
+          </dt>
+          <dd className="font-mono tabular-nums">
+            {group.mean === null ? 'Unknown' : formatMeasurement(group.mean, unit)}
+          </dd>
+        </div>
+        {prediction && (
+          <div>
+            <dt className="text-muted-foreground text-xs">Predicted</dt>
+            <dd className="font-mono tabular-nums">
+              {formatMeasurement(prediction.estimate, unit)}
+            </dd>
+          </div>
+        )}
+        <div>
+          <dt className="text-muted-foreground text-xs">
+            {interval
+              ? `${percent(1 - fit.test_level)} for ${count === 1 ? `one ${kind}` : `the mean of ${count} ${kind}s`}`
+              : 'Prediction interval'}
+          </dt>
+          <dd className="font-mono tabular-nums">
+            {interval ? boundsText(interval, unit) : 'Unavailable'}
+          </dd>
+          {group.reason && (
+            <dd className="text-muted-foreground text-xs">
+              {CONFIRMATION_REASON_TEXT[group.reason]}
+            </dd>
+          )}
+        </div>
+        {group.inside !== null && (
+          <div className="self-end">
+            <dt className="sr-only">Comparison</dt>
+            <dd>{group.inside ? 'Inside' : 'Outside'}</dd>
+          </div>
+        )}
+      </dl>
+      {prediction && prediction.support.status !== 'tested' && (
+        <p className="text-muted-foreground wrap-anywhere px-3 pb-2 text-xs">
+          {supportText(prediction.support)}
+        </p>
+      )}
+      <div className="overflow-x-auto">
+        <table aria-label="Confirmation results" className="w-full border-t text-left">
+          <thead className="text-muted-foreground border-b text-xs">
+            <tr>
+              <th scope="col" className="px-3 py-2 font-medium">
+                Run
+              </th>
+              <th scope="col" className="px-3 py-2 font-medium">
+                Value
+              </th>
+              {limit && (
+                <th scope="col" className="px-3 py-2 font-medium">
+                  Limit {limitText(limit, unit, true)}
+                </th>
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {group.runs.map((run) => (
+              <tr key={run.run_id}>
+                <th scope="row" className="wrap-anywhere px-3 py-2 font-medium">
+                  {run.run_name}
+                </th>
+                <td className="px-3 py-2 font-mono tabular-nums">
+                  {run.value === null ? 'Unknown' : formatMeasurement(run.value, unit)}
+                </td>
+                {run.limits.map((result) => (
+                  <td key={limitText(result)} className="px-3 py-2 capitalize">
+                    {result.verdict}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function EffectsCandidates({
+  fit,
+  response,
+}: {
+  fit: EffectsFit;
+  response: ResponseEffects;
+}) {
+  const heading = useId();
+  return (
+    <>
+      <Candidates fit={fit} response={response} />
+      {!!fit.confirmations?.length && (
+        <section aria-labelledby={heading} className="space-y-2 text-sm">
+          <h4 id={heading} className="font-medium">
+            Confirmation runs
+          </h4>
+          {fit.confirmations.map((group) => (
+            <ConfirmationGroup
+              key={group.runs[0]?.run_id}
+              fit={fit}
+              group={group}
+              unit={response.output_unit?.symbol}
+            />
+          ))}
+        </section>
+      )}
+    </>
   );
 }

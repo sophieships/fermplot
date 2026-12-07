@@ -19,6 +19,7 @@ from app.services.study_effects_candidates import (
     response_limit_verdict,
     unavailable_prediction_reason,
 )
+from app.services.study_effects_design import coded_value
 from app.services.study_effects_predictions import EffectsPredictor, SettingSupport
 
 _NUMERIC_INVALID = "Give a finite decimal value in the factor's planned units."
@@ -55,11 +56,7 @@ def _settings(
 def _numeric(value: str, name: str, coding: EffectsNumericCoding) -> tuple[Decimal, float]:
     try:
         natural = Decimal(value)
-        coded = (
-            float((natural - coding.center) / coding.half_range)
-            if natural.is_finite()
-            else math.nan
-        )
+        coded = coded_value(coding, natural) if natural.is_finite() else math.nan
     except DecimalException as exc:
         raise Refusal(
             RefusalKind.INVALID, "invalid_numeric_setting", message=_NUMERIC_INVALID, factor=name

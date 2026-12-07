@@ -33,33 +33,37 @@ const coding = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('numeric'), center: text, half_range: text, unit: label }),
 ]);
 const bounds = z.tuple([number, number]);
+const support = z.strictObject({
+  status: z.enum(['tested', 'untested', 'outside_range', 'hidden_extrapolation']),
+  leverage: number,
+  max_leverage: number,
+  factors: labels.optional(),
+  message: text.optional(),
+});
+const setting = { coded: z.record(text, z.union([text, number])), natural: z.record(text, text) };
+const limit = {
+  lower: number.nullable(),
+  upper: number.nullable(),
+  verdict: z.enum(['pass', 'fail', 'unknown']),
+};
 const candidatePrediction = z.strictObject({
   estimate: number,
   confidence: bounds,
   prediction: bounds,
   one_sided: bounds,
-  support: z.strictObject({
-    status: z.enum(['tested', 'untested', 'outside_range', 'hidden_extrapolation']),
-    leverage: number,
-    max_leverage: number,
-    factors: labels.optional(),
-    message: text.optional(),
-  }),
+  support,
   runs: z.literal(1),
   block: z.null(),
 });
 const candidate = z.strictObject({
-  coded: z.record(text, z.union([text, number])),
-  natural: z.record(text, text),
+  ...setting,
   prediction: candidatePrediction,
   limits: z.array(
     z.strictObject({
       response_id: UuidSchema,
       label: text,
       unit: label,
-      lower: number.nullable(),
-      upper: number.nullable(),
-      verdict: z.enum(['pass', 'fail', 'unknown']),
+      ...limit,
       bounds: bounds.nullable(),
       prediction: candidatePrediction.nullable(),
       reason: label,
@@ -67,6 +71,34 @@ const candidate = z.strictObject({
   ),
   on_leverage_boundary: z.boolean(),
   on_box_face: z.boolean(),
+});
+const confirmation = z.strictObject({
+  ...setting,
+  block: label,
+  prediction: z.strictObject({ estimate: number, support, interval: bounds.nullable() }).nullable(),
+  m: integer.nonnegative(),
+  units: integer.nonnegative().nullable(),
+  grouped_units: z.boolean(),
+  mean: number.nullable(),
+  inside: z.boolean().nullable(),
+  runs: z.array(
+    z.strictObject({
+      run_id: UuidSchema,
+      run_name: text,
+      value: number.nullable(),
+      limits: z.array(z.strictObject(limit)),
+    })
+  ),
+  reason: z
+    .enum([
+      'level_not_designed',
+      'factor_units_differ',
+      'undeclared_replicates',
+      'replicate_group_inconsistent',
+      'prediction_out_of_bounds',
+      'no_current_values',
+    ])
+    .nullable(),
 });
 
 const fit = z.strictObject({
@@ -221,6 +253,7 @@ const fit = z.strictObject({
     })
     .optional(),
   candidates: z.array(candidate).optional(),
+  confirmations: z.array(confirmation).optional(),
   blocks_differ: z
     .strictObject({
       difference: number.nullable(),

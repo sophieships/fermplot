@@ -13,6 +13,9 @@ from app.services.study_effects import StudyEffectsDesign, StudyUnit, effects_co
 from app.services.study_effects_design import EffectsDesignShape
 from app.services.study_summary import cohort_exclusion
 
+type PlannedLevels = tuple[tuple[str, UUID | None], ...]
+type UnitShape = tuple[str | None, tuple[str, ...] | None]
+
 
 @dataclass(frozen=True, slots=True)
 class ActiveFactor:
@@ -35,6 +38,33 @@ class EffectsDesignUnit:
     levels: tuple[str, ...]
     declared: bool
     center: bool
+    replicate_group: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsRunSetting:
+    """One prepared run with its planned conditions and replicate declaration."""
+
+    run: PreparedRun
+    unit: PreparedUnit
+    conditions: PlannedLevels | None
+
+    @property
+    def replicate_group(self) -> str | None:
+        """Return the named preparation only for a grouped unit."""
+        return self.unit.replicate_group if self.unit.replicate_kind == "grouped" else None
+
+    @property
+    def replicates_declared(self) -> bool:
+        """Accept an independent unit or a grouped unit with a preparation name."""
+        return self.replicate_group is not None or self.unit.replicate_kind == "independent"
+
+    @property
+    def shape(self) -> UnitShape:
+        """Return the block and exact levels a preparation must share."""
+        levels = self.conditions
+        point = tuple(level for level, _ in levels) if levels is not None else None
+        return self.unit.block_label, point
 
 
 @dataclass(slots=True)
@@ -42,10 +72,12 @@ class PreparedEffectsDesign:
     """The units and factor codings available to the Effects fit."""
 
     units: list[EffectsDesignUnit] | None = None
+    validation: list[EffectsRunSetting] = field(default_factory=list)
     shape: EffectsDesignShape = field(default_factory=EffectsDesignShape)
     default_numeric_factors: frozenset[str] = frozenset()
     numeric_factors: frozenset[str] = frozenset()
     factor_units: dict[str, str | None] = field(default_factory=dict)
+    factor_unit_ids: dict[str, UUID | None] = field(default_factory=dict)
     exclusions: Counter[EffectsExclusion] = field(default_factory=Counter)
     refusal: EffectsRefusal | None = None
 
@@ -57,9 +89,7 @@ def _exclusion(run: PreparedRun) -> EffectsExclusion | None:
     return reason
 
 
-def _levels(
-    unit: PreparedUnit, factors: Sequence[ActiveFactor]
-) -> tuple[tuple[str, UUID | None], ...] | None:
+def _levels(unit: PreparedUnit, factors: Sequence[ActiveFactor]) -> PlannedLevels | None:
     planned = {item.factor_id: item for item in unit.conditions if item.kind == "planned"}
     levels = []
     for factor in factors:
@@ -84,27 +114,28 @@ def prepare_effects_design(
 ) -> PreparedEffectsDesign:
     """Apply eligibility, replicate grouping and factor coding to the prepared runs."""
     design = PreparedEffectsDesign()
-    members: dict[tuple[str, str], list[tuple[PreparedRun, PreparedUnit]]] = {}
+    members: dict[tuple[str, str], list[EffectsRunSetting]] = {}
     for run in runs:
         reason = _exclusion(run)
         if reason is not None:
             design.exclusions[reason] += 1
+            if reason == "validation" and run.unit is not None:
+                design.validation.append(
+                    EffectsRunSetting(run, run.unit, _levels(run.unit, factors))
+                )
         elif (unit := run.unit) is not None:
-            group = unit.replicate_group if unit.replicate_kind == "grouped" else None
+            setting = EffectsRunSetting(run, unit, _levels(unit, factors))
+            group = setting.replicate_group
             key = ("group", group) if group is not None else ("unit", str(unit.id))
-            members.setdefault(key, []).append((run, unit))
+            members.setdefault(key, []).append(setting)
     units = []
     factor_units: list[set[UUID | None]] = [set() for _ in factors]
-    for (kind, name), pairs in sorted(members.items()):
-        shapes = set()
-        for _, unit in pairs:
-            planned = _levels(unit, factors)
-            levels = None
-            if planned is not None:
-                levels = tuple(level for level, _ in planned)
-                for seen, (_, unit_id) in zip(factor_units, planned, strict=True):
+    for (_, name), pairs in sorted(members.items()):
+        shapes = {item.shape for item in pairs}
+        for item in pairs:
+            if item.conditions is not None:
+                for seen, (_, unit_id) in zip(factor_units, item.conditions, strict=True):
                     seen.add(unit_id)
-            shapes.add((unit.block_label, levels))
         if len(shapes) > 1:
             design.refusal = design.refusal or EffectsRefusal(
                 reason="replicate_group_inconsistent", replicate_group=name
@@ -114,16 +145,17 @@ def prepare_effects_design(
         if levels is None:
             design.exclusions["levels_missing"] += len(pairs)
             continue
-        unit_id, name = min((str(unit.id), run.name) for run, unit in pairs)
+        unit_id, name = min((str(item.unit.id), item.run.name) for item in pairs)
         units.append(
             EffectsDesignUnit(
                 unit_id=unit_id,
                 name=name,
-                runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
+                runs=tuple(sorted((item.run for item in pairs), key=lambda run: run.id)),
                 block=block,
                 levels=levels,
-                declared=kind == "group" or pairs[0][1].replicate_kind == "independent",
-                center=all(unit.design_role == "center_point" for _, unit in pairs),
+                declared=pairs[0].replicates_declared,
+                center=all(item.unit.design_role == "center_point" for item in pairs),
+                replicate_group=pairs[0].replicate_group,
             )
         )
     if design.refusal is not None:
@@ -139,6 +171,7 @@ def prepare_effects_design(
             return design
         if symbols:
             design.factor_units[factor.name] = symbols[0]
+            design.factor_unit_ids[factor.name] = next(iter(ids))
     names = tuple(factor.name for factor in factors)
     non_center = [unit.levels for unit in units if not unit.center]
     grid = [{point[i] for point in non_center} for i in range(len(names))]
