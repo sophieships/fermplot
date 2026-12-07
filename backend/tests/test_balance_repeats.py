@@ -10,6 +10,7 @@ from app.schemas.balance_roles import MetricIdentity
 from app.services.balance_repeats import BalanceEvaluationInput, BalanceObservation
 from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import OpeningContext, WithdrawalSource
+from app.services.retained_balance_projection import retain_balance_result
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import Observation, Outcome, ResolvedAcquisition
 from tests.scientific_balance_fixtures import (
@@ -94,6 +95,18 @@ def test_repeat_spread_warns_or_withholds_with_readings(limit):
         assert result.reason == "repeats_disagree"
         assert (result.role, result.time_hours, result.value) == ("concentration", 10, None)
         assert disagreement.withheld
+        stored = retain_balance_result(result).model_dump(mode="json")
+        assert (stored["role"], stored["time_hours"]) == ("concentration", 10)
+        (evidence,) = stored["repeat_disagreements"]["concentration"]
+        assert (evidence["level"], evidence["time_hours"], evidence["withheld"]) == (
+            "injections",
+            10,
+            True,
+        )
+        assert [(item["origin_id"], item["value"]) for item in evidence["readings"]] == [
+            ("S10-A-1", 5),
+            ("S10-A-2", 6.5),
+        ]
 
 
 @pytest.mark.parametrize("limit", [None, 0.1])

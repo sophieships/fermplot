@@ -25,6 +25,7 @@ from app.services.artifact_kinds import prepare_artifact
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.reactor_mass import MassClosure
 from app.services.reactor_record import VolumeSource, WithdrawalSource
+from app.services.reactor_refusals import Refusal
 from app.services.retained_balance_projection import retain_balance_result
 from app.services.scientific_balance import method_implementation_digest
 from app.services.scientific_balance_results import (
@@ -33,16 +34,41 @@ from app.services.scientific_balance_results import (
     BalanceResult,
     CensoredAssay,
     CensoredBounds,
+    refused,
 )
 from app.services.scientific_outcomes import Outcome, ReasonCode
 from tests.balance_response_fixtures import _prepare_version, balance_spec
 from tests.response_fixtures import _etag, _put_responses, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.scientific_closure_fixtures import ANAEROBIC, close
 from tests.test_retained_balance import _activate, _yield_spec
 from tests.test_retained_balance import lab as lab
 
 
-def _seed(lab, outcome):
+def test_retained_partial_closure_preserves_terms_and_totals():
+    stored = retain_balance_result(close("carbon", ANAEROBIC)).model_dump(mode="json")["closure"]
+    assert stored["element"] == "carbon"
+    assert stored["terms"]["glucose"]["delivered_mol"] == pytest.approx(6)
+    assert stored["totals"]["in_mol"] == pytest.approx(6)
+    assert stored["totals"]["accumulated_mol"] == pytest.approx(4.1)
+    assert stored["totals"]["unaccounted_mol"] == pytest.approx(1.9)
+
+
+def test_retained_balance_preserves_a_run_solution_refusal():
+    result = refused(
+        BalanceResult(uuid4(), "yield:v1", Outcome.MISSING, {}),
+        Refusal("solution_density_missing", solution="solutions.feed"),
+        None,
+    )
+    stored = retain_balance_result(result)
+    assert (stored.reason, stored.role, stored.solution) == (
+        "solution_density_missing",
+        "solutions.feed",
+        "solutions.feed",
+    )
+
+
+def _seed(lab, outcome, *, included=0):
     url = f"/api/experiments/{lab.experiment}"
     bound = lab.client.post(
         f"{url}/runs",
@@ -98,9 +124,7 @@ def _seed(lab, outcome):
             method=context.spec.calculation.method,
             outcome=outcome,
             implementation_digest=method_implementation_digest(context.spec.calculation.method),
-            accounting={
-                "formed_concentration": BalanceInputAccounting(pooled_groups=1, pooled_readings=2)
-            },
+            accounting={key: BalanceInputAccounting(included=included) for key in context.inputs},
             value=0.5 if outcome == Outcome.VALUE else None,
             reason=reason,
             bounds=bounds,
@@ -224,15 +248,25 @@ def test_matrix_reads_balance_values_ranges_and_partial_closure(lab, outcome):
     if outcome == Outcome.VALUE:
         assert result["value"] == response["overall"]["statistics"]["mean"] == 0.5
         assert response["balance_unit"] == "g/g"
-        assert result["pooled"]["formed_concentration"] == {"groups": 1, "readings": 2}
     elif outcome == BalanceOutcome.BOUNDED:
         assert result["value"] is None
         assert (result["bounds"]["lower"], result["bounds"]["upper"]) == (0.5, 0.5051)
         assert response["exclusions"] == {"bounded": 1}
     else:
         assert result["missing_terms"] == ["liquid_outflow"]
-        assert result["delivered_g"] == {"feed": 15}
+        assert result["mass_closure"]["delivered_g"] == {"feed": 15}
+        assert result["mass_closure"]["calculated_end_mass_g"] == 113
         assert response["exclusions"] == {"missing": 1}
+
+
+@pytest.mark.integration
+def test_matrix_refuses_balance_buckets_that_exceed_the_manifest_count(lab):
+    _seed(lab, Outcome.VALUE, included=1)
+    matrix = lab.client.get(f"/api/experiments/{lab.experiment}/matrix")
+    assert matrix.status_code == 200, matrix.text
+    cell = matrix.json()["rows"][0]["cells"][0]
+    assert cell["freshness"] == "unavailable"
+    assert cell["unavailable_reason"] == "retained_payload_unavailable"
 
 
 @pytest.mark.integration

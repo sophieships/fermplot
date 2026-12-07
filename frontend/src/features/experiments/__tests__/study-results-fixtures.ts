@@ -124,6 +124,59 @@ export const scalarResult = (): components['schemas']['RetainedScalarResult'] =>
   implementation_digest: digest('c'),
 });
 
+type BalanceResult = components['schemas']['RetainedBalanceResult'];
+
+export function balanceResult(overrides: Partial<BalanceResult> = {}): BalanceResult {
+  return {
+    schema_version: 2,
+    run_id: ids.run,
+    method: 'yield:v1',
+    implementation_digest: 'a'.repeat(64),
+    outcome: 'value',
+    value: 0.5,
+    reason: null,
+    role: null,
+    time_hours: null,
+    segment_start_hours: null,
+    segment_end_hours: null,
+    actual_start_hours: null,
+    actual_end_hours: null,
+    species: null,
+    inoculation_event_count: null,
+    sources: [],
+    solution: null,
+    size_g: null,
+    evaluator_version: 3,
+    unit: '1',
+    basis: 'g/g',
+    bounds: null,
+    display_value: null,
+    volume_source: 'measured',
+    withdrawal_source: 'samples',
+    deliveries: {},
+    ignored_delivered_species: [],
+    accounting: {},
+    unread_inputs: [],
+    repeat_groups: {},
+    repeat_disagreements: {},
+    calibrations: {},
+    opening_amount: null,
+    volume_correction: null,
+    operation_mode: null,
+    sample_share_warnings: [],
+    volume_warning: null,
+    fit: null,
+    interval_covers: null,
+    interval_withheld: 'not_propagated_through_balance',
+    coverage: null,
+    missing_terms: [],
+    closure: null,
+    mass_closure: null,
+    gas: null,
+    ...overrides,
+  };
+}
+
 export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
   return {
     response_id: ids.response,

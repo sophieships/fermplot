@@ -152,7 +152,11 @@ def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(
 def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():
     concentration = _points(HOURS, lambda t: math.exp(0.2 * t + 0.02 * (-1) ** t))
     vessel = _vessel(volume=lambda t: 2 - 0.05 * t, sampled=lambda t: 0.05 * t)
-    result = _evaluate(GROWTH, vessel | {"concentration": concentration})
+    result = _evaluate(
+        GROWTH,
+        vessel | {"concentration": [*concentration, (11, 9)]},
+        window={"kind": "interval", "start_hours": 0, "end_hours": 10},
+    )
 
     record = ReactorRecord(
         volume=MeasuredVolume(
@@ -185,6 +189,8 @@ def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():
     assert interval.interval_low < 0.2 < interval.interval_high
     retained = retain_balance_result(result)
     restored = RetainedBalanceResult.model_validate_json(retained.model_dump_json())
+    counts = restored.accounting["concentration"]
+    assert (counts["included"], counts["outside_window"]) == (11, 1)
     retained_interval = rate_interval(restored)
     assert retained_interval is not None
     low, high = retained_interval.interval_low, retained_interval.interval_high

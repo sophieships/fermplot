@@ -4,36 +4,10 @@ import type { components } from '@/lib/api/generated/openapi';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
-import { cell, ids, run, study, withBalance } from './study-results-fixtures';
+import { balanceResult, cell, ids, run, study, withBalance } from './study-results-fixtures';
 
 it('reads point values, ranges and partial coverage alongside a frozen scalar result', () => {
-  const balance: components['schemas']['RetainedBalanceResult'] = {
-    schema_version: 2,
-    run_id: ids.run,
-    method: 'yield:v1',
-    implementation_digest: 'a'.repeat(64),
-    outcome: 'value',
-    value: 0.5,
-    reason: null,
-    unit: '1',
-    basis: 'g/g',
-    bounds: null,
-    display_value: null,
-    volume_source: 'measured',
-    withdrawal_source: 'samples',
-    deliveries: {},
-    delivered_g: {},
-    ignored_delivered_species: [],
-    pooled: {},
-    repeat_advisories: {},
-    sample_share_warnings: [],
-    volume_warning: null,
-    fit: null,
-    interval_covers: null,
-    interval_withheld: 'not_propagated_through_balance',
-    coverage: null,
-    missing_terms: [],
-  };
+  const balance = balanceResult();
   const snapshot = withBalance(study());
   const response = snapshot.responses[1];
   const balanceCell = cell({ response_id: response.id, method: 'yield:v1', evidence: null });

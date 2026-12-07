@@ -46,6 +46,10 @@ import { type FactorUnitLabels, factorUnitLabel } from '../lib/factor-unit-label
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
+type MatrixCellData = Omit<PreparedCell, 'scalar'> &
+  Pick<Parameters<typeof cellDisplay>[0], 'scalar'>;
+type MatrixRun = Omit<PreparedRun, 'cells'> & { cells: MatrixCellData[] };
+
 function MatrixCell({
   cell,
   completed,
@@ -53,7 +57,7 @@ function MatrixCell({
   onHistory,
   historyLabel,
 }: {
-  cell: PreparedCell;
+  cell: MatrixCellData;
   completed: boolean;
   updated?: boolean;
   onHistory?: () => void;
@@ -147,7 +151,7 @@ function MatrixCell({
   );
 }
 
-function RunHeading({ row }: { row: PreparedRun }) {
+function RunHeading({ row }: { row: MatrixRun }) {
   const unit = row.unit;
   const context =
     row.membership === 'reference'
@@ -599,8 +603,8 @@ export function MatrixTable({
 }: {
   study: Pick<
     PreparedStudy,
-    'rows' | 'responses' | 'treatment_groups' | 'over_capacity' | 'factor_columns'
-  >;
+    'responses' | 'treatment_groups' | 'over_capacity' | 'factor_columns'
+  > & { rows: MatrixRun[] };
   selection: MatrixSelection;
   completed?: boolean;
   factorUnits?: FactorUnitLabels;
@@ -608,7 +612,7 @@ export function MatrixTable({
   selectedRunIds?: readonly string[];
   onSort?: (sort: MatrixSort) => void;
   onSelectRun?: (runId: string, selected: boolean) => void;
-  onHistory?: (row: PreparedRun, response: PreparedResponse) => void;
+  onHistory?: (row: MatrixRun, response: PreparedResponse) => void;
   updatedCells?: ReadonlySet<string>;
 }) {
   const sections = study.treatment_groups?.length
@@ -618,7 +622,7 @@ export function MatrixTable({
         rows: study.rows.filter((row) => group.run_ids.includes(row.id)),
       }))
     : [{ id: 'ungrouped', group: null, rows: study.rows }];
-  const cells = (row: PreparedRun) =>
+  const cells = (row: MatrixRun) =>
     study.responses.map((response) => ({
       response,
       cell: row.cells.find((entry) => entry.response_id === response.id),

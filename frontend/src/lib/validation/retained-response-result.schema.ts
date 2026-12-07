@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CountSchema, DigestSchema, UuidSchema } from './common.schema';
+import { CountSchema, DigestSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schema';
 
 export const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
@@ -40,37 +40,7 @@ export const BalanceMethodSchema = z.enum([
   'closure:v1',
   'mass_closure:v1',
 ]);
-export const BalanceReasonSchema = z.enum([
-  ...ReasonCodeSchema.options,
-  'no_volume_channel',
-  'no_online_bracket',
-  'bracket_too_wide',
-  'insufficient_observations',
-  'no_shared_interval',
-  'inoculation_event_missing',
-  'opening_amount_missing',
-  'non_positive_consumption',
-  'non_positive_amount',
-  'non_positive_volume',
-  'repeated_time',
-  'decreasing_counter',
-  'gassed_level',
-  'no_offline_bracket',
-  'out_of_range',
-  'gas_basis_unresolved',
-  'non_positive_outlet_inert',
-  'non_positive_input',
-  'too_little_consumed_to_judge',
-  'end_mass_not_independent',
-  'delivered_twice',
-  'bottle_reversal',
-  'partial_coverage',
-  'calibration_missing',
-  'residual_below_quantification_limit',
-  'output_unit_missing',
-  'repeats_disagree',
-  'solution_deliveries_disjoint',
-]);
+export const BalanceReasonSchema = z.string();
 
 const RetainedAccountingSchema = z.object({
   quality_excluded: CountSchema,
@@ -170,6 +140,8 @@ export const RetainedScalarResultSchema = z
     'Rate fit evidence must match its evaluator version.'
   );
 
+const EvidenceRecordSchema = z.record(z.string(), JsonValueSchema);
+
 const RetainedBalanceResultSchema = z
   .strictObject({
     schema_version: z.literal(2),
@@ -179,6 +151,18 @@ const RetainedBalanceResultSchema = z
     outcome: z.enum([...OutcomeSchema.options, 'bounded']),
     value: z.number().nullable(),
     reason: BalanceReasonSchema.nullable(),
+    role: z.string().nullable(),
+    time_hours: z.number().nullable(),
+    segment_start_hours: z.number().nullable(),
+    segment_end_hours: z.number().nullable(),
+    actual_start_hours: z.number().nullable(),
+    actual_end_hours: z.number().nullable(),
+    species: z.string().nullable(),
+    inoculation_event_count: CountSchema.nullable(),
+    sources: z.array(z.string()),
+    solution: z.string().nullable(),
+    size_g: z.number().nullable(),
+    evaluator_version: CountSchema,
     unit: z.enum(['1', 'g', '1/h', 'g/(g·h)']),
     basis: z.enum(['g/g', 'mol/mol']).nullable(),
     bounds: z
@@ -209,19 +193,33 @@ const RetainedBalanceResultSchema = z
         })
       )
     ),
-    delivered_g: z.record(z.string(), z.number()),
     ignored_delivered_species: z.array(z.string()),
-    pooled: z.record(z.string(), z.object({ groups: CountSchema, readings: CountSchema })),
-    repeat_advisories: z.record(
+    accounting: z.record(
+      z.string(),
+      RetainedAccountingSchema.extend({
+        nonpositive: CountSchema,
+        pooled_groups: CountSchema,
+        pooled_readings: CountSchema,
+      })
+    ),
+    unread_inputs: z.array(z.string()),
+    repeat_groups: z.record(z.string(), z.array(EvidenceRecordSchema)),
+    repeat_disagreements: z.record(
       z.string(),
       z.array(
         z.object({
           time_hours: z.number(),
           level: z.enum(['injections', 'aliquots', 'samples']),
           relative_spread: z.string().nullable(),
+          withheld: z.boolean(),
+          readings: z.array(EvidenceRecordSchema),
         })
       )
     ),
+    calibrations: z.record(z.string(), EvidenceRecordSchema),
+    opening_amount: EvidenceRecordSchema.nullable(),
+    volume_correction: EvidenceRecordSchema.nullable(),
+    operation_mode: z.string().nullable(),
     sample_share_warnings: z.array(z.object({ time_hours: z.number(), share: z.number() })),
     volume_warning: z.string().nullable(),
     fit: RetainedRateFitSchema.nullable(),
@@ -229,6 +227,9 @@ const RetainedBalanceResultSchema = z
     interval_withheld: z.literal('not_propagated_through_balance').nullable(),
     coverage: z.enum(['complete', 'partial']).nullable(),
     missing_terms: z.array(z.string()),
+    closure: EvidenceRecordSchema.nullable(),
+    mass_closure: EvidenceRecordSchema.nullable(),
+    gas: EvidenceRecordSchema.nullable(),
   })
   .refine(
     ({ outcome, value, bounds }) =>

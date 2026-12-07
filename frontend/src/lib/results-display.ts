@@ -11,7 +11,11 @@ import type {
 } from '@/lib/validation/prepared-study.schema';
 
 type BalanceResult = components['schemas']['RetainedBalanceResult'];
-type ReasonCode = NonNullable<BalanceResult['reason']>;
+type DisplayedBalance = Pick<
+  BalanceResult,
+  'schema_version' | 'outcome' | 'value' | 'unit' | 'basis' | 'bounds' | 'reason' | 'missing_terms'
+>;
+type ReasonCode = components['schemas']['ReasonCode'] | 'solution_deliveries_disjoint';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -93,8 +97,8 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   solution_deliveries_disjoint: 'the solution deliveries do not share an interval',
 };
 
-export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
+export function reasonLabel(reason: string, unknownReason = 'Unknown reason'): string {
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason as ReasonCode] : unknownReason;
 }
 
 type ResponseValueChange = components['schemas']['ResponseValueChange'];
@@ -172,7 +176,7 @@ export type CellDisplay = {
   detail: string | null;
 };
 
-export function balanceDisplay(result: BalanceResult): CellDisplay {
+export function balanceDisplay(result: DisplayedBalance): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms } = result;
   const symbol = basis ?? unit;
   if (outcome === 'value') {
@@ -235,7 +239,7 @@ export function cellDisplay(cell: {
   unavailable_reason?: PreparedCell['unavailable_reason'];
   scalar:
     | Pick<components['schemas']['RetainedScalarResult'], 'outcome' | 'reason' | 'value'>
-    | BalanceResult
+    | DisplayedBalance
     | null;
   evidence: {
     output_unit: { symbol: string } | null;

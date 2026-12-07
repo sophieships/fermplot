@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints
 
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, FiniteNumber
 from app.schemas.run_volumes import MetricReference
 
@@ -20,12 +21,12 @@ class RunCalibrationDeclare(Closed):
 class RunCalibrationRead(BaseModel):
     """A run's stored calibration and the person and instant that declared it."""
 
-    id: UUID
+    id: Annotated[UUID, NotAChoice("Identifies the calibration used.")]
     metric: MetricReference
-    g_per_l_per_unit: float
-    note: str
-    actor_name: str
-    declared_at: datetime
+    g_per_l_per_unit: Annotated[float, NotAChoice("Records the factor declared on the run.")]
+    note: Annotated[str, NotAChoice("Records the rationale for the declaration.")]
+    actor_name: Annotated[str, NotAChoice("Identifies who declared the calibration.")]
+    declared_at: Annotated[datetime, NotAChoice("Records when the calibration was declared.")]
 
 
 class RunCalibrationsResponse(BaseModel):

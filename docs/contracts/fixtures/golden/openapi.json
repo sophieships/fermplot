@@ -4579,6 +4579,70 @@
         "title": "AuthModeResponse",
         "type": "object"
       },
+      "BalanceBuckets": {
+        "additionalProperties": false,
+        "description": "Mutually exclusive observation buckets and separate pooling counts.",
+        "properties": {
+          "included": {
+            "minimum": 0.0,
+            "title": "Included",
+            "type": "integer"
+          },
+          "missing_value": {
+            "minimum": 0.0,
+            "title": "Missing Value",
+            "type": "integer"
+          },
+          "non_finite": {
+            "minimum": 0.0,
+            "title": "Non Finite",
+            "type": "integer"
+          },
+          "nonpositive": {
+            "minimum": 0.0,
+            "title": "Nonpositive",
+            "type": "integer"
+          },
+          "outside_window": {
+            "minimum": 0.0,
+            "title": "Outside Window",
+            "type": "integer"
+          },
+          "pooled_groups": {
+            "minimum": 0.0,
+            "title": "Pooled Groups",
+            "type": "integer"
+          },
+          "pooled_readings": {
+            "minimum": 0.0,
+            "title": "Pooled Readings",
+            "type": "integer"
+          },
+          "quality_excluded": {
+            "minimum": 0.0,
+            "title": "Quality Excluded",
+            "type": "integer"
+          },
+          "untimed": {
+            "minimum": 0.0,
+            "title": "Untimed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quality_excluded",
+          "missing_value",
+          "untimed",
+          "outside_window",
+          "non_finite",
+          "included",
+          "nonpositive",
+          "pooled_groups",
+          "pooled_readings"
+        ],
+        "title": "BalanceBuckets",
+        "type": "object"
+      },
       "BalanceCalculation": {
         "additionalProperties": false,
         "description": "One balance method with its bracket gap, which has no default.",
@@ -4821,6 +4885,84 @@
           "spec"
         ],
         "title": "BalancePreviewRequest",
+        "type": "object"
+      },
+      "BalanceRepeatDisagreement": {
+        "additionalProperties": false,
+        "description": "A repeat spread that triggered an advisory or withheld the result.",
+        "properties": {
+          "level": {
+            "enum": [
+              "injections",
+              "aliquots",
+              "samples"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/RepeatReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "relative_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Spread"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "withheld": {
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "time_hours",
+          "level",
+          "readings",
+          "relative_spread",
+          "withheld"
+        ],
+        "title": "BalanceRepeatDisagreement",
+        "type": "object"
+      },
+      "BalanceRepeatGroup": {
+        "additionalProperties": false,
+        "description": "A pooled value with its contributing readings.",
+        "properties": {
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/RepeatReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time_hours",
+          "value",
+          "readings"
+        ],
+        "title": "BalanceRepeatGroup",
         "type": "object"
       },
       "BalanceResponsePreview": {
@@ -7400,6 +7542,66 @@
         "title": "ClosureDensityValue",
         "type": "object"
       },
+      "ClosureEndpoint": {
+        "additionalProperties": false,
+        "description": "The outcome from the first shared time to this endpoint.",
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "totals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedClosureTotals"
+              },
+              {
+                "$ref": "#/components/schemas/ClosureRefusal"
+              }
+            ],
+            "title": "Totals"
+          }
+        },
+        "required": [
+          "end_hours",
+          "totals"
+        ],
+        "title": "ClosureEndpoint",
+        "type": "object"
+      },
+      "ClosureIngredient": {
+        "additionalProperties": false,
+        "description": "An unassayed ingredient or the grouped minor ingredients.",
+        "properties": {
+          "amount_mol": {
+            "title": "Amount Mol",
+            "type": "number"
+          },
+          "mass_g": {
+            "title": "Mass G",
+            "type": "number"
+          },
+          "share_of_in": {
+            "title": "Share Of In",
+            "type": "number"
+          },
+          "species": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Species",
+            "type": "array"
+          }
+        },
+        "required": [
+          "species",
+          "mass_g",
+          "amount_mol",
+          "share_of_in"
+        ],
+        "title": "ClosureIngredient",
+        "type": "object"
+      },
       "ClosureParameters": {
         "additionalProperties": false,
         "description": "The element a closure counts, with the bracket gap every balance method has.",
@@ -7423,6 +7625,174 @@
           "element"
         ],
         "title": "ClosureParameters",
+        "type": "object"
+      },
+      "ClosureRefusal": {
+        "additionalProperties": false,
+        "description": "The refusal at one through-run closure endpoint.",
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "inoculation_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculation Event Count"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "segment_end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment End Hours"
+          },
+          "segment_start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Start Hours"
+          },
+          "size_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size G"
+          },
+          "solution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solution"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          "time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Hours"
+          }
+        },
+        "required": [
+          "reason",
+          "channel",
+          "species",
+          "time_hours",
+          "segment_start_hours",
+          "segment_end_hours",
+          "run_id",
+          "solution",
+          "inoculation_event_count",
+          "sources",
+          "size_g"
+        ],
+        "title": "ClosureRefusal",
+        "type": "object"
+      },
+      "ClosureTerms": {
+        "additionalProperties": false,
+        "description": "One species' contribution in moles of the element.",
+        "properties": {
+          "delivered_mol": {
+            "title": "Delivered Mol",
+            "type": "number"
+          },
+          "end_mol": {
+            "title": "End Mol",
+            "type": "number"
+          },
+          "removed_mol": {
+            "title": "Removed Mol",
+            "type": "number"
+          },
+          "start_mol": {
+            "title": "Start Mol",
+            "type": "number"
+          },
+          "withdrawn_mol": {
+            "title": "Withdrawn Mol",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_mol",
+          "end_mol",
+          "delivered_mol",
+          "withdrawn_mol",
+          "removed_mol"
+        ],
+        "title": "ClosureTerms",
         "type": "object"
       },
       "CodeNode": {
@@ -15234,10 +15604,6 @@
           "outcome_reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReasonCode"
-              },
-              {
-                "const": "solution_deliveries_disjoint",
                 "type": "string"
               },
               {
@@ -20142,6 +20508,31 @@
         ],
         "type": "object"
       },
+      "NegativeGasSpan": {
+        "additionalProperties": false,
+        "description": "A span of reversed net exchange.",
+        "properties": {
+          "amount_g": {
+            "title": "Amount G",
+            "type": "number"
+          },
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours",
+          "amount_g"
+        ],
+        "title": "NegativeGasSpan",
+        "type": "object"
+      },
       "NucleoViewOptions": {
         "additionalProperties": false,
         "description": "The ``assay_reader`` form field that selects this reader.",
@@ -20205,6 +20596,105 @@
           "location"
         ],
         "title": "NulCharacterRefusal",
+        "type": "object"
+      },
+      "OpeningAmountEvidence": {
+        "description": "The evidence establishing an opening amount for run formation.",
+        "properties": {
+          "assay_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assay Origin"
+          },
+          "declaration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOpeningAmountRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distance_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Hours"
+          },
+          "first_supply_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Supply Hours"
+          },
+          "overridden_declaration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunOpeningAmountRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
+          "rule_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Version"
+          },
+          "source": {
+            "enum": [
+              "measured",
+              "declared_zero",
+              "supplied_later"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "source",
+          "time_hours"
+        ],
+        "title": "OpeningAmountEvidence",
         "type": "object"
       },
       "OperationModeSourceOrigin": {
@@ -21236,28 +21726,6 @@
           "row_index"
         ],
         "title": "PointAddress",
-        "type": "object"
-      },
-      "PooledCounts": {
-        "additionalProperties": false,
-        "description": "Counts of pooled instants and underlying readings for an input.",
-        "properties": {
-          "groups": {
-            "minimum": 0.0,
-            "title": "Groups",
-            "type": "integer"
-          },
-          "readings": {
-            "minimum": 0.0,
-            "title": "Readings",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "groups",
-          "readings"
-        ],
-        "title": "PooledCounts",
         "type": "object"
       },
       "PreparedAcquisition": {
@@ -25329,20 +25797,16 @@
         "title": "RelativeOrigin",
         "type": "object"
       },
-      "RepeatAdvisory": {
+      "RepeatReading": {
         "additionalProperties": false,
-        "description": "A repeat group whose spread was advisory and whose mean was kept.",
+        "description": "An original assay observation that participated in a repeat calculation.",
         "properties": {
-          "level": {
-            "enum": [
-              "injections",
-              "aliquots",
-              "samples"
-            ],
-            "title": "Level",
+          "acquisition_id": {
+            "format": "uuid",
+            "title": "Acquisition Id",
             "type": "string"
           },
-          "relative_spread": {
+          "aliquot": {
             "anyOf": [
               {
                 "type": "string"
@@ -25351,19 +25815,89 @@
                 "type": "null"
               }
             ],
-            "title": "Relative Spread"
+            "title": "Aliquot"
+          },
+          "censoring": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censoring"
+          },
+          "injection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Injection"
+          },
+          "origin_id": {
+            "title": "Origin Id",
+            "type": "string"
+          },
+          "quality": {
+            "enum": [
+              "good",
+              "suspect",
+              "bad"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "sample_code": {
+            "title": "Sample Code",
+            "type": "string"
+          },
+          "sample_id": {
+            "format": "uuid",
+            "title": "Sample Id",
+            "type": "string"
           },
           "time_hours": {
             "title": "Time Hours",
             "type": "number"
+          },
+          "titer_partner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TiterPartner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
           }
         },
         "required": [
+          "origin_id",
+          "acquisition_id",
+          "quality",
+          "value",
           "time_hours",
-          "level",
-          "relative_spread"
+          "titer_partner",
+          "censoring",
+          "sample_id",
+          "sample_code",
+          "aliquot",
+          "injection"
         ],
-        "title": "RepeatAdvisory",
+        "title": "RepeatReading",
         "type": "object"
       },
       "ReplayOutcome": {
@@ -28575,6 +29109,35 @@
         "additionalProperties": false,
         "description": "The balance outcome and the evidence displayed with it.",
         "properties": {
+          "accounting": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BalanceBuckets"
+            },
+            "title": "Accounting",
+            "type": "object"
+          },
+          "actual_end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual End Hours"
+          },
+          "actual_start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Start Hours"
+          },
           "basis": {
             "anyOf": [
               {
@@ -28600,6 +29163,23 @@
               }
             ]
           },
+          "calibrations": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RunCalibrationRead"
+            },
+            "title": "Calibrations",
+            "type": "object"
+          },
+          "closure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedElementClosure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "coverage": {
             "anyOf": [
               {
@@ -28614,13 +29194,6 @@
               }
             ],
             "title": "Coverage"
-          },
-          "delivered_g": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "title": "Delivered G",
-            "type": "object"
           },
           "deliveries": {
             "additionalProperties": {
@@ -28643,10 +29216,24 @@
             ],
             "title": "Display Value"
           },
+          "evaluator_version": {
+            "title": "Evaluator Version",
+            "type": "integer"
+          },
           "fit": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RetainedRateFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gas": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedGasTotals"
               },
               {
                 "type": "null"
@@ -28665,6 +29252,18 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Implementation Digest",
             "type": "string"
+          },
+          "inoculation_event_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculation Event Count"
           },
           "interval_covers": {
             "anyOf": [
@@ -28690,6 +29289,16 @@
             ],
             "title": "Interval Withheld"
           },
+          "mass_closure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedMassClosure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "method": {
             "enum": [
               "net_formation:v1",
@@ -28711,6 +29320,27 @@
             "title": "Missing Terms",
             "type": "array"
           },
+          "opening_amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningAmountEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Mode"
+          },
           "outcome": {
             "enum": [
               "value",
@@ -28722,20 +29352,9 @@
             "title": "Outcome",
             "type": "string"
           },
-          "pooled": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PooledCounts"
-            },
-            "title": "Pooled",
-            "type": "object"
-          },
           "reason": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReasonCode"
-              },
-              {
-                "const": "solution_deliveries_disjoint",
                 "type": "string"
               },
               {
@@ -28744,15 +29363,36 @@
             ],
             "title": "Reason"
           },
-          "repeat_advisories": {
+          "repeat_disagreements": {
             "additionalProperties": {
               "items": {
-                "$ref": "#/components/schemas/RepeatAdvisory"
+                "$ref": "#/components/schemas/BalanceRepeatDisagreement"
               },
               "type": "array"
             },
-            "title": "Repeat Advisories",
+            "title": "Repeat Disagreements",
             "type": "object"
+          },
+          "repeat_groups": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/BalanceRepeatGroup"
+              },
+              "type": "array"
+            },
+            "title": "Repeat Groups",
+            "type": "object"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "run_id": {
             "format": "uuid",
@@ -28772,6 +29412,80 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "segment_end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment End Hours"
+          },
+          "segment_start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Start Hours"
+          },
+          "size_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size G"
+          },
+          "solution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Solution"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
+          "time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Hours"
+          },
           "unit": {
             "enum": [
               "1",
@@ -28781,6 +29495,14 @@
             ],
             "title": "Unit",
             "type": "string"
+          },
+          "unread_inputs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Unread Inputs",
+            "type": "array"
           },
           "value": {
             "anyOf": [
@@ -28792,6 +29514,16 @@
               }
             ],
             "title": "Value"
+          },
+          "volume_correction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedVolumeCorrection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "volume_source": {
             "anyOf": [
@@ -28846,6 +29578,18 @@
           "outcome",
           "value",
           "reason",
+          "role",
+          "time_hours",
+          "segment_start_hours",
+          "segment_end_hours",
+          "actual_start_hours",
+          "actual_end_hours",
+          "species",
+          "inoculation_event_count",
+          "sources",
+          "solution",
+          "size_g",
+          "evaluator_version",
           "unit",
           "basis",
           "bounds",
@@ -28853,17 +29597,25 @@
           "volume_source",
           "withdrawal_source",
           "deliveries",
-          "delivered_g",
           "ignored_delivered_species",
-          "pooled",
-          "repeat_advisories",
+          "accounting",
+          "unread_inputs",
+          "repeat_groups",
+          "repeat_disagreements",
+          "calibrations",
+          "opening_amount",
+          "volume_correction",
+          "operation_mode",
           "sample_share_warnings",
           "volume_warning",
           "fit",
           "interval_covers",
           "interval_withheld",
           "coverage",
-          "missing_terms"
+          "missing_terms",
+          "closure",
+          "mass_closure",
+          "gas"
         ],
         "title": "RetainedBalanceResult",
         "type": "object"
@@ -28891,6 +29643,475 @@
           "reporting_limit_g_per_l"
         ],
         "title": "RetainedCensoredAssay",
+        "type": "object"
+      },
+      "RetainedClosureTotals": {
+        "additionalProperties": false,
+        "description": "The balances with and without unassayed ingredients left out of the main closure.",
+        "properties": {
+          "accumulated_mol": {
+            "title": "Accumulated Mol",
+            "type": "number"
+          },
+          "closure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure"
+          },
+          "closure_if_used": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure If Used"
+          },
+          "closure_if_used_withheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure If Used Withheld"
+          },
+          "closure_withheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closure Withheld"
+          },
+          "in_mol": {
+            "title": "In Mol",
+            "type": "number"
+          },
+          "left_out_mol": {
+            "title": "Left Out Mol",
+            "type": "number"
+          },
+          "out_mol": {
+            "title": "Out Mol",
+            "type": "number"
+          },
+          "oxygen_mol": {
+            "title": "Oxygen Mol",
+            "type": "number"
+          },
+          "unaccounted_if_used_mol": {
+            "title": "Unaccounted If Used Mol",
+            "type": "number"
+          },
+          "unaccounted_mol": {
+            "title": "Unaccounted Mol",
+            "type": "number"
+          }
+        },
+        "required": [
+          "in_mol",
+          "out_mol",
+          "oxygen_mol",
+          "accumulated_mol",
+          "unaccounted_mol",
+          "closure",
+          "closure_withheld",
+          "left_out_mol",
+          "closure_if_used",
+          "closure_if_used_withheld",
+          "unaccounted_if_used_mol"
+        ],
+        "title": "RetainedClosureTotals",
+        "type": "object"
+      },
+      "RetainedElementClosure": {
+        "additionalProperties": false,
+        "description": "Element closure with its contributions, totals and through-run outcomes.",
+        "properties": {
+          "basis": {
+            "additionalProperties": {
+              "enum": [
+                "broth",
+                "liquid"
+              ],
+              "type": "string"
+            },
+            "title": "Basis",
+            "type": "object"
+          },
+          "coverage": {
+            "enum": [
+              "complete",
+              "partial"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "element": {
+            "enum": [
+              "carbon",
+              "nitrogen",
+              "electrons"
+            ],
+            "title": "Element",
+            "type": "string"
+          },
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/ClosureIngredient"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "minor_ingredients": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosureIngredient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Terms",
+            "type": "array"
+          },
+          "not_counted": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Not Counted",
+            "type": "object"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          },
+          "terms": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClosureTerms"
+            },
+            "title": "Terms",
+            "type": "object"
+          },
+          "through_run": {
+            "items": {
+              "$ref": "#/components/schemas/ClosureEndpoint"
+            },
+            "title": "Through Run",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/RetainedClosureTotals"
+          },
+          "unassayed_share": {
+            "title": "Unassayed Share",
+            "type": "number"
+          },
+          "volume_source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Volume Source",
+            "type": "string"
+          },
+          "withdrawal_source": {
+            "enum": [
+              "channel",
+              "samples",
+              "not_supplied"
+            ],
+            "title": "Withdrawal Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours",
+          "withdrawal_source",
+          "volume_source",
+          "coverage",
+          "missing_terms",
+          "element",
+          "totals",
+          "terms",
+          "basis",
+          "unassayed_share",
+          "left_out",
+          "minor_ingredients",
+          "not_counted",
+          "through_run"
+        ],
+        "title": "RetainedElementClosure",
+        "type": "object"
+      },
+      "RetainedGasSeries": {
+        "additionalProperties": false,
+        "description": "Cumulative gas amounts on their integration knots.",
+        "properties": {
+          "times_hours": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times Hours",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "times_hours",
+          "values"
+        ],
+        "title": "RetainedGasSeries",
+        "type": "object"
+      },
+      "RetainedGasTotals": {
+        "additionalProperties": false,
+        "description": "Gas exchange series, reversals and the declared or resolved gas sources.",
+        "properties": {
+          "carbon_dioxide_taken_up": {
+            "items": {
+              "$ref": "#/components/schemas/NegativeGasSpan"
+            },
+            "title": "Carbon Dioxide Taken Up",
+            "type": "array"
+          },
+          "form": {
+            "enum": [
+              "composition",
+              "rates",
+              "totals"
+            ],
+            "title": "Form",
+            "type": "string"
+          },
+          "inert_gas": {
+            "anyOf": [
+              {
+                "enum": [
+                  "nitrogen",
+                  "argon"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inert Gas"
+          },
+          "net_carbon_dioxide_release_g": {
+            "$ref": "#/components/schemas/RetainedGasSeries"
+          },
+          "net_oxygen_uptake_g": {
+            "$ref": "#/components/schemas/RetainedGasSeries"
+          },
+          "outlet_flow_method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "measured",
+                  "inert_ratio",
+                  "remainder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outlet Flow Method"
+          },
+          "oxygen_given_back": {
+            "items": {
+              "$ref": "#/components/schemas/NegativeGasSpan"
+            },
+            "title": "Oxygen Given Back",
+            "type": "array"
+          },
+          "setpoint_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setpoint Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "form",
+          "outlet_flow_method",
+          "inert_gas",
+          "setpoint_lines",
+          "net_oxygen_uptake_g",
+          "net_carbon_dioxide_release_g",
+          "oxygen_given_back",
+          "carbon_dioxide_taken_up"
+        ],
+        "title": "RetainedGasTotals",
+        "type": "object"
+      },
+      "RetainedMassClosure": {
+        "additionalProperties": false,
+        "description": "The complete broth mass ledger and its evaluated closure.",
+        "properties": {
+          "calculated_end_mass_g": {
+            "title": "Calculated End Mass G",
+            "type": "number"
+          },
+          "closure": {
+            "title": "Closure",
+            "type": "number"
+          },
+          "coverage": {
+            "enum": [
+              "complete",
+              "partial"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "delivered_g": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Delivered G",
+            "type": "object"
+          },
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "measured_end_mass_g": {
+            "title": "Measured End Mass G",
+            "type": "number"
+          },
+          "missing_outflow_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Outflow Terms",
+            "type": "array"
+          },
+          "missing_terms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Terms",
+            "type": "array"
+          },
+          "net_carbon_dioxide_release_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Carbon Dioxide Release G"
+          },
+          "net_oxygen_uptake_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Oxygen Uptake G"
+          },
+          "removed_g": {
+            "title": "Removed G",
+            "type": "number"
+          },
+          "sampled_g": {
+            "title": "Sampled G",
+            "type": "number"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          },
+          "start_mass_g": {
+            "title": "Start Mass G",
+            "type": "number"
+          },
+          "unaccounted_g": {
+            "title": "Unaccounted G",
+            "type": "number"
+          },
+          "volume_source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Volume Source",
+            "type": "string"
+          },
+          "withdrawal_source": {
+            "enum": [
+              "channel",
+              "samples",
+              "not_supplied"
+            ],
+            "title": "Withdrawal Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours",
+          "withdrawal_source",
+          "volume_source",
+          "coverage",
+          "missing_terms",
+          "start_mass_g",
+          "delivered_g",
+          "net_oxygen_uptake_g",
+          "net_carbon_dioxide_release_g",
+          "sampled_g",
+          "removed_g",
+          "measured_end_mass_g",
+          "missing_outflow_terms",
+          "calculated_end_mass_g",
+          "closure",
+          "unaccounted_g"
+        ],
+        "title": "RetainedMassClosure",
         "type": "object"
       },
       "RetainedPlanIdentity": {
@@ -29606,6 +30827,36 @@
           "offset_denominator"
         ],
         "title": "RetainedUnit",
+        "type": "object"
+      },
+      "RetainedVolumeCorrection": {
+        "additionalProperties": false,
+        "description": "Terms used to reconstruct working volume.",
+        "properties": {
+          "carbon_dioxide_out_g": {
+            "title": "Carbon Dioxide Out G",
+            "type": "number"
+          },
+          "density_g_per_l": {
+            "title": "Density G Per L",
+            "type": "number"
+          },
+          "evaporation_g": {
+            "title": "Evaporation G",
+            "type": "number"
+          },
+          "oxygen_in_g": {
+            "title": "Oxygen In G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "carbon_dioxide_out_g",
+          "oxygen_in_g",
+          "evaporation_g",
+          "density_g_per_l"
+        ],
+        "title": "RetainedVolumeCorrection",
         "type": "object"
       },
       "RetainedWindow": {

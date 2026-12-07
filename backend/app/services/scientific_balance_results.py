@@ -198,6 +198,7 @@ class BalanceResult:
     repeat_groups: Mapping[str, tuple[RepeatGroup, ...]] = MappingProxyType({})
     repeat_disagreements: Mapping[str, tuple[RepeatDisagreement, ...]] = MappingProxyType({})
     sample_order_assumption: SampleOrderAssumption | None = None
+    unread_inputs: tuple[str, ...] = ()
 
 
 def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:

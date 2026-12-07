@@ -441,12 +441,9 @@ mass closure and `mol/mol` for element closure. `value` is a point value. A
 `display_value` when the rounded endpoints agree. The matrix shows the endpoints.
 Summaries, numeric filters and KPIs use current point values.
 
-The result keeps the volume and withdrawal sources, admitted deliveries, delivered
-species outside the selected inputs, and pooled group and reading counts by input.
-It keeps advisory repeat disagreements, large sample withdrawals when reported,
-and any volume warning. Growth retains the fit evidence and what its interval
-covers. Readers derive the interval from the retained standard error and degrees
-of freedom. Closure evidence records coverage and the names of missing terms.
+The stored result retains the evaluator's evidence. The matrix checks the input
+buckets against the manifest's selected counts after resolver exclusions.
+Inputs skipped by the evaluator are identified in `unread_inputs` and have empty buckets.
 
 Balance history reads the named inputs from manifest schema 2. Readers check the
 result against the pinned run, specification and implementation. Freshness also
