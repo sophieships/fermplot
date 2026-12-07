@@ -8,7 +8,13 @@ import pytest
 
 from app.services import study_effects_cell_means, study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.study_effects import STUDY_MODEL_VERSION, Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import (
+    STUDY_MODEL_VERSION,
+    Scale,
+    StudyEffects,
+    StudyUnit,
+    fit_study_effects,
+)
 from app.services.study_effects_ols import EffectsOLS
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
@@ -505,6 +511,7 @@ def test_a_log_response_is_fitted_on_logs_and_its_effects_are_ratios(
         power=0.80,
     )
     (dose,) = [effect for effect in entry.fit.effects if effect.factor == "Dose"]
+    assert isinstance(expected, StudyEffects)
     (pure,) = [effect for effect in expected.effects if effect.factor == "Dose"]
     assert (dose.estimate, dose.low, dose.high) == (pure.estimate, pure.low, pure.high)
     logs = {unit.run_ids[0]: unit.response for unit in entry.fit.units}

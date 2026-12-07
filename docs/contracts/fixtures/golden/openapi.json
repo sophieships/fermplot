@@ -11121,6 +11121,187 @@
         "title": "EffectsRefusal",
         "type": "object"
       },
+      "EffectsScreeningEffect": {
+        "additionalProperties": false,
+        "description": "One contrast and its position relative to Lenth's margins.",
+        "properties": {
+          "abs_effect": {
+            "title": "Abs Effect",
+            "type": "number"
+          },
+          "beyond_me": {
+            "title": "Beyond Me",
+            "type": "boolean"
+          },
+          "beyond_sme": {
+            "title": "Beyond Sme",
+            "type": "boolean"
+          },
+          "effect": {
+            "title": "Effect",
+            "type": "number"
+          },
+          "log_abs_effect": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Abs Effect"
+          },
+          "log_effect": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Effect"
+          },
+          "plotting_position": {
+            "title": "Plotting Position",
+            "type": "number"
+          },
+          "term": {
+            "title": "Term",
+            "type": "string"
+          }
+        },
+        "required": [
+          "term",
+          "effect",
+          "abs_effect",
+          "plotting_position",
+          "beyond_me",
+          "beyond_sme"
+        ],
+        "title": "EffectsScreeningEffect",
+        "type": "object"
+      },
+      "EffectsScreeningFit": {
+        "additionalProperties": false,
+        "description": "An exploratory fit of a saturated orthogonal two-level design.",
+        "properties": {
+          "effect_count": {
+            "title": "Effect Count",
+            "type": "integer"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsScreeningEffect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "kind": {
+            "const": "exploratory",
+            "title": "Kind",
+            "type": "string"
+          },
+          "log_me": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Me"
+          },
+          "log_pse": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Pse"
+          },
+          "log_sme": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log Sme"
+          },
+          "me": {
+            "title": "Me",
+            "type": "number"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EffectsModel"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "omitted_interactions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsOmittedInteraction"
+            },
+            "title": "Omitted Interactions",
+            "type": "array"
+          },
+          "pse": {
+            "title": "Pse",
+            "type": "number"
+          },
+          "pseudo_df": {
+            "title": "Pseudo Df",
+            "type": "number"
+          },
+          "residual_df": {
+            "const": 0,
+            "title": "Residual Df",
+            "type": "integer"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "sme": {
+            "title": "Sme",
+            "type": "number"
+          },
+          "test_level": {
+            "title": "Test Level",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "model_version",
+          "model",
+          "scale",
+          "test_level",
+          "residual_df",
+          "effect_count",
+          "pseudo_df",
+          "pse",
+          "me",
+          "sme",
+          "effects",
+          "omitted_interactions"
+        ],
+        "title": "EffectsScreeningFit",
+        "type": "object"
+      },
       "EffectsSpec-Input": {
         "additionalProperties": false,
         "description": "One response's Effects outcome in its experiment.",
@@ -24574,9 +24755,13 @@
                 "$ref": "#/components/schemas/EffectsFit"
               },
               {
+                "$ref": "#/components/schemas/EffectsScreeningFit"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Fit"
           },
           "inputs_digest": {
             "anyOf": [

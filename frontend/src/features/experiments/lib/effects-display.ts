@@ -5,3 +5,8 @@ export function formatPValue(value: number): string {
 }
 
 export const percent = (fraction: number) => `${formatMeasurementValue(100 * fraction)}%`;
+
+export function termLabel(factors: readonly string[]) {
+  if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;
+  return factors.length ? factors.join(' × ') : 'Block';
+}

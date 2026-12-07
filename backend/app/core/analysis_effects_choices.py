@@ -13,6 +13,7 @@ EffectsChoiceKey = Literal[
     "effects_equivalence_target",
     "effects_factor_coding",
     "effects_lack_of_fit",
+    "effects_lenth_screening",
     "effects_model_terms",
     "effects_outlier_test",
     "effects_reference_level",
@@ -120,6 +121,31 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "tests/test_study_effects_reference.py::test_fit_checks_match_the_reference",
         facts=("design_levels", "replicate_membership", "effect_residuals"),
     ),
+    "effects_lenth_screening": ChoiceEntry.default(
+        "Exploratory screening method",
+        _FIXED,
+        _EFFECTS,
+        "lenth_screening",
+        1,
+        "Use Lenth (1989, Technometrics 31:469–473) for saturated orthogonal two-level fits"
+        " with at least seven effects, the fermPlot minimum. Set s₀ to 1.5 times the median"
+        " absolute effect, then estimate the pseudo standard error as 1.5 times the median"
+        " of absolute effects below 2.5 times s₀. Use one third of the effect count as the"
+        " degrees of freedom for both margins.",
+        "tests/test_study_effects_screening.py::test_lenth_example_iv_matches_the_published_contrasts_and_margins",
+        schema_paths=(
+            "EffectsScreeningFit.kind",
+            "EffectsScreeningFit.pseudo_df",
+            "EffectsScreeningFit.pse",
+            "EffectsScreeningFit.me",
+            "EffectsScreeningFit.sme",
+            "EffectsScreeningFit.log_pse",
+            "EffectsScreeningFit.log_me",
+            "EffectsScreeningFit.log_sme",
+            "EffectsScreeningFit.effects.beyond_me",
+            "EffectsScreeningFit.effects.beyond_sme",
+        ),
+    ),
     "effects_model_terms": ChoiceEntry.default(
         "Effects model terms",
         _EXPERIMENT,
@@ -138,6 +164,7 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
             "AnalysisPlanRead.effects_model_suggestion.reason",
             "EffectsFit.model",
             "EffectsFit.screening",
+            "EffectsScreeningFit.model",
         ),
     ),
     "effects_outlier_test": ChoiceEntry.default(
@@ -211,6 +238,7 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
             "EffectsFit.power",
             "EffectsFit.effects.resolution_threshold",
             "EffectsFit.effects.detectable_effect",
+            "EffectsScreeningFit.test_level",
         ),
     ),
     "effects_unresolved_is_not_no_difference": ChoiceEntry(

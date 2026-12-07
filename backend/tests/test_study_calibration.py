@@ -7,8 +7,7 @@ import random
 
 import pytest
 
-from app.services.study_effects import Scale, StudyUnit, fit_study_effects
-from app.services.study_effects_matrix import Refusal
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 from scripts.study_calibration.design import (
     DEFAULT_BASE_SEED,
     FACTORS,
@@ -74,7 +73,7 @@ HAND_MADE = [
 def _noiseless_fit(means: dict[str, float]):
     units = [StudyUnit(u.label, u.block, u.levels, [means[u.kind]], True) for u in HAND_MADE]
     fit = fit_study_effects(units, ("F",), Scale.RAW, test_level=0.05, power=0.80)
-    assert not isinstance(fit, Refusal)
+    assert isinstance(fit, StudyEffects)
     return {
         (effect.factor, effect.level, effect.reference): effect.estimate for effect in fit.effects
     }

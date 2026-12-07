@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_matrix import Refusal
@@ -37,10 +38,12 @@ CALIBRATION_TEST_LEVEL = 0.05
 Summary = dict[str, Any]
 
 
-def summarize(result: StudyEffects | Refusal) -> Summary:
+def summarize(result: StudyEffects | EffectsScreeningFit | Refusal) -> Summary:
     """One fit as plain data on the analysis scale, or its refusal reason."""
     if isinstance(result, Refusal):
         return {"refusal": result.reason.value}
+    if isinstance(result, EffectsScreeningFit):
+        raise ValueError("Interval calibration requires residual degrees of freedom.")
     analysis = math.log if result.scale is Scale.LOG else float
     return {
         "df": result.residual_df,

@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from itertools import product
 from statistics import fmean, variance
 
-from app.services.study_effects import Scale, fit_study_effects
+from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_matrix import Refusal
 from scripts.study_calibration.design import (
@@ -85,6 +85,8 @@ def _fit(units: Sequence[DesignUnit], factors: tuple[str, ...], expected: Mappin
     )
     if isinstance(fit, Refusal):
         raise ValueError(f"the design refuses: {fit.reason} {fit.factors} {fit.levels}")
+    if not isinstance(fit, StudyEffects):
+        raise ValueError("Calibrating fitted margins requires residual degrees of freedom.")
     return fit
 
 

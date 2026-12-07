@@ -9,7 +9,7 @@ from itertools import combinations
 
 import numpy as np
 
-from app.schemas.study_effects import EffectsAlias, EffectsOmittedInteraction
+from app.schemas.study_effects_screening import EffectsAlias, EffectsOmittedInteraction
 
 
 def _normalize(matrix: np.ndarray) -> np.ndarray:

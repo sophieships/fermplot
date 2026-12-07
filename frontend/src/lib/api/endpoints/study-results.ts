@@ -25,6 +25,7 @@ export type FactorValueSummary = Schemas['FactorValueSummary'];
 export type RunStatistics = Schemas['RunStatistics'];
 export type StudyEffectsRead = Schemas['StudyEffectsRead'];
 export type EffectsFit = Schemas['EffectsFit'];
+export type EffectsScreeningFit = Schemas['EffectsScreeningFit'];
 export type EffectsRefusal = Schemas['EffectsRefusal'];
 export type ResponseEffects = Schemas['ResponseEffects'];
 export type EffectsRefusalReason = EffectsRefusal['reason'];

@@ -11,7 +11,7 @@ from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
 from app.services.starter_templates import TEMPLATES
-from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_matrix import Refusal
 
@@ -333,6 +333,7 @@ class FakeDemoApi(StudyApi):
             )
             outcome = "refused"
             if not isinstance(result, Refusal):
+                assert isinstance(result, StudyEffects)
                 outcome, fit = "fitted", asdict(result)
                 runs = {unit["id"]: unit["current_run_id"] for unit in units}
                 for unit in fit["units"]:

@@ -27,10 +27,13 @@ The remaining designs start with `two_factor_interactions`. The reason is
 Effects suggests the model before it reads response values. If missing values make the
 suggested quadratic inestimable for a response, Effects uses two-factor interactions
 when the fitted units support them. Otherwise it uses main effects. A request
-for `two_factor_interactions` on a screening design with interactions is refused for each
-response. The refusal names the first interaction whose model prefix lacks rank or residual
-degrees of freedom on the design's units. A response whose fitted units cannot support the
-selected model is refused. Each fit reports `screening` based on the units that supplied
+for `two_factor_interactions` on a screening design with interactions is refused unless the
+planned design qualifies for [exploratory screening](study-effects.md#saturated-two-level-designs).
+The refusal names the first interaction whose model prefix lacks rank or residual
+degrees of freedom on the design's units. When the planned design qualifies for
+exploratory screening, that same refusal applies if the response cannot be screened.
+A response whose fitted units cannot support the selected model is refused.
+Each fit reports `screening` based on the units that supplied
 its response. Effects uses those units for omitted interaction aliases and keeps the
 coding from the design. A single factor has no interaction. For a quadratic, residual
 degrees of freedom are checked before rank. A rank refusal names the first dependent term
@@ -73,8 +76,7 @@ Margins and cell means average each square over the numeric levels.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 14 and adds Hsu's
-constrained comparison with the best for maximizing and minimizing responses.
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 15.
 Changes to authored codings enter the Effects inputs digest through the analysis
 plan revision.
 
@@ -112,7 +114,7 @@ one-sided p-values. The pinned 0.05 test level gives a 90% interval. Log-scale f
 the tests against logged ratio bounds and report the estimate and interval as ratios.
 
 The verdict is `equivalent` when both endpoints are strictly inside the declared bounds
-and `not_shown_equivalent` otherwise. A refused or withheld fit has no equivalence result.
+and `not_shown_equivalent` otherwise. Equivalence requires a fit with residual degrees of freedom.
 If the fit no longer supports a target's contrast, its result is null. The read flags a
 target declared after its response had results. The two-sided Effects test still reports
 **Not detected** if the effect fails its detection test.

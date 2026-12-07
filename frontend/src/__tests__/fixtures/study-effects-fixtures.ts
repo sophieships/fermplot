@@ -1,8 +1,15 @@
 import type { StudyEffectsRead } from '@/lib/api/endpoints/study-results';
 
-import { factorialDesignPoints, logResponse, testLevelChoice } from './study-effects-log-fixtures';
+import {
+  factorialDesignPoints,
+  type InferentialResponse,
+  logResponse,
+  testLevelChoice,
+} from './study-effects-log-fixtures';
 
-export const effectsPayload: StudyEffectsRead = {
+export const effectsPayload: Omit<StudyEffectsRead, 'responses'> & {
+  responses: InferentialResponse[];
+} = {
   experiment_id: 'ffffffff-1111-4222-8333-444444444444',
   record_revision: '7',
   context_revision: '3',

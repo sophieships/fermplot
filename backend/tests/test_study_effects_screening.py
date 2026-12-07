@@ -6,14 +6,138 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.study_effects import StudyUnit
-from app.services.study_effects_matrix import RefusalReason
+from app.schemas.study_effects import EffectsFit
+from app.schemas.study_effects_screening import EffectsScreeningFit
+from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects_matrix import Refusal, RefusalReason
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects import _refusal, _two_by_two, _unit
 from tests.test_study_effects_units import A, B
+
+
+@pytest.fixture
+def lenth_example_iv():
+    # Lenth (1989), Example IV, Tables 2–3. StAT completes the five-factor
+    # fraction whose main and two-factor terms span the published contrasts.
+    # https://stat.cmu.edu/technometrics/80-89/VOL-31-04/v3104469.pdf
+    factors = ("S", "t", "A", "T", "StAT")
+    yields = [
+        0.08,
+        0.04,
+        0.53,
+        0.43,
+        0.31,
+        0.09,
+        0.12,
+        0.36,
+        0.79,
+        0.68,
+        0.73,
+        0.08,
+        0.77,
+        0.38,
+        0.49,
+        0.23,
+    ]
+    units = []
+    for index, value in enumerate(yields):
+        levels = [str(1 + ((index >> bit) & 1)) for bit in range(4)]
+        levels.append(str(2 - index.bit_count() % 2))
+        units.append(_unit(str(index), dict(zip(factors, levels, strict=True)), value))
+    return units, factors
+
+
+def test_lenth_example_iv_matches_the_published_contrasts_and_margins(lenth_example_iv):
+    units, factors = lenth_example_iv
+    fit = fit_study_effects(
+        units,
+        factors,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+        declared_numeric=("S", "A"),
+    )
+
+    assert isinstance(fit, EffectsScreeningFit)
+    assert {item.term: item.effect for item in fit.effects} == pytest.approx(
+        {
+            "S": -0.191,
+            "t": -0.021,
+            "A": -0.076,
+            "T": 0.274,
+            "StAT": 0.019,
+            "S × t": -0.001,
+            "S × A": 0.034,
+            "S × T": -0.161,
+            "S × StAT": 0.124,
+            "t × A": -0.066,
+            "t × T": -0.251,
+            "t × StAT": -0.006,
+            "A × T": -0.026,
+            "A × StAT": -0.101,
+            "T × StAT": 0.149,
+        },
+        abs=0.0005,
+    )
+    assert round(fit.pse, 3) == 0.114
+    assert round(fit.me, 2) == 0.29
+    assert round(fit.sme, 2) == 0.60
+
+
+@pytest.mark.parametrize(
+    ("extra_unit", "expected"),
+    [
+        (False, Refusal(RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=("T", "StAT"))),
+        (True, Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)),
+    ],
+    ids=["planned_saturated", "planned_residual_df"],
+)
+def test_losing_a_run_preserves_the_original_interaction_refusal(
+    lenth_example_iv, extra_unit, expected
+):
+    units, factors = lenth_example_iv
+    units[3] = replace(units[3], responses=(None,))
+    if extra_unit:
+        units.append(replace(units[0], unit_id="duplicate"))
+
+    refusal = fit_study_effects(
+        units,
+        factors,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        model="two_factor_interactions",
+        declared_numeric=("S", "A"),
+    )
+
+    assert refusal == expected
+
+
+@pytest.mark.parametrize("effect_count", [3, 6, 7], ids=["too_few", "blocked", "nonorthogonal"])
+def test_ineligible_saturated_models_keep_the_refusal(effect_count):
+    factors = tuple("ABCDEFG"[:effect_count])
+    units = [
+        _unit(
+            str(index),
+            {name: str((index & column).bit_count() % 2) for column, name in enumerate(factors, 1)},
+            float(index),
+            block=str(index.bit_count() % 2) if effect_count == 6 else None,
+        )
+        for index in range(4 if effect_count == 3 else 8)
+    ]
+    if effect_count == 7:
+        units[7] = replace(units[7], responses=(None,))
+        units.append(_unit("replacement", {**units[0].levels, "A": "1"}, 0.0))
+
+    refusal = fit_study_effects(
+        units, factors, Scale.RAW, test_level=0.05, power=0.8, model="main_effects"
+    )
+
+    assert refusal == Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
 
 
 @pytest.mark.parametrize(
@@ -65,7 +189,7 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     read = study_effects(study, (A, B), prepared_studies.raw(study), EFFECTS_PLAN)
 
     complete, incomplete = read.responses
-    assert complete.fit is not None and incomplete.fit is not None
+    assert isinstance(complete.fit, EffectsFit) and isinstance(incomplete.fit, EffectsFit)
     for fit, df in ((complete.fit, 4), (incomplete.fit, 3)):
         assert fit.screening is False
         assert fit.model == "two_factor_interactions"
@@ -78,7 +202,7 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     main = study_effects(study, (A, B), prepared_studies.raw(study), plan)
 
     for result, df, correlations in zip(main.responses, (5, 4), ([], [1 / 6, 1 / 6]), strict=True):
-        assert result.fit is not None and result.fit.model == "main_effects"
+        assert isinstance(result.fit, EffectsFit) and result.fit.model == "main_effects"
         assert result.fit.residual_df == df
         assert [term.factors for term in result.fit.terms] == [["A"], ["B"]]
         (omitted,) = result.fit.omitted_interactions
@@ -103,7 +227,7 @@ def test_one_lost_factorial_run_changes_only_its_responses_aliases(prepared_stud
         study, (A, B, c), prepared_studies.raw(study), plan
     ).responses
 
-    assert complete.fit is not None and incomplete.fit is not None
+    assert isinstance(complete.fit, EffectsFit) and isinstance(incomplete.fit, EffectsFit)
     assert len(complete.fit.units) == 8
     assert [unit.run_ids for unit in incomplete.fit.left_out] == [[runs[0].id]]
     assert [(term.factors, term.aliases) for term in complete.fit.omitted_interactions] == [
@@ -155,7 +279,7 @@ def test_composite_aliases_keep_the_factorial_center_when_an_axial_unit_has_no_r
         study, factors, prepared_studies.raw(study), plan, planned_units=planned
     ).responses
 
-    assert response.fit is not None and response.fit.screening
+    assert isinstance(response.fit, EffectsFit) and response.fit.screening
     ab = next(term for term in response.fit.omitted_interactions if term.factors == ["A", "B"])
     assert [
         (alias.kind, alias.correlation) for alias in ab.aliases if alias.with_factors == ["A", "C"]
