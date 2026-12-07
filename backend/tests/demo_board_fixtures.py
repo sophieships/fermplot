@@ -338,7 +338,7 @@ class FakeDemoApi(StudyApi):
         return {"responses": [{"response_id": primary_id, "outcome": outcome, "fit": fit}]}
 
     def _matrix(self, study, units, conditions, primary_id):
-        """Answer the grouped response matrix: one group per treatment, first seen first."""
+        """Answer the grouped response matrix: one group per treatment and block, first seen first."""
         factor_version = demo_uuid(f"factor-version:{study['name']}")
         rows = []
         groups = {}
@@ -359,7 +359,7 @@ class FakeDemoApi(StudyApi):
             rows.append(
                 {
                     "id": unit["current_run_id"],
-                    "unit": {"conditions": assigned},
+                    "unit": {"block_label": unit["block_label"], "conditions": assigned},
                     "cells": [
                         {
                             "response_id": primary_id,
@@ -373,7 +373,9 @@ class FakeDemoApi(StudyApi):
                 }
             )
             if study["kind"]:
-                groups.setdefault(index % study["levels"], []).append(unit["current_run_id"])
+                groups.setdefault((index % study["levels"], unit["block_label"]), []).append(
+                    unit["current_run_id"]
+                )
         return {
             "selection": {"condition_kind": study["kind"]},
             "factor_columns": [{"factor_version_id": factor_version}] if study["kind"] else [],
