@@ -10,6 +10,7 @@ from app.services.unit_conversion import (
     ConversionOverflowError,
     NonFiniteValueError,
     _lineage_to_root,
+    conversion_coefficients,
     normalize_value,
 )
 
@@ -185,6 +186,29 @@ def test_chain_rounds_once_not_per_step():
     # is the binary64 nearest 0.9, whereas rounding after each step gives 0.1 * 3 * 3.
     assert normalize_value(0.1, leaf, base) == 0.9
     assert 0.1 * 3 * 3 == 0.9000000000000001
+
+
+def test_conversion_coefficients_preserve_the_exact_scale_and_offset():
+    celsius = _make_unit("°C")
+    fahrenheit = _make_unit(
+        "°F",
+        conversion_factor=Fraction(5, 9),
+        conversion_offset=Fraction(-160, 9),
+        base_unit=celsius,
+    )
+    kelvin = _make_unit(
+        "K",
+        conversion_factor=Fraction(1),
+        conversion_offset=Fraction(-5463, 20),
+        base_unit=celsius,
+    )
+
+    assert conversion_coefficients(fahrenheit, kelvin) == (Fraction(5, 9), Fraction(45967, 180))
+
+
+def test_conversion_coefficients_refuse_units_without_a_shared_root():
+    with pytest.raises(ValueError, match="'L' is not convertible to 'h'"):
+        conversion_coefficients(_make_unit("L"), _make_unit("h"))
 
 
 def test_conversion_rejects_non_finite_values():

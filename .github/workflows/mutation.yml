@@ -8,6 +8,7 @@ on:
     paths:
       - backend/app/services/scientific_methods.py
       - backend/app/services/unit_conversion.py
+      - backend/tests/scientific-unit.args
       - .github/workflows/mutation.yml
 
 permissions:
