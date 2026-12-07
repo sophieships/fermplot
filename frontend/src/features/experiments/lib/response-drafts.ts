@@ -12,13 +12,13 @@ import {
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,
-  eventToleranceHours,
   type MetricChoice,
   rateAuthoringError,
   type SpecDraft,
   sameSpec,
   specDraft,
 } from './response-spec-drafts';
+import { eventToleranceHours } from './response-window-drafts';
 
 export const RESPONSE_CAPACITY = 12;
 export const RESPONSE_PAGE_SIZE = 20;

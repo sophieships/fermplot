@@ -1,7 +1,5 @@
 import { sortedJson } from '@/lib/sorted-json';
 import {
-  type EventSelection,
-  type EventSelector,
   type MethodName,
   type RateChoice,
   RateFitSchema,
@@ -10,6 +8,13 @@ import {
   type SourceKind,
   TiterBasisSchema,
 } from '@/lib/validation/experiment-responses.schema';
+import {
+  type BindingDraft,
+  buildWindow,
+  hours,
+  type WindowDraft,
+  windowDraft,
+} from './response-window-drafts';
 
 export type MetricChoice = {
   id: string;
@@ -29,20 +34,9 @@ export const TITER_BASIS_LABELS: Record<TiterBasis, string> = {
   active_titer: 'Activity concentration',
 };
 
-export function eventToleranceHours(source: SourceKind, metricCode?: string): string {
-  if (source === 'assay_results') return '4';
-  return String(['do', 'ph', 'temperature'].includes(metricCode ?? '') ? 1 / 6 : 1);
-}
-
 export const SOURCE_LABELS: Record<SourceKind, string> = {
   measurements: 'Time-series measurements',
   assay_results: 'Assay results',
-};
-export const EVENT_SELECTION_LABELS: Record<EventSelection, string> = {
-  exact: 'At the event instant',
-  prior: 'Latest before or at the event',
-  next: 'Earliest at or after the event',
-  nearest: 'Nearest to the event',
 };
 
 const RATE_FIT_LABELS = { linear: 'Linear', log_linear: 'Natural-log linear' };
@@ -53,36 +47,14 @@ export function rateFitLabel(fit: string): string {
     : 'Unknown fit';
 }
 
-export type BindingDraft = { run_id: string; instance_id: string; event_kind?: string };
-export type WindowKind = ScientificSpecV1['selection']['window']['kind'];
-
-export type EventSelectorDraft = {
-  policy: EventSelector['policy'];
-  kind: string;
-  legacyType?: string;
-  bindings: BindingDraft[];
-};
-
-export type SpecDraft = {
+export type SpecDraft = WindowDraft & {
   method: MethodName;
   sourceKind: SourceKind;
   metricId: string;
   assayMethod: string;
   acquisitionPolicy: 'unique' | 'explicit';
   acquisitionBindings: BindingDraft[];
-  windowKind: WindowKind;
-  startHours: string;
-  endHours: string;
-  phasePolicy: 'unique_type' | 'explicit';
-  phaseType: string;
-  phaseBindings: BindingDraft[];
-  event: EventSelectorDraft;
-  startEvent: EventSelectorDraft;
-  endEvent: EventSelectorDraft;
   includeSuspect: boolean;
-  eventSelection: EventSelection;
-  toleranceHours: string;
-  defaultTolerance: boolean;
   titerBasis: TiterBasis | '';
   densityKgPerL: string;
   outputChoice: string;
@@ -90,52 +62,8 @@ export type SpecDraft = {
   inputBasisChoice: string;
 };
 
-function eventSelectorDraft(selector?: EventSelector): EventSelectorDraft {
-  return {
-    policy: selector?.policy ?? 'unique_event_kind:v1',
-    kind: selector?.policy === 'unique_event_kind:v1' ? selector.event_kind : '',
-    legacyType: selector?.policy === 'unique_event_type:v1' ? selector.event_type : undefined,
-    bindings:
-      selector?.policy === 'explicit_per_run:v1'
-        ? selector.bindings.map((row) => ({
-            run_id: row.run_id,
-            instance_id: row.event_id,
-            event_kind: row.event_kind ?? undefined,
-          }))
-        : [],
-  };
-}
-
-function buildEventSelector(
-  draft: EventSelectorDraft,
-  label: string,
-  errors: string[]
-): EventSelector {
-  if (draft.policy === 'unique_event_kind:v1') {
-    if (!draft.kind) errors.push(`Choose a kind for the ${label}.`);
-    return { policy: draft.policy, event_kind: draft.kind };
-  }
-  if (draft.policy === 'unique_event_type:v1' && draft.legacyType) {
-    return { policy: draft.policy, event_type: draft.legacyType };
-  }
-  if (!draft.bindings.length) errors.push(`Bind at least one run to the ${label}.`);
-  return {
-    policy: 'explicit_per_run:v1',
-    bindings: draft.bindings.map((row) => ({
-      run_id: row.run_id,
-      event_id: row.instance_id,
-      ...(row.event_kind ? { event_kind: row.event_kind } : {}),
-    })),
-  };
-}
-
-const numberText = (value: number | undefined) => (value === undefined ? '' : String(value));
-
 export function specDraft(spec?: ScientificSpecV1): SpecDraft {
-  const window = spec?.selection.window;
   const acquisition = spec?.input.acquisition_selection;
-  const phase = window?.kind === 'phase' ? window.phase : undefined;
-  const event = window?.kind === 'event' ? window.event : undefined;
   const parameters =
     spec?.calculation.method === 'event_value:v1' ? spec.calculation.parameters : undefined;
   return {
@@ -158,41 +86,16 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
             instance_id: row.acquisition_id,
           }))
         : [],
-    windowKind: window?.kind ?? 'all',
-    startHours: numberText(window?.kind === 'interval' ? window.start_hours : undefined),
-    endHours: numberText(window?.kind === 'interval' ? window.end_hours : undefined),
-    phasePolicy: phase?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique_type',
-    phaseType: phase?.policy === 'unique_phase_type:v1' ? phase.phase_type : '',
-    phaseBindings:
-      phase?.policy === 'explicit_per_run:v1'
-        ? phase.bindings.map((row) => ({ run_id: row.run_id, instance_id: row.phase_id }))
-        : [],
-    event: eventSelectorDraft(event),
-    startEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.start : undefined),
-    endEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.end : undefined),
+    ...windowDraft(spec?.selection.window, parameters),
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
-    eventSelection: parameters?.selection ?? 'nearest',
-    defaultTolerance: parameters?.tolerance_rule != null,
     titerBasis: spec?.input.titer_basis ?? '',
-    densityKgPerL: numberText(spec?.input.density_kg_per_l ?? undefined),
-    toleranceHours: numberText(
-      parameters && parameters.selection !== 'exact' ? parameters.tolerance_hours : undefined
-    ),
+    densityKgPerL: spec?.input.density_kg_per_l?.toString() ?? '',
     outputChoice: spec
       ? spec.output.dimensionless
         ? 'dimensionless'
         : (spec.output.unit_id ?? '')
       : '',
   };
-}
-
-function hours(value: string, label: string, errors: string[]): number | null {
-  const number = Number(value.trim());
-  if (value.trim() === '' || !Number.isFinite(number)) {
-    errors.push(`${label}: enter a finite number of hours.`);
-    return null;
-  }
-  return number;
 }
 
 /** The complete effective spec the server stores, or the reasons the draft is not one yet. */
@@ -207,43 +110,7 @@ export function buildSpec(
     errors.push('Value at an event needs an event window.');
   if (!isEvent && draft.windowKind === 'event')
     errors.push('An event window only applies to value at an event.');
-  let window: ScientificSpecV1['selection']['window'] = { kind: 'all' };
-  if (draft.windowKind === 'interval') {
-    const start = hours(draft.startHours, 'Window start', errors);
-    const end = hours(draft.endHours, 'Window end', errors);
-    if (start !== null && end !== null) {
-      if (start > end) errors.push('The window start must not exceed its end.');
-      window = { kind: 'interval', start_hours: start, end_hours: end };
-    }
-  } else if (draft.windowKind === 'phase') {
-    if (draft.phasePolicy === 'unique_type') {
-      if (!draft.phaseType.trim()) errors.push('Name the phase type.');
-      window = {
-        kind: 'phase',
-        phase: { policy: 'unique_phase_type:v1', phase_type: draft.phaseType.trim() },
-      };
-    } else {
-      if (!draft.phaseBindings.length) errors.push('Bind at least one run to a phase.');
-      window = {
-        kind: 'phase',
-        phase: {
-          policy: 'explicit_per_run:v1',
-          bindings: draft.phaseBindings.map((row) => ({
-            run_id: row.run_id,
-            phase_id: row.instance_id,
-          })),
-        },
-      };
-    }
-  } else if (draft.windowKind === 'event') {
-    window = { kind: 'event', event: buildEventSelector(draft.event, 'event', errors) };
-  } else if (draft.windowKind === 'event_span') {
-    window = {
-      kind: 'event_span',
-      start: buildEventSelector(draft.startEvent, 'start event', errors),
-      end: buildEventSelector(draft.endEvent, 'end event', errors),
-    };
-  }
+  const window = buildWindow(draft, errors);
   const density =
     draft.titerBasis === 'mass_fraction' && draft.densityKgPerL.trim()
       ? Number(draft.densityKgPerL)
