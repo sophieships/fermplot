@@ -102,6 +102,7 @@ it('shows the confirmation interval for the current runs and the result of each 
           limits: [{ lower: 6.5, upper: null, verdict: 'unknown' }],
         },
       ],
+      reason: null,
     },
   ];
 
@@ -164,6 +165,8 @@ it('shows the confirmation estimate and support when the interval is unavailable
   const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
   expect(section.getByText('3 g/L')).toBeVisible();
   expect(section.getByText('Outside tested ranges or combinations: Temperature')).toBeVisible();
-  expect(section.getByText('Prediction out of bounds')).toBeVisible();
+  expect(
+    section.getByText('The interval is outside the range the response scale can represent.')
+  ).toBeVisible();
   expect(section.getByText('Unavailable')).toBeVisible();
 });

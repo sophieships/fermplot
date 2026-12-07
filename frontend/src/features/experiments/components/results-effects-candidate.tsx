@@ -9,6 +9,18 @@ type Prediction = Candidate['prediction'];
 type Limit = Candidate['limits'][number];
 type Confirmation = NonNullable<EffectsFit['confirmations']>[number];
 
+const CONFIRMATION_REASON_TEXT: Record<NonNullable<Confirmation['reason']>, string> = {
+  level_not_designed: 'These runs use a factor level that is not in the fitted design.',
+  factor_units_differ:
+    'These runs plan a factor in a different unit from the fitted runs. Use the same unit for its planned levels.',
+  undeclared_replicates:
+    'A run has no replicate kind, or is Grouped with no replicate group. In Experiment design, Units, set the Replicate kind of its unit.',
+  replicate_group_inconsistent:
+    'A replicate group of these runs spans settings or blocks, or has the name of a fitted group. Give each group one setting and block, and its own name.',
+  prediction_out_of_bounds: 'The interval is outside the range the response scale can represent.',
+  no_current_values: 'No run has a current value.',
+};
+
 export function boundsText(bounds: [number, number], unit?: string | null) {
   return `${formatMeasurementValue(bounds[0])} to ${formatMeasurement(bounds[1], unit)}`;
 }
@@ -231,7 +243,9 @@ function ConfirmationGroup({
             {interval ? boundsText(interval, unit) : 'Unavailable'}
           </dd>
           {group.reason && (
-            <dd className="text-muted-foreground text-xs">{humanizeCode(group.reason)}</dd>
+            <dd className="text-muted-foreground text-xs">
+              {CONFIRMATION_REASON_TEXT[group.reason]}
+            </dd>
           )}
         </div>
         {group.inside !== null && (

@@ -98,7 +98,7 @@ const confirmation = z.strictObject({
       'prediction_out_of_bounds',
       'no_current_values',
     ])
-    .nullish(),
+    .nullable(),
 });
 
 const fit = z.strictObject({

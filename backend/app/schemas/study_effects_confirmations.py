@@ -4,10 +4,10 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import FiniteFloat, SerializerFunctionWrapHandler, model_serializer
+from pydantic import FiniteFloat
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict, SerializedFields
+from app.schemas.common import ClosedStrict
 from app.schemas.study_effects_candidates import Bounds, EffectsPredictionSupport
 
 ConfirmationReason = Literal[
@@ -66,14 +66,4 @@ class EffectsConfirmation(ClosedStrict):
     runs: list[EffectsConfirmationRun]
     reason: Annotated[
         ConfirmationReason | None, NotAChoice("Explains an unavailable prediction or interval.")
-    ] = None
-
-    @model_serializer(mode="wrap")
-    def preserve_retained_field_presence(
-        self, handler: SerializerFunctionWrapHandler
-    ) -> SerializedFields:
-        """Keep the original fields of a confirmation group captured before reasons."""
-        value = handler(self)
-        if "reason" not in self.model_fields_set:
-            value.pop("reason", None)
-        return value
+    ]

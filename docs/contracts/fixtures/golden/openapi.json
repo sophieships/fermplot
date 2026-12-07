@@ -11612,7 +11612,8 @@
           "grouped_units",
           "mean",
           "inside",
-          "runs"
+          "runs",
+          "reason"
         ],
         "title": "EffectsConfirmation",
         "type": "object"

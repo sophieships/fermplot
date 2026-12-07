@@ -469,9 +469,9 @@ units with current values, as in [the prediction method above](#predictions-and-
 The read reports the number of runs with current values (`m`) and the number of
 independent units (`units`). An `independent` declaration contributes one unit. A
 `grouped` declaration with a preparation name contributes one unit across all its
-runs, averaged on the analysis scale. It must have the same block label and exact
-planned setting across its runs, and the preparation name must be absent from the
-fitted units. When a declaration is missing or a preparation is inconsistent, the
+runs, averaged on the analysis scale. It must have the same block label, exact
+planned setting and factor units across its runs, and the preparation name must be
+absent from the fitted units. When a declaration is missing or a preparation is inconsistent, the
 independent unit count and mean are null. The read flags grouped units in the fit or
 comparison so the interval is read in units when a unit can represent several runs.
 
@@ -639,9 +639,9 @@ cell's retained result ID, freshness and sorted freshness reasons from the resul
 version or replicate declaration, a cell that goes stale, or a new model, plan or
 convention version changes it. Run order and unit labels are outside the digest. The digest
 is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
-The digest also includes preparation names of fitted units and each eligible validation
-run's identity, unit, block, replicate declaration, planned levels with their factor unit
-IDs, and response cell evidence.
+When the experiment has eligible validation runs, the digest also includes each one's
+identity, unit, block, replicate declaration, planned levels with their factor unit IDs
+and response cell evidence, and the preparation names of the fitted units.
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
 Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its

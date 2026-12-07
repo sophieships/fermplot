@@ -120,7 +120,6 @@ def _digest(
                     "id": unit.unit_id,
                     "block": unit.block,
                     "replicates_declared": unit.declared,
-                    "replicate_group": unit.replicate_group,
                     "center": unit.center,
                     "levels": {
                         str(factor.id): level
@@ -133,7 +132,14 @@ def _digest(
                 }
                 for unit in units
             ],
-            "validation": confirmation_inputs(design.validation, response.id),
+            "validation": {
+                "runs": confirmation_inputs(design.validation, response.id),
+                "fitted_preparations": sorted(
+                    {unit.replicate_group for unit in units if unit.replicate_group is not None}
+                ),
+            }
+            if design.validation
+            else None,
         },
         ARTIFACT_V1,
     )
