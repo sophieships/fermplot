@@ -32,7 +32,6 @@ from app.services.scientific_methods import (
     RateObservationAccounting,
     ReasonCode,
 )
-from app.services.solution_strengths import SOLUTION_DELIVERIES_DISJOINT
 
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
@@ -223,7 +222,9 @@ def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> Balanc
         outcome = _REFUSAL_OUTCOME[reason]
     else:
         outcome = (
-            Outcome.MISSING if reason == SOLUTION_DELIVERIES_DISJOINT else Outcome.INCOMPATIBLE
+            Outcome.MISSING
+            if reason == ReasonCode.SOLUTION_DELIVERIES_DISJOINT
+            else Outcome.INCOMPATIBLE
         )
     return replace(
         result,

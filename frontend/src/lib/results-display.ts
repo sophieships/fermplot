@@ -15,7 +15,7 @@ type DisplayedBalance = Pick<
   BalanceResult,
   'schema_version' | 'outcome' | 'value' | 'unit' | 'basis' | 'bounds' | 'reason' | 'missing_terms'
 >;
-type ReasonCode = components['schemas']['ReasonCode'] | 'solution_deliveries_disjoint';
+type ReasonCode = components['schemas']['ReasonCode'];
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -97,8 +97,14 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   solution_deliveries_disjoint: 'the solution deliveries do not share an interval',
 };
 
-export function reasonLabel(reason: string, unknownReason = 'Unknown reason'): string {
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason as ReasonCode] : unknownReason;
+const UNKNOWN_REASON = 'Unknown reason';
+
+function isReasonCode(reason: string): reason is ReasonCode {
+  return Object.hasOwn(REASON_LABELS, reason);
+}
+
+export function reasonLabel(reason: ReasonCode, unknownReason = UNKNOWN_REASON): string {
+  return isReasonCode(reason) ? REASON_LABELS[reason] : unknownReason;
 }
 
 type ResponseValueChange = components['schemas']['ResponseValueChange'];
@@ -182,7 +188,8 @@ export function balanceDisplay(result: DisplayedBalance): CellDisplay {
   if (outcome === 'value') {
     return { outcome, text: formatMeasurement(value, symbol), detail: null };
   }
-  const explanation = reason === null ? null : reasonLabel(reason);
+  const explanation =
+    reason === null ? null : isReasonCode(reason) ? reasonLabel(reason) : UNKNOWN_REASON;
   if (outcome === 'bounded' && bounds !== null) {
     const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =
@@ -325,7 +332,10 @@ export function matrixFilterExclusionReason(
         ? 'Method not runnable'
         : 'the retained result can no longer be read'
     );
-  if (reason.outcome_reason) details.push(reasonLabel(reason.outcome_reason));
+  if (reason.outcome_reason)
+    details.push(
+      isReasonCode(reason.outcome_reason) ? reasonLabel(reason.outcome_reason) : UNKNOWN_REASON
+    );
   if (reason.failure_code)
     details.push(`Latest job failed: ${jobFailureText(reason.failure_code)}`);
   return details.join(' · ') || 'No current numeric value';
