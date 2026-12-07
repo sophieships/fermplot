@@ -7,11 +7,15 @@ import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
+from app.schemas.study_effects_screening import EffectsScreeningFit
+from app.services import study_effects_read
+from app.services.study_effects import Scale, fit_study_effects
 from app.services.study_effects_prepared_design import ActiveFactor
 from app.services.study_effects_read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
+from tests.test_study_effects_screening import lenth_example_iv as lenth_example_iv
 
 
 @pytest.fixture
@@ -92,3 +96,27 @@ def test_descriptive_quadratic_has_no_candidate(read_box):
 
     assert [response["fit"]["model"] for response in responses] == ["full_quadratic"] * 2
     assert all(not response["fit"].get("candidates") for response in responses)
+
+
+def test_exploratory_response_limit_has_an_unknown_verdict(read_box, lenth_example_iv, monkeypatch):
+    units, factors = lenth_example_iv
+    screening = fit_study_effects(
+        units, factors, Scale.RAW, test_level=0.05, power=0.8, model="two_factor_interactions"
+    )
+    assert isinstance(screening, EffectsScreeningFit)
+    fit_response = study_effects_read.fit_effects_design
+
+    def fit(design, values, *args, **kwargs):
+        if all(row == [0.25] for row in values):
+            return screening
+        return fit_response(design, values, *args, **kwargs)
+
+    monkeypatch.setattr(study_effects_read, "fit_effects_design", fit)
+    optimized, acetate = read_box([0.25] * 15)
+
+    assert acetate["fit"]["kind"] == "exploratory"
+    [candidate] = optimized["fit"]["candidates"]
+    [limit] = candidate["limits"]
+    assert (limit["verdict"], limit["reason"]) == ("unknown", "exploratory_screening")
+    assert limit["prediction"] is None
+    assert limit["bounds"] is None

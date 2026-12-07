@@ -45,7 +45,6 @@ def test_saturated_fraction_reports_exploratory_effects(study, log_scale):
     assert response["outcome"] == "fitted"
     fit = response["fit"]
     assert (fit["kind"], fit["residual_df"], fit["effect_count"]) == ("exploratory", 0, 7)
-    assert not fit.get("candidates")
     assert fit["pseudo_df"] == pytest.approx(2.3333333333)
     effect = fit["effects"][-1]
     assert effect["term"] == "A"
