@@ -2,38 +2,20 @@
 
 import pytest
 
-from app.services import study_effects
 from app.services.study_effects_predictions import block_spread, limit_verdict, predict_setting
-from tests.test_study_effects_reference import _fit, _fixture
+from tests.test_study_effects_reference import _fixture
 
 
 @pytest.fixture
-def predictor(monkeypatch):
-    fitted_margins = study_effects.fitted_margins
-
+def predictor(effects_prediction_fit):
     def from_fixture(name, model, *, numeric=True):
         fixture = _fixture(name)
-        fitted = []
-
-        def record_fit(design, ols, *args, **kwargs):
-            fitted.append((design, ols))
-            return fitted_margins(design, ols, *args, **kwargs)
-
-        monkeypatch.setattr(study_effects, "fitted_margins", record_fit)
-        result = _fit(
+        fit, factors = effects_prediction_fit(
             fixture["inputs"],
             model={"main": "main_effects", "quadratic": "full_quadratic"}[model],
             numeric=numeric,
-            authored=True,
         )
-        (fit,) = fitted
-        used = {unit.unit_id for unit in result.units}
-        settings = [
-            (point.block, tuple(point.levels))
-            for point in result.design_points
-            if point.unit_id in used
-        ]
-        return (*fit, settings), result.factors, fixture["expected"][model]
+        return fit, factors, fixture["expected"][model]
 
     return from_fixture
 

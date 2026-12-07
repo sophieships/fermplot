@@ -339,8 +339,8 @@ is one. The residual figures are in natural-log units.
 
 ## Predictions and supported region
 
-The prediction module uses the fitted model of one response. The experiment read
-does not yet show predictions. The next step adds them to the read.
+The prediction and optimum modules use the fitted model of one response. The
+experiment read does not yet show predictions or optima.
 
 A setting gives one planned level or coded numeric value per factor. The estimate
 weights each block equally, following the same marginal mean convention as the
@@ -372,6 +372,19 @@ setting is tested if a fitted unit has the same categorical levels and each nume
 coordinate is within `10⁻⁹` coded units. Otherwise it reports “Within tested ranges.
 Combination untested.” This same support rule constrains the search for a predicted
 optimum. [Montgomery, Peck, and Vining, section 3.9](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
+
+For a full-quadratic fit of a maximizing or minimizing response, the search
+optimizes the equal-weight block prediction over the response's fitted numeric
+ranges, subject to its leverage bound, for each fitted categorical combination.
+SciPy's SLSQP starts from each distinct fitted setting in the combination, the
+center of the tested box, and the stationary point when supported. The search
+checks feasibility again before choosing a setting and breaks numerical ties
+lexicographically in coded factor order. The result gives coded and natural
+settings, the pointwise prediction and its support, and whether the setting is
+on the leverage boundary or a box face. The label “Run design point” requires the
+same fitted-unit match as tested prediction support.
+[Myers, Montgomery, and Anderson-Cook, *Response Surface Methodology*, chapter 6](https://www.wiley.com/en-us/response-surface-methodology-process-and-product-optimization-using-designed-experiments-4th-edition-p-9781118916018).
+[Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-slsqp.html).
 
 A limit verdict carries the bounds for one new unit from the prediction shown.
 An upper limit passes when the one-sided upper bound is below it and fails when

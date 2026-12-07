@@ -11,6 +11,7 @@ from app.services.study_effects_ols import EffectsOLS
 
 __all__ = [
     "BlockSpread",
+    "FittedRegion",
     "LimitVerdict",
     "SettingPrediction",
     "SettingSupport",
@@ -60,43 +61,71 @@ class BlockSpread(TypedDict):
     residual_sd_multiple: float
 
 
-def _support(
-    design: EffectsDesign,
-    points: set[tuple[str | float, ...]],
-    point: tuple[str | float, ...],
-    leverage: float,
-    maximum: float,
-) -> SettingSupport:
-    outside = set()
-    numeric = tuple(i - design.offset for i in design.codes)
-    for i in numeric:
-        axis = [float(tested[i]) for tested in points]
-        if not min(axis) <= float(point[i]) <= max(axis):
-            outside.add(i)
-    categories = tuple(i - design.offset for i in design.categorical)
-    matching = [tested for tested in points if all(point[i] == tested[i] for i in categories)]
-    if not matching:
-        outside.update(categories)
-    if outside:
-        factors = tuple(design.factors[i] for i in sorted(outside))
+class FittedRegion:
+    """The tested ranges, categorical combinations, and leverage bound of one response."""
+
+    def __init__(
+        self,
+        design: EffectsDesign,
+        fit: EffectsOLS,
+        fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
+    ) -> None:
+        self.design = design
+        self.numeric = tuple(i - design.offset for i in design.codes)
+        self.categorical = tuple(i - design.offset for i in design.categorical)
+        self.max_leverage = float(fit.leverage.max())
+        self.leverage_limit = self.max_leverage * (1 + TOLERANCE)
+        self.points: dict[tuple[str, ...], set[tuple[float, ...]]] = {}
+        for _, levels in fitted_settings:
+            category = tuple(levels[i] for i in self.categorical)
+            point = tuple(codes[levels[i - design.offset]] for i, codes in design.codes.items())
+            self.points.setdefault(category, set()).add(point)
+        points = (point for group in self.points.values() for point in group)
+        self.bounds = tuple((min(axis), max(axis)) for axis in zip(*points, strict=True))
+
+    def _outside_axes(self, numeric: Sequence[float]) -> list[int]:
+        return [
+            i
+            for i, (value, (low, high)) in enumerate(zip(numeric, self.bounds, strict=True))
+            if not low <= value <= high
+        ]
+
+    def contains(self, numeric: Sequence[float], leverage: float) -> bool:
+        """Check the box and leverage constraint within a fitted categorical combination."""
+        return leverage <= self.leverage_limit and not self._outside_axes(numeric)
+
+    def support(self, point: tuple[str | float, ...], leverage: float) -> SettingSupport:
+        """Classify a coded setting against the fitted response's support."""
+        numeric = tuple(float(point[i]) for i in self.numeric)
+        category = tuple(str(point[i]) for i in self.categorical)
+        matching = self.points.get(category, ())
+        outside = [self.numeric[i] for i in self._outside_axes(numeric)]
+        if not matching:
+            outside.extend(self.categorical)
+        maximum = self.max_leverage
+        if outside:
+            factors = tuple(self.design.factors[i] for i in sorted(outside))
+            return SettingSupport(
+                status="outside_range", leverage=leverage, max_leverage=maximum, factors=factors
+            )
+        if leverage > self.leverage_limit:
+            return SettingSupport(
+                status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
+            )
+        if any(
+            all(
+                abs(value - other) <= TOLERANCE
+                for value, other in zip(numeric, tested, strict=True)
+            )
+            for tested in matching
+        ):
+            return SettingSupport(status="tested", leverage=leverage, max_leverage=maximum)
         return SettingSupport(
-            status="outside_range", leverage=leverage, max_leverage=maximum, factors=factors
+            status="untested",
+            leverage=leverage,
+            max_leverage=maximum,
+            message="Within tested ranges. Combination untested.",
         )
-    if leverage > maximum * (1 + TOLERANCE):
-        return SettingSupport(
-            status="hidden_extrapolation", leverage=leverage, max_leverage=maximum
-        )
-    if any(
-        all(abs(float(point[i]) - float(tested[i])) <= TOLERANCE for i in numeric)
-        for tested in matching
-    ):
-        return SettingSupport(status="tested", leverage=leverage, max_leverage=maximum)
-    return SettingSupport(
-        status="untested",
-        leverage=leverage,
-        max_leverage=maximum,
-        message="Within tested ranges. Combination untested.",
-    )
 
 
 def predict_setting(
@@ -137,8 +166,7 @@ def predict_setting(
     if design.blocked and block is not None:
         fixed[0] = block
     row = design.row(fixed)
-    weights = row @ fit.r_inv
-    leverage = float(weights @ weights)
+    leverage = fit.prediction_leverage(row)
     estimate, error = fit.estimate(row)
     prediction_width = fit.critical * math.hypot(error, fit.sd / math.sqrt(runs))
     one_sided_width = float(t.isf(fit.test_level, fit.df)) * math.hypot(error, fit.sd)
@@ -146,13 +174,12 @@ def predict_setting(
     def bounds(width: float) -> Bounds:
         return fit.back(estimate - width), fit.back(estimate + width)
 
-    points = {tuple(design.coded_point(levels)) for _, levels in fitted_settings}
     return SettingPrediction(
         estimate=fit.back(estimate),
         confidence=bounds(fit.critical * error),
         prediction=bounds(prediction_width),
         one_sided=bounds(one_sided_width),
-        support=_support(design, points, point, leverage, float(fit.leverage.max())),
+        support=FittedRegion(design, fit, fitted_settings).support(point, leverage),
         runs=runs,
         block=block,
     )

@@ -1,0 +1,170 @@
+"""Verify the supported Effects search against the independent reference."""
+
+from decimal import Decimal
+
+import numpy as np
+import pytest
+
+from app.core.response_objective import ResponseObjective
+from app.services.study_effects_optimum import search_optima
+from app.services.study_effects_predictions import predict_setting
+from scripts.effects_reference.designs import ordered_labels
+from tests.test_effects_reference import _compare
+from tests.test_effects_reference_optima import _plant
+from tests.test_study_effects_reference import FIXTURES, _fixture
+
+REFERENCE_OPTIMA = [
+    (path.stem, model)
+    for path in sorted(FIXTURES.glob("*.json"))
+    for model, expected in _fixture(path.stem)["expected"].items()
+    if "optima" in expected
+]
+
+
+def _check_support(optimum):
+    support = optimum["prediction"]["support"]
+    assert support["status"] in ("tested", "untested")
+    assert support["leverage"] <= support["max_leverage"] * (1 + 1e-9)
+
+
+def _search(effects_prediction_fit, inputs, *, model="full_quadratic"):
+    fit, _ = effects_prediction_fit(inputs, model=model)
+    objective = ResponseObjective(inputs.get("objective", "descriptive"))
+    results = search_optima(*fit, model=model, objective=objective)
+    for optimum in results.values():
+        _check_support(optimum)
+    return results
+
+
+@pytest.mark.parametrize(("name", "model"), REFERENCE_OPTIMA)
+def test_optima_match_every_reference_fixture(effects_prediction_fit, name, model):
+    fixture = _fixture(name)
+    inputs = fixture["inputs"]
+    expected = fixture["expected"][model]["optima"]
+    fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    design = fit[0]
+    actual = search_optima(
+        *fit, model="full_quadratic", objective=ResponseObjective(inputs["objective"])
+    )
+    assert len(actual) == len(expected)
+    for cell, reference in expected.items():
+        path = (name, model, "optima", cell)
+        numeric, category, point = {}, {}, []
+        for factor in inputs["factors"]:
+            factor_name = factor["name"]
+            if factor["kind"] == "numeric":
+                numeric[factor_name] = (factor["levels"], len(point))
+                point.append(0.0)
+            else:
+                levels = ordered_labels(factor["levels"])
+                indicators = reference["coded"][len(point) : len(point) + len(levels) - 1]
+                level = levels[1 + indicators.index(1)] if 1 in indicators else levels[0]
+                category[factor_name] = level
+                point.extend(indicators)
+        optimum = actual[tuple(category.values())]
+        _check_support(optimum)
+        for factor_name, (levels, index) in numeric.items():
+            low, high = map(Decimal, (levels[0], levels[-1]))
+            midpoint = (low + high) / 2
+            half_range = (high - low) / 2
+            expected_natural = midpoint + half_range * Decimal(str(reference["coded"][index]))
+            assert float(optimum["natural"][factor_name]) == pytest.approx(
+                float(expected_natural), abs=float(half_range) * 1e-6
+            )
+            # The application codes axial designs by factorial levels.
+            point[index] = float(optimum["coded"][factor_name]) * float(
+                design.coding[factor_name].half_range / half_range
+            )
+        for factor_name, level in category.items():
+            assert optimum["coded"][factor_name] == optimum["natural"][factor_name] == level
+        _compare(point, reference["coded"], (*path, "coded"))
+        expected_prediction = reference["prediction"]
+        for field in ("estimate", "confidence", "prediction", "one_sided", "support"):
+            _compare(
+                optimum["prediction"][field],
+                expected_prediction[field],
+                (*path, "prediction", field),
+            )
+        assert optimum["prediction"]["block"] is None
+        assert optimum["prediction"]["runs"] == 1
+        assert (optimum["on_leverage_boundary"] or optimum["on_box_face"]) == reference["boundary"]
+        assert optimum["label"].lower() == reference["label"]
+
+
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("objective", "coded", "estimate"),
+    [
+        ("maximize", (0.887968, 0.638903, 0.959097), 6.538886),
+        ("minimize", (-0.891563, -0.961130, -0.629029), 2.742206),
+    ],
+)
+def test_box_behnken_optimum_lies_on_the_leverage_boundary(
+    effects_prediction_fit, objective, coded, estimate
+):
+    inputs = _fixture("F")["inputs"] | {"objective": objective}
+    optimum = _search(effects_prediction_fit, inputs)[()]
+
+    assert tuple(optimum["coded"].values()) == pytest.approx(coded, abs=1e-6)
+    assert optimum["prediction"]["estimate"] == pytest.approx(estimate, abs=1e-6)
+    assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-6)
+    assert optimum["on_leverage_boundary"]
+    assert not optimum["on_box_face"]
+
+
+def test_box_optimum_is_outside_the_supported_region(effects_prediction_fit):
+    inputs = _fixture("F")["inputs"]
+    fit, _ = effects_prediction_fit(inputs, model="full_quadratic")
+    setting = {"A": 1, "B": 0.784, "C": 1}
+    box = predict_setting(*fit, setting)
+    optimum = search_optima(*fit, model="full_quadratic", objective=ResponseObjective.MAXIMIZE)[()]
+
+    _check_support(optimum)
+    assert box["support"]["leverage"] == pytest.approx(1.0828, abs=5e-5)
+    assert box["support"]["status"] == "hidden_extrapolation"
+    assert optimum["coded"] != setting
+
+
+@pytest.mark.parametrize("direction", [(1, 1, 1), (-1, 1, -1)])
+def test_corner_seeking_surfaces_stay_inside_box_behnken_support(effects_prediction_fit, direction):
+    inputs = _fixture("F")["inputs"]
+    planted = _plant(inputs, lambda x: 4.0 + x @ x + x @ direction)
+    optimum = _search(effects_prediction_fit, planted)[()]
+
+    assert min(map(abs, optimum["coded"].values())) < 1 - 1e-9
+    assert optimum["prediction"]["estimate"] > 8
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_run_design_point_label_requires_a_fitted_unit(effects_prediction_fit, missing):
+    inputs = _fixture("D1")["inputs"]
+    planted = _plant(
+        inputs,
+        lambda x: None if missing and not x.any() else 7 - 0.33 * (x @ x) + 0.12 * np.prod(x),
+    )
+    optimum = _search(effects_prediction_fit, planted)[()]
+
+    assert tuple(optimum["coded"].values()) == pytest.approx((0, 0, 0), abs=1e-9)
+    assert optimum["label"] == ("Predicted, not run" if missing else "Run design point")
+
+
+def test_optimum_uses_lexicographically_smallest_equivalent_setting(effects_prediction_fit):
+    inputs = _fixture("D1")["inputs"]
+    planted = _plant(
+        inputs, lambda x: 5 + 0.4 * x[0] - 0.2 * x[1] - 0.8 * x[0] ** 2 - 0.5 * x[1] ** 2
+    )
+    optimum = _search(effects_prediction_fit, planted)[()]
+
+    assert tuple(optimum["coded"].values()) == pytest.approx((0.25, -0.2, -1), abs=1e-6)
+    assert optimum["prediction"]["estimate"] == pytest.approx(5.07)
+
+
+@pytest.mark.parametrize(
+    ("model", "objective"),
+    [("main_effects", "maximize"), ("full_quadratic", "descriptive")],
+)
+def test_only_full_quadratic_optimizing_responses_are_searched(
+    effects_prediction_fit, model, objective
+):
+    inputs = _fixture("F")["inputs"] | {"objective": objective}
+    assert _search(effects_prediction_fit, inputs, model=model) == {}

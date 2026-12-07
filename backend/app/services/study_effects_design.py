@@ -141,6 +141,13 @@ def _numeric_codes(
         )
 
 
+def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
+    """Convert a numeric coordinate to its planned units."""
+    with localcontext() as context:
+        context.prec += len(coding.center.as_tuple().digits)
+        return coding.half_range.fma(Decimal(str(coded)), coding.center)
+
+
 class EffectsDesign:
     """The block and factor bases and the monomials in an Effects model."""
 

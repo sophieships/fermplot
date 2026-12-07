@@ -488,3 +488,32 @@ def use_cached_selection_graphs(monkeypatch, cached_backend_graph, cached_fronte
 
     monkeypatch.setattr(test_changed, "backend_graph", cached_backend_graph)
     monkeypatch.setattr(test_changed, "frontend_graph", cached_frontend_graph)
+
+
+@pytest.fixture
+def effects_prediction_fit(monkeypatch):
+    from app.services import study_effects
+    from tests.test_study_effects_reference import _fit
+
+    fitted_margins = study_effects.fitted_margins
+
+    def from_inputs(inputs, *, model, numeric=True):
+        fitted = []
+
+        def record_fit(design, ols, *args, **kwargs):
+            fitted.append((design, ols))
+            return fitted_margins(design, ols, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(study_effects, "fitted_margins", record_fit)
+            result = _fit(inputs, model=model, numeric=numeric, authored=True)
+        (fit,) = fitted
+        used = {unit.unit_id for unit in result.units}
+        settings = [
+            (point.block, tuple(point.levels))
+            for point in result.design_points
+            if point.unit_id in used
+        ]
+        return (*fit, settings), result.factors
+
+    return from_inputs

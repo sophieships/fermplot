@@ -79,6 +79,11 @@ class EffectsOLS:
         error = self.sd * float(np.linalg.norm(self.r_inv.T @ row))
         return (value if abs(value) > self.floor else 0.0), error
 
+    def prediction_leverage(self, row: np.ndarray) -> float:
+        """Return the leverage of a prediction row."""
+        weights = row @ self.r_inv
+        return float(weights @ weights)
+
     def interval(self, row: np.ndarray) -> tuple[float, float, float]:
         """Return the point estimate and pointwise interval on the reported scale."""
         value, error = self.estimate(row)
