@@ -137,6 +137,8 @@ def put_analysis_plan(
             db,
             context,
             experiment_id,
-            lambda experiment, affected: capture_revision_effects(db, experiment, affected),
+            lambda experiment, affected, candidates: capture_revision_effects(
+                db, experiment, affected, candidates
+            ),
         ),
     )

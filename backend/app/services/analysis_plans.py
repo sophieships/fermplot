@@ -183,7 +183,7 @@ def revise_analysis_plan(
     db: Session,
     context: CommandContext,
     experiment_id: UUID,
-    capture_effects: Callable[[Experiment, set[UUID]], dict[UUID, UUID]],
+    capture_effects: Callable[[Experiment, set[UUID], set[UUID]], dict[UUID, UUID]],
 ) -> CommandResult:
     """Save a changed analysis plan and record the results available when it was authored."""
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
@@ -211,7 +211,7 @@ def revise_analysis_plan(
     before = analysis_plan_document(current) if current else _EMPTY_ANALYSIS_PLAN
     target_values = body.document.equivalence_targets
     limits = body.document.response_limits
-    ids = {item.response_id for item in (*target_values, *limits)}
+    ids = {item.response_id for item in (*target_values, *limits, *before.response_limits)}
     responses = response_options(db, experiment.workspace_id, experiment.id, ids=ids) if ids else {}
     validate_response_declarations(body.document, before, responses)
     validate_equivalence_targets(
@@ -254,23 +254,29 @@ def revise_analysis_plan(
         for item in current.response_limits
     }
     document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
-    changed_responses = {
-        item.response_id
-        for item in (set(before.equivalence_targets) ^ set(target_values))
-        | (previous_limits.keys() ^ set(limits))
+    changed_limits = {item.response_id for item in previous_limits.keys() ^ set(limits)}
+    changed_responses = changed_limits | {
+        item.response_id for item in set(before.equivalence_targets) ^ set(target_values)
     }
+    affected = {UUID(key) for key in evidence}
     if new_version == pinned_version and before.model_dump(
         mode="json", exclude=_RESPONSE_FIELDS
     ) == body.document.model_dump(mode="json", exclude=_RESPONSE_FIELDS):
         evidence = {key: value for key, value in evidence.items() if UUID(key) in changed_responses}
-    affected = {UUID(key) for key in evidence}
+    candidate_dependents = set()
     if (
         before.effects_model == body.document.effects_model
         and before.factor_codings == body.document.factor_codings
         and new_version == pinned_version
     ):
+        if any(not responses[identity].retired for identity in changed_limits):
+            candidate_dependents = affected - changed_responses
         affected &= changed_responses
-    captures = capture_effects(experiment, affected) if affected else {}
+    captures = (
+        capture_effects(experiment, affected, candidate_dependents)
+        if affected or candidate_dependents
+        else {}
+    )
     revised = ExperimentAnalysisPlanRevision(
         id=uuid4(),
         workspace_id=experiment.workspace_id,

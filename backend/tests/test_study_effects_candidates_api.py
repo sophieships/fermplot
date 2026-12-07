@@ -80,7 +80,51 @@ def test_candidate_limit_uses_the_prediction_bounds(study):
     assert missing["prediction"] is None
 
 
-@pytest.mark.parametrize("study", ["blocked-composite"], indirect=True)
+@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+def test_revising_another_responses_limit_captures_the_old_candidate(study):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    other = add_other_response(study, study.experiment_id, primary=False)
+
+    def revise(upper):
+        return _revise(
+            study.client,
+            study.experiment_id,
+            {**EMPTY, "response_limits": [{"response_id": other, "upper": upper}]},
+        )
+
+    def read_peak():
+        result = study.client.get(study.root + "/effects", params={"response_ids": peak})
+        assert result.status_code == 200, result.text
+        [response] = result.json()["responses"]
+        return response
+
+    saved = revise(6)
+    assert saved.status_code == 200, saved.text
+    _refresh_reference(study, "F")
+    study.refresh(study.run_ids, "Other response")
+
+    before = read_peak()
+    assert before["fit"]["candidates"][0]["limits"][0]["verdict"] == "fail"
+    saved = revise(7)
+    assert saved.status_code == 200, saved.text
+    after = read_peak()
+    assert after["fit"]["candidates"][0]["limits"][0]["verdict"] == "pass"
+    assert after["inputs_digest"] != before["inputs_digest"]
+
+    revision = study.client.get(study.root + "/analysis-plan").json()["current"]
+    assert set(revision["effects_captures"]) == {peak, other}
+    assert set(revision["results_evidence"]) == {other}
+    capture = study.client.get(
+        study.root + f"/effects/captures/{revision['effects_captures'][peak]}"
+    )
+    assert capture.status_code == 200, capture.text
+    retained = capture.json()["response"]
+    assert retained["inputs_digest"] == before["inputs_digest"]
+    assert retained["fit"]["candidates"][0]["limits"][0]["verdict"] == "fail"
+    assert retained["fit"]["candidates"][0]["limits"][0]["upper"] == 6
+
+
+@pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
 def test_block_spread_warns_in_response_units_and_as_a_noise_multiple(study):
     _refresh_reference(study, "E2")
 
