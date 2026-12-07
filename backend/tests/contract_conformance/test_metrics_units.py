@@ -77,7 +77,7 @@ MISSING_OPERATIONS = [
 
 
 @pytest.mark.parametrize(
-    ("query", "expected"),
+    "query, expected",
     [
         ({"quantity_kind": ["concentration", "optical_density"], "species": "biomass"}, 200),
         ({"quantity_kind": ["concentration", "unknown"]}, 422),
