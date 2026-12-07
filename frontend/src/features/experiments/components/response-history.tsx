@@ -177,7 +177,7 @@ export function ResponseHistory({
   });
   const entries = history.data?.entries ?? [];
   const register = useAnalysisChoices(
-    entries.some((entry) => Boolean(entry.science.choices?.length))
+    entries.some(({ science }) => 'choices' in science && Boolean(science.choices?.length))
   );
   const from = chosen?.from ?? entries[1]?.analysis_run_id ?? '';
   const to = chosen?.to ?? entries[0]?.analysis_run_id ?? '';
@@ -293,7 +293,7 @@ export function ResponseHistory({
                               Release {entry.metadata.release}
                             </p>
                           )}
-                          {entry.science.choices && (
+                          {'choices' in entry.science && entry.science.choices && (
                             <div className="mt-2">
                               <ChoiceDetails
                                 choices={entry.science.choices}

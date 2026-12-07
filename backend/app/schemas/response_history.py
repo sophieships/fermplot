@@ -64,7 +64,6 @@ class ResponseHistoryBalanceScience(ClosedStrict):
     spec: ScientificSpecV2
     input_evidence: ResponseInputEvidence
     scalar: RetainedBalanceResult
-    choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
     units: tuple[RetainedUnit, ...]
     inputs: dict[str, BalanceInputSnapshot]
     convention_version: int

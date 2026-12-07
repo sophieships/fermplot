@@ -26835,20 +26835,6 @@
         "additionalProperties": false,
         "description": "A retained balance with its per-input resolution and analysis conventions.",
         "properties": {
-          "choices": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ChoiceRecord"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Choices"
-          },
           "convention_digest": {
             "pattern": "^[0-9a-f]{64}$",
             "title": "Convention Digest",
