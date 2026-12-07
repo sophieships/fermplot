@@ -4,7 +4,7 @@ import {
   type SortDirection,
 } from '@/lib/validation/prepared-study.schema';
 import { apiClient } from '../client';
-import type { components } from '../generated/openapi';
+import type { components, operations } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
@@ -24,6 +24,8 @@ export type SummaryPlotCondition = Schemas['SummaryPlotCondition'];
 export type FactorValueSummary = Schemas['FactorValueSummary'];
 export type RunStatistics = Schemas['RunStatistics'];
 export type StudyEffectsRead = Schemas['StudyEffectsRead'];
+export type EffectsPredictionQuery =
+  operations['get_experiment_effects_prediction']['parameters']['query'];
 export type EffectsFit = Schemas['EffectsFit'];
 export type EffectsScreeningFit = Schemas['EffectsScreeningFit'];
 export type EffectsRefusal = Schemas['EffectsRefusal'];
@@ -108,6 +110,17 @@ export const studyResultsAPI = {
       '/api/experiments/{experiment_id}/effects',
       { cache: 'no-store', params: { path: { experiment_id: experimentId } } },
       { ...config, schema: undefined }
+    ),
+  effectsPrediction: (
+    experimentId: string,
+    query: EffectsPredictionQuery,
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'get',
+      '/api/experiments/{experiment_id}/effects/prediction',
+      { cache: 'no-store', params: { path: { experiment_id: experimentId }, query } },
+      { ...config, params: undefined, schema: undefined }
     ),
   effectsCapture: (experimentId: string, captureId: string, config: RequestConfig = {}) =>
     openapiRequest(

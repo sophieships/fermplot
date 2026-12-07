@@ -355,7 +355,13 @@ function WithheldFit({ response }: { response: ResponseEffects }) {
   );
 }
 
-function ResponseOutcome({ response }: { response: ResponseEffects }) {
+function ResponseOutcome({
+  response,
+  prediction,
+}: {
+  response: ResponseEffects;
+  prediction?: ReactNode;
+}) {
   switch (response.outcome) {
     case 'fitted': {
       const { fit } = response;
@@ -380,6 +386,7 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
             <TermsTable fit={fit} label={response.label} />
             <FitChecksDetail fit={fit} unit={unit} />
             <EffectsCandidates fit={fit} response={response} />
+            {prediction}
             {fit.canonical_analysis && (
               <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
             )}
@@ -417,11 +424,13 @@ function ResponsePanel({
   register,
   plotsOpen,
   action,
+  prediction,
 }: {
   response: ResponseEffects;
   register?: AnalysisChoicesRead;
   plotsOpen: boolean;
   action?: ReactNode;
+  prediction?: ReactNode;
 }) {
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
@@ -447,7 +456,7 @@ function ResponsePanel({
           Runs not in the model: {exclusions.join(', ')}
         </p>
       )}
-      <ResponseOutcome response={response} />
+      <ResponseOutcome response={response} prediction={prediction} />
       {register && response.choices.length > 0 && (
         <ChoiceDetails
           choices={response.choices}
@@ -470,9 +479,11 @@ function ResponsePanel({
 export function EffectsView({
   effects,
   responseAction,
+  responsePrediction,
 }: {
   effects: Pick<StudyEffectsRead, 'responses'>;
   responseAction?: (response: ResponseEffects) => ReactNode;
+  responsePrediction?: (response: ResponseEffects) => ReactNode;
 }) {
   const { responses } = effects;
   const register = useAnalysisChoices(responses.some((response) => response.choices.length > 0));
@@ -492,6 +503,7 @@ export function EffectsView({
           register={register.data}
           plotsOpen={responses.length <= 3}
           action={responseAction?.(response)}
+          prediction={responsePrediction?.(response)}
         />
       ))}
     </div>

@@ -38,9 +38,8 @@ class EffectsPredictionSupport(ClosedStrict):
     )
 
 
-@choice_bearing()
-class EffectsCandidatePrediction(ClosedStrict):
-    """Block-averaged prediction and bounds on the reported response scale."""
+class EffectsPointPrediction(ClosedStrict):
+    """Prediction and bounds for one new run on the reported response scale."""
 
     estimate: FiniteFloat
     confidence: Annotated[Bounds, NotAChoice("Reports the interval for the fitted mean.")]
@@ -48,6 +47,12 @@ class EffectsCandidatePrediction(ClosedStrict):
     one_sided: Bounds
     support: EffectsPredictionSupport
     runs: Annotated[Literal[1], NotAChoice("Evaluates one new independent unit.")]
+
+
+@choice_bearing()
+class EffectsCandidatePrediction(EffectsPointPrediction):
+    """Block-averaged prediction and bounds on the reported response scale."""
+
     block: Annotated[None, NotAChoice("Uses the block-averaged prediction.")]
 
 

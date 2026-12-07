@@ -12313,6 +12313,112 @@
         "title": "EffectsModelSuggestion",
         "type": "object"
       },
+      "EffectsNamedPrediction": {
+        "additionalProperties": false,
+        "description": "The requested coordinates and prediction at the selected block or block average.",
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "coded": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Coded",
+            "type": "object"
+          },
+          "confidence": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Confidence",
+            "type": "array"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "natural": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Natural",
+            "type": "object"
+          },
+          "one_sided": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "One Sided",
+            "type": "array"
+          },
+          "prediction": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Prediction",
+            "type": "array"
+          },
+          "runs": {
+            "const": 1,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "support": {
+            "$ref": "#/components/schemas/EffectsPredictionSupport"
+          }
+        },
+        "required": [
+          "estimate",
+          "confidence",
+          "prediction",
+          "one_sided",
+          "support",
+          "runs",
+          "coded",
+          "natural",
+          "block"
+        ],
+        "title": "EffectsNamedPrediction",
+        "type": "object"
+      },
       "EffectsNotCurrentRun": {
         "additionalProperties": false,
         "description": "A run whose response cell keeps the fit withheld.",
@@ -12530,6 +12636,172 @@
           "reason"
         ],
         "title": "EffectsOutlierUnavailable",
+        "type": "object"
+      },
+      "EffectsPredictionLimit": {
+        "additionalProperties": false,
+        "description": "The response's plan limit and the bounds used for its verdict.",
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bounds"
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lower",
+          "upper",
+          "verdict",
+          "bounds"
+        ],
+        "title": "EffectsPredictionLimit",
+        "type": "object"
+      },
+      "EffectsPredictionRead": {
+        "additionalProperties": false,
+        "description": "The named prediction or the Effects reason it is unavailable.",
+        "properties": {
+          "blocks_differ": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsBlockSpread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inputs_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs Digest"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsPredictionLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsNamedPrediction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "analysis_plan_missing",
+                  "no_factors",
+                  "replicate_group_inconsistent",
+                  "factor_units_differ",
+                  "undeclared_replicates",
+                  "non_finite_response",
+                  "non_positive_response",
+                  "single_level_factor",
+                  "empty_cell",
+                  "no_residual_degrees_of_freedom",
+                  "rank_deficient",
+                  "interaction_not_estimable"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "responses_not_current",
+                  "no_current_values",
+                  "method_not_runnable"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "exploratory_screening",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_id",
+          "inputs_digest",
+          "reason",
+          "prediction",
+          "limit",
+          "blocks_differ"
+        ],
+        "title": "EffectsPredictionRead",
         "type": "object"
       },
       "EffectsPredictionSupport": {
@@ -42974,6 +43246,14 @@
             "title": "Experiment Id",
             "type": "string"
           },
+          "factor_ids": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Factor Ids",
+            "type": "object"
+          },
           "model_version": {
             "title": "Model Version",
             "type": "integer"
@@ -42997,6 +43277,7 @@
           "context_revision",
           "model_version",
           "active_responses",
+          "factor_ids",
           "responses"
         ],
         "title": "StudyEffectsRead",
@@ -59783,6 +60064,470 @@
           }
         },
         "summary": "Get Effects Capture",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects/prediction": {
+      "get": {
+        "description": "Predict one response at the supplied factor values.",
+        "operationId": "get_experiment_effects_prediction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "response_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Response Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One factor UUID and natural value per item, separated by a colon.",
+            "in": "query",
+            "name": "setting",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "One factor UUID and natural value per item, separated by a colon.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Setting",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "block",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Block"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectsPredictionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refused"
+                }
+              }
+            },
+            "description": "The caller sees the object, but its role may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "not_found"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The experiment or response is not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/Refused"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "prepared_cohort_incomplete",
+                                      "prepared_cohort_over_capacity"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The study's cohort cannot be read whole"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The effects are over the prepared-payload bound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/UnprocessableContent"
+                        },
+                        {
+                          "properties": {
+                            "detail": {
+                              "properties": {
+                                "code": {
+                                  "not": {
+                                    "enum": [
+                                      "block_unknown",
+                                      "invalid_numeric_setting",
+                                      "level_not_designed",
+                                      "prediction_out_of_bounds",
+                                      "setting_incomplete"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "setting_incomplete",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "level_not_designed",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "level": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor",
+                            "level"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "block": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "block_unknown",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "block"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_numeric_setting",
+                              "type": "string"
+                            },
+                            "factor": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "factor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prediction_out_of_bounds",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Experiment Effects Prediction",
         "tags": [
           "experiments"
         ]

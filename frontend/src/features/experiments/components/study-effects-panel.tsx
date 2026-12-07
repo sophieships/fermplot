@@ -12,6 +12,7 @@ import { useCompletionSnapshot, useCompletionSnapshots } from '../hooks/use-comp
 import { useStudyEffects } from '../hooks/use-study-results';
 import { DesignUnavailable } from './design-controls';
 import { EffectsView } from './results-effects';
+import { EffectsPredict } from './results-effects-predict';
 
 function LoadingEffects() {
   return (
@@ -94,9 +95,22 @@ export default function StudyEffectsPanel({
       </section>
     );
   }
-  return !captureId && live.data ? (
+  const effects = live.data;
+  return !captureId && effects ? (
     <EffectsView
-      effects={live.data}
+      effects={effects}
+      responsePrediction={(response) =>
+        response.fit &&
+        !('kind' in response.fit) && (
+          <EffectsPredict
+            key={response.inputs_digest}
+            experimentId={experiment.id}
+            factorIds={effects.factor_ids}
+            response={response}
+            fit={response.fit}
+          />
+        )
+      }
       responseAction={(response) =>
         response.outcome !== 'withheld' && (
           <SaveEvidenceDialog
