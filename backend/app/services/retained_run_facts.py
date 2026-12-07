@@ -33,7 +33,7 @@ from app.services.retained_balance_observations import balance_input
 from app.services.retained_channels import ChannelInputs
 from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_balance import evaluate_balance
-from app.services.scientific_balance_results import BalanceResult, refused
+from app.services.scientific_balance_results import BalanceInputAccounting, BalanceResult, refused
 from app.services.scientific_catalog import metric_identity
 from app.services.scientific_closure import _entries, evaluate_closure, unused_closure_species
 from app.services.scientific_gas import gas_totals, unused_gas_inputs
@@ -287,11 +287,12 @@ def evaluate_retained_balance(
     facts = _FACTS.validate_json(canonical_bytes(context.run_facts, ASCII_COMPACT_FINITE))
     facts.check_run(context.run_id)
     spec = effective_spec(context.spec, context.run_gas_source)
+    run_accounting: dict[str, BalanceInputAccounting] = {}
     base = BalanceResult(
         context.run_id,
         spec.calculation.method,
         Outcome.MISSING,
-        {},
+        run_accounting,
         operation_mode=facts.operation_mode,
     )
     if refusal := context.run_fact_refusal:
@@ -334,6 +335,7 @@ def evaluate_retained_balance(
             logged=False,
             allow_left_censored=False,
         )
+        run_accounting[key] = accounting
         if accounting.non_finite:
             reason = ReasonCode.NON_FINITE_VALUE
             return replace(base, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
@@ -343,10 +345,6 @@ def evaluate_retained_balance(
         else:
             channels[metric_id] = series
     inputs = {key: balance_input(context, key, observations[key]) for key in needed}
-    if spec.calculation.method == "closure:v1":
-        return evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
-    if spec.calculation.method == "mass_closure:v1":
-        return evaluate_mass_closure(spec, inputs, identities, facts=facts)
     gas = None
     if gas_series:
         source = context.run_gas_source
@@ -359,11 +357,17 @@ def evaluate_retained_balance(
         )
         if isinstance(gas, Refusal):
             return refused(base, gas, "run.gas_source")
-    return evaluate_balance(
-        spec,
-        {key: inputs[key] for key in spec.inputs},
-        identities,
-        facts=facts,
-        channels=channels,
-        gas_totals=gas,
-    )
+    if spec.calculation.method == "closure:v1":
+        result = evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
+    elif spec.calculation.method == "mass_closure:v1":
+        result = evaluate_mass_closure(spec, inputs, identities, facts=facts)
+    else:
+        result = evaluate_balance(
+            spec,
+            {key: inputs[key] for key in spec.inputs},
+            identities,
+            facts=facts,
+            channels=channels,
+            gas_totals=gas,
+        )
+    return replace(result, accounting={**result.accounting, **run_accounting})

@@ -37,6 +37,7 @@ from app.schemas.retained_balance import (
     BalanceManifestContext,
     BalanceResponsePreview,
     BalanceSnapshotContext,
+    RetainedBalanceAccounting,
     RunFactRefusal,
 )
 from app.schemas.retained_inputs import (
@@ -397,10 +398,15 @@ def _stream(
             "run_fact_refusal": fact_refusal,
         }
     )
+    result = evaluate_retained_balance(context, observations)
+    for key in context.run_fact_inputs.keys() & result.accounting.keys():
+        accounting = RetainedBalanceAccounting.model_validate(
+            result.accounting[key], from_attributes=True
+        )
+        context.inputs[key] = context.inputs[key].model_copy(update={"accounting": accounting})
     encoded = canonical_bytes(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
     if len(encoded) > MAX_CONTEXT_BYTES:
         raise RetainedStorageError("retained_context_limit")
-    result = evaluate_retained_balance(context, observations)
     checkpoint()
     return context, result, tuple(evidence), tuple(references), tuple(proofs)
 

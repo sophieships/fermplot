@@ -117,6 +117,27 @@ def test_prepare_refuses_volume_without_an_eligible_acquisition(lab):
     assert (result.reason, result.role) == ("run_fact_acquisition_none", "run.volume")
 
 
+def test_run_volume_accounting_keeps_a_quality_exclusion(lab):
+    source, *_ = _probe(lab, readings="0,2\n5,1.95\n10,1.9\n20,1.8\n")
+    curated = lab.client.post(
+        "/api/curation/measurements/mark-invalid",
+        headers=keyed({}),
+        json={
+            "points": [
+                {"data_source_id": source, "column_name": "Vessel Volume (L)", "row_index": 1}
+            ],
+            "reason": "The probe was being adjusted.",
+        },
+    )
+    assert curated.status_code == 200, curated.text
+    prepared = _prepared(lab, _formation_spec(lab), _activate(lab))
+    _retain_graph(lab, prepared)
+    context, _, result = _replay(lab, prepared)
+    retained = context.inputs["run.volume"].accounting
+    assert (retained.quality_excluded, retained.included) == (1, 3)
+    assert result.accounting["run.volume"].quality_excluded == 1
+
+
 def test_prepare_refuses_an_unapproved_density(lab):
     lab.client.put(
         lab.url + "/volume-source",
@@ -224,9 +245,10 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
     prepared = _prepared(lab, spec, plan)
     assert prepared.result.gas is not None, prepared.result
     _retain_graph(lab, prepared)
-    _, _, replayed = _replay(lab, prepared)
+    context, _, replayed = _replay(lab, prepared)
     assert replayed.gas is not None
     assert replayed.gas.net_carbon_dioxide_release_g.values[-1] == pytest.approx(46.596, abs=0.01)
+    assert context.inputs["gas.outlet.oxygen"].accounting.included == 3
     conflict = _prepared(
         lab, spec | {"absent_gases": ["carbon_dioxide"]}, plan, label="Absent"
     ).result

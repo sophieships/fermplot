@@ -288,6 +288,8 @@ acquisitions both cover, when they overlap. Acquisitions are never combined to c
 a series. Carbon, electron, and mass closures can use the run's retained gas declaration
 when the spec leaves gas unspecified. For these closures a run source and an explicit spec
 gas declaration give `run_fact_gas_conflict` with both declaration paths.
+The snapshot and result retain evaluator accounting for channels the balance reads,
+including readings excluded by quality, missing values, and untimed readings.
 
 Replay reconstructs the run facts and evaluator channels from the authenticated snapshot
 and observation bytes. It applies the same reactor record builder as prepare. Editing a

@@ -13,6 +13,7 @@ from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
 from app.schemas.retained_inputs import (
     ResolverReason,
+    RetainedAccounting,
     RetainedPlanIdentity,
     RetainedUnit,
     RetainedWindow,
@@ -51,6 +52,13 @@ class RetainedRepeatDisagreement(ClosedStrict):
     readings: tuple[RetainedRepeatReading, ...]
 
 
+class RetainedBalanceAccounting(RetainedAccounting):
+    """Balance input buckets with pooled times and their contributing readings."""
+
+    pooled_groups: int = Field(ge=0)
+    pooled_readings: int = Field(ge=0)
+
+
 class BalanceInputSnapshot(ClosedStrict):
     """The acquisition, conversion and accounting for one input key."""
 
@@ -66,6 +74,9 @@ class BalanceInputSnapshot(ClosedStrict):
     clock_alignment: dict[str, JsonValue] | None
     selected_count: int
     resolver_exclusions: dict[ResolverReason, int]
+    accounting: RetainedBalanceAccounting | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     repeat_groups: tuple[RetainedRepeatGroup, ...] = ()
     repeat_disagreements: tuple[RetainedRepeatDisagreement, ...] = ()
     reason: ScalarOutcomeReason = None
