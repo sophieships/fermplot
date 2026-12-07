@@ -42,6 +42,7 @@ class PreparedEffectsDesign:
     """The units and factor codings available to the Effects fit."""
 
     units: list[EffectsDesignUnit] | None = None
+    validation: list[tuple[PreparedRun, tuple[str, ...]]] = field(default_factory=list)
     shape: EffectsDesignShape = field(default_factory=EffectsDesignShape)
     default_numeric_factors: frozenset[str] = frozenset()
     numeric_factors: frozenset[str] = frozenset()
@@ -89,6 +90,10 @@ def prepare_effects_design(
         reason = _exclusion(run)
         if reason is not None:
             design.exclusions[reason] += 1
+            if reason == "validation" and run.unit is not None:
+                planned = _levels(run.unit, factors)
+                if planned is not None:
+                    design.validation.append((run, tuple(level for level, _ in planned)))
         elif (unit := run.unit) is not None:
             group = unit.replicate_group if unit.replicate_kind == "grouped" else None
             key = ("group", group) if group is not None else ("unit", str(unit.id))

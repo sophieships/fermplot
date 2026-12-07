@@ -50,8 +50,18 @@ def _condition(
     return None
 
 
-def _response_cell(row: PreparedRun, response_id: UUID) -> PreparedCell:
+def response_cell(row: PreparedRun, response_id: UUID) -> PreparedCell:
+    """Find the prepared cell for a response selected in the matrix."""
     return next(cell for cell in row.cells if cell.response_id == response_id)
+
+
+def cell_inputs(cell: PreparedCell) -> dict[str, object]:
+    """Identify a prepared cell's retained result and freshness for an input digest."""
+    return {
+        "result": cell.analysis_result_id,
+        "freshness": cell.freshness,
+        "reasons": sorted(cell.freshness_reasons),
+    }
 
 
 def _column_value(
@@ -69,7 +79,7 @@ def _column_value(
             else condition.value_categorical
         )
     if selector.kind == "response":
-        value = current_value(_response_cell(row, selector.response_id))
+        value = current_value(response_cell(row, selector.response_id))
         return Decimal(str(value)) if value is not None else None
     if selector.kind == "run_name":
         return row.name
@@ -83,7 +93,7 @@ def _filter_reason(
 ) -> FilterFactorReason | FilterResponseReason:
     if predicate.kind == "factor":
         return FilterFactorReason(kind="factor", factor_version_id=predicate.factor_version_id)
-    cell = _response_cell(row, predicate.response_id)
+    cell = response_cell(row, predicate.response_id)
     latest_job = cell.latest_job
     return FilterResponseReason(
         kind="response",

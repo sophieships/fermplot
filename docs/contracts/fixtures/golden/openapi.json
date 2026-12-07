@@ -11480,6 +11480,243 @@
         "title": "EffectsCell",
         "type": "object"
       },
+      "EffectsConfirmation": {
+        "additionalProperties": false,
+        "description": "Confirmation observations and their comparison at one setting.",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block"
+          },
+          "coded": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Coded",
+            "type": "object"
+          },
+          "grouped_units": {
+            "title": "Grouped Units",
+            "type": "boolean"
+          },
+          "inside": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inside"
+          },
+          "m": {
+            "title": "M",
+            "type": "integer"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "natural": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Natural",
+            "type": "object"
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsConfirmationPrediction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsConfirmationRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "natural",
+          "coded",
+          "block",
+          "prediction",
+          "m",
+          "units",
+          "grouped_units",
+          "mean",
+          "inside",
+          "runs"
+        ],
+        "title": "EffectsConfirmation",
+        "type": "object"
+      },
+      "EffectsConfirmationLimit": {
+        "additionalProperties": false,
+        "description": "An inclusive plan limit and its result for an observed run.",
+        "properties": {
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lower",
+          "upper",
+          "verdict"
+        ],
+        "title": "EffectsConfirmationLimit",
+        "type": "object"
+      },
+      "EffectsConfirmationPrediction": {
+        "additionalProperties": false,
+        "description": "The predicted response and two-sided interval for the comparison.",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "interval": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval"
+          },
+          "support": {
+            "$ref": "#/components/schemas/EffectsPredictionSupport"
+          }
+        },
+        "required": [
+          "estimate",
+          "support",
+          "interval"
+        ],
+        "title": "EffectsConfirmationPrediction",
+        "type": "object"
+      },
+      "EffectsConfirmationRun": {
+        "additionalProperties": false,
+        "description": "One confirmation run and its current response evidence.",
+        "properties": {
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsConfirmationLimit"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_name": {
+            "title": "Run Name",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_name",
+          "value",
+          "limits"
+        ],
+        "title": "EffectsConfirmationRun",
+        "type": "object"
+      },
       "EffectsDesignPoint": {
         "additionalProperties": false,
         "description": "One admitted design unit's factor levels and model coordinates.",
@@ -11848,6 +12085,13 @@
             ],
             "title": "Comparison Family",
             "type": "string"
+          },
+          "confirmations": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsConfirmation"
+            },
+            "title": "Confirmations",
+            "type": "array"
           },
           "design_points": {
             "items": {

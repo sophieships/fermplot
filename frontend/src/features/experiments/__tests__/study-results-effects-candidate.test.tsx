@@ -63,3 +63,57 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
   expect(within(verdict).getByText('fail')).toBeVisible();
   expect(within(verdict).getByText('2.05 to 2.35 g/L')).toBeVisible();
 });
+
+it('shows the confirmation interval for the current runs and the result of each run', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.confirmations = [
+    {
+      natural: { Temperature: '30', IPTG: '0.1' },
+      coded: { Temperature: '30', IPTG: '0.1' },
+      block: 'late',
+      prediction: {
+        estimate: 6.538,
+        support: { status: 'tested', leverage: 0.375, max_leverage: 0.5 },
+        interval: [6.373292, 6.702572],
+      },
+      m: 2,
+      units: 2,
+      grouped_units: false,
+      mean: 6.56,
+      inside: true,
+      runs: [
+        {
+          run_id: '00000000-0000-4000-8000-000000000011',
+          run_name: 'Confirmation A',
+          value: 6.5,
+          limits: [{ lower: 6.5, upper: null, verdict: 'pass' }],
+        },
+        {
+          run_id: '00000000-0000-4000-8000-000000000012',
+          run_name: 'Confirmation B',
+          value: 6.62,
+          limits: [{ lower: 6.5, upper: null, verdict: 'pass' }],
+        },
+        {
+          run_id: '00000000-0000-4000-8000-000000000013',
+          run_name: 'Confirmation C',
+          value: null,
+          limits: [{ lower: 6.5, upper: null, verdict: 'unknown' }],
+        },
+      ],
+    },
+  ];
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('late')).toBeVisible();
+  expect(section.getByText('6.56 g/L')).toBeVisible();
+  expect(section.getByText('95% for the mean of 2 runs')).toBeVisible();
+  expect(section.getByText('6.373 to 6.703 g/L')).toBeVisible();
+  expect(section.getByText('Inside')).toBeVisible();
+  expect(section.getByRole('columnheader', { name: 'Limit ≥ 6.5 g/L' })).toBeVisible();
+  expect(section.getByRole('row', { name: 'Confirmation A 6.5 g/L pass' })).toBeVisible();
+  expect(section.getByRole('row', { name: 'Confirmation C Unknown unknown' })).toBeVisible();
+});

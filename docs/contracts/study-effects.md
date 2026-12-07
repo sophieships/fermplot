@@ -451,6 +451,36 @@ The live Effects tab shows “Predict at a setting” for each response with a p
 The form takes factor values and an optional block and shows the estimate, prediction
 interval, support message, and any plan limit verdict or block warning.
 
+## Confirmation runs
+
+Treatment and control runs with design role `validation` stay out of the fit.
+For each ordinary least squares fit, `confirmations` groups those runs with complete
+planned settings by identical categorical levels and numeric coordinates within
+`10⁻⁹` coded units of the group's first setting in run ID order.
+The prediction uses the common declared block when it contributed to the fit.
+Otherwise it uses the equal-weight block average.
+
+Each group reports its natural and coded setting, block, estimate, support with
+leverage, and the two-sided 95% prediction interval for the mean of the observed
+independent units. The interval uses `1/m` for `m` independent runs with current
+values, as in [the prediction method above](#predictions-and-supported-region).
+A replicate group contributes one unit, averaged on the analysis scale. The read
+reports the number of runs with current values (`m`) and the number of units they
+represent (`units`). It flags grouped units in the fit or comparison so the interval
+is read in units when a unit can represent several runs.
+
+The read reports the observed mean on the response scale and whether it is inside
+the interval, including its endpoints. With no current values, the interval, mean,
+and comparison are null. An undesigned categorical level or a prediction outside
+the representable response range has no prediction. A
+nonpositive current value on a log response leaves the mean and comparison null.
+Each run reports its current observed value and its result against the response's
+plan limit, with equality at either bound passing. Stale and missing values are
+null and their limit result is `unknown`.
+
+The Effects tab lists these comparisons under “Confirmation runs.” Stored reads
+include the confirmation evidence, and version 17 captures remain readable.
+
 ## A residual of zero
 
 Arithmetic leaves rounding error where the model reproduces the data, and a ratio of two
@@ -593,6 +623,8 @@ cell's retained result ID, freshness and sorted freshness reasons from the resul
 version or replicate declaration, a cell that goes stale, or a new model, plan or
 convention version changes it. Run order and unit labels are outside the digest. The digest
 is null when the plan is missing, a replicate group forms no unit, or planned units conflict.
+The digest also includes each eligible validation run's identity, unit, block, replicate
+declaration, planned levels, and response cell evidence.
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
 Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its
