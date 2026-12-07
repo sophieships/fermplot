@@ -16,13 +16,13 @@ function choiceValue(value: ChoiceRecord['value']): string {
     typeof value === 'object' &&
     value !== null &&
     'test_level' in value &&
-    'power' in value &&
-    typeof value.test_level === 'number' &&
-    typeof value.power === 'number'
+    typeof value.test_level === 'number'
   ) {
-    const level = formatMeasurementValue(100 * value.test_level);
-    const power = formatMeasurementValue(100 * value.power);
-    return `${level}% test level · ${power}% power`;
+    const level = `${formatMeasurementValue(100 * value.test_level)}% test level`;
+    if (!('power' in value)) return level;
+    if (typeof value.power === 'number') {
+      return `${level} · ${formatMeasurementValue(100 * value.power)}% power`;
+    }
   }
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return typeof value === 'string' ? value : JSON.stringify(value);
