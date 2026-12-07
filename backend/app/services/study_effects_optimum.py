@@ -26,6 +26,7 @@ from app.services.study_effects_predictions import (
 
 __all__ = ["SettingOptimum", "search_optima"]
 
+OBJECTIVE_TIE_TOLERANCE = 1e-9
 SETTING_TOLERANCE = 1e-6
 
 
@@ -45,7 +46,7 @@ def _pick(
 ) -> tuple[float, ...]:
     values = sign * (points * (linear + points @ quadratic)).sum(axis=1)
     best = values.min()
-    tied = points[values - best <= TOLERANCE * max(1, abs(best))]
+    tied = points[values - best <= OBJECTIVE_TIE_TOLERANCE * max(1, abs(best))]
     for axis in range(points.shape[1]):
         smallest = tied[:, axis].min()
         tied = tied[tied[:, axis] <= smallest + SETTING_TOLERANCE]
@@ -59,12 +60,18 @@ def _search(
     linear: np.ndarray,
     quadratic: np.ndarray,
     sign: int,
+    *,
+    coefficients: np.ndarray,
 ) -> tuple[float, ...] | None:
+    objective_scale = max(np.abs(linear).max(), np.abs(quadratic).max()) or 1.0
+    scaled_linear = linear / objective_scale
+    scaled_quadratic = quadratic / objective_scale
+
     def objective(point: np.ndarray) -> float:
-        return float(sign * point @ (linear + quadratic @ point))
+        return float(sign * point @ (scaled_linear + scaled_quadratic @ point))
 
     def gradient(point: np.ndarray) -> np.ndarray:
-        return sign * (linear + 2 * quadratic @ point)
+        return sign * (scaled_linear + 2 * scaled_quadratic @ point)
 
     def slack(point: np.ndarray) -> float:
         return region.max_leverage - leverage(point)
@@ -72,7 +79,7 @@ def _search(
     starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
     curvature = sign * np.linalg.eigvalsh(quadratic)
     stationary = None
-    if not is_ridge(curvature):
+    if not is_ridge(curvature, coefficients):
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if region.contains(point, leverage(point)):
             starts.add(point)
@@ -94,7 +101,7 @@ def _search(
     feasible = [point for point in candidates if region.contains(point, leverage(point))]
     if stationary is not None and (curvature > 0).all():
         return stationary
-    return _pick(np.array(feasible), linear, quadratic, sign) if feasible else None
+    return _pick(np.array(feasible), scaled_linear, scaled_quadratic, sign) if feasible else None
 
 
 def search_optima(
@@ -127,7 +134,15 @@ def search_optima(
             row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
             return fit.prediction_leverage(row)
 
-        best = _search(region, region.points[category], leverage, linear, quadratic, sign)
+        best = _search(
+            region,
+            region.points[category],
+            leverage,
+            linear,
+            quadratic,
+            sign,
+            coefficients=fit.beta,
+        )
         if best is None:
             continue
         point = fixed | dict(zip(design.codes, best, strict=True))

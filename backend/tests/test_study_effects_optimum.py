@@ -92,6 +92,7 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
 
 
 @pytest.mark.core
+@pytest.mark.parametrize("response_scale", [1, 1e-12])
 @pytest.mark.parametrize(
     ("objective", "coded", "estimate"),
     [
@@ -100,13 +101,15 @@ def test_optima_match_every_reference_fixture(effects_prediction_fit, name, mode
     ],
 )
 def test_box_behnken_optimum_lies_on_the_leverage_boundary(
-    effects_prediction_fit, objective, coded, estimate
+    effects_prediction_fit, objective, coded, estimate, response_scale
 ):
     inputs = _fixture("F")["inputs"] | {"objective": objective}
+    for unit in inputs["units"]:
+        unit["response"] *= response_scale
     optimum = _search(effects_prediction_fit, inputs)[()]
 
     assert tuple(optimum["coded"].values()) == pytest.approx(coded, abs=1e-6)
-    assert optimum["prediction"]["estimate"] == pytest.approx(estimate, abs=1e-6)
+    assert optimum["prediction"]["estimate"] / response_scale == pytest.approx(estimate, abs=1e-6)
     assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-6)
     assert optimum["on_leverage_boundary"]
     assert not optimum["on_box_face"]

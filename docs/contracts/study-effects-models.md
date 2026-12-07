@@ -76,7 +76,7 @@ Margins and cell means average each square over the numeric levels.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 19.
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 20.
 Changes to authored codings enter the Effects inputs digest through the analysis
 plan revision.
 
@@ -85,9 +85,10 @@ plan revision.
 A fitted full quadratic with at least two numerically coded factors reports the
 eigenvalues of the symmetric second-order matrix on the analysis scale, in ascending
 order. A diagonal entry is a square coefficient. An off-diagonal entry is half the
-corresponding numeric interaction coefficient. The classification is `ridge` if any
-absolute eigenvalue is at most 10⁻⁹. Otherwise all negative eigenvalues give
-`maximum`, all positive eigenvalues give `minimum`, and mixed signs give `saddle`.
+corresponding numeric interaction coefficient. The classification is `ridge` when
+the [curvature matrix is rank deficient](study-effects.md#predictions-and-supported-region).
+Otherwise all negative eigenvalues give `maximum`, all positive eigenvalues give
+`minimum`, and mixed signs give `saddle`.
 
 Each categorical cell fixes its own combination of levels, which can change the linear
 coefficients through interactions. The stationary point of the fitted surface solves

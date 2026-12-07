@@ -13,7 +13,8 @@ from app.schemas.study_effects import (
 )
 from app.services.study_effects_design import EffectsDesign, natural_value
 
-TOLERANCE = 1e-9
+COORDINATE_TOLERANCE = 1e-9
+RIDGE_RELATIVE_TOLERANCE = 1e-9
 
 
 def _coordinate(
@@ -23,7 +24,9 @@ def _coordinate(
         factor=factor,
         coded=coded,
         natural=natural_value(coding, coded),
-        in_range=min(levels) - TOLERANCE <= coded <= max(levels) + TOLERANCE,
+        in_range=(
+            min(levels) - COORDINATE_TOLERANCE <= coded <= max(levels) + COORDINATE_TOLERANCE
+        ),
     )
 
 
@@ -53,9 +56,15 @@ def quadratic_coefficients(
     return quadratic, slopes
 
 
-def is_ridge(eigenvalues: np.ndarray) -> bool:
-    """Return whether any curvature direction is flat within the fit's tolerance."""
-    return min(np.abs(eigenvalues), default=0.0) <= TOLERANCE
+def is_ridge(eigenvalues: np.ndarray, coefficients: np.ndarray) -> bool:
+    """Return whether the curvature matrix is numerically rank deficient."""
+    magnitudes = np.abs(eigenvalues)
+    strongest = float(magnitudes.max(initial=0.0))
+    surface_scale = float(np.abs(coefficients).max())
+    return (
+        strongest <= RIDGE_RELATIVE_TOLERANCE * surface_scale
+        or float(magnitudes.min()) / strongest <= RIDGE_RELATIVE_TOLERANCE
+    )
 
 
 def stationary_point(linear: np.ndarray, quadratic: np.ndarray) -> np.ndarray:
@@ -73,7 +82,7 @@ def canonical_analysis(
     quadratic, slopes = quadratic_coefficients(design, beta, cells)
     eigenvalues = np.linalg.eigvalsh(quadratic)
     classification: Literal["maximum", "minimum", "saddle", "ridge"]
-    if is_ridge(eigenvalues):
+    if is_ridge(eigenvalues, beta):
         classification = "ridge"
     elif eigenvalues[-1] < 0:
         classification = "maximum"
