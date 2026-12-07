@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.assay_rows import Censoring
@@ -23,7 +24,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
-from app.services.acquisitions import assay_result_origin, create_manual_acquisition
+from app.services.acquisitions import assay_result_origin, ensure_manual_acquisition
 from app.services.run_frame_hours import hours_on_origin
 from app.services.scientific_eligibility import UnitFingerprints, record_assay_unit_evidence
 from app.services.unit_resolution import (
@@ -108,6 +109,9 @@ def create_assay_result(
     value_text: str | None = None,
     value_json: dict[str, Any] | list[Any] | None = None,
     method: str | None = None,
+    aliquot: str | None = None,
+    injection: str | None = None,
+    repeat_ordinal: int | None = None,
     preparation: str | None = None,
     dilution_factor: float | None = None,
     quality: str = "good",
@@ -136,10 +140,20 @@ def create_assay_result(
         run = db.get(Run, sample.run_id)
         if run is None or run.workspace_id != workspace_id:
             raise ValueError("A manual assay requires its owning run and workspace")
-        acquisition = create_manual_acquisition(db, run=run, entry_id=result_id)
+        acquisition = ensure_manual_acquisition(
+            db, run=run, measurement_type_id=metric.id, method=method
+        )
         acquisition_id = acquisition.id
         segment_id = None
         origin = {"kind": "manual_entry", "entry_id": str(result_id)}
+        previous_ordinal = db.scalar(
+            select(func.max(AssayResult.repeat_ordinal)).where(
+                AssayResult.acquisition_id == acquisition_id,
+                AssayResult.sample_id == sample.id,
+                AssayResult.measurement_type_id == metric.id,
+            )
+        )
+        repeat_ordinal = (previous_ordinal or 0) + 1
     else:
         segment = acquisition_source_segment
         if (
@@ -151,7 +165,14 @@ def create_assay_result(
             raise ValueError("An imported assay requires its source's acquisition mapping")
         acquisition_id = segment.acquisition_id
         segment_id = segment.id
-        origin = assay_result_origin(data_source_id, sample.id, metric.id)
+        origin = assay_result_origin(
+            data_source_id,
+            sample.id,
+            metric.id,
+            aliquot=aliquot,
+            injection=injection,
+            repeat_ordinal=repeat_ordinal,
+        )
     result = AssayResult(
         id=result_id,
         sample_id=sample.id,
@@ -169,6 +190,9 @@ def create_assay_result(
         value_text=value_text,
         value_json=value_json,
         method=method,
+        aliquot=aliquot,
+        injection=injection,
+        repeat_ordinal=repeat_ordinal,
         preparation=preparation,
         dilution_factor=dilution_factor,
         quality=quality,

@@ -72,12 +72,26 @@ def assay_query(
     bounded, size = bounded_json(proof)
     origin = model.observation_origin
     source_origin = and_(
-        origin["kind"].astext == "assay_result",
-        origin["data_source_id"].astext == cast(source, String),
-        origin["sample_id"].astext == cast(model.sample_id, String),
-        origin["measurement_type_id"].astext == cast(model.measurement_type_id, String),
-        origin.op("-")(array(["kind", "data_source_id", "sample_id", "measurement_type_id"]))
-        == cast(literal("{}"), JSONB),
+        source.is_not(None),
+        origin
+        == func.jsonb_strip_nulls(
+            func.jsonb_build_object(
+                "kind",
+                "assay_result",
+                "data_source_id",
+                cast(source, String),
+                "sample_id",
+                cast(model.sample_id, String),
+                "measurement_type_id",
+                cast(model.measurement_type_id, String),
+                "aliquot",
+                model.aliquot,
+                "injection",
+                model.injection,
+                "repeat_ordinal",
+                model.repeat_ordinal,
+            )
+        ),
     )
     manual_origin = and_(
         origin["kind"].astext == "manual_entry",

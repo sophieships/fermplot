@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from app.core.assay_rows import ASSAY_REPEAT_FIELDS
+from app.core.layout_profile.refusal import echo
 from app.services.assay_samples import CORRECTABLE_SAMPLE_FIELDS
 
 _NO_SPECIES = {
@@ -49,6 +51,29 @@ def _unit_incompatible_message(detail: Mapping[str, object]) -> str:
     )
 
 
+def duplicate_assay_message(detail: Mapping[str, object]) -> str:
+    """Explain which rows occupy the same assay repeat identity."""
+    message = (
+        f"Rows {detail['previous_row']} and {detail['row']} repeat "
+        f"{detail['analyte']} for sample {detail['sample_code']}."
+    )
+    shared = [
+        f"{field} {'blank' if detail[field] is None else repr(detail[field])}"
+        for field in ASSAY_REPEAT_FIELDS
+        if field in detail
+    ]
+    if shared:
+        message += f" Shared repeat fields are {', '.join(shared)}."
+    return message
+
+
+def invalid_assay_repeat_message(detail: Mapping[str, object]) -> str:
+    """Name the repeat cell that failed validation and the rule it broke."""
+    return (
+        f"Row {detail['row']}: {detail['field']} {echo(str(detail['value']))!r} {detail['rule']}."
+    )
+
+
 def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     """Name the rows an assay refusal came from, when it recorded them."""
     if code == "assay_unit_incompatible":
@@ -56,11 +81,13 @@ def assay_message(code: str | None, detail: Mapping[str, object]) -> str | None:
     if code == "assay_corrected_result_conflict":
         return corrected_assay_conflict_message(detail.get("corrected_results"))
     if code == "assay_duplicate_result" and detail.get("previous_row") is not None:
-        return (
-            f"Rows {detail.get('previous_row')} and {detail.get('row')} repeat "
-            f"{detail.get('analyte')} for sample {detail.get('sample_code')}. "
-            "Only one result per sample/analyte is supported, including different methods."
-        )
+        return duplicate_assay_message(detail)
+    if (
+        code == "assay_csv_invalid"
+        and detail.get("field") in ASSAY_REPEAT_FIELDS
+        and detail.get("rule") is not None
+    ):
+        return invalid_assay_repeat_message(detail)
     if code == "assay_sample_metadata_conflict" and detail.get("row") is not None:
         existing = detail.get("existing_source_ids")
         sources = existing if isinstance(existing, list) and existing else ["manual metadata"]

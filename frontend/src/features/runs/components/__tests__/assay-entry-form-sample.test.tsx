@@ -141,6 +141,30 @@ describe('AssayEntryForm samples', () => {
     expect(assayResultsAPI.create).toHaveBeenCalledTimes(1);
   });
 
+  it('posts a repeat for the same sample after a duplicate refusal', async () => {
+    const resultId = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const sample = makeSample({ id: SAMPLE_ID, run_id: RUN_ID, sample_code: 'S-001' });
+    vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', {
+        detail: { code: 'assay_result_exists', existing_result_id: resultId },
+      })
+    );
+    const onCreated = vi.fn();
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[sample]} onCreated={onCreated} />);
+
+    await fillRequiredFields();
+    await save();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a repeat' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalled());
+    expect(samplesAPI.create).not.toHaveBeenCalled();
+    expect(assayResultsAPI.create).toHaveBeenLastCalledWith(
+      SAMPLE_ID,
+      expect.objectContaining({ add_repeat: true, measurement_type_code: 'glucose' }),
+      expect.any(String)
+    );
+  });
+
   it('creates a sample then posts the assay result and refreshes', async () => {
     const onCreated = vi.fn();
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);

@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, model_validator
 
+from app.core.assay_rows import MAX_REPEAT_ORDINAL, REPEAT_LABEL_LIMIT
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.schemas.common import Closed, Digest, ResponseModel
 
@@ -76,12 +77,26 @@ class CollectionOrigin(Closed):
     kind: Literal["sample_collection"]
 
 
+class ManualAssaySet(Closed):
+    """The metric and method that identify a run's manual assay acquisition."""
+
+    measurement_type_id: UUID
+    method: str
+
+
 class ManualOrigin(Closed):
-    """One manual assay entry without a fabricated source file."""
+    """The identity of a manual assay set or a historical individual entry."""
 
     schema_version: Literal[1]
     kind: Literal["manual_entry"]
-    entry_id: UUID
+    entry_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    assay_set: ManualAssaySet | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def _one_identity(self) -> "ManualOrigin":
+        if (self.entry_id is None) == (self.assay_set is None):
+            raise ValueError("A manual origin requires exactly one entry or assay set identity")
+        return self
 
 
 NativeOrigin = Annotated[
@@ -100,12 +115,27 @@ class SourceCellOrigin(Closed):
 
 
 class AssayObservationOrigin(Closed):
-    """The source/sample/metric tuple proved by a historical or long-assay import."""
+    """The source, sample, metric and any repeat identity proved by an assay import."""
 
     kind: Literal["assay_result"]
     data_source_id: UUID
     sample_id: UUID
     measurement_type_id: UUID
+    aliquot: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=REPEAT_LABEL_LIMIT,
+        exclude_if=lambda value: value is None,
+    )
+    injection: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=REPEAT_LABEL_LIMIT,
+        exclude_if=lambda value: value is None,
+    )
+    repeat_ordinal: int | None = Field(
+        default=None, ge=1, le=MAX_REPEAT_ORDINAL, exclude_if=lambda value: value is None
+    )
 
 
 class ManualObservationOrigin(Closed):

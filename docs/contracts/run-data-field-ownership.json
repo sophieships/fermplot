@@ -14,14 +14,18 @@
     "technical_replicate_label": "data_revision"
   },
   "AssayObservationOrigin": {
+    "aliquot": "data_revision",
     "data_source_id": "data_revision",
+    "injection": "data_revision",
     "kind": "data_revision",
     "measurement_type_id": "data_revision",
+    "repeat_ordinal": "data_revision",
     "sample_id": "data_revision"
   },
   "AssayResultRead": {
     "acquisition_id": "data_revision+catalog_fingerprint+request",
     "acquisition_source_segment_id": "data_revision+catalog_fingerprint+request",
+    "aliquot": "data_revision",
     "canonical_status": "data_revision+catalog_fingerprint",
     "canonical_unit_id": "data_revision",
     "canonical_unit_symbol": "data_revision+catalog_fingerprint",
@@ -32,6 +36,7 @@
     "descriptor": "data_revision+catalog_fingerprint+request",
     "dilution_factor": "data_revision",
     "id": "data_revision",
+    "injection": "data_revision",
     "measurement_id": "data_revision",
     "measurement_type_id": "data_revision",
     "measurement_type_version": "data_revision",
@@ -42,6 +47,7 @@
     "observation_origin": "data_revision+catalog_fingerprint+request",
     "preparation": "data_revision",
     "quality": "data_revision",
+    "repeat_ordinal": "data_revision",
     "run_id": "data_revision",
     "sample_id": "data_revision",
     "unit_id": "data_revision",
@@ -56,11 +62,16 @@
     "kind": "data_revision",
     "schema_version": "data_revision"
   },
+  "ManualAssaySet": {
+    "measurement_type_id": "data_revision",
+    "method": "data_revision"
+  },
   "ManualObservationOrigin": {
     "entry_id": "data_revision",
     "kind": "data_revision"
   },
   "ManualOrigin": {
+    "assay_set": "data_revision",
     "entry_id": "data_revision",
     "kind": "data_revision",
     "schema_version": "data_revision"

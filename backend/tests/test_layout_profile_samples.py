@@ -93,6 +93,30 @@ def test_each_analyte_cell_is_a_row_with_its_sample_time_and_unit():
     assert {row.sample_ts_utc for row in rows} == {None}
 
 
+def test_a_samples_profile_reads_repeat_identity_for_each_analyte_cell():
+    layout = _samples(
+        ["Sample", "Time", "Glucose", "Aliquot", "Injection", "Repeat"],
+        [
+            SAMPLE_CODE,
+            HOURS,
+            analyte("glucose", "g/L"),
+            {"role": "aliquot"},
+            {"role": "injection"},
+            {"role": "repeat"},
+        ],
+        units="none",
+    )
+    rows = read_samples(
+        b"Sample,Time,Glucose,Aliquot,Injection,Repeat\nS10,10,5.0,A,I1,1\nS10,10,5.4,A,I2,2\n",
+        layout,
+        timezone=None,
+    )
+    assert [(r.value, r.aliquot, r.injection, r.repeat_ordinal) for r in rows] == [
+        (5.0, "A", "I1", 1),
+        (5.4, "A", "I2", 2),
+    ]
+
+
 def test_a_naive_sample_time_is_placed_in_the_declared_timezone():
     layout = _samples(
         ["Sample", "Taken", "VCD"],

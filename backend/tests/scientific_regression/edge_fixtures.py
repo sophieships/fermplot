@@ -14,10 +14,11 @@ from app.models.domain import (
     RunEvent,
     Unit,
 )
-from app.services.sample_writes import create_assay_result, create_sample
+from app.services.sample_writes import convert_assay_value, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
+from tests.scientific_read_fixtures import legacy_manual_acquisition
 from tests.scientific_regression.profile import FIXTURES
 
 ABSENT_RUN = UUID("10000000-0000-4000-8000-000000000001")
@@ -88,18 +89,26 @@ def create_manual_edges(db, run, metric):
     fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
     resolver = load_unit_resolver(db)
     for result in definition["manual_results"]:
-        create_assay_result(
-            db,
-            workspace_id=run.workspace_id,
-            sample=sample,
-            metric=metric,
-            unit=unit,
-            resolver=resolver,
-            catalogue_fingerprint=fingerprint,
+        result_id = uuid4()
+        origin = {"kind": "manual_entry", "entry_id": str(result_id)}
+        acquisition = legacy_manual_acquisition(db, run=run, entry_id=result_id)
+        recorded = AssayResult(
+            id=result_id,
+            run_id=run.id,
+            sample_id=sample.id,
+            acquisition_id=acquisition.id,
+            observation_origin=origin,
+            measurement_type_id=metric.id,
+            measurement_type_version=metric.current_version,
+            unit_id=unit.id,
             value_numeric=result["value"],
             value_text=result["text"],
+            # The historical writer stored a JSON null, which appears in retained evidence.
+            value_json=None,
             method=result["method"],
         )
+        convert_assay_value(recorded, metric, unit, resolver, fingerprint, None)
+        db.add(recorded)
     measurement = db.scalar(
         select(Measurement)
         .where(Measurement.run_id == run.id, Measurement.measurement_type_id == metric.id)

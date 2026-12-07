@@ -148,6 +148,9 @@ class AssayResultRead(ResponseModel):
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
     method: Optional[str] = None
+    aliquot: str | None = None
+    injection: str | None = None
+    repeat_ordinal: int | None = Field(default=None, ge=1)
     preparation: Optional[str] = None
     dilution_factor: Optional[float] = None
     quality: MeasurementQuality
@@ -192,6 +195,7 @@ class AssayResultCreateRequest(AssayValue):
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(default=None, min_length=1)
     method: Optional[str] = None
+    add_repeat: bool = Field(default=False, exclude_if=lambda value: not value)
     preparation: Optional[str] = None
     dilution_factor: Optional[FiniteNumber] = Field(None, gt=0)
     quality: MeasurementQuality = "good"

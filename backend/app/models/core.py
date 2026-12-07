@@ -1553,6 +1553,13 @@ class Acquisition(Base):
             name="chk_acquisitions_native_origin",
         ),
         Index("idx_acquisitions_workspace_run", "workspace_id", "run_id"),
+        Index(
+            "uq_acquisitions_manual_assay_set",
+            "run_id",
+            text("(native_origin['assay_set'])"),
+            unique=True,
+            postgresql_where=text("native_origin ? 'assay_set'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -2304,7 +2311,7 @@ class AssayResult(Base):
         data_source_id: Optional source import or file that supplied the result.
         acquisition_id: Recorded stream, or NULL for unresolved legacy lineage.
         acquisition_source_segment_id: Source channel, absent for a manual result.
-        observation_origin: Stable source/sample/analyte or manual-entry identity.
+        observation_origin: Stable source/sample/analyte/repeat or manual-entry identity.
         measurement_type_id: Canonical metric identity.
         measurement_type_version: Metric definition version used for the result.
         unit_id: Optional unit identity, as reported.
@@ -2318,6 +2325,9 @@ class AssayResult(Base):
         value_text: Text assay value.
         value_json: Structured assay value.
         method: Analytical method or instrument family.
+        aliquot: Label for the portion prepared from the sample.
+        injection: Label for the instrument reading within an aliquot.
+        repeat_ordinal: Positive repeat number, when recorded.
         preparation: Sample preparation notes.
         dilution_factor: Dilution factor applied before reporting.
         quality: Locked quality indicator (`good`, `suspect`, `bad`).
@@ -2352,6 +2362,7 @@ class AssayResult(Base):
             "fermplot_validation_flags_are_valid(validation_flags)",
             name="chk_assay_results_validation_flags",
         ),
+        CheckConstraint("repeat_ordinal > 0", name="chk_assay_results_repeat_ordinal"),
         Index("idx_assay_results_sample_id", "sample_id"),
         Index("idx_assay_results_run_type", "run_id", "measurement_type_id"),
         Index("idx_assay_results_measurement_id", "measurement_id"),
@@ -2361,8 +2372,23 @@ class AssayResult(Base):
             "ingestion_job_id",
             "sample_id",
             "measurement_type_id",
+            "aliquot",
+            "injection",
+            "repeat_ordinal",
             unique=True,
             postgresql_where=text("ingestion_job_id IS NOT NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index(
+            "uq_assay_results_manual_repeat",
+            "acquisition_id",
+            "sample_id",
+            "measurement_type_id",
+            "repeat_ordinal",
+            unique=True,
+            postgresql_where=text(
+                "observation_origin->>'kind' = 'manual_entry' AND repeat_ordinal IS NOT NULL"
+            ),
         ),
         ForeignKeyConstraint(
             ["acquisition_source_segment_id", "acquisition_id"],
@@ -2424,6 +2450,9 @@ class AssayResult(Base):
     value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    aliquot: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    injection: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    repeat_ordinal: Mapped[int | None] = mapped_column(Integer, nullable=True)
     preparation: Mapped[str | None] = mapped_column(Text, nullable=True)
     dilution_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
     quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")

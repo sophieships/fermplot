@@ -281,12 +281,13 @@ An assay generation writes one audit entry for the generation:
 - A sample or an assay result that a person creates through the API writes one `create`
   entry on it.
 
-An assay generation holds one result for each sample and analyte:
+An assay generation holds one result for each sample, analyte, and repeat identity:
 
-- Two rows for the same sample and analyte fail the job with `assay_duplicate_result`
-  before the attempt inserts new assay rows. The detail names both CSV row numbers.
+- Two rows with the same identity fail the job with `assay_duplicate_result` before
+  the attempt inserts new assay rows. The detail names both source rows.
   The rollback undoes any earlier cleanup.
-- That holds even when the rows differ in method, preparation or dilution.
+- Repeat identity comes from the aliquot, injection, and repeat ordinal. A correction
+  follows that identity when a replacement generation replays the result.
 - The unique key `uq_assay_results_generation_identity` refuses a duplicate that the
   check misses.
 - A replacement converts each result with the current units of the catalog.

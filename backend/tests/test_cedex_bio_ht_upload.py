@@ -306,12 +306,9 @@ def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(i
         (
             V7_DILUTION,
             {"IGGHD": "acetate_conc"} | dict.fromkeys(["LDH2D", "GLC3D", "ASNHD", "ASPD", "LAC2D"]),
-            "repeats analyte",
+            "repeat acetate_conc",
             "assay_duplicate_result",
-            (
-                "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01. Only one result "
-                "per sample/analyte is supported, including different methods."
-            ),
+            "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01.",
         ),
     ],
 )

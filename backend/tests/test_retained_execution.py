@@ -66,7 +66,6 @@ from app.services import (
 )
 from app.services import retained_execution as execution
 from app.services import retained_publication as publishing
-from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.retained_catalogue import retained_units
@@ -98,7 +97,10 @@ from tests.retained_execution_fixtures import (
 )
 from tests.retained_matrix_fixtures import retained_matrix as retained_matrix
 from tests.retained_replay import _chunk_records, replay_retained_scalar
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import (
+    establish_scientific_read_fixture,
+    legacy_manual_acquisition,
+)
 
 
 @pytest.mark.parametrize(
@@ -441,7 +443,7 @@ def test_manual_assay_zero_text_and_projection_alias_keep_distinct_meaning(scala
         db.flush()
         for method in ("zero", "censored"):
             identity = uuid4()
-            acquisition = create_manual_acquisition(db, run=run, entry_id=identity)
+            acquisition = legacy_manual_acquisition(db, run=run, entry_id=identity)
             result = AssayResult(
                 id=identity,
                 run_id=run.id,

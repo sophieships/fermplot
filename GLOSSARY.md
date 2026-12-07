@@ -83,6 +83,15 @@ such as "less than 0.1 g/L", text or structured data. A scalar response keeps th
 as evidence and excludes it from numeric calculations. A person uploads an assay sheet
 or enters results one at a time.
 
+**Aliquot**:
+A portion of a sample prepared for an assay.
+
+**Injection**:
+One instrument reading from an aliquot, such as one HPLC injection from a vial.
+
+**Repeat ordinal**:
+A positive number that distinguishes a repeat assay reading when recorded.
+
 **Titer**:
 Product mass or activity per volume of broth. A [titer basis](docs/contracts/scientific-specifications.md#titer)
 identifies how the lab reported the product.
@@ -134,7 +143,8 @@ The observations of one run that come from one of these:
 - one channel of a time-series source, or several channels a person explicitly maps to
   the same acquisition, such as one probe logged in two files;
 - one assay source;
-- one assay result that a person entered by hand.
+- the manual assay results for one metric and method, or an individual historical
+  manual entry.
 
 An import assigns each observation to an acquisition of its own kind. Two pH probes in
 one vessel give separate acquisitions and plot series. A scalar response selects one

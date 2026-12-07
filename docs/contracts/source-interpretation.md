@@ -180,6 +180,16 @@ whitespace, or a byte-order mark. The duplicate rejection names the normalized
 field and both one-based source column positions. These header failures occur
 before row validation, and row-width validation uses the physical header count.
 
+The optional `aliquot` and `injection` columns supply trimmed, case-sensitive labels
+of up to 255 characters. The optional `repeat` column supplies a positive integer,
+stored as `repeat_ordinal`. Blank cells leave the corresponding field unset. Rows for
+one sample and analyte can coexist when their aliquot, injection, or repeat values
+differ. When those fields match, including blanks, `assay_duplicate_result` names both
+rows, their shared sample and analyte, and the values of the repeat fields the file
+declares. Different methods, preparations, or reported values alone do not distinguish
+rows. A samples layout profile reads these same fields
+through its `aliquot`, `injection`, and `repeat` roles.
+
 Time-series and assay ingestion read the retained file once, through one reader, and
 parse the bytes of that read. The reader compares their SHA-256 with
 `data_sources.checksum` before any parser sees them; a first ingestion and every
@@ -408,13 +418,16 @@ A segment always supplies one whole channel: the database refuses a segment whos
 Backfill does not guess positions or labels. Absolute instants use `absolute_utc`;
 relative channels use `source_relative` with the originating source identity.
 Assay imports use `sample_collection`, which does not invent an assay timestamp.
-Manual assay entries each record their own `manual_entry` origin: each manually entered
-result has its own assay acquisition, with no source and no segment
-(`create_manual_acquisition`, `services/acquisitions.py`).
+New manual assay entries on a run share an acquisition for each metric and method. Its
+`manual_entry` native origin holds an `assay_set` with the metric ID and normalized
+method. Each result still records its own `manual_entry` observation origin with its entry
+ID. Historical manual entries retain their individual acquisitions. Manual entries have
+no source or segment.
 
 Raw, normalized, curated, and assay rows retain acquisition and segment identity.
 Source-cell origins retain source ID, parser row index, and parser column token.
-Long-assay origins use the parser's unique source/sample/metric tuple. A physical
+Long-assay origins use the source, sample, metric, and any supplied aliquot, injection,
+or repeat ordinal. A physical
 sample and its source-specific `SampleImport` occurrences remain separate from
 an assay acquisition. An explicit curated-measurement projection identifies the
 same observation and must preserve its acquisition and origin. Any other assay
@@ -671,7 +684,7 @@ interpretation timezone places naive sample times under "Timestamp interpretatio
 under the stored profile (`layout-profiles.md`, "Samples"); reprocess reads the same
 stored interpretation. Stored options that no longer parse, or whose `target` is not
 `samples`, are `source_interpretation_unsupported`. The rows then take the plain assay
-path: a repeated sample and analyte is `assay_duplicate_result`, a sample whose fields
+path: duplicate repeat identities are `assay_duplicate_result`, a sample whose fields
 disagree across its rows is refused, and each analyte must name a catalogue metric
 (`unknown_analyte`) and each unit a catalog unit (`unknown_unit`). A rejected reported or
 canonical unit, or a reported unit that cannot convert through the unit tree or metric's species,

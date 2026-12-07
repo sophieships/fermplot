@@ -134,6 +134,12 @@ class SampleCodeColumn(GrammarModel):
     role: Literal["sample_code"]
 
 
+class AssayRepeatColumn(GrammarModel):
+    """An aliquot, injection or repeat identifier for the row's assay results."""
+
+    role: Literal["aliquot", "injection", "repeat"]
+
+
 class AnalyteColumn(GrammarModel):
     """In a samples table, a numeric column of one metric, with the unit the file omits."""
 
@@ -197,6 +203,7 @@ Column = Annotated[
     | TagColumn
     | UnitColumn
     | SampleCodeColumn
+    | AssayRepeatColumn
     | AnalyteColumn
     | SampleVolumeColumn
     | WithdrawalKindColumn

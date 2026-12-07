@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session, undefer
 
-from app.core.assay_rows import ParsedAssayRow
+from app.core.assay_rows import ParsedAssayRow, RepeatIdentity
 from app.models.domain import AssayResult, AuditAction, DataSource, SampleImport, TargetType
 from app.services.assay_reads import assay_value_snapshot
 from app.services.audit import stage_required_audit
@@ -13,10 +13,14 @@ from app.services.audit_context import AuditContext
 
 def corrected_assays(
     db: Session, run_id: str, data_source_id: str
-) -> dict[tuple[UUID, UUID], AssayResult]:
+) -> dict[tuple[UUID, UUID, RepeatIdentity], AssayResult]:
     """Find corrected observations by their stable identity within this assay source."""
     return {
-        (result.sample_id, result.measurement_type_id): result
+        (
+            result.sample_id,
+            result.measurement_type_id,
+            (result.aliquot, result.injection, result.repeat_ordinal),
+        ): result
         for result in db.query(AssayResult).filter(
             AssayResult.run_id == run_id,
             AssayResult.data_source_id == data_source_id,

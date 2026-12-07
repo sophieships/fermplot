@@ -492,13 +492,26 @@ history entry. Retrying the same command returns its original receipt. Existing
 dependent results become stale under the normal freshness rules.
 A manual assay records the metric version current at the write. See
 [Historical references](metric-identity.md#historical-references).
+New manual results on a run share an acquisition by metric and method. Within each
+sample in the set, the write assigns consecutive repeat ordinals starting at one.
+The database enforces unique ordinals within that sample and requires the method key
+on each result to match the set.
+Existing manual results keep their acquisitions.
 Under the run lock, a manual create checks existing manual results for the sample,
-metric, and method. Method matching ignores surrounding whitespace and case. An omitted
-or blank method counts as unspecified. A match refuses the write with
+metric, and method. PostgreSQL trims surrounding whitespace and lowercases the method
+to compute its key. An omitted or blank method counts as unspecified. A match normally
+refuses the write with
 `409 assay_result_exists` and `existing_result_id`. If several stored results match,
 the refusal names the earliest created result, with ID breaking ties. The Assays form
-uses the run listing's `result_id` filter to load the result for **Correct**. A different
-method can create a separate result.
+uses the run listing's `result_id` filter to load the result for **Correct**.
+**Add a repeat** submits a create with `add_repeat: true` and records a new result in
+the same metric and method set. A correction updates the value of an individual result
+and retains its identity and history.
+
+Imported repeat results retain their nullable `aliquot`, `injection`, and
+`repeat_ordinal` fields. The generation index enforces one result per ingestion job,
+sample, metric, and repeat identity, treating nulls as equal. Each repeat is an
+individual observation.
 Ingestion and changes to the run's time origin can change these rows. See
 [Stable assay generations](ingestion-worker.md#stable-assay-generations-amendment-2026-09-05)
 for ingestion and [Operator commands](workspace-writer-inventory.md#operator-commands)

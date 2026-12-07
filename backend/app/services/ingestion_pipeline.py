@@ -1685,7 +1685,7 @@ class IngestionPipeline:
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
-            correction = corrected.get((sample.id, metric.id))
+            correction = corrected.get((sample.id, metric.id, row.repeat_identity))
             if correction is not None:
                 if matches_corrected_value(correction, row, unit.id):
                     correction.ingestion_job_id = job.id
@@ -1714,6 +1714,9 @@ class IngestionPipeline:
                     value_numeric=row.value,
                     censoring=row.censoring,
                     method=row.method,
+                    aliquot=row.aliquot,
+                    injection=row.injection,
+                    repeat_ordinal=row.repeat_ordinal,
                     preparation=row.preparation,
                     dilution_factor=row.dilution_factor,
                     quality=row.quality,

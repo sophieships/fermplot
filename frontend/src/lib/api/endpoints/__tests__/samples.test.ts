@@ -56,6 +56,9 @@ const sampleRead: SampleRead = {
 };
 
 const assayResultRead: AssayResultRead = {
+  aliquot: null,
+  injection: null,
+  repeat_ordinal: null,
   acquisition_id: FIXTURE_ACQUISITION_ID,
   acquisition_source_segment_id: null,
   observation_origin: fixtureOrigin(),
