@@ -275,6 +275,11 @@ standard error and the fit's residual degrees of freedom.
   for the contrasts with the control. The calculation uses the contrast correlations
   from the fit and a seeded multivariate `t` integration. [Dunnett (1955), *Journal of
   the American Statistical Association* 50:1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+  The correlation matrix is singular when its smallest eigenvalue is at most 10⁻¹² of
+  its largest, as for the five levels of each factor in a two-factor central composite.
+  The critical value is then the quantile of the maximum statistic over 2¹⁸ scrambled
+  Sobol draws (seed 0) on the eigen-directions above that bound.
+  [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
 - **Tukey–Kramer-adjusted.** The critical value is the studentized range quantile for
   the number of levels, divided by `√2`. Each pair uses its own model standard error.
   The range adjustment is approximate for correlated margins. [Kramer (1956),
@@ -300,7 +305,7 @@ Hsu's constrained interval for level `i` estimates `μᵢ − maxⱼ≠ᵢ μⱼ
 response. Let `Δᵢⱼ` be the fitted difference and `SEᵢⱼ` its standard error. The critical
 value `cᵢ` is the one-sided Dunnett quantile with `i` as control, from the fit's residual
 degrees of freedom and contrast correlation matrix. It uses the same seeded integration
-as Dunnett. The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
+as Dunnett, and the same simulation when the matrix is singular. The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
 hold the levels with positive upper endpoints. The lower endpoint is
 `min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
 Exact ties at the best in a zero-residual fit stay in `G`.

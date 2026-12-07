@@ -1,5 +1,6 @@
 """Independent reference cases for adjusted Effects comparisons."""
 
+import math
 from dataclasses import replace
 
 import pytest
@@ -9,6 +10,7 @@ from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
 from app.services.study_effects_design import CellBudgetExceeded
 from tests.test_study_effects import _one_way_units, _unit
+from tests.test_study_effects_reference import _fixture
 
 
 @pytest.mark.parametrize(
@@ -375,3 +377,88 @@ def test_output_budget_charges_only_reported_contrasts(unequal_four_levels, cont
             comparisons=plan,
             max_cells=budget - 1,
         )
+
+
+def _central_composite_fit(comparisons):
+    inputs = _fixture("E2")["inputs"]
+    factors = [factor["name"] for factor in inputs["factors"]]
+    units = [
+        _unit(
+            row["id"],
+            dict(zip(factors, row["levels"], strict=True)),
+            row["response"],
+            block=row["block"],
+        )
+        for row in inputs["units"]
+    ]
+    fit = fit_study_effects(
+        units,
+        factors,
+        Scale.RAW,
+        test_level=0.05,
+        power=0.80,
+        declared_numeric=set(factors),
+        comparisons=comparisons,
+    )
+    assert isinstance(fit, StudyEffects)
+    return fit
+
+
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("objective", "best"),
+    [
+        (ResponseObjective.MAXIMIZE, {"A": "3.78847763108502350", "B": "0.35"}),
+        (ResponseObjective.MINIMIZE, {"A": "0.11152236891497650", "B": "-2.19558441227157100"}),
+    ],
+)
+def test_central_composite_levels_are_compared_with_the_best(objective, best):
+    fit = _central_composite_fit(ComparisonPlan(objective=objective))
+
+    assert fit.best_levels == best
+    assert {e.adjustment for e in fit.effects if e.factor} == {"hsu"}
+
+
+def test_central_composite_dunnett_critical_value_matches_the_exact_integral():
+    fit = _central_composite_fit(ComparisonPlan(controls={"A": "1.95"}))
+
+    critical = [
+        (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
+    ]
+    assert len(critical) == 4
+    assert critical == pytest.approx([2.86837] * 4, abs=0.004)
+
+
+def test_an_ill_conditioned_full_rank_family_keeps_the_integrated_critical_value():
+    gap = 3e-5
+    points = [
+        (-1, -gap),
+        (-1, gap),
+        (1, -gap),
+        (1, gap),
+        (0, -1),
+        (0, 1),
+        (0, gap - 1),
+        (0, 1 - gap),
+    ]
+    units = [
+        _unit(f"{index}-{repeat}", {"X": str(x), "Y": f"{y:.9f}"}, 5 + math.sin(index + 3 * repeat))
+        for index, (x, y) in enumerate(points)
+        for repeat in range(2)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("X", "Y"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.80,
+        model="full_quadratic",
+        declared_numeric={"X", "Y"},
+        comparisons=ComparisonPlan(controls={"X": "0"}),
+    )
+    assert isinstance(fit, StudyEffects)
+
+    critical = [
+        (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
+    ]
+    assert critical == pytest.approx([2.22817728] * 2, abs=1e-5)
