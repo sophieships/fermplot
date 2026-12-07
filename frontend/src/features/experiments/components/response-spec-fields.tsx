@@ -1,37 +1,22 @@
 'use client';
 
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import {
-  EventSelectionSchema,
-  type MethodName,
-  MethodNameSchema,
-  RateFitSchema,
-} from '@/lib/validation/experiment-responses.schema';
+import { MethodNameSchema, RateFitSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
-  EVENT_SELECTION_LABELS,
-  eventToleranceHours,
   type MetricChoice,
   rateChoiceMatches,
   rateFitLabel,
   type SpecDraft,
-  type WindowKind,
 } from '../lib/response-spec-drafts';
+import { eventToleranceHours } from '../lib/response-window-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
-import { ResponseEventSelectorFields } from './response-event-selector-fields';
+import { ResponseMethodSelect } from './response-method-select';
 import { ResponseMetricFields } from './response-metric-fields';
-
-const WINDOW_LABELS: Record<WindowKind, string> = {
-  all: 'Every observation',
-  interval: 'Time interval',
-  phase: 'Process phase',
-  event_span: 'Between events',
-  event: 'Event instant',
-};
+import { ResponseWindowFields } from './response-window-fields';
 
 export function ResponseSpecFields({
   experimentId,
@@ -86,54 +71,42 @@ export function ResponseSpecFields({
     unitId === 'dimensionless'
       ? 'Dimensionless'
       : (units.find((unit) => unit.id === unitId)?.symbol ?? `Unit ${unitId}`);
-  const isEvent = draft.method === 'event_value:v1';
+  const setMethod = (value: string) => {
+    const method = MethodNameSchema.parse(value);
+    onChange({
+      ...draft,
+      method,
+      ...(method === 'event_value:v1' && !draft.toleranceHours
+        ? {
+            defaultTolerance: true,
+            toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
+          }
+        : {}),
+      titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
+      rateFit:
+        method === 'rate:v1' ? (rateChoices[0]?.approval.fit ?? draft.rateFit) : draft.rateFit,
+      inputBasisChoice: '',
+      outputChoice: method === 'rate:v1' || draft.method === 'rate:v1' ? '' : draft.outputChoice,
+      windowKind:
+        method === 'event_value:v1'
+          ? 'event'
+          : draft.windowKind === 'event'
+            ? 'all'
+            : draft.windowKind,
+    });
+  };
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <Label htmlFor={`${id}-method`}>Calculation</Label>
-          <select
-            id={`${id}-method`}
-            className={designSelectClass}
-            value={draft.method}
-            disabled={disabled}
-            onChange={(event) => {
-              const method = MethodNameSchema.parse(event.target.value) as MethodName;
-              onChange({
-                ...draft,
-                method,
-                ...(method === 'event_value:v1' && !draft.toleranceHours
-                  ? {
-                      defaultTolerance: true,
-                      toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
-                    }
-                  : {}),
-                titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
-                rateFit:
-                  method === 'rate:v1'
-                    ? (rateChoices[0]?.approval.fit ?? draft.rateFit)
-                    : draft.rateFit,
-                inputBasisChoice: '',
-                outputChoice:
-                  method === 'rate:v1' || draft.method === 'rate:v1' ? '' : draft.outputChoice,
-                windowKind:
-                  method === 'event_value:v1'
-                    ? 'event'
-                    : draft.windowKind === 'event'
-                      ? 'all'
-                      : draft.windowKind,
-              });
-            }}
-          >
-            {MethodNameSchema.options
-              .filter((method) => method !== 'rate:v1' || rateChoices.length > 0 || isRate)
-              .map((method) => (
-                <option key={method} value={method}>
-                  {METHOD_LABELS[method]}
-                </option>
-              ))}
-          </select>
-        </div>
+        <ResponseMethodSelect
+          id={id}
+          value={draft.method}
+          options={MethodNameSchema.options
+            .filter((method) => method !== 'rate:v1' || rateChoices.length > 0 || isRate)
+            .map((method) => ({ value: method, label: METHOD_LABELS[method] }))}
+          disabled={disabled}
+          onChange={setMethod}
+        />
         <ResponseMetricFields
           id={id}
           draft={draft}
@@ -281,167 +254,18 @@ export function ResponseSpecFields({
           onChange={(bindings) => set('acquisitionBindings', bindings)}
         />
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div>
-          <Label htmlFor={`${id}-window`}>Window</Label>
-          <select
-            id={`${id}-window`}
-            className={designSelectClass}
-            value={draft.windowKind}
-            disabled={disabled}
-            onChange={(event) => set('windowKind', event.target.value as WindowKind)}
-          >
-            {(Object.keys(WINDOW_LABELS) as WindowKind[])
-              .filter((kind) => (kind === 'event') === isEvent)
-              .map((kind) => (
-                <option key={kind} value={kind}>
-                  {WINDOW_LABELS[kind]}
-                </option>
-              ))}
-          </select>
-        </div>
-        {draft.windowKind === 'interval' && (
-          <>
-            <div>
-              <Label htmlFor={`${id}-start`}>Start (hours, source-relative)</Label>
-              <Input
-                id={`${id}-start`}
-                inputMode="decimal"
-                value={draft.startHours}
-                disabled={disabled}
-                onChange={(event) => set('startHours', event.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor={`${id}-end`}>End (hours, source-relative)</Label>
-              <Input
-                id={`${id}-end`}
-                inputMode="decimal"
-                value={draft.endHours}
-                disabled={disabled}
-                onChange={(event) => set('endHours', event.target.value)}
-              />
-            </div>
-          </>
-        )}
-        {draft.windowKind === 'phase' && (
-          <>
-            <div>
-              <Label htmlFor={`${id}-phase-policy`}>Phase per run</Label>
-              <select
-                id={`${id}-phase-policy`}
-                className={designSelectClass}
-                value={draft.phasePolicy}
-                disabled={disabled}
-                onChange={(event) =>
-                  set('phasePolicy', event.target.value === 'explicit' ? 'explicit' : 'unique_type')
-                }
-              >
-                <option value="unique_type">The single phase of a type</option>
-                <option value="explicit">Bound explicitly per run</option>
-              </select>
-            </div>
-            {draft.phasePolicy === 'unique_type' && (
-              <div>
-                <Label htmlFor={`${id}-phase-type`}>Phase type</Label>
-                <Input
-                  id={`${id}-phase-type`}
-                  value={draft.phaseType}
-                  disabled={disabled}
-                  onChange={(event) => set('phaseType', event.target.value)}
-                />
-              </div>
-            )}
-          </>
-        )}
-        {draft.windowKind === 'event_span' &&
-          (['startEvent', 'endEvent'] as const).map((edge) => (
-            <ResponseEventSelectorFields
-              key={edge}
-              id={`${id}-${edge}`}
-              label={edge === 'startEvent' ? 'Start event' : 'End event'}
-              experimentId={experimentId}
-              sourceKind={draft.sourceKind}
-              draft={draft[edge]}
-              disabled={disabled}
-              onChange={(selector) => set(edge, selector)}
-            />
-          ))}
-        {draft.windowKind === 'event' && (
-          <>
-            <ResponseEventSelectorFields
-              id={`${id}-event`}
-              label="Event"
-              experimentId={experimentId}
-              sourceKind={draft.sourceKind}
-              draft={draft.event}
-              disabled={disabled}
-              onChange={(selector) => set('event', selector)}
-            />
-            <div>
-              <Label htmlFor={`${id}-selection`}>Observation to take</Label>
-              <select
-                id={`${id}-selection`}
-                className={designSelectClass}
-                value={draft.eventSelection}
-                disabled={disabled}
-                onChange={(event) => {
-                  const eventSelection = EventSelectionSchema.parse(event.target.value);
-                  onChange({
-                    ...draft,
-                    eventSelection,
-                    ...(eventSelection !== 'exact' &&
-                      !draft.toleranceHours && {
-                        defaultTolerance: true,
-                        toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
-                      }),
-                  });
-                }}
-              >
-                {EventSelectionSchema.options.map((selection) => (
-                  <option key={selection} value={selection}>
-                    {EVENT_SELECTION_LABELS[selection]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <Label htmlFor={`${id}-tolerance`}>
-                Tolerance (hours, inclusive)
-                {draft.defaultTolerance && draft.eventSelection !== 'exact' && ' · Default'}
-              </Label>
-              <Input
-                id={`${id}-tolerance`}
-                inputMode="decimal"
-                value={draft.eventSelection === 'exact' ? '0' : draft.toleranceHours}
-                disabled={disabled || draft.eventSelection === 'exact'}
-                onChange={(event) =>
-                  onChange({
-                    ...draft,
-                    toleranceHours: event.target.value,
-                    defaultTolerance: false,
-                  })
-                }
-              />
-              {draft.eventSelection === 'exact' && (
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Exact matching allows no tolerance.
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-      {draft.windowKind === 'phase' && draft.phasePolicy === 'explicit' && (
-        <ResponseBindingsEditor
-          experimentId={experimentId}
-          kind="phase"
-          sourceKind={draft.sourceKind}
-          bindings={draft.phaseBindings}
-          disabled={disabled}
-          onChange={(bindings) => set('phaseBindings', bindings)}
-        />
-      )}
+      <ResponseWindowFields
+        experimentId={experimentId}
+        id={id}
+        draft={draft}
+        allowed={
+          draft.method === 'event_value:v1' ? ['event'] : ['all', 'interval', 'phase', 'event_span']
+        }
+        sourceKind={draft.sourceKind}
+        metricCode={metric?.code}
+        disabled={disabled}
+        onChange={(patch) => onChange({ ...draft, ...patch })}
+      />
     </div>
   );
 }

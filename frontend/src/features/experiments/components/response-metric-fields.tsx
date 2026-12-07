@@ -6,12 +6,12 @@ import type { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { SourceKindSchema, TiterBasisSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
-  eventToleranceHours,
   type MetricChoice,
   SOURCE_LABELS,
   type SpecDraft,
   TITER_BASIS_LABELS,
 } from '../lib/response-spec-drafts';
+import { eventToleranceHours } from '../lib/response-window-drafts';
 
 export function ResponseMetricFields({
   id,

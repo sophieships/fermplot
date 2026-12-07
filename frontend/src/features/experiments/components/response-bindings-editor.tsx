@@ -15,7 +15,7 @@ import {
   useResponseInputRuns,
 } from '../hooks/use-run-instances';
 import { designSelectClass } from '../lib/design-utils';
-import type { BindingDraft } from '../lib/response-spec-drafts';
+import type { BindingDraft } from '../lib/response-window-drafts';
 
 export function InputPages({
   offset,

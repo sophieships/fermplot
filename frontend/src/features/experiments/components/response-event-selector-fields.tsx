@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { useRunFactCatalog } from '@/features/runs';
 import type { SourceKind } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
-import type { EventSelectorDraft } from '../lib/response-spec-drafts';
+import type { EventSelectorDraft } from '../lib/response-window-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 
 export function ResponseEventSelectorFields({
