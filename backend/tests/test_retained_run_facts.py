@@ -161,8 +161,8 @@ def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
     )
 
 
-def test_prepare_uses_run_gas_and_refuses_a_second_declaration(lab):
-    _probe(lab)
+@pytest.fixture
+def gas_run(lab):
     _online(
         lab,
         "gas.csv",
@@ -201,6 +201,12 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(lab):
     }
     response = lab.client.put(lab.url + "/gas-source", headers=keyed({}), json={"gas": gas})
     assert response.status_code == 200, response.text
+    return lab
+
+
+def test_prepare_uses_run_gas_and_refuses_a_second_declaration(gas_run):
+    lab = gas_run
+    _probe(lab)
     _formation_spec(lab)
     spec = balance_spec("closure:v1")
     spec["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
@@ -228,3 +234,62 @@ def test_prepare_uses_run_gas_and_refuses_a_second_declaration(lab):
         "run_fact_gas_conflict",
         ("spec.absent_gases", "run.gas_source"),
     )
+
+
+def test_nitrogen_closure_ignores_the_runs_gas_source(gas_run):
+    lab = gas_run
+    _probe(lab)
+    _upload(
+        lab,
+        "ammonia.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S0,0,ammonia_conc,5,g/L\nS10,10,ammonia_conc,3,g/L\nS20,20,ammonia_conc,1,g/L\n",
+    )
+    spec = balance_spec("closure:v1")
+    spec["calculation"]["parameters"].update(element="nitrogen", max_bracket_gap_hours=10)
+    spec["absent_gases"] = ["carbon_dioxide"]
+    spec["species"] = [
+        {
+            "inputs": {
+                "concentration": {
+                    "metric_id": str(lab.metrics["ammonia_conc"][0]),
+                    "source_kind": "assay_results",
+                }
+            }
+        }
+    ]
+    result = _prepared(lab, spec, _activate(lab)).result
+    assert (result.outcome, result.value, result.gas) == ("value", 0.0, None)
+
+
+@pytest.mark.parametrize(
+    ("role", "metric", "absent", "sources"),
+    [
+        ("oxygen_uptake", "o2_uptake_total", [], ("spec.inputs.oxygen_uptake", "run.gas_source")),
+        (
+            "carbon_dioxide_release",
+            "co2_release_total",
+            ["oxygen"],
+            ("spec.inputs.carbon_dioxide_release", "spec.absent_gases", "run.gas_source"),
+        ),
+    ],
+)
+def test_mass_closure_refuses_explicit_exchange_with_run_gas(
+    gas_run, role, metric, absent, sources
+):
+    lab = gas_run
+    spec = balance_spec(
+        "mass_closure:v1",
+        vessel_mass=lab.metrics["vessel_weight"][0],
+        **{role: lab.metrics[metric][0]},
+    )
+    for given in spec["inputs"].values():
+        given["source_kind"] = "measurements"
+    spec["absent_gases"] = absent
+    spec["calculation"]["parameters"].update(
+        volume_source="weight_over_density",
+        tare_g=0,
+        density={"constant": 1000, "source": "Pycnometer"},
+    )
+    result = _prepared(lab, spec, _activate(lab)).result
+    assert (result.reason, result.sources) == ("run_fact_gas_conflict", sources)

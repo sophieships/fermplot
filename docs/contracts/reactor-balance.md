@@ -167,9 +167,11 @@ Solution-building refusals and `bottle_reversal` also name `solutions.<name>`.
 
 ### Gas source
 
-A closure that leaves gas unspecified can use the run's composition and flow declaration.
-A closure with a gas form or a gas declared absent on a run that has its own declaration
-refuses with `run_fact_gas_conflict` and both declaration paths. The
+Carbon, electron, and mass closures that leave gas unspecified can use the run's
+composition and flow declaration. These closures refuse with `run_fact_gas_conflict`
+and list the conflicting declaration paths when the run has a gas source and the spec supplies a
+gas form, declares a gas absent, or supplies a mass closure's explicit `oxygen_uptake`
+or `carbon_dioxide_release` input. Nitrogen closures read no gas. The
 [retained input resolver](retained-scientific-inputs.md#balance-input-manifests-2026-12-07)
 selects and freezes the gas channels. The existing
 [off-gas balance](reactor-gas.md) converts measured percentages to mole fractions

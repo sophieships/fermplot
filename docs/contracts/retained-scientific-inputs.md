@@ -285,9 +285,9 @@ A run channel with no approval gives `run_fact_metric_unapproved`. One with no e
 acquisition gives `run_fact_acquisition_none`. An ambiguous selection gives
 `run_fact_acquisition_ambiguous`, with the channel key and the first time two eligible
 acquisitions both cover, when they overlap. Acquisitions are never combined to construct
-a series. A closure can use the run's retained gas declaration when the spec leaves gas
-unspecified. A run gas source and an explicit spec gas declaration give
-`run_fact_gas_conflict` with both declaration paths.
+a series. Carbon, electron, and mass closures can use the run's retained gas declaration
+when the spec leaves gas unspecified. For these closures a run source and an explicit spec
+gas declaration give `run_fact_gas_conflict` with both declaration paths.
 
 Replay reconstructs the run facts and evaluator channels from the authenticated snapshot
 and observation bytes. It applies the same reactor record builder as prepare. Editing a

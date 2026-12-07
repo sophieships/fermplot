@@ -58,19 +58,24 @@ def freeze_run_facts(facts: RunFacts) -> dict[str, JsonValue]:
     return json.loads(canonical_bytes(document, ARTIFACT_V1))
 
 
+def _closure_reads_gas(spec: ScientificSpecV2) -> bool:
+    calculation = spec.calculation
+    return calculation.method == "mass_closure:v1" or (
+        isinstance(calculation, ClosureCalculation) and calculation.parameters.element != "nitrogen"
+    )
+
+
 def gas_source_conflict(
     spec: ScientificSpecV2, source: RunGasSourceDeclare | None
 ) -> RunFactRefusal | None:
-    """Name both declarations when the spec and run each supply gas evidence."""
-    if source is None:
+    """Name the conflicting declarations when the spec and run supply gas evidence."""
+    if source is None or not _closure_reads_gas(spec):
         return None
-    given = (
-        ("spec.gas",)
-        if spec.gas is not None
-        else ("spec.absent_gases",)
-        if spec.absent_gases
-        else tuple(f"spec.inputs.{key}" for key in EXCHANGE_SPECIES if key in spec.inputs)
-    )
+    given = [f"spec.inputs.{key}" for key in EXCHANGE_SPECIES if key in spec.inputs]
+    if spec.gas is not None:
+        given.append("spec.gas")
+    if spec.absent_gases:
+        given.append("spec.absent_gases")
     if not given:
         return None
     return RunFactRefusal(
@@ -80,15 +85,10 @@ def gas_source_conflict(
 
 def effective_spec(spec: ScientificSpecV2, source: RunGasSourceDeclare | None) -> ScientificSpecV2:
     """Supply a closure's undeclared gas form from the retained run declaration."""
-    calculation = spec.calculation
     if (
         source is not None
+        and _closure_reads_gas(spec)
         and gas_source_conflict(spec, source) is None
-        and (
-            calculation.method == "mass_closure:v1"
-            or isinstance(calculation, ClosureCalculation)
-            and calculation.parameters.element != "nitrogen"
-        )
     ):
         return spec.model_copy(update={"gas": _consumed_gas(source.gas)})
     return spec

@@ -46,6 +46,7 @@ def lab(scalar_fixture, api_client, monkeypatch):
         for code, unit in [
             ("glucose", "g/L"),
             ("lactate_conc", "g/L"),
+            ("ammonia_conc", "g/L"),
             ("sampled_volume", "L"),
             ("vessel_weight", "g"),
             ("vessel_volume", "L"),
@@ -54,6 +55,8 @@ def lab(scalar_fixture, api_client, monkeypatch):
             ("airflow_lpm", "mol/h"),
             ("o2_percent", "%"),
             ("co2_percent", "%"),
+            ("o2_uptake_total", "g"),
+            ("co2_release_total", "g"),
         ]:
             metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
             metric.default_unit_id = units[unit]
