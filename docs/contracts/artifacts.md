@@ -505,7 +505,7 @@ Two checks hold the boundary, and each allowlist only shrinks:
   and `app/core/csv_processor.py` (SHA-1 column-name suffixes that name stored
   columns).
 - Ruff's `banned-api` rule (`TID251`, `backend/pyproject.toml`) refuses `hashlib` and
-  `json.dumps` in `app/` and `scripts/` outside the per-file allowlist below. Ruff
+  `json.dumps` in `app/` and `scripts/` outside the exceptions below. Ruff
   cannot exempt a file from one banned name and not the other, so a file listed for
   `json.dumps` is exempt from both there; under `app/` the import-linter contract still
   refuses `hashlib`, and the eight listed `scripts/` files are checked for neither.
@@ -538,6 +538,7 @@ The ruff allowlist, by reason:
   `app/services/pilot_catalogue_plans.py`, `app/services/prepared_study.py`,
   `app/services/response_history.py`, `app/services/response_input_discovery.py`,
   `app/services/response_preview.py`, `app/services/retained_execution.py`,
-  `app/workers/response_control.py`.
+  `app/workers/response_control.py`. Two calls in `app/services/prepared_cells.py`
+  have line-level exceptions for re-validating retained JSON.
 - HTTP transport: `app/mcp/client.py`, `app/mcp/refusals.py`.
 - Log lines and spreadsheet cells: `app/core/performance.py`, `app/services/csv_safety.py`.

@@ -41,7 +41,7 @@ from app.services.reactor_record import (
     WorkingVolume,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
-from app.services.scientific_balance import admit_inputs, one_run
+from app.services.scientific_balance_admission import admit_inputs, one_run
 from app.services.scientific_balance_results import BalanceReason, BalanceResult, refused
 from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.scientific_methods import (

@@ -242,7 +242,7 @@ def _prepared_fixture():
     from app.models.domain import ExperimentResponseResult
     from app.schemas.prepared_study import PreparedResponse, PreparedSpec
     from app.schemas.scientific_specs import ScientificSpecV1
-    from app.services.prepared_study import RetainedProjection
+    from app.services.prepared_cells import RetainedProjection
     from app.services.response_input_digests import ResponseInputDigests
     from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
     from app.services.scientific_methods import IMPLEMENTATION_DIGEST
@@ -341,7 +341,7 @@ def _prepared_fixture():
 def test_resolver_change_stales_retained_science_without_changing_its_outcome():
     from dataclasses import replace
 
-    from app.services.prepared_study import prepared_cell
+    from app.services.prepared_cells import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     stale = prepared_cell(
@@ -404,8 +404,8 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
 
     from app.core.response_job_status import ResponseFailureCode
     from app.schemas.prepared_study import PreparedJob
+    from app.services.prepared_cells import prepared_cell
     from app.services.prepared_matrix_values import current_value
-    from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     stored = replace(
@@ -443,7 +443,7 @@ def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, 
 
 
 def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_stale_it():
-    from app.services.prepared_study import prepared_cell
+    from app.services.prepared_cells import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     changed = response.model_copy(
@@ -475,7 +475,7 @@ def test_prepared_context_edits_preserve_execution_but_spec_and_implementation_s
 def test_unusable_prepared_payload_is_unavailable_without_inventing_missing_science(change):
     from dataclasses import replace
 
-    from app.services.prepared_study import prepared_cell
+    from app.services.prepared_cells import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     broken = replace(stored, scalar={**stored.scalar, **change})
@@ -491,8 +491,8 @@ def test_prepared_current_value_order_nulls_last_uuid_ties_and_explicit_selectio
     from uuid import UUID
 
     from app.schemas.prepared_study import PreparedRun, PreparedSelection
+    from app.services.prepared_cells import prepared_cell
     from app.services.prepared_matrix_values import order_runs
-    from app.services.prepared_study import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     current = prepared_cell(response, spec, spec, 7, stored.input_digests, stored, None)
@@ -621,7 +621,7 @@ def _summary_fixture():
         PreparedTotals,
         PreparedUnit,
     )
-    from app.services.prepared_study import prepared_cell
+    from app.services.prepared_cells import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     cell = prepared_cell(
@@ -1465,7 +1465,8 @@ def test_the_snapshot_records_the_window_the_evaluation_actually_applied():
     ],
 )
 def test_a_version_bump_invalidates_dependencies_and_freshness(monkeypatch, component, reason):
-    from app.services import prepared_study, retained_execution, scientific_methods
+    from app.services import prepared_cells as prepared_study
+    from app.services import retained_execution, scientific_methods
     from app.services.response_dependencies import current_response_dependencies
 
     response, spec, stored = _prepared_fixture()
@@ -1527,7 +1528,7 @@ def _table_study(count=60, **controls):
         PreparedTotals,
         PreparedUnit,
     )
-    from app.services.prepared_study import prepared_cell
+    from app.services.prepared_cells import prepared_cell
 
     response, spec, stored = _prepared_fixture()
     cell = prepared_cell(response, spec, spec, 7, stored.input_digests, stored, None)

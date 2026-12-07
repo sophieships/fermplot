@@ -39,7 +39,7 @@ from app.services.reactor_record import (
     VolumeReading,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
-from app.services.scientific_balance import admit_inputs, one_run
+from app.services.scientific_balance_admission import admit_inputs, one_run
 from app.services.scientific_balance_results import (
     NO_CALIBRATIONS,
     BalanceReason,

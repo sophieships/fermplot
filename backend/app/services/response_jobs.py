@@ -47,7 +47,8 @@ from app.services.pilot_catalogue_plans import (
     changed_plan_rows,
     plan_admission_refusal,
 )
-from app.services.prepared_study import _responses, _retained, prepared_cell
+from app.services.prepared_cells import prepared_cell
+from app.services.prepared_study import _responses, _retained
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
