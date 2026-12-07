@@ -23,30 +23,32 @@ function trimExponent(exponent: string): string {
   return `e${sign}${digits}`;
 }
 
-export function formatMeasurementValue(
+function formatNumber(
   value: number | null | undefined,
-  precision?: number
+  precision: number,
+  padDecimal = false
 ): string {
   if (value == null || !Number.isFinite(value)) return NO_VALUE;
   if (value === 0) return '0';
 
   const magnitude = Math.abs(value);
-  const figures = precision ?? SIGNIFICANT_FIGURES;
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    const [mantissa, exponent] = value.toExponential(figures - 1).split('e');
+    const [mantissa, exponent] = value.toExponential(precision - 1).split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
 
-  const rounded = value.toPrecision(figures);
-  return precision !== undefined && !rounded.includes('e') ? rounded : String(Number(rounded));
+  const rounded = value.toPrecision(precision);
+  return padDecimal && !rounded.includes('e') ? rounded : String(Number(rounded));
+}
+
+export function formatMeasurementValue(value: number | null | undefined): string {
+  return formatNumber(value, SIGNIFICANT_FIGURES);
 }
 
 export function formatMeasurementBounds(lower: number | null, upper: number | null) {
   let precision = SIGNIFICANT_FIGURES;
   const formatted = () =>
-    [lower, upper].map((bound) =>
-      bound === null ? null : formatMeasurementValue(bound, precision)
-    );
+    [lower, upper].map((bound) => (bound === null ? null : formatNumber(bound, precision, true)));
   let labels = formatted();
   while (lower !== upper && labels[0] === labels[1] && precision < ROUND_TRIP_FIGURES) {
     precision += 1;
