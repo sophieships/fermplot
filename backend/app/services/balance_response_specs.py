@@ -14,6 +14,7 @@ from app.schemas.gas_specs import EXCHANGE_SPECIES
 from app.schemas.species import UsedByCells
 from app.services.experiment_design import _batch_error
 from app.services.scientific_catalog import metric_identity
+from app.services.scientific_outcomes import ReasonCode
 from app.services.species_conversion import load_species_rows
 from app.services.species_rules import composition
 
@@ -73,5 +74,5 @@ def balance_output(db: Session, spec: ScientificSpecV2, pointer: str) -> tuple[U
     symbol = "g" if method == "net_formation:v1" else "1/h"
     unit_id = db.scalar(select(Unit.id).where(Unit.symbol == symbol))
     if unit_id is None and symbol == "g":
-        _batch_error(f"{pointer}/calculation/method", "output_unit_missing")
+        _batch_error(f"{pointer}/calculation/method", ReasonCode.OUTPUT_UNIT_MISSING)
     return unit_id, False

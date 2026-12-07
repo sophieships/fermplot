@@ -4507,6 +4507,26 @@
         "title": "BalanceParameters",
         "type": "object"
       },
+      "BalancePreviewRequest": {
+        "additionalProperties": false,
+        "description": "A preview request for a balance definition and one selected run.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Input"
+          }
+        },
+        "required": [
+          "run_id",
+          "spec"
+        ],
+        "title": "BalancePreviewRequest",
+        "type": "object"
+      },
       "BalanceSelection-Input": {
         "additionalProperties": false,
         "description": "Quality and a whole run or closed interval for every input.",
@@ -4931,6 +4951,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -6927,6 +6948,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -14705,7 +14727,10 @@
           "unavailable_reason": {
             "anyOf": [
               {
-                "const": "retained_payload_unavailable",
+                "enum": [
+                  "retained_payload_unavailable",
+                  "method_not_runnable"
+                ],
                 "type": "string"
               },
               {
@@ -20909,7 +20934,10 @@
           "unavailable_reason": {
             "anyOf": [
               {
-                "const": "retained_payload_unavailable",
+                "enum": [
+                  "retained_payload_unavailable",
+                  "method_not_runnable"
+                ],
                 "type": "string"
               },
               {
@@ -21788,7 +21816,15 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Output"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Output"
+              }
+            ],
+            "title": "Spec"
           },
           "spec_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -25408,7 +25444,8 @@
               {
                 "enum": [
                   "responses_not_current",
-                  "no_current_values"
+                  "no_current_values",
+                  "method_not_runnable"
                 ],
                 "type": "string"
               },
@@ -25849,6 +25886,18 @@
             "minimum": 0.0,
             "title": "Total",
             "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "const": "method_not_runnable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           }
         },
         "required": [
@@ -26847,6 +26896,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -38194,6 +38244,11 @@
             "title": "Spec Digest",
             "type": "string"
           },
+          "unavailable_reason": {
+            "const": "method_not_runnable",
+            "title": "Unavailable Reason",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -38209,7 +38264,8 @@
           "output_dimensionless",
           "created_at",
           "inputs",
-          "output_basis"
+          "output_basis",
+          "unavailable_reason"
         ],
         "title": "SpecVersionV2Read",
         "type": "object"
@@ -41748,6 +41804,32 @@
           "carbon_dioxide_release"
         ],
         "title": "TotalsGas",
+        "type": "object"
+      },
+      "UnavailableResponsePreview": {
+        "additionalProperties": false,
+        "description": "The definition and reason when a preview has no runnable method.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          },
+          "unavailable_reason": {
+            "const": "method_not_runnable",
+            "title": "Unavailable Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "spec",
+          "unavailable_reason"
+        ],
+        "title": "UnavailableResponsePreview",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {
@@ -60229,7 +60311,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResponsePreviewRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResponsePreviewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BalancePreviewRequest"
+                  }
+                ],
+                "title": "Body"
               }
             }
           },
@@ -60240,7 +60330,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponsePreview"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResponsePreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnavailableResponsePreview"
+                    }
+                  ],
+                  "title": "Response Preview Experiment Response"
                 }
               }
             },

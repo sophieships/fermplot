@@ -105,6 +105,9 @@ class ResponseHistoryPage(OffsetPaging, ClosedStrict):
     response_id: UUID
     run_id: UUID
     entries: list[ResponseHistoryEntry]
+    unavailable_reason: Literal["method_not_runnable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     total: int = Field(ge=0)
     limit: int = Field(ge=1, le=100)
     offset: int = Field(ge=0)

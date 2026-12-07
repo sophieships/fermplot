@@ -30,6 +30,7 @@ from app.schemas.common import (
     allow_omitted_response_fields,
 )
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -40,11 +41,11 @@ from app.schemas.retained_inputs import (
     RetainedWindow,
     ScalarOutcomeReason,
 )
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1, SpecOutput
+from app.schemas.scientific_specs import MethodName, SpecOutput
 
 SampleRole = Literal["treatment", "control", "blank", "unclassified"]
 Freshness = Literal["current", "stale", "uncomputed", "unavailable"]
-UnavailableReason = Literal["retained_payload_unavailable"]
+UnavailableReason = Literal["retained_payload_unavailable", "method_not_runnable"]
 FreshnessReason = Literal[
     "spec_changed",
     "method_changed",
@@ -249,7 +250,7 @@ class PreparedSpec(ClosedStrict):
     response_id: UUID
     version: int
     spec_digest: Digest
-    spec: ScientificSpecV1
+    spec: ResponseSpec
 
 
 class PreparedResponse(ClosedStrict):

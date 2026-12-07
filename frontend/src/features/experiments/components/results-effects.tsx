@@ -13,13 +13,12 @@ import type {
   EffectsRefusalReason,
   ResponseEffects,
   StudyEffectsRead,
-  WithheldReason,
 } from '@/lib/api/endpoints/study-results';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
-import { formatPValue, percent, termLabel } from '../lib/effects-display';
+import { formatPValue, percent, termLabel, WITHHELD_TEXT } from '../lib/effects-display';
 import { OmittedInteractions } from './results-effects-aliases';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { EquivalenceResults } from './results-effects-equivalence';
@@ -36,11 +35,6 @@ const EXCLUSION_WORDS = {
   validation: 'validation',
   levels_missing: 'missing a planned level',
   centre_point_off_grid: 'center point off the grid',
-};
-
-const WITHHELD_TEXT: Record<WithheldReason, string> = {
-  responses_not_current: 'Fit withheld',
-  no_current_values: 'No values yet',
 };
 
 const SCALE_LABELS: Record<ResponseEffects['scale'], string> = {

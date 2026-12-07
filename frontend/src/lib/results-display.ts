@@ -121,6 +121,7 @@ export const EXCLUSION_LABELS = {
   stale: 'Stale values',
   uncomputed: 'Not computed',
   unavailable: 'Unavailable results',
+  method_not_runnable: 'Method not runnable',
   missing: 'No value',
   incompatible: 'Incompatible',
   ambiguous: 'Ambiguous',
@@ -176,6 +177,7 @@ export function scalarDisplay(
 
 export function cellDisplay(cell: {
   freshness: PreparedCell['freshness'];
+  unavailable_reason?: PreparedCell['unavailable_reason'];
   scalar: Pick<
     components['schemas']['RetainedScalarResult'],
     'outcome' | 'reason' | 'value'
@@ -189,7 +191,10 @@ export function cellDisplay(cell: {
     return {
       outcome: null,
       text: 'Unavailable',
-      detail: 'the retained result can no longer be read',
+      detail:
+        cell.unavailable_reason === 'method_not_runnable'
+          ? 'Method not runnable'
+          : 'the retained result can no longer be read',
     };
   if (cell.scalar === null)
     return { outcome: null, text: NO_VALUE, detail: 'no computation has been published' };
@@ -255,7 +260,12 @@ export function matrixFilterExclusionReason(
   }
   const details = [];
   if (reason.freshness !== 'current') details.push(freshnessDetail(reason));
-  if (reason.unavailable_reason) details.push('the retained result can no longer be read');
+  if (reason.unavailable_reason)
+    details.push(
+      reason.unavailable_reason === 'method_not_runnable'
+        ? 'Method not runnable'
+        : 'the retained result can no longer be read'
+    );
   if (reason.outcome_reason) details.push(reasonLabel(reason.outcome_reason));
   if (reason.failure_code)
     details.push(`Latest job failed: ${jobFailureText(reason.failure_code)}`);

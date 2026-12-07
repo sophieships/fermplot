@@ -566,7 +566,11 @@ def _recompute_command(experiment_id: UUID, prepared: PreparedStudy) -> Recomput
     run_ids = []
     spec_version_ids: dict[UUID, None] = {}
     for row in prepared.rows:
-        stale = [cell for cell in row.cells if cell.freshness != "current"]
+        stale = [
+            cell
+            for cell in row.cells
+            if cell.freshness != "current" and cell.unavailable_reason != "method_not_runnable"
+        ]
         if not stale:
             continue
         run_ids.append(row.id)

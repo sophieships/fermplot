@@ -22,6 +22,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.schemas.experiment_responses import RESPONSE_SPEC
+from tests.balance_response_fixtures import balance_spec as _spec
 from tests.response_fixtures import (
     _experiment_with_runs,
     _put_responses,
@@ -37,14 +38,6 @@ pytestmark = pytest.mark.integration
 
 def _input(metric):
     return {"metric_id": str(metric), "source_kind": "assay_results"}
-
-
-def _spec(method, **roles):
-    return {
-        "schema_version": 2,
-        "inputs": {role: _input(metric) for role, metric in roles.items()},
-        "calculation": {"method": method, "parameters": {"max_bracket_gap_hours": 1.0}},
-    }
 
 
 @pytest.fixture

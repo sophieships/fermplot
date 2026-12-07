@@ -44,8 +44,17 @@ export const emptyMatrixSelection = (limit: number): MatrixSelection => ({
   valueFilter: null,
 });
 
+export function runnableResponses(study: PreparedStudy | undefined) {
+  const blocked = new Set(
+    study?.specs.filter(({ spec }) => spec.schema_version === 2).map(({ id }) => id)
+  );
+  return study?.responses.filter(({ spec_version_id }) => !blocked.has(spec_version_id)) ?? [];
+}
+
 /** The selection a frozen matrix was prepared under, so a snapshot never claims a live one. */
-export function frozenMatrixSelection(matrix: PreparedStudy): MatrixSelection {
+export function frozenMatrixSelection(
+  matrix: Pick<PreparedStudy, 'responses' | 'selection'>
+): MatrixSelection {
   return {
     responseIds: matrix.responses.map((response) => response.id),
     referenceRunIds: matrix.selection.reference_run_ids,

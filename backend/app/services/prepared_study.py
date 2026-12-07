@@ -33,6 +33,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.schemas.experiment_design import ConditionKindInput
+from app.schemas.experiment_responses import RESPONSE_SPEC
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
     PreparedCondition,
@@ -50,7 +51,6 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.retained_inputs import ResponseValueChange
-from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import prepared_cells
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
@@ -102,7 +102,7 @@ def _spec(row: ExperimentResponseSpecVersion) -> PreparedSpec:
         response_id=row.response_id,
         version=row.version,
         spec_digest=row.spec_digest,
-        spec=ScientificSpecV1.model_validate_json(json.dumps(row.spec)),
+        spec=RESPONSE_SPEC.validate_json(json.dumps(row.spec)),
     )
 
 

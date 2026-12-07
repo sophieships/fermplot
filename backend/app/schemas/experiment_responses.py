@@ -152,6 +152,7 @@ class SpecVersionV2Read(_SpecVersionRead[ScientificSpecV2, BalanceMethod, None])
     metric_id: None = None
     inputs: list[ResponseSpecMetricRead]
     output_basis: Literal["g/g"] | None
+    unavailable_reason: Literal["method_not_runnable"]
 
 
 type SpecVersionRead = SpecVersionV1Read | SpecVersionV2Read

@@ -30,12 +30,14 @@ from app.models.domain import (
     RunEvent,
 )
 from app.schemas.auth import Principal
+from app.schemas.balance_specs import spec_inputs
+from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.rate_interval import rate_interval
 from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.schemas.scientific_specs import ScientificSpecV1, dimensionless_pointer, event_selectors
+from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
@@ -111,7 +113,7 @@ def _visible_instance(
 
 
 def check_preview_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, run_id: UUID, spec: ScientificSpecV1
+    db: Session, workspace_id: UUID, experiment_id: UUID, run_id: UUID, spec: ResponseSpec
 ) -> None:
     """Hide every foreign study, run and bound acquisition, phase or event before role checks.
 
@@ -121,11 +123,13 @@ def check_preview_visibility(
     """
     visible_experiment(db, workspace_id, experiment_id)
     _visible_run(db, workspace_id, experiment_id, run_id)
-    acquisitions = spec.input.acquisition_selection
-    if acquisitions.policy == "explicit_per_run:v1":
-        for binding in acquisitions.bindings:
-            _visible_run(db, workspace_id, experiment_id, binding.run_id)
-            _visible_instance(db, Acquisition, binding.acquisition_id, binding.run_id)
+    inputs = (spec.input,) if spec.schema_version == 1 else spec_inputs(spec).values()
+    for given in inputs:
+        acquisitions = given.acquisition_selection
+        if acquisitions.policy == "explicit_per_run:v1":
+            for binding in acquisitions.bindings:
+                _visible_run(db, workspace_id, experiment_id, binding.run_id)
+                _visible_instance(db, Acquisition, binding.acquisition_id, binding.run_id)
     window = spec.selection.window
     if window.kind == "phase" and window.phase.policy == "explicit_per_run:v1":
         for binding in window.phase.bindings:

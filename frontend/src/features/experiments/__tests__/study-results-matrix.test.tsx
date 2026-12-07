@@ -29,6 +29,7 @@ import {
   recomputeReceipt,
   run,
   study,
+  withBalance,
 } from './study-results-fixtures';
 
 const access = vi.hoisted(() => ({ recompute: true, jobs: true }));
@@ -683,7 +684,7 @@ describe('refreshing the visible selection', () => {
     });
 
   it('submits a separate refresh once per selected dependency identity', async () => {
-    matrix.mockResolvedValue(staleStudy());
+    matrix.mockResolvedValue(withBalance(staleStudy()));
     vi.mocked(experimentResponsesAPI.refresh).mockResolvedValue({
       ...recomputeReceipt(),
       operation: 'experiment.responses.refresh',
@@ -699,7 +700,7 @@ describe('refreshing the visible selection', () => {
     );
     await waitFor(() => expect(matrix).toHaveBeenCalledTimes(2));
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
-    matrix.mockResolvedValue(staleStudy('e'));
+    matrix.mockResolvedValue(withBalance(staleStudy('e')));
     rendered.rerender(
       <StudyResults experiment={{ ...experiment, context_revision: '4' }} active />
     );

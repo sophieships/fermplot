@@ -212,13 +212,7 @@ def prepared_refresh_dependencies(
     result = {}
     for response in responses:
         spec = specs[response.id]
-        if (
-            plan_admission_refusal(
-                plan.plan,
-                spec=spec.spec,
-            )
-            is not None
-        ):
+        if spec.spec.schema_version != 1 or plan_admission_refusal(plan.plan, spec=spec.spec):
             continue
         for run in runs:
             reference = references.get(run["id"]) if run["membership"] == "reference" else None

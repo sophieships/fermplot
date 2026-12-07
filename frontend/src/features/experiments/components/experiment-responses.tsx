@@ -173,9 +173,16 @@ function ResponseTable({
                   experimentId={experimentId}
                   response={row}
                   units={units}
+                  metricName={metricName}
                 />
               </td>
-              <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
+              <td className="px-3 py-3">
+                {row.retired_at
+                  ? 'Retired'
+                  : 'unavailable_reason' in row.active_spec
+                    ? 'Method not runnable'
+                    : 'Active'}
+              </td>
               {onEdit && (
                 <td className="px-3 py-3">
                   <Button

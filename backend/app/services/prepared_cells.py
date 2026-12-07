@@ -57,6 +57,16 @@ def prepared_cell(
     job: PreparedJob | None,
 ) -> PreparedCell:
     """Classify stored evidence without conflating scientific outcome and job failure."""
+    if active_spec.spec.schema_version == 2:
+        return PreparedCell(
+            response_id=response.id,
+            spec_version_id=active_spec.id,
+            method=active_spec.spec.calculation.method,
+            freshness="unavailable",
+            unavailable_reason="method_not_runnable",
+            resolver_implementation_digest=None,
+            refresh=None,
+        )
     if retained is None:
         return PreparedCell(
             response_id=response.id,
@@ -108,6 +118,7 @@ def prepared_cell(
             or (scalar.outcome == Outcome.VALUE) != (scalar.reason is None)
             or (scalar.reason is not None and REASON_OUTCOME.get(scalar.reason) != scalar.outcome)
             or consumed_spec is None
+            or consumed_spec.spec.schema_version != 1
             or consumed_spec.response_id != response.id
             or consumed_spec.spec.calculation.method != pointer.method
             or evidence.output != consumed_spec.spec.output

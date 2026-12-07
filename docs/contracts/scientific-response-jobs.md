@@ -442,6 +442,13 @@ the table. `resolved_run_ids` names that ordered cohort. `totals` reports comple
 disjoint counts by role, block, archive state and membership. `unexecuted_units` counts
 active planned units without a run, and no empty planned unit makes a run.
 
+An active version 2 definition appears with its specification and unavailable cells.
+The cells carry `method_not_runnable`, with no scalar result or refresh action.
+Summaries, table evidence, exports and completion snapshots preserve that state.
+Effects withholds the fit for that definition with the same reason, and completion
+records the reason in place of a capture. Response history still lists any earlier
+retained scalar executions.
+
 A cell is current when it consumed the active specification, version and method and
 resolver implementations and the current run data revision. Its catalogue and approval
 digests must match the [current content of the inputs it used](scientific-specifications.md#response-result-input-digests).
@@ -797,6 +804,9 @@ execution takes the pointer.
 before saving the response. It takes no receipt, no `If-Match` and makes no version.
 The `preview` job holds a null receipt ID. Its subject `response_previews` shares the
 job ID and holds the queued request and bounded payload.
+
+For a version 2 request the same route returns `200` with the run, specification and
+`unavailable_reason: method_not_runnable`. It admits no job and returns no value.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or

@@ -178,6 +178,7 @@ def _response_read(
                     fields,
                     inputs=inputs or [],
                     output_basis="g/g" if version.output_dimensionless else None,
+                    unavailable_reason="method_not_runnable",
                 )
             )
         ),

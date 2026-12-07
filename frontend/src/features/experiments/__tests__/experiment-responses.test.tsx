@@ -242,6 +242,9 @@ describe('Responses section', () => {
     await render();
     const row = await screen.findByRole('row', { name: /Yield/ });
     expect(row).toHaveTextContent('Yield of Titer, Metric unavailable, every observation, in g/g');
+    expect(row).toHaveTextContent('Method not runnable');
+    await userEvent.click(within(row).getByText('Definition details'));
+    expect(within(row).getByText('formed_concentration · Titer')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Edit response Yield' })).toBeDisabled();
   });
 

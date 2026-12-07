@@ -36,6 +36,7 @@ ExclusionReason = Literal[
     "stale",
     "uncomputed",
     "unavailable",
+    "method_not_runnable",
     "missing",
     "incompatible",
     "ambiguous",
