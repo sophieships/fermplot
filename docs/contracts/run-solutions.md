@@ -142,17 +142,22 @@ Delivered species mass is the delivered amount times the species strength on the
 delivery's basis. For weighed delivery, divide per-liter strength by the solution's
 density in g/L and add it to per-gram strength. For pumped delivery, multiply
 per-gram strength by that density and add it to per-liter strength. A conversion
-between bases that needs missing density raises `solution_density_missing` and
+between bases that needs missing density gives `solution_density_missing` and
 names the solution.
 
 Deliveries that carry one species add over the span all of them cover, using
 linear interpolation at the merged reading times in that span. A species with
-disjoint deliveries raises `solution_deliveries_disjoint`. The evaluator reads the species
+disjoint deliveries gives `solution_deliveries_disjoint`. The evaluator reads the species
 named by the spec’s metrics. The result lists delivered species outside those roles in
 `ignored_delivered_species`. A run solution and an explicit delivered role for its species
 give `delivered_twice` with the names of both inputs.
 Each channel must bracket the interval and its delivered counter must be nondecreasing.
 A reading refusal names the `solutions.<name>` input that caused it.
+
+A stored recipe that fails to build retains its failure code. A balance that reads a
+species named by that recipe reports the code and the `solutions.<name>` input. For a
+balance that reads none of those species, the recipe contributes only to
+`ignored_delivered_species`.
 
 Stated deliveries give the balance elapsed-hour and gram pairs for each species.
 The builder converts each amount to grams or liters, applies the strength on that

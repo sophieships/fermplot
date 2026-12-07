@@ -49,6 +49,7 @@ class SolutionRefused(CodedError, ValueError):
         value: float | None = None,
         path: tuple[str, ...] = (),
     ) -> None:
+        self.solution = solution
         super().__init__(
             message,
             code=code,

@@ -26,7 +26,6 @@ from app.schemas.run_solutions import (
     RunSolutionRead,
     RunSolutionsResponse,
     SolutionHolds,
-    SolutionNotBuilt,
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
@@ -43,6 +42,7 @@ from app.services.solution_recipes import (
     rate_units,
     recipe_catalogs,
     solution_declaration,
+    solution_not_built,
 )
 from app.services.solution_strengths import (
     SOLUTION_CYCLE,
@@ -115,14 +115,8 @@ def read_solutions(db: Session, workspace_id: UUID, run_id: UUID) -> RunSolution
                 per_liter=dict(strengths.per_liter),
                 without_recipe=list(strengths.without_recipe),
             )
-        except SolutionRefused as error:
-            not_built = SolutionNotBuilt(code=error.code, message=str(error))
-        except Refusal as error:
-            detail = error.detail
-            assert isinstance(detail, dict)
-            not_built = SolutionNotBuilt(
-                code=str(detail["code"]), message=str(error.__cause__ or error)
-            )
+        except (SolutionRefused, Refusal) as error:
+            not_built = solution_not_built(error)
         solutions.append(
             RunSolutionRead(
                 id=row.id,

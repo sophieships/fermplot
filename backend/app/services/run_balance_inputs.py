@@ -18,6 +18,7 @@ from app.core.sample_order import (
     SAMPLE_ORDER_DEFAULT_VERSION,
     SampleOrder,
 )
+from app.kernel.refusals import Refusal as CatalogRefusal
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -30,9 +31,15 @@ from app.models.domain import (
     RunVolumeSource,
     Sample,
     SourceProfileRevision,
+    Unit,
 )
 from app.schemas.run_calibrations import RunCalibrationRead
-from app.schemas.run_solutions import AdditionDeclare, RunSolutionDeclare
+from app.schemas.run_solutions import (
+    AdditionDeclare,
+    RunSolutionDeclare,
+    SolutionNotBuilt,
+    SpeciesLineDeclaration,
+)
 from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_inputs import (
@@ -60,10 +67,17 @@ from app.services.reactor_volume_inputs import working_volume
 from app.services.run_calibrations import read_calibrations
 from app.services.run_opening_amounts import run_opening_context
 from app.services.run_volume_sources import volume_declaration
-from app.services.solution_recipes import rate_units, recipe_catalogs, solution_declaration
+from app.services.solution_recipes import (
+    SpeciesCatalog,
+    rate_units,
+    recipe_catalogs,
+    solution_declaration,
+    solution_not_built,
+)
 from app.services.solution_strengths import SolutionRefused, Strengths, solution_strengths
+from app.services.species import parts_of
 from app.services.unit_conversion import conversion_coefficients
-from app.services.unit_resolution import load_unit_resolver
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,14 +85,17 @@ class SolutionFacts:
     """A declared solution, its flattened strengths and its channel or stated amounts."""
 
     declaration: RunSolutionDeclare
-    strengths: Strengths
+    strengths: Strengths | SolutionNotBuilt
     channel_kind: str | None = None
     rate_conversion: tuple[Fraction, Fraction] | None = None
     additions: AddedSpecies = field(default_factory=lambda: AddedSpecies({}, {}))
+    failed_species: frozenset[str] = frozenset()
 
     @property
     def delivered_species(self) -> set[str]:
-        """Return the species delivered during the run by this solution."""
+        """Return the delivered species, or the species named by a broken recipe."""
+        if isinstance(self.strengths, SolutionNotBuilt):
+            return set(self.failed_species)
         if self.channel_kind is None:
             return set(self.additions.delivered_g)
         return self.strengths.per_gram.keys() | self.strengths.per_liter.keys()
@@ -132,36 +149,67 @@ def _load_solutions(db: Session, run_id: UUID) -> tuple[SolutionFacts, ...]:
     units.update({item.unit.symbol: item.unit for row in rows for item in row.additions})
     solutions = []
     for row in rows:
-        metric = row.channel
-        kind = metric.quantity_kind if metric is not None else None
-        rate = FEED_RATES.get(kind) if kind is not None else None
-        conversion = None
-        if rate is not None and metric is not None:
-            pair = rate_units(resolver, metric.default_unit_id, rate.unit)
-            if pair is None:
-                raise SolutionRefused(
-                    "solution_rate_unit_invalid",
-                    f"The rate channel for {row.name!r} needs a unit convertible to {rate.unit}",
-                    solution=row.name,
-                )
-            conversion = conversion_coefficients(*pair)
-        strength = solution_strengths(row.id, recipes, units, catalog)
-        additions = [
-            AdditionDeclare(
-                time_hours=item.time_hours,
-                kind=item.kind,
-                amount=item.amount,
-                unit=item.unit.symbol,
+        try:
+            solution = _build_solution(row, recipes, units, catalog, resolver)
+        except (SolutionRefused, CatalogRefusal) as error:
+            solution = SolutionFacts(
+                recipes[row.id],
+                solution_not_built(error),
+                failed_species=_recipe_species(db, row.id, recipes),
             )
-            for item in row.additions
-        ]
-        added = added_species(
-            {row.name: additions},
-            {row.name: strength},
-            units,
-        )
-        solutions.append(SolutionFacts(recipes[row.id], strength, kind, conversion, added))
+        solutions.append(solution)
     return tuple(solutions)
+
+
+def _build_solution(
+    row: RunSolution,
+    recipes: Mapping[UUID, RunSolutionDeclare],
+    units: Mapping[str, Unit],
+    catalog: SpeciesCatalog,
+    resolver: UnitResolver,
+) -> SolutionFacts:
+    metric = row.channel
+    kind = metric.quantity_kind if metric is not None else None
+    rate = FEED_RATES.get(kind) if kind is not None else None
+    conversion = None
+    if rate is not None and metric is not None:
+        pair = rate_units(resolver, metric.default_unit_id, rate.unit)
+        if pair is None:
+            raise SolutionRefused(
+                "solution_rate_unit_invalid",
+                f"The rate channel for {row.name!r} needs a unit convertible to {rate.unit}",
+                solution=row.name,
+            )
+        conversion = conversion_coefficients(*pair)
+    strength = solution_strengths(row.id, recipes, units, catalog)
+    additions = [
+        AdditionDeclare(
+            time_hours=item.time_hours, kind=item.kind, amount=item.amount, unit=item.unit.symbol
+        )
+        for item in row.additions
+    ]
+    added = added_species({row.name: additions}, {row.name: strength}, units)
+    return SolutionFacts(recipes[row.id], strength, kind, conversion, added)
+
+
+def _recipe_species(
+    db: Session, solution_id: UUID, recipes: Mapping[UUID, RunSolutionDeclare]
+) -> frozenset[str]:
+    pending = {solution_id}
+    visited: set[UUID] = set()
+    species: set[str] = set()
+    while pending:
+        current = pending.pop()
+        visited.add(current)
+        recipe = recipes.get(current)
+        if recipe is None:
+            continue
+        for line in recipe.lines:
+            if isinstance(line, SpeciesLineDeclaration):
+                species.add(line.species)
+            elif line.solution_id not in visited:
+                pending.add(line.solution_id)
+    return frozenset(species | {part for code in species for part, _ in parts_of(db, code)})
 
 
 def _solution_deliveries(
@@ -176,7 +224,12 @@ def _solution_deliveries(
     for solution in solutions:
         declaration, kind = solution.declaration, solution.channel_kind
         codes = solution.delivered_species
-        if kind is None or (codes and not codes & species):
+        strength = solution.strengths
+        if (
+            kind is None
+            or isinstance(strength, SolutionNotBuilt)
+            or (codes and not codes & species)
+        ):
             continue
         assert declaration.channel_metric_id is not None
         series = channels.get(declaration.channel_metric_id)
@@ -203,13 +256,9 @@ def _solution_deliveries(
         )
         deliveries.append(item)
         strengths[declaration.name] = replace(
-            solution.strengths,
-            per_gram={
-                code: v for code, v in solution.strengths.per_gram.items() if code in species
-            },
-            per_liter={
-                code: v for code, v in solution.strengths.per_liter.items() if code in species
-            },
+            strength,
+            per_gram={code: v for code, v in strength.per_gram.items() if code in species},
+            per_liter={code: v for code, v in strength.per_liter.items() if code in species},
         )
     return delivered_species(deliveries, strengths)
 
@@ -310,8 +359,12 @@ def apply_run_facts(
             )
     sources: defaultdict[str, list[str]] = defaultdict(list)
     for solution in facts.solutions:
-        for code in solution.delivered_species:
-            sources[code].append(f"solutions.{solution.declaration.name}")
+        path = f"solutions.{solution.declaration.name}"
+        codes = solution.delivered_species
+        if isinstance(solution.strengths, SolutionNotBuilt) and codes & counted:
+            return Refusal(solution.strengths.code, Channel.DELIVERED, run_id=run_id, solution=path)
+        for code in codes:
+            sources[code].append(path)
     delivered = dict(record.delivered_g)
     charges: dict[str, Pairs] = dict(record.charges_g)
     for key, code in names.items():
@@ -371,6 +424,10 @@ def apply_run_facts(
         )
     except BalanceRefused as error:
         return replace(error.refusal, run_id=run_id)
+    except SolutionRefused as error:
+        return Refusal(
+            error.code, Channel.DELIVERED, run_id=run_id, solution=f"solutions.{error.solution}"
+        )
     except BottleReversal as error:
         return Refusal(
             RefusalReason.BOTTLE_REVERSAL,

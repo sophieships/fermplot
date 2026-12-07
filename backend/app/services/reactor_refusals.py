@@ -54,7 +54,7 @@ class Refusal:
     time.
     """
 
-    reason: RefusalReason
+    reason: RefusalReason | str
     channel: Channel | None = None
     species: str | None = None
     time_hours: float | None = None

@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType, RunSolution, Species, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_record import Series
@@ -199,6 +199,74 @@ def test_pump_log_refusal_names_its_solution(declared_run, hours, amounts, reaso
         declared_run, NET, channels, {"concentration": ("glucose", _assays(HOURS, (10, 5)))}
     )
     assert (result.reason, result.role, result.time_hours) == (reason, "solutions.feed", time)
+
+
+@pytest.mark.parametrize(
+    ("formula", "reason"),
+    [(None, "solution_molarity_without_formula"), ("Zz", "species_formula_invalid")],
+)
+def test_broken_solution_withholds_only_balances_that_read_its_species(
+    declared_run, formula, reason
+):
+    _, write, metrics = declared_run
+    pump, _ = metrics["pump_liters"]
+    channels = _probe(declared_run, (2, 2)) | {pump: Series(HOURS, (0, 0.05))}
+    write(
+        "POST",
+        "/solutions",
+        201,
+        name="feed",
+        channel_metric_id=str(pump),
+        lines=[{**GLUCOSE, "unit": "mM", "value": 400}],
+    )
+    with SessionLocal() as db:
+        glucose = db.get_one(Species, "glucose")
+        glucose.formula = formula
+        if formula is None:
+            glucose.formula_kind = None
+        db.commit()
+
+    glucose_result = _evaluate(
+        declared_run, NET, channels, {"concentration": ("glucose", _assays(HOURS, (10, 5)))}
+    )
+    assert (glucose_result.outcome, glucose_result.reason, glucose_result.role) == (
+        "incompatible",
+        reason,
+        "solutions.feed",
+    )
+    ethanol = _evaluate(
+        declared_run, NET, channels, {"concentration": ("ethanol_conc", _assays(HOURS, (1, 4)))}
+    )
+    assert balance_value(ethanol) == pytest.approx(6)
+    assert ethanol.ignored_delivered_species == ("glucose",)
+
+
+@pytest.mark.parametrize(
+    ("missing_density", "reason", "outcome"),
+    [
+        (True, "solution_density_missing", "incompatible"),
+        (False, "solution_deliveries_disjoint", "missing"),
+    ],
+)
+def test_a_delivery_that_cannot_build_names_its_solution(
+    declared_run, missing_density, reason, outcome
+):
+    run, _, _ = declared_run
+    channels = _probe(declared_run, (2, 2)) | _feed(
+        declared_run, "feed_delivered", (0, 55), density=DENSITY
+    )
+    if missing_density:
+        with SessionLocal() as db:
+            feed = db.scalars(select(RunSolution).where(RunSolution.run_id == run)).one()
+            feed.density_g_per_l = None
+            feed.density_source = None
+            db.commit()
+    else:
+        channels |= _feed(declared_run, "pump_liters", (0, 0.050), hours=(11, 20), name="other")
+    result = _evaluate(
+        declared_run, NET, channels, {"concentration": ("glucose", _assays(HOURS, (10, 5)))}
+    )
+    assert (result.outcome, result.reason, result.role) == (outcome, reason, "solutions.feed")
 
 
 def _add(case, name, hour, liters, strength, kind="addition"):

@@ -25,6 +25,7 @@ from app.services.scientific_methods import (
     RateFitEvidence,
     ReasonCode,
 )
+from app.services.solution_strengths import SOLUTION_DELIVERIES_DISJOINT
 
 IntervalCovers = Literal["scatter_about_fit"]
 IntervalWithheld = Literal["not_propagated_through_balance"]
@@ -143,7 +144,7 @@ class BalanceResult:
     outcome: Outcome | BalanceOutcome
     accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
-    reason: ReasonCode | RefusalReason | BalanceReason | None = None
+    reason: ReasonCode | RefusalReason | BalanceReason | str | None = None
     role: str | None = None
     time_hours: float | None = None
     segment_start_hours: float | None = None
@@ -185,10 +186,17 @@ def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceR
 
 def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:
     """Return the result as the no-result reason of a balance refusal of the same name."""
+    reason = refusal.reason
+    if isinstance(reason, RefusalReason):
+        outcome = _REFUSAL_OUTCOME[reason]
+    else:
+        outcome = (
+            Outcome.MISSING if reason == SOLUTION_DELIVERIES_DISJOINT else Outcome.INCOMPATIBLE
+        )
     return replace(
         result,
-        outcome=_REFUSAL_OUTCOME[refusal.reason],
-        reason=refusal.reason,
+        outcome=outcome,
+        reason=reason,
         role=refusal.solution or (refusal.sources[0] if refusal.sources else role),
         time_hours=refusal.time_hours,
         segment_start_hours=refusal.segment_start_hours,
