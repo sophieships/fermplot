@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from itertools import accumulate, pairwise
+from itertools import groupby, pairwise
+from operator import itemgetter
 
 from app.core.feed_rates import RateBasis
 from app.core.withdrawal_kinds import SAMPLE_SHARE_WARNING
@@ -28,6 +29,7 @@ from app.services.reactor_record import (
     Pairs,
     ReactorRecord,
     ReconstructedVolume,
+    SampleOrder,
     Series,
     VolumeReading,
     WeightOverDensity,
@@ -149,6 +151,13 @@ def _density(density: Density, time: float) -> float:
     return density.g_per_l
 
 
+def _withdrawal_totals(events: Pairs) -> dict[float, float]:
+    return {
+        time: math.fsum(litres for _, litres in draws)
+        for time, draws in groupby(sorted(events), key=itemgetter(0))
+    }
+
+
 class Vessel:
     """Read the working volume and withdrawals of a vessel under the gap cap."""
 
@@ -266,14 +275,23 @@ class Vessel:
         check_steps(taken, Channel.SAMPLED_VOLUME)
         return taken
 
+    def _volume_before_draw(self, time: float, total_litres: float) -> float:
+        volume = self.volume_at(time)
+        if self.record.sample_order is SampleOrder.AFTER:
+            volume += total_litres
+        return volume
+
     def sample_share_warnings(self, start: float, end: float) -> tuple[SampleShareWarning, ...]:
-        """Return analytical draws above the sample share threshold."""
+        """Return analytical draws above the threshold on the pre-draw volume."""
+        order = self.record.sample_order
+        samples = event_pairs(self.record.withdrawals or (), start, end, order)
+        totals = {}
+        if samples and order is SampleOrder.AFTER:
+            totals = _withdrawal_totals(self.withdrawn_events(start, end))
         warnings = []
-        for time, litres in event_pairs(
-            self.record.withdrawals or (), start, end, self.record.sample_order
-        ):
+        for time, litres in samples:
             try:
-                share = litres / self.volume_at(time)
+                share = litres / self._volume_before_draw(time, totals.get(time, 0.0))
             except BalanceRefused:
                 continue
             if share > SAMPLE_SHARE_WARNING:
@@ -283,11 +301,15 @@ class Vessel:
     def dilution(self, times: Sequence[float]) -> list[float]:
         """Return the cumulative withdrawal correction at each reading."""
         sampled = self.sampled
-        steps = (
-            math.fsum(litres / self.volume_at(time) for time, litres in self.withdrawn_events(a, b))
-            for a, b in pairwise(times)
-        )
-        listed = list(accumulate(steps, initial=0.0))
+        listed = [0.0]
+        for start, end in pairwise(times):
+            corrections = []
+            for time, litres in _withdrawal_totals(self.withdrawn_events(start, end)).items():
+                share = litres / self._volume_before_draw(time, litres)
+                if share >= 1:
+                    raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, time=time)
+                corrections.append(-math.log1p(-share))
+            listed.append(listed[-1] + math.fsum(corrections))
         if sampled is None:
             return listed
         check_span(self.series, Channel.VOLUME, None, times[0], times[-1], self.gap)

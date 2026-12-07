@@ -1439,6 +1439,7 @@ def test_timestamp_only_assay_last_is_stable_when_origin_is_redeclared(scalar_fi
 def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape():
     from app.schemas.retained_inputs import (
         RetainedObservation,
+        RetainedRateFit,
         RetainedScalarResult,
         RetainedWindow,
     )
@@ -1494,8 +1495,9 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
         )
     )
     assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
+    assert isinstance(result.fit, RetainedRateFit)
     assert result.fit.n == 3 and result.fit.r_squared == pytest.approx(1, abs=1e-15)
-    assert result.evaluator_version == 2 and result.fit.standard_error_reason is None
+    assert result.fit.standard_error_reason is None
     unit = Unit(id=basis_id, symbol="basis", base_unit_id=None)
     payload = execution.retained_units({basis_id: unit})[0].model_dump(mode="json")
     assert set(payload) == {

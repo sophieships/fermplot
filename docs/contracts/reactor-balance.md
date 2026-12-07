@@ -226,7 +226,7 @@ whose net formation is unknown is `insufficient_observations`, and consumption t
 positive is refused.
 
 **Analytical sample share.** A single analytical draw above 5% of the working volume
-at its time gives a warning with its time and fraction. A draw of exactly 5% gives no
+just before the draw gives a warning with its time and fraction. A draw of exactly 5% gives no
 warning. The balance reads the share when the working volume is available at the draw.
 The threshold comes from `sample_share_warning:v1` until conventions v2
 carries it. Harvests and cumulative sampling channels do not give individual sample
@@ -234,19 +234,24 @@ shares.
 
 **Specific growth rate on amounts.** The slope against time of
 
-    ln n(t) + ∫ dVs / V
+    ln n(t) + Σ[-ln(1 − v/Vbefore)] + ∫ dVs / V
 
-with the integral running from the first fitted observation. Listed samples and harvests
-contribute `v / V(τ)` between the first fitted reading and the reading at `t`,
-using the declared order. Over a sampled-volume channel, the integral uses
+Both corrections run from the first fitted observation. For listed samples and harvests,
+the declared sample order sets which events to count. `v` is the total volume withdrawn
+at one time. `Vbefore` is the working volume just before those withdrawals. With
+`reading_after_sample`, add `v` to the working volume read at that time to get `Vbefore`.
+If `v` is at least `Vbefore`, the growth fit returns `non_positive_volume`.
+
+Over a sampled-volume channel, the integral uses
 the fitted observation times and the merged reading times of the sampled-volume and
 working-volume inputs. For weight over density, this includes the scale and any density
 series. Reconstructed volume includes the available correction series.
 The integral evaluates both volumes at these times and treats them as linear
 between those times. The module returns this series.
 `growth_rate_on_amounts:v1` fits it with `rate:v1`'s least squares. This is the amount the
-culture would hold had nothing been withdrawn: from `dn/dt = μ·n − (n/V)·dVs/dt`,
-`μ = d/dt [ln n + ∫ dVs/V]`. Feed dilution does not hide growth and sampling does not
+culture would hold had nothing been withdrawn. A listed draw leaves the fraction
+`1 − v/Vbefore` of the amount. The continuous term follows from
+`dn/dt = μ·n − (n/V)·dVs/dt`. Feed dilution does not hide growth and sampling does not
 look like death. Adding the withdrawn amount back inside the logarithm is not equivalent,
 because withdrawn cells stop growing. The liquid fraction multiplies `n` only: it cancels
 in what a sample withdraws over what the vessel holds.

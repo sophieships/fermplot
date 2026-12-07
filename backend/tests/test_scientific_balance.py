@@ -9,21 +9,26 @@ from uuid import UUID
 
 import pytest
 
+from app.schemas.balance_specs import BalanceRole
 from app.schemas.rate_interval import rate_interval, slope_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.reactor_balance import corrected_log_amounts
+from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import (
     MeasuredVolume,
     ReactorRecord,
     Series,
     VolumeReading,
+    WithdrawalSource,
 )
+from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
     ObservationAccounting,
     RateObservationAccounting,
     ResolvedInterval,
+    RunEvaluationInput,
     evaluate,
 )
 from tests.scientific_balance_fixtures import (
@@ -36,6 +41,7 @@ from tests.scientific_balance_fixtures import (
     PHASE_WINDOW,
     UNIT,
     YIELD,
+    balance_spec,
 )
 from tests.scientific_balance_fixtures import (
     balance_value as _value,
@@ -64,6 +70,16 @@ def test_exponential_growth_at_constant_volume_is_the_log_slope():
     assert (result.actual_start_hours, result.actual_end_hours) == (0, 10)
     assert result.interval_covers == "scatter_about_fit"
     assert result.interval_withheld is None
+
+
+def test_growth_on_amounts_recovers_exponential_growth_with_two_listed_draws():
+    inputs: dict[BalanceRole, RunEvaluationInput] = {
+        "volume": _input([(0, 2.0), (1, 2.0), (2, 1.9), (3, 1.9), (4, 1.52)]),
+        "concentration": _input(_points(range(5), lambda t: 2.0 * math.exp(0.3 * t))),
+    }
+    draws = Withdrawals(WithdrawalSource.SAMPLES, ((1, 0.10), (3, 0.38)))
+    result = evaluate_balance(balance_spec(GROWTH, inputs), inputs, withdrawals=draws)
+    assert _value(result) == pytest.approx(0.3, abs=1e-9)
 
 
 @pytest.mark.parametrize(("withdrawal", "expected"), [(0, 0.346574), (0.1, 0.371574)])

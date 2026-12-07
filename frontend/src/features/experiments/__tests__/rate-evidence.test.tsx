@@ -137,6 +137,9 @@ describe('retained rate evidence', () => {
       RetainedScalarResultSchema.safeParse({ ...uncertain, evaluator_version: 1 }).success
     ).toBe(false);
     expect(
+      RetainedScalarResultSchema.safeParse({ ...uncertain, evaluator_version: 3 }).success
+    ).toBe(true);
+    expect(
       RetainedScalarResultSchema.safeParse({
         ...uncertain,
         fit: { ...uncertain.fit, standard_error: null },

@@ -233,7 +233,7 @@ def _specific_rates(
     for hour in growth_hours:
         point = readings[to_minute(hour)]
         logs.append(math.log(point.amounts["biomass"]) + correction)
-        correction += sample_l / point.volume_l
+        correction += math.log(point.volume_l / (point.volume_l - sample_l))
 
     # A minute starts after its withdrawals and ends at the next pre-withdrawal reading.
     biomass_hours = [0.0]
