@@ -256,6 +256,53 @@ with `retained_chunk_limit` above 3,067,392 points, the most that 512 chunks of 
 of a record of 700 bytes. No record is that small, so the count refuses nothing the chunk
 ceiling would have admitted.
 
+## Balance input manifests (2026-12-07)
+
+Manifest schema 2 resolves each named balance input independently in one read snapshot.
+Each input uses its pinned metric, source kind, assay method, acquisition selector, and
+approved unit basis. The context freezes the selected acquisition and resolved window
+for each key, including its clock evidence and resolver exclusion counts.
+`scientific_manifest_acquisitions` pins each resolved acquisition to the same workspace
+and run as its manifest. Observations carry the input key. Assay observations also keep
+their sample identity and repeat labels. Co-selected inputs use the same source clock,
+the run's origin for timestamped observations, or a declared source alignment. An aligned
+relative source shares an absolute clock only with a declared run origin.
+Preview resolves the same input evidence without
+publishing a manifest or evaluating the balance.
+
+The assay method's optional relative `repeat_limit` lives on its pilot metric approval.
+The approval omits an unset limit from the bytes it hashes. An assay input averages
+injections within aliquots, aliquot means within samples, and sample means at the same
+time. A sample keeps its own withdrawal. At each level the relative spread is the range
+divided by the absolute mean. A nonzero range at a zero mean exceeds the threshold. An
+approval limit withholds above that value and lists the readings. When the limit is unset,
+the pinned organization conventions version 2 supplies `repeat_relative_difference`
+of 0.10. Above it, the resolver records the same evidence as an advisory and keeps the
+mean. The hierarchy, spread statistic, and advisory threshold are fermPlot conventions.
+[FDA, *Investigating Out-of-Specification Test Results for Pharmaceutical Production*,
+sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download),
+[fermPlot decision #72](https://github.com/sophieships/fermplot/issues/72).
+
+Yield admits a left-censored assay for `consumed_concentration`. Substrate net formation
+admits it for `concentration`, and both specific uptake methods admit it for `species`
+when the calculation declares consumption. The observation carries the reporting limit
+in the input basis and its censoring marker. The evaluator uses the endpoints from zero
+to the limit to compute bounds. Other censored assays remain `result_censored`.
+[ICH M10, section 3.2.4](https://database.ich.org/sites/default/files/M10_Guideline_Step4_2022_0524.pdf),
+[reactor balance bounds](reactor-balance.md#substrate-below-the-reporting-limit).
+
+A repeated online time on the selected acquisition withholds the input as
+`repeated_time` with the input key and time, even when intake marked both readings
+suspect and the quality selection excludes them. A point marked bad during curation
+no longer conflicts. The resolver compares instants at microsecond precision, matching
+the database's timestamp resolution. [PostgreSQL date and time types](https://www.postgresql.org/docs/16/datatype-datetime.html),
+[fermPlot decision #64](https://github.com/sophieships/fermplot/issues/64).
+
+`BALANCE_RESOLVER_VERSION` starts at 1 and hashes `balance_resolver:1` for its
+implementation digest. Replay checks this digest and reconstructs each input from its
+manifest context and authenticated observation bytes. Scalar evidence continues to
+use its existing resolver version and record format.
+
 ## Default workspace allowance amendment (2026-10-08)
 
 A deployment may configure one default workspace allowance in bytes. Approving an access

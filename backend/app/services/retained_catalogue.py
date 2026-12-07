@@ -45,6 +45,19 @@ def catalogue(
     int,
 ]:
     """Read bounded catalogue evidence under a reviewed registration or an explicit plan."""
+    metrics, units, report, fingerprint, plan, epoch = load_catalogue(db, plan)
+    approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)
+    if approved is None:
+        raise RetainedStorageError("retained_metric_unapproved")
+    return metrics[metric_id], approved, units, report, fingerprint, plan, epoch
+
+
+def load_catalogue(
+    db: Session, plan: PilotCataloguePlan | UUID
+) -> tuple[
+    dict[UUID, MeasurementType], dict[UUID, Unit], _CatalogueEvidence, str, PilotCataloguePlan, int
+]:
+    """Resolve trusted catalogue facts once for every metric in a snapshot."""
     epoch = read_catalog_epoch(db)
     try:
         definitions = load_bounded_catalogue(db, limit_bytes=MAX_CONTEXT_BYTES)
@@ -63,16 +76,11 @@ def catalogue(
         report = validate_pilot_catalogue(plan, *definitions, rate_units=rate_units)
         if not report["ready"]:
             raise RetainedStorageError("retained_catalogue_unapproved")
-    approved = next((item for item in plan.metrics if item.metric_id == metric_id), None)
-    if approved is None:
-        raise RetainedStorageError("retained_metric_unapproved")
     by_unit = {item.id: item for item in units}
     for unit in units:
         attributes.set_committed_value(unit, "base_unit", by_unit.get(unit.base_unit_id))
-    metric = next(item for item in metrics if item.id == metric_id)
     return (
-        metric,
-        approved,
+        {item.id: item for item in metrics},
         by_unit,
         cast(_CatalogueEvidence, report),
         scientific_catalog_fingerprint(db),

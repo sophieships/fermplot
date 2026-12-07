@@ -17,20 +17,22 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-from app.schemas.common import ClosedStrict, Digest, ResponseModel
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.common import ClosedStrict, Digest, FiniteNumber, ResponseModel
 from app.schemas.scientific_specs import SpecOutput
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 PLAN_SCHEMA_VERSION = 2
+_REVIEWED = NotAChoice("Records evidence from the catalogue review.")
 
 
 class ConversionExpectation(BaseModel):
     """An independently reviewed input and expected canonical output, as decimal text."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    source_unit_id: UUID
-    input_value: str
-    expected_value: str
+    source_unit_id: Annotated[UUID, _REVIEWED]
+    input_value: Annotated[str, _REVIEWED]
+    expected_value: Annotated[str, _REVIEWED]
 
     @field_validator("input_value", "expected_value")
     @classmethod
@@ -60,12 +62,13 @@ class RateUnitPin(ClosedStrict):
 class RateApproval(ClosedStrict):
     """Explicit fit and basis approval; log approval asserts ratio-scale meaning."""
 
-    fit: Literal["linear", "log_linear"]
+    fit: Annotated[Literal["linear", "log_linear"], _REVIEWED]
     input_basis: SpecOutput
-    output_unit_id: UUID
-    rationale: NonBlank
+    output_unit_id: Annotated[UUID, _REVIEWED]
+    rationale: Annotated[NonBlank, _REVIEWED]
 
 
+@choice_bearing()
 class PilotMetricApproval(ResponseModel):
     """The approved target and source units for one pinned catalogue metric.
 
@@ -75,13 +78,16 @@ class PilotMetricApproval(ResponseModel):
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    metric_id: UUID
-    canonical_unit_id: UUID
-    absent_unit: Literal["withhold", "adopt_canonical"]
-    source_unit_ids: list[UUID]
-    rationale: NonBlank
+    metric_id: Annotated[UUID, NotAChoice("Identifies the approved metric.")]
+    canonical_unit_id: Annotated[UUID, NotAChoice("Identifies its canonical unit.")]
+    absent_unit: Annotated[
+        Literal["withhold", "adopt_canonical"], NotAChoice("Authorizes unit eligibility.")
+    ]
+    source_unit_ids: Annotated[list[UUID], NotAChoice("Identifies reviewed units.")]
+    rationale: Annotated[NonBlank, NotAChoice("Records the reviewer's reasoning.")]
     conversions: list[ConversionExpectation] = Field(default_factory=list)
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
+    repeat_limit: FiniteNumber | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def consistent_sources(self) -> Self:

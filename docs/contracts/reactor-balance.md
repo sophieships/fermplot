@@ -244,7 +244,8 @@ The evaluator can read a left-censored substrate assay. This applies to net form
 a substrate, the consumption term of a yield, and both specific rates in the consumption
 direction. The caller supplies the assay ID, time and reporting limit in g/L. The usual
 quality selection and time window apply. A censored assay cannot establish a measured
-opening amount. The stored response resolver still withholds censored assays.
+opening amount. The [retained input resolver](retained-scientific-inputs.md#balance-input-manifests-2026-12-07)
+admits reporting limits for the balance's substrate inputs.
 
 The substrate concentration lies between zero and its reporting limit. To find the
 endpoints, the evaluator checks how each assay changes the result at zero and at its

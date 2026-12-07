@@ -444,8 +444,9 @@ as `rate:v1` does. An input whose unit, acquisition or window did not resolve re
 result with its reason and role, and no input's observations are read.
 
 `balance_repeat_mean:v1` reduces admitted quantitative assay readings that carry
-sample identity to one value per time for one input and acquisition. The current assay
-loader omits sample identity, so its admitted readings that share a time give
+sample identity to one value per time for one input and acquisition. The
+[retained balance resolver](retained-scientific-inputs.md#balance-input-manifests-2026-12-07)
+supplies that identity. Readings without sample identity that share a time give
 `repeated_time`. For readings with sample identity, the evaluator averages injections
 in an aliquot, aliquot means within a sample, and sample means at the same time, giving
 equal weight at each level. A missing aliquot label groups the unlabeled injections of

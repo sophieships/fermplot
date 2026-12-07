@@ -8,12 +8,15 @@ from uuid import UUID
 import anyio
 from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import BodyLimit, no_store_route
+from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.authorization import (
     active_workspace,
+    assert_live_workspace_authority,
     get_authorization_context,
     require_workspace_scientist,
 )
@@ -30,8 +33,9 @@ from app.schemas.response_preview import (
     BalancePreviewRequest,
     ResponsePreview,
     ResponsePreviewRequest,
-    UnavailableResponsePreview,
 )
+from app.schemas.retained_balance import BalanceResponsePreview
+from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_preview import (
     PreviewBusy,
     admit_preview,
@@ -41,6 +45,9 @@ from app.services.response_preview import (
     preview_refusal,
     release_preview_payload,
 )
+from app.services.retained_balance import preview_balance
+from app.services.retained_storage import RetainedStorageError
+from app.services.upload_storage import resolve_upload_storage_dir
 
 POLL_SECONDS = 0.05
 ADMIT_LOCK_TIMEOUT_MS = 2_000
@@ -105,7 +112,7 @@ def _preview_visibility(
 
 @router.post(
     "/experiments/{experiment_id}/responses/preview",
-    response_model=ResponsePreview | UnavailableResponsePreview,
+    response_model=ResponsePreview | BalanceResponsePreview,
     operation_id="preview_experiment_response",
     dependencies=[Depends(_preview_visibility), Depends(require_workspace_scientist)],
 )
@@ -116,19 +123,64 @@ async def post_preview(
     body: ResponsePreviewRequest | BalancePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-) -> ResponsePreview | UnavailableResponsePreview:
+) -> ResponsePreview | BalanceResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
     if isinstance(body, BalancePreviewRequest):
-        require_capability_enabled("responses")
-        return UnavailableResponsePreview(
-            run_id=body.run_id, spec=body.spec, unavailable_reason="method_not_runnable"
+        return await to_thread.run_sync(
+            lambda: _balance_preview(db, actor, workspace_id, experiment_id, body)
         )
     job_id, stop = await to_thread.run_sync(lambda: _admit(db, actor, experiment_id, body))
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":
         raise preview_refusal(reason)
     return await to_thread.run_sync(lambda: _release(db, actor, job_id, stop))
+
+
+def _balance_preview(
+    db: Session,
+    actor: Principal,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    body: BalancePreviewRequest,
+) -> BalanceResponsePreview:
+    require_capability_enabled("responses")
+    seconds = PREVIEW_POLICY.wall_deadline_seconds
+    deadline = monotonic() + seconds
+
+    def checkpoint() -> None:
+        if monotonic() >= deadline:
+            raise preview_refusal("preview_deadline_exceeded")
+
+    _read(db, lambda: assert_live_workspace_authority(db, actor, "scientist"))
+    db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+    with _bounded(db, timeout_ms=int(seconds * 1000)):
+        db.execute(text("SET TRANSACTION READ ONLY"))
+        check_preview_visibility(db, workspace_id, experiment_id, body.run_id, body.spec)
+        plan = active_plan(db)
+        if plan is None:
+            raise preview_refusal("preview_plan_changed")
+        try:
+            preview = preview_balance(
+                db,
+                workspace_id,
+                body.run_id,
+                body.spec,
+                catalogue_plan=plan.registration.id,
+                storage_root=resolve_upload_storage_dir(),
+                checkpoint=checkpoint,
+            )
+        except RetainedStorageError as exc:
+            mapped = {
+                "retained_observation_limit": "preview_input_limit",
+                "retained_context_limit": "preview_payload_too_large",
+                "retained_catalogue_unapproved": "preview_catalogue_changed",
+                "retained_metric_unapproved": "preview_plan_changed",
+            }
+            raise preview_refusal(mapped.get(exc.code, exc.code)) from exc
+        db.rollback()
+    _read(db, lambda: assert_live_workspace_authority(db, actor, "scientist"))
+    return preview
 
 
 def _admit(

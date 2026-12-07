@@ -38,6 +38,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.catalogue_readiness import PilotMetricApproval
+from app.schemas.retained_balance import BalanceManifestContext
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedChunkReference,
@@ -200,13 +201,13 @@ class _ChunkWriter:
 
 
 def _root_digest(
-    context: RetainedManifestContext,
+    context: RetainedManifestContext | BalanceManifestContext,
     chunks: Sequence[RetainedChunkReference],
     sources: Sequence[RetainedSourceReference],
 ) -> str:
     return canonical_digest(
         {
-            "schema_version": 1,
+            "schema_version": 2 if isinstance(context, BalanceManifestContext) else 1,
             "context": context.model_dump(mode="json"),
             "chunks": [item.model_dump(mode="json") for item in chunks],
             "sources": [item.model_dump(mode="json") for item in sources],

@@ -42,8 +42,7 @@ A window may name a catalog kind or bind a specific event and its expected kind.
 `withdrawal_kind_default:v1` supplies `analytical_sample` when a sample states no kind.
 `sample_order_default:v1` supplies `reading_before_sample` when the run's volume
 readings lack a common source profile declaration.
-`sample_share_warning:v1` sets the analytical draw warning threshold at 5% until
-conventions v2 carries it.
+`sample_share_warning:v1` sets the analytical draw warning threshold at 5%.
 
 `off_gas_oxygen_drop:v1` sets the minimum oxygen drop for RQ to 0.05 percentage points.
 `off_gas_mass_basis_tolerance:v1` sets the reported RQ check's relative tolerance to 1%.
