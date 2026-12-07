@@ -3,5 +3,16 @@ tests/test_rate_uncertainty.py
 tests/test_scientific_specs.py
 tests/test_unit_conversion.py
 tests/test_scientific_regression_contract.py
+tests/test_balance_repeats.py
+tests/test_closure_gas_readings.py
+tests/test_mass_closure_gas_readings.py
+tests/test_optical_density_balance.py
+tests/test_reactor_gas_forms.py
+tests/test_scientific_balance.py
+tests/test_scientific_balance_refusals.py
+tests/test_scientific_closure.py
+tests/test_scientific_mass.py
+tests/test_scientific_specific_rates.py
+tests/test_stored_digests.py
 -m
 not integration and not performance
