@@ -4,7 +4,14 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import Artifact, ArtifactMaterialization, Experiment, Run
+from app.core.authorization import active_workspace
+from app.models.domain import (
+    Artifact,
+    ArtifactMaterialization,
+    Experiment,
+    ExperimentResponseDefinition,
+    Run,
+)
 from app.schemas.artifacts import MarkdownSpec
 from app.services.artifact_kinds import _inline_nodes
 from tests.artifact_fixtures import _created_artifact, _kpi_spec, _markdown_spec, _table_spec
@@ -52,6 +59,18 @@ def missing_artifact_target(case, response, study, identifiers):
                 if isinstance(query, dict) and isinstance(query.get("run_ids"), list):
                     with Session(study.engine) as db:
                         return any(db.get(Run, UUID(run_id)) is None for run_id in query["run_ids"])
+            if isinstance(spec, dict) and spec.get("kind") == "effects:v1":
+                experiment_id = spec.get("experiment_id")
+                response_id = spec.get("response_id")
+                if isinstance(experiment_id, str) and isinstance(response_id, str):
+                    with Session(study.engine) as db:
+                        definition = db.get(ExperimentResponseDefinition, UUID(response_id))
+                        return (
+                            definition is None
+                            or definition.experiment_id != UUID(experiment_id)
+                            or definition.workspace_id != active_workspace(study.actor).id
+                            or definition.retired_at is not None
+                        )
         if key in {
             "POST /api/artifacts/{artifact_id}/versions",
             "POST /api/artifacts/preview",
