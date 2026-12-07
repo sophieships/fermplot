@@ -434,6 +434,8 @@ models against independent coefficient, standard error, and interval calculation
 including designs with center runs and a missing response.
 `backend/tests/test_study_effects_comparisons.py` checks both adjustments against independent
 intervals for unequal group sizes. It also checks the order of the comparisons for FP-510.
+The [comparison calibration](../evidence/2026-12-07-effects-comparison-calibration.md)
+reports family coverage and false calls for version 12.
 
 ## Not covered
 
