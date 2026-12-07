@@ -96,7 +96,6 @@ def prepare_retained_balance(
             experiment_id=version.experiment_id,
             writer=writer,
             version_id=spec_version_id,
-            output_unit_id=version.output_unit_id,
         )
         choices = balance_result_choices(db, version, snapshot, result)
         writer.flush()

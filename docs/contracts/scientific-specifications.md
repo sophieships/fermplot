@@ -380,9 +380,10 @@ read, fails validation. The method fixes the result unit, so the spec has no `ou
 Only `closure:v1` also reads a species list ("Closures" below).
 
 Stored definitions refuse `inputs.volume` with `422` and item code `volume_from_run`.
-The stored output identity is g for net formation, dimensionless with basis g/g for
-yield and either closure, and 1/h for growth and both specific rates. A rate definition
-can be stored before its 1/h catalog unit is available.
+The method supplies the output symbol and any basis to the definition and its results.
+Net formation pins the catalog unit for g. A balance rate pins the catalog row for its
+symbol when available and can be stored without that row. A dimensionless balance has
+no catalog unit.
 
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |

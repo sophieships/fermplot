@@ -51,6 +51,7 @@ export function yieldResponseDefinition(
       output_unit_id: null,
       output_dimensionless: true,
       output_basis: 'g/g',
+      output_unit_symbol: '1',
       spec: {
         schema_version: 2,
         inputs: {

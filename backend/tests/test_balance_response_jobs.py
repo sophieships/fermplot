@@ -260,6 +260,36 @@ def test_growth_uses_sample_corrected_amounts(jobs_lab):
     assert (result["unit"], result["withdrawal_source"]) == ("1/h", "samples")
 
 
+def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_lab):
+    lab = jobs_lab
+    _probe(lab, readings="0,2\n2,2\n4,2\n6,2\n")
+    _assays(lab, "S0,0,1,1\nS2,2,3,2\nS4,4,5,4\nS6,6,7,8\n", "ethanol_conc", "dry_cell_weight")
+    biomass = lab.metrics["dry_cell_weight"][0]
+    species = lab.metrics["ethanol_conc"][0]
+    specific = balance_spec("specific_rate:v1", species=species, biomass=biomass)
+    specific["calculation"]["parameters"].update(direction="formation", max_bracket_gap_hours=2)
+    mean = specific | {"calculation": specific["calculation"] | {"method": "mean_specific_rate:v1"}}
+    growth = balance_spec("growth_rate_on_amounts:v1", concentration=biomass)
+    growth["calculation"]["parameters"]["max_bracket_gap_hours"] = 2
+    definitions = _define(lab, Specific=specific, Mean=mean, Growth=growth)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    plan = lab.client.get(lab.root + "/analysis-plan")
+    assert plan.status_code == 200, plan.text
+    options = {item["id"]: item["unit_symbol"] for item in plan.json()["response_options"]}
+    cells = _cells(lab, definitions)
+    for label, unit in (("Specific", "g/(g·h)"), ("Mean", "g/(g·h)"), ("Growth", "1/h")):
+        definition = definitions[label]
+        assert definition["active_spec"]["output_unit_symbol"] == unit
+        assert options[definition["id"]] == unit
+        assert cells[label]["freshness"] == "current"
+        assert (cells[label]["scalar"]["outcome"], cells[label]["scalar"]["unit"]) == (
+            "value",
+            unit,
+        )
+
+
 @pytest.mark.core
 def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs_lab):
     lab = jobs_lab
@@ -271,6 +301,7 @@ def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs
     closure["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
     closure["species"] = [{"inputs": formation["inputs"]}]
     definitions = _define(lab, Closure=closure, Titer=_titer(lab, "lactate_conc"))
+    assert definitions["Closure"]["active_spec"]["output_basis"] == "mol/mol"
     _activate(lab)
     _compute(lab, definitions)
     cells = _cells(lab, definitions)

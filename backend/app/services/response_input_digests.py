@@ -173,7 +173,6 @@ class ResponseCatalogue:
         facts: "RunFacts",
         species: set[str],
         method: BalanceMethod,
-        output_unit_id: UUID | None,
     ) -> str:
         """Hash the balance's metrics, conversions, recipe ingredients and closure species."""
         metrics = self.db.scalars(
@@ -198,7 +197,6 @@ class ResponseCatalogue:
         scope = self._scope_rows(
             metrics,
             (
-                output_unit_id,
                 *(metric.default_unit_id for metric in metrics),
                 *(entry.canonical_unit_id for entry in approvals.values()),
                 *(unit for entry in approvals.values() for unit in entry.source_unit_ids),

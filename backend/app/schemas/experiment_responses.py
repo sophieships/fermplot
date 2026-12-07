@@ -30,6 +30,7 @@ from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import CommandReceiptRead, ResponseModel, Revision
 from app.schemas.experiment_design import RetireDesignItem, stored_decimal
+from app.schemas.retained_balance_results import BalanceBasis, BalanceUnit
 from app.schemas.scientific_specs import (
     BalanceMethod,
     MethodName,
@@ -159,7 +160,8 @@ class SpecVersionV2Read(_SpecVersionRead[ScientificSpecV2, BalanceMethod, None])
 
     metric_id: None = None
     inputs: list[ResponseSpecMetricRead]
-    output_basis: Literal["g/g"] | None
+    output_unit_symbol: BalanceUnit
+    output_basis: BalanceBasis | None
 
 
 type SpecVersionRead = SpecVersionV1Read | SpecVersionV2Read

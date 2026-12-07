@@ -311,7 +311,7 @@ class CurrentResponseDigests:
         self.epoch = epoch
         self.plan_id = plan_id
         self.plan = plan
-        self.specs: dict[UUID, tuple[ResponseSpec, UUID | None]] = {}
+        self.specs: dict[UUID, ResponseSpec] = {}
         self.balance = BalanceRunInputs(db)
         self.registrations: dict[UUID, PilotCataloguePlan] = {}
         self.catalogue_digests: dict[tuple[UUID, UUID], str] = {}
@@ -343,11 +343,8 @@ class CurrentResponseDigests:
             return digests
         if spec_id not in self.specs:
             version = self.db.get_one(ExperimentResponseSpecVersion, spec_id)
-            self.specs[spec_id] = (
-                RESPONSE_SPEC.validate_python(version.spec),
-                version.output_unit_id,
-            )
-        spec, output_unit_id = self.specs[spec_id]
+            self.specs[spec_id] = RESPONSE_SPEC.validate_python(version.spec)
+        spec = self.specs[spec_id]
         if isinstance(spec, ScientificSpecV2):
             fact_inputs, facts, species = self.balance.inputs(
                 consumed.workspace_id, consumed.run_id, spec
@@ -366,7 +363,6 @@ class CurrentResponseDigests:
                     facts,
                     species,
                     spec.calculation.method,
-                    output_unit_id,
                 )
             if not same_plan:
                 active = self.active

@@ -107,7 +107,6 @@ def _stream(
     experiment_id: UUID,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
-    output_unit_id: UUID | None = None,
 ) -> tuple[
     BalanceSnapshotContext,
     BalanceResult,
@@ -374,7 +373,6 @@ def _stream(
                 facts,
                 set(species),
                 spec.calculation.method,
-                output_unit_id,
             ),
             balance_approval_digest({key: item[3] for key, item in pending.items()}),
         )

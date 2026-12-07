@@ -12,6 +12,7 @@ from app.models.domain import MeasurementType, Unit
 from app.schemas.balance_roles import SpeciesIdentity, balance_role_problems
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import EXCHANGE_SPECIES
+from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.species import UsedByCells
 from app.services.experiment_design import _batch_error
 from app.services.scientific_catalog import metric_identity
@@ -73,10 +74,9 @@ def balance_species_identities(db: Session, codes: Set[str]) -> dict[str, Specie
 
 def balance_output(db: Session, spec: ScientificSpecV2, pointer: str) -> tuple[UUID | None, bool]:
     """Resolve the catalog identity fixed by the balance method."""
-    method = spec.calculation.method
-    if method in ("yield:v1", "closure:v1", "mass_closure:v1"):
+    symbol, basis = balance_output_identity(spec.calculation.method)
+    if basis is not None:
         return None, True
-    symbol = "g" if method == "net_formation:v1" else "1/h"
     unit_id = db.scalar(select(Unit.id).where(Unit.symbol == symbol))
     if unit_id is None and symbol == "g":
         _batch_error(f"{pointer}/calculation/method", ReasonCode.OUTPUT_UNIT_MISSING)

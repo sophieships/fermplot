@@ -1,14 +1,17 @@
 """Response metadata and scope rules shared by analysis plan declarations."""
 
 from collections.abc import Mapping
+from typing import cast, get_args
 from uuid import UUID
 
-from sqlalchemy import case, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import ExperimentResponseDefinition, Unit
 from app.schemas.analysis_plans import AnalysisPlanResponseOption, AnalysisPlanV1
+from app.schemas.retained_balance_results import balance_output_identity
+from app.schemas.scientific_specs import BalanceMethod
 from app.services.response_spec_versions import latest_spec_versions
 
 
@@ -26,19 +29,15 @@ def response_options(
     units = {}
     if ids is None and rows:
         latest = latest_spec_versions([item.id for item in rows]).subquery()
-        # The specification constraint permits an unregistered unit only for inverse-hour rates.
-        symbol = case(
-            (latest.c.output_unit_id.is_(None) & ~latest.c.output_dimensionless, "1/h"),
-            else_=Unit.symbol,
-        )
-        units = {
-            response_id: unit
-            for response_id, unit in db.execute(
-                select(latest.c.response_id, symbol).outerjoin(
-                    Unit, Unit.id == latest.c.output_unit_id
-                )
+        for response_id, method, symbol in db.execute(
+            select(latest.c.response_id, latest.c.method, Unit.symbol).outerjoin(
+                Unit, Unit.id == latest.c.output_unit_id
             )
-        }
+        ):
+            if method in get_args(BalanceMethod):
+                unit, basis = balance_output_identity(cast(BalanceMethod, method))
+                symbol = basis or unit
+            units[response_id] = symbol
     return {
         item.id: AnalysisPlanResponseOption(
             id=item.id,

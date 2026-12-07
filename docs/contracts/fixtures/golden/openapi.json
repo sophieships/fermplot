@@ -41025,7 +41025,10 @@
           "output_basis": {
             "anyOf": [
               {
-                "const": "g/g",
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
                 "type": "string"
               },
               {
@@ -41050,6 +41053,16 @@
             ],
             "title": "Output Unit Id"
           },
+          "output_unit_symbol": {
+            "enum": [
+              "1",
+              "g",
+              "1/h",
+              "g/(g·h)"
+            ],
+            "title": "Output Unit Symbol",
+            "type": "string"
+          },
           "spec": {
             "$ref": "#/components/schemas/ScientificSpecV2-Output"
           },
@@ -41072,6 +41085,7 @@
           "output_dimensionless",
           "created_at",
           "inputs",
+          "output_unit_symbol",
           "output_basis"
         ],
         "title": "SpecVersionV2Read",
