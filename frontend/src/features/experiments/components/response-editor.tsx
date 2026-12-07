@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
+import type { BalanceMethodOption, BalanceMethodsRead } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import {
   AnalysisScaleSchema,
@@ -38,6 +38,7 @@ export function ResponseEditor({
   onReload,
   balanceMethods = [],
   closureCatalog,
+  solutionKind,
   roleDiagnostics = [],
 }: {
   experimentId: string;
@@ -50,6 +51,7 @@ export function ResponseEditor({
   onReload: () => void;
   balanceMethods?: readonly BalanceMethodOption[];
   closureCatalog?: ClosureCatalog;
+  solutionKind?: BalanceMethodsRead['solution_quantity_kind'];
   roleDiagnostics?: readonly RoleDiagnostic[];
 }) {
   const update = (key: string, patch: Partial<ResponseDraft>) =>
@@ -251,6 +253,7 @@ export function ResponseEditor({
                             draft={balance}
                             option={balanceOption}
                             closureCatalog={closureCatalog}
+                            solutionKind={solutionKind}
                             disabled={disabled}
                             previewOutcome={previewOutcome}
                             roleErrors={roleDiagnostics.filter(

@@ -10,7 +10,12 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { balanceRoleLabel, closureEntryKey, isBalanceRole } from '@/lib/balance-role-labels';
+import {
+  balanceRoleLabel,
+  closureEntryKey,
+  isBalanceRole,
+  solutionInputName,
+} from '@/lib/balance-role-labels';
 import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
@@ -66,6 +71,7 @@ const diagnosticMessages: Record<string, string> = {
   unit_unknown: 'Choose a unit from the current catalog.',
   output_unit_missing: 'The catalog is missing the output unit for this calculation.',
   dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
+  end_mass_not_independent: 'Choose an independent measurement for the final mass.',
 };
 
 export type RoleDiagnostic = { label: string; role: string; message: string };
@@ -248,17 +254,29 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
             index === undefined
               ? 'Batch'
               : (command.labels[Number(index)] ?? `Row ${Number(index) + 1}`);
-          const role = /^\/responses\/\d+\/spec\/(?:inputs\/)?([^/]+)$/.exec(item.pointer)?.[1];
+          const role = /^\/responses\/\d+\/spec\/(?:inputs\/)?(solutions\..+|[^/]+)$/.exec(
+            item.pointer
+          )?.[1];
+          const massParameter =
+            /^\/responses\/\d+\/spec\/calculation\/parameters\/(?:volume_source|volume_reading|tare_g|density)(?:\/|$)/.test(
+              item.pointer
+            );
           if (
             item.code === 'balance_role_invalid' &&
             item.message &&
             role &&
-            (isBalanceRole(role) || closureEntryKey(role))
+            (isBalanceRole(role) || closureEntryKey(role) || solutionInputName(role))
           ) {
             roles.push({
               label,
               role,
               message: `${label} — ${balanceRoleLabel(role)}: ${item.message}`,
+            });
+          } else if (massParameter) {
+            roles.push({
+              label,
+              role: 'volume_source',
+              message: item.message ?? diagnosticMessages[item.code] ?? 'Review the volume source.',
             });
           } else {
             messages.push(

@@ -10,6 +10,13 @@ import {
   storedBalanceSpec,
 } from './balance-response-fixtures';
 import { carbonRemoved, closureOptions, storedClosureSpec } from './closure-response-fixtures';
+import {
+  density,
+  massInput,
+  massOptions,
+  storedMassSpec,
+  volume,
+} from './mass-closure-response-fixtures';
 import { ids } from './study-results-fixtures';
 
 const explicitInput = {
@@ -101,3 +108,40 @@ it.each([
   if (!built.ok) throw new Error(built.errors.join(' '));
   expect(sameBalanceSpec(stored, built.spec)).toBe(true);
 });
+
+it.each([
+  { ...storedMassSpec, gas: storedClosureSpec.gas },
+  {
+    ...storedMassSpec,
+    inputs: { volume: massInput(volume.id), density: massInput(density.id) },
+    calculation: {
+      method: 'mass_closure:v1',
+      parameters: {
+        max_bracket_gap_hours: 2,
+        volume_source: 'measured',
+        volume_reading: 'ungassed_volume',
+      },
+    },
+    absent_gases: ['carbon_dioxide', 'oxygen'],
+  },
+  {
+    ...storedMassSpec,
+    calculation: {
+      method: 'mass_closure:v1',
+      parameters: {
+        max_bracket_gap_hours: 2,
+        volume_source: 'weight_over_density',
+        tare_g: 15,
+        density: { g_per_l: 1030, window: { kind: 'interval', start_hours: 1, end_hours: 12 } },
+      },
+    },
+  },
+] satisfies ScientificSpecV2Output[])(
+  'round-trips mass closure declarations and solution order',
+  (stored) => {
+    const built = buildBalanceSpec(balanceDraft(stored), massOptions.methods);
+    if (!built.ok) throw new Error(built.errors.join(' '));
+    expect(sameBalanceSpec(stored, built.spec)).toBe(true);
+    expect(Object.keys(built.spec.solutions ?? {})).toEqual(['Feed', 'Base']);
+  }
+);

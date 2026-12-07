@@ -4,7 +4,6 @@ import { Label } from '@/components/ui/label';
 import { humanizeCode } from '@/lib/status';
 import {
   CLOSURE_ELEMENTS,
-  CLOSURE_GASES,
   type ClosureCatalog,
   type ClosureDraft,
   type ClosureEntryDraft,
@@ -16,6 +15,7 @@ import {
   newClosureEntry,
 } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
+import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
 
 export function ClosureSpecFields({
@@ -191,28 +191,11 @@ export function ClosureSpecFields({
       >
         Add species entry
       </Button>
-      {!draft.gas && (
-        <div className="flex flex-wrap gap-3">
-          {CLOSURE_GASES.map((gas) => (
-            <label key={gas} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={draft.absentGases.includes(gas)}
-                disabled={disabled}
-                onChange={(event) =>
-                  onChange({
-                    ...draft,
-                    absentGases: event.target.checked
-                      ? [...draft.absentGases, gas]
-                      : draft.absentGases.filter((code) => gas !== code),
-                  })
-                }
-              />
-              {humanizeCode(gas)} absent
-            </label>
-          ))}
-        </div>
-      )}
+      <AbsentGasFields
+        draft={draft}
+        disabled={disabled}
+        onChange={(absentGases) => onChange({ ...draft, absentGases })}
+      />
       <p className="text-muted-foreground text-xs">
         A run with a continuous liquid outflow (chemostat, perfusion, cell bleed) is not closed.
       </p>

@@ -6,7 +6,7 @@ import type {
 } from '@/lib/api/endpoints/balance-methods';
 import { ids } from './study-results-fixtures';
 
-const role = (
+export const role = (
   role: BalanceRoleOption['role'],
   quantity_kind: BalanceRoleOption['quantity_kind'],
   options: Partial<BalanceRoleOption> = {}

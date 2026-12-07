@@ -113,24 +113,31 @@ export function windowDraft(window?: Window, parameters?: EventValueParameters):
   };
 }
 
-export function hours(value: string, label: string, errors: string[]): number | null {
+export function finiteNumber(value: string, message: string, errors: string[]): number | null {
   const number = Number(value.trim());
   if (value.trim() === '' || !Number.isFinite(number)) {
-    errors.push(`${label}: enter a finite number of hours.`);
+    errors.push(message);
     return null;
   }
   return number;
 }
 
+export function hours(value: string, label: string, errors: string[]): number | null {
+  return finiteNumber(value, `${label}: enter a finite number of hours.`, errors);
+}
+
+export function buildInterval(startHours: string, endHours: string, errors: string[]) {
+  const start = hours(startHours, 'Window start', errors);
+  const end = hours(endHours, 'Window end', errors);
+  if (start === null || end === null) return;
+  if (start > end) errors.push('The window start must not exceed its end.');
+  return { kind: 'interval' as const, start_hours: start, end_hours: end };
+}
+
 export function buildWindow(draft: WindowDraft, errors: string[]): Window {
   let window: Window = { kind: 'all' };
   if (draft.windowKind === 'interval') {
-    const start = hours(draft.startHours, 'Window start', errors);
-    const end = hours(draft.endHours, 'Window end', errors);
-    if (start !== null && end !== null) {
-      if (start > end) errors.push('The window start must not exceed its end.');
-      window = { kind: 'interval', start_hours: start, end_hours: end };
-    }
+    window = buildInterval(draft.startHours, draft.endHours, errors) ?? window;
   } else if (draft.windowKind === 'phase') {
     if (draft.phasePolicy === 'unique_type') {
       if (!draft.phaseType.trim()) errors.push('Name the phase type.');

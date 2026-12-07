@@ -3,7 +3,11 @@ import { type BalanceMethodOption, balanceMethodsAPI } from '@/lib/api/endpoints
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-const authorableFamilies: readonly BalanceMethodOption['family'][] = ['amount', 'closure'];
+const authorableFamilies: readonly BalanceMethodOption['family'][] = [
+  'amount',
+  'closure',
+  'mass_closure',
+];
 
 export function useBalanceMethods(enabled: boolean) {
   const { scopeKey } = useCurrentUser();
