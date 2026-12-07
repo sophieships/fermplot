@@ -52,7 +52,7 @@ class AnalysisPlanV1(ClosedStrict):
     )
     primary_question: Annotated[
         PrimaryQuestion | None,
-        NotAChoice("Records the primary question before comparisons use it."),
+        NotAChoice("Records the plan's question for ordering the reported comparisons."),
     ] = Field(default=None, exclude_if=lambda value: value is None)
     effects_model: EffectsModel | None = Field(default=None, exclude_if=lambda value: value is None)
     factor_codings: list[AnalysisPlanFactorCoding] = Field(

@@ -17,7 +17,7 @@ from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel, PrimaryQuestion
 from app.schemas.prepared_study import (
     PreparedCell,
     PreparedResponse,
@@ -36,13 +36,13 @@ from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import current_value
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
-    CellBudgetExceeded,
     Refusal,
     Scale,
     StudyEffectsDesign,
     fit_effects_design,
 )
-from app.services.study_effects_contrasts import EquivalenceContrast
+from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
+from app.services.study_effects_design import CellBudgetExceeded
 from app.services.study_effects_payload import fit_payload
 from app.services.study_effects_prepared_design import (
     ActiveFactor,
@@ -65,6 +65,7 @@ class EffectsPlan:
     model_origin: PersonOrigin | None = None
     factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
     equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
+    primary_question: PrimaryQuestion | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,10 +92,11 @@ def _digest(
     design: PreparedEffectsDesign,
     units: list[EffectsDesignUnit],
     factors: Sequence[ActiveFactor],
-    response_id: UUID,
+    response: PreparedResponse,
     scale: Scale,
     plan: EffectsPlan,
     primary_objective: JsonValue,
+    controls: Mapping[str, str],
 ) -> str:
     return canonical_digest(
         {
@@ -102,6 +104,8 @@ def _digest(
             "analysis_plan_revision": plan.revision,
             "convention_version": plan.convention_version,
             "primary_response_objective": primary_objective,
+            "response_objective": response.objective,
+            "control_levels": dict(controls),
             "scale": scale.value,
             "factors": [
                 {
@@ -122,7 +126,7 @@ def _digest(
                         for factor, level in zip(factors, unit.levels, strict=True)
                     },
                     "cells": {
-                        str(run.id): _cell_inputs(_cell(run, response_id)) for run in unit.runs
+                        str(run.id): _cell_inputs(_cell(run, response.id)) for run in unit.runs
                     },
                 }
                 for unit in units
@@ -188,6 +192,7 @@ def _response_effects(
     plan: EffectsPlan | None,
     selection: StudyEffectsDesign | None,
     design_facts: Mapping[FactName, JsonValue],
+    controls: Mapping[str, str],
 ) -> ResponseEffects:
     scale = response_scale.scale
     requested_model = plan.model if plan is not None else None
@@ -250,10 +255,11 @@ def _response_effects(
                     design,
                     units,
                     factors,
-                    response.id,
+                    response,
                     scale,
                     plan,
                     design_facts["primary_response_objective"],
+                    controls,
                 )
                 if units is not None and plan is not None
                 else None
@@ -299,6 +305,7 @@ def _response_effects(
         power=plan.convention.power,
         max_cells=max_cells,
         declared_numeric=numeric,
+        comparisons=ComparisonPlan(controls, response.objective, plan.primary_question),
         equivalence=[
             EquivalenceContrast(target, factor_names.get(target.factor_id), after_results)
             for target, after_results in plan.equivalence_targets
@@ -326,6 +333,7 @@ def study_effects(
     unit_symbols: Mapping[UUID, str] | None = None,
     primary_objective: ResponseObjective | None = None,
     consumed_runs: set[UUID] | None = None,
+    control_levels: Mapping[UUID, str] | None = None,
 ) -> StudyEffectsRead:
     """Fit each response of a complete prepared study on its declared scale.
 
@@ -348,6 +356,12 @@ def study_effects(
         else None
     )
     facts = _design_facts(study, design, factors, selection, primary_objective)
+    controls = {
+        factor.name: control_levels[factor.id]
+        for factor in factors
+        if control_levels is not None and factor.id in control_levels
+    }
+    facts["control_levels"] = dict(controls)
     min_cell_bytes = len(
         EffectsCell(
             levels=[],
@@ -372,13 +386,16 @@ def study_effects(
                 plan,
                 selection,
                 facts,
+                controls,
             )
         except CellBudgetExceeded as exc:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE) from exc
         responses.append(response)
         if response.fit is not None:
-            remaining_cells -= len(response.fit.cells) + sum(
-                len(pair.cells) for pair in response.fit.interaction_means
+            remaining_cells -= (
+                len(response.fit.cells)
+                + len(response.fit.effects)
+                + sum(len(pair.cells) for pair in response.fit.interaction_means)
             )
     if consumed_runs is not None and any(item.inputs_digest is not None for item in responses):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)

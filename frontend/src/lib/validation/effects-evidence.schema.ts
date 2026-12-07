@@ -37,7 +37,8 @@ const fit = z.strictObject({
   model_version: integer,
   model: z.enum(['main_effects', 'two_factor_interactions', 'full_quadratic']),
   scale,
-  comparison_family: z.literal('each_effect_alone'),
+  comparison_family: z.enum(['by_factor', 'each_effect_alone']),
+  best_levels: z.record(text, text).optional(),
   test_level: number,
   power: number,
   screening: z.boolean(),
@@ -93,6 +94,9 @@ const fit = z.strictObject({
       resolution_threshold: number,
       detectable_effect: number,
       resolved: z.boolean(),
+      adjustment: z.enum(['dunnett', 'tukey_kramer', 'pointwise']).optional(),
+      priority: z.enum(['primary', 'secondary']).optional(),
+      best_vs_runner_up: z.boolean().optional(),
     })
   ),
   equivalence: z.array(

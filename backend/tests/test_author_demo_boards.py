@@ -113,7 +113,7 @@ def _paragraph(plan):
 
 @pytest.mark.parametrize(
     ("test_level", "interval"),
-    [(0.05, "95% interval from -0.177 to 0.577"), (0.10, "90% interval from -0.104 to 0.504")],
+    [(0.05, "95% interval from -0.323 to 0.723"), (0.10, "90% interval from -0.243 to 0.643")],
 )
 def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence(
     test_level, interval
@@ -147,14 +147,13 @@ def test_the_lead_report_states_an_unresolved_difference_and_cites_its_evidence(
 
 
 def test_the_lead_report_makes_no_call_when_the_interval_excludes_zero_below_the_power_threshold():
-    # With SD 0.2 and 8 residual degrees of freedom, the 0.45 gap exceeds the
-    # 95% half-width (about 0.377) and is below the effect detectable with 80% power.
-    values = (0.9, 1.4, 1.85, 0.9, 1.3, 1.8, 2.25, 1.3, 1.1, 1.6, 2.05, 1.1)
+    # The 0.55 gap exceeds the adjusted half-width of 0.523 and falls below the 80% power threshold.
+    values = (0.9, 1.4, 1.95, 0.9, 1.3, 1.8, 2.35, 1.3, 1.1, 1.6, 2.15, 1.1)
     study = demo_study("Screen", 12, levels=4, values=values)
 
     assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
         "In this simulated study, Setpoint 2 g/L had the highest observed mean Titer at harvest: "
-        "2.05 g/L over 3 runs, 0.450 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs)."
+        "2.15 g/L over 3 runs, 0.550 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs)."
     )
 
 

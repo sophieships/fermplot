@@ -208,7 +208,7 @@ describe('Study effects', () => {
       'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.2581 g/L0.361 g/LNot detected'
     );
     expect(row(effects, 'Temperature')).toHaveTextContent(
-      '37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L'
+      '37 °C vs 30 °C0.375 g/L0.1169 g/L to 0.6331 g/L'
     );
     expect(within(row(effects, 'IPTG')).getByRole('cell', { name: 'Detected' })).toBeVisible();
 
@@ -259,7 +259,7 @@ describe('Study effects', () => {
     });
     const panel = await openEffects(effects);
     expect(
-      within(panel).getByRole('heading', { name: 'Each effect judged alone at 95%' })
+      within(panel).getByRole('heading', { name: 'Each term judged alone at 95%' })
     ).toBeVisible();
     expect(
       within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })

@@ -14,6 +14,10 @@ from app.schemas.study_effects import EffectsCategoricalCoding, EffectsNumericCo
 Level = str | None
 
 
+class CellBudgetExceeded(Exception):
+    """The fitted design needs more reported cells and contrasts than the caller can accept."""
+
+
 def numeric_coding_from_design(
     names: Sequence[str],
     points: Sequence[tuple[str, ...]],

@@ -1,0 +1,110 @@
+import { screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
+import { renderAt } from '@/__tests__/memory-router';
+import { EffectsView } from '../components/results-effects';
+
+vi.mock('@/hooks/use-analysis-choices', () => ({
+  useAnalysisChoices: () => ({ data: undefined }),
+}));
+
+describe('Effects comparisons', () => {
+  it('shows the FP-510 best-versus-runner-up contrast first with its adjusted detection call', async () => {
+    const payload = structuredClone(effectsPayload);
+    const fit = payload.responses[0].fit!;
+    const factor = 'Methanol setpoint';
+    fit.numeric_factor_units = { [factor]: 'g/L' };
+    fit.factors = [factor];
+    fit.factor_coding = { [factor]: { kind: 'categorical' } };
+    fit.comparison_family = 'by_factor';
+    fit.best_levels = { [factor]: '3' };
+    fit.effects = [
+      {
+        factor,
+        level: '3',
+        reference: '1.5',
+        estimate: 0.2,
+        low: -0.23,
+        high: 0.63,
+        detectable_effect: 0.56,
+        resolution_threshold: 0.43,
+        resolved: false,
+        adjustment: 'tukey_kramer',
+        priority: 'primary',
+        best_vs_runner_up: true,
+      },
+      {
+        factor,
+        level: '3',
+        reference: '0.5',
+        estimate: 0.7,
+        low: 0.27,
+        high: 1.13,
+        detectable_effect: 0.56,
+        resolution_threshold: 0.43,
+        resolved: true,
+        adjustment: 'tukey_kramer',
+      },
+      {
+        factor,
+        level: '3',
+        reference: '5',
+        estimate: 0.9,
+        low: 0.47,
+        high: 1.33,
+        detectable_effect: 0.56,
+        resolution_threshold: 0.43,
+        resolved: true,
+        adjustment: 'tukey_kramer',
+      },
+    ];
+    await renderAt('/', <EffectsView effects={payload} />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    const [, first] = within(table).getAllByRole('row');
+
+    expect(first).toHaveTextContent('3 g/L vs 1.5 g/L');
+    expect(first).toHaveTextContent('Best vs runner-up');
+    expect(first).toHaveTextContent('Tukey–Kramer-adjusted');
+    expect(within(first).getByRole('cell', { name: 'Not detected' })).toBeVisible();
+  });
+
+  it('labels the first comparison when the plan puts the declared control first', async () => {
+    const payload = structuredClone(effectsPayload);
+    const fit = payload.responses[0].fit!;
+    const control = fit.effects.find((effect) => effect.factor === 'Temperature')!;
+    fit.effects = [
+      { ...control, adjustment: 'dunnett', priority: 'primary' },
+      {
+        ...control,
+        reference: '33',
+        adjustment: 'tukey_kramer',
+        priority: 'secondary',
+        best_vs_runner_up: true,
+      },
+    ];
+    await renderAt('/', <EffectsView effects={payload} />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    const [, first] = within(table).getAllByRole('row');
+
+    expect(first).toHaveTextContent('Dunnett-adjusted');
+    expect(first).toHaveTextContent('Primary');
+  });
+
+  it.each([
+    ['dunnett', 'Dunnett-adjusted'],
+    ['pointwise', 'Pointwise'],
+  ] as const)('shows one %s row when the runner-up is the control', async (adjustment, label) => {
+    const payload = structuredClone(effectsPayload);
+    const fit = payload.responses[0].fit!;
+    const control = fit.effects.find((effect) => effect.factor === 'Temperature')!;
+    fit.effects = [{ ...control, adjustment, priority: 'primary', best_vs_runner_up: true }];
+    await renderAt('/', <EffectsView effects={payload} />);
+    const table = screen.getByRole('region', { name: 'Effects for Titer' });
+    const [, comparison] = within(table).getAllByRole('row');
+
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(comparison).toHaveTextContent('37 °C vs 30 °C');
+    expect(comparison).toHaveTextContent('Best vs runner-up');
+    expect(comparison).toHaveTextContent(label);
+  });
+});

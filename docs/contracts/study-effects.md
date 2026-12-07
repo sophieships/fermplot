@@ -28,7 +28,8 @@ the [scientific workbench](scientific-workbench.md) accepts.
 The designed blocks and levels are those of every unit given, including units left out.
 A factor's levels are ordered by value when every level reads as a finite decimal, and as
 text otherwise; units with no block label form one block, ordered first. The first level
-in that order is the reference for effects.
+in that order is the reference for categorical coefficients. The model uses the same
+coding for all comparison families.
 
 ## The unit
 
@@ -136,9 +137,30 @@ factor, each grid point weighted equally, however many units sit at it. A cell w
 units counts no more than a cell with one. In a balanced design the margin is the raw
 marginal mean; in an unbalanced design it is not.
 
-**Effects.** For the block and each factor, each level's margin against the reference
-level's, with its pointwise interval, detection threshold, detectable effect and call.
-Interactions report their nested test, including in a 2 × 2 design.
+**Effects.** A factor contrast is a difference between two fitted margins. The read
+gives its interval, detection threshold, detectable effect, and detection call.
+Interactions report their nested test, including in a 2 × 2 design. Blocks keep
+pointwise contrasts with the first block.
+
+For a factor with a control level, the comparison family includes each other level
+against the control. Every active unit with the control role must declare the same
+planned level for that factor. The level must be in the fitted model's design.
+Otherwise the family includes every pair of levels of the factor.
+
+For a response that maximizes or minimizes, `best_levels` gives the level with the
+highest or lowest fitted margin for each factor. Only levels with a fitted unit can
+be best or runner-up. In an all-pairs family, contrasts with the best level put it
+first. Other pairs put the later level in design order first.
+
+For an optimizing response the tab leads with the best level against the runner-up.
+If the plan selects `difference_from_control`, a control comparison leads instead.
+It compares the best level with the control, or the runner-up when the control is best.
+If the control is the best level or the runner-up, the read reports that pair once.
+The control contrast leads and uses the control family's interval. When the two
+comparisons use different pairs, the tab labels the second choice secondary.
+In that case the best-versus-runner-up interval uses the all-pairs critical value.
+The read marks the comparison between the best level and the runner-up with
+`best_vs_runner_up`, independent of the adjustment.
 
 The block is additive, so its effect is one number for the whole design. With two blocks
 and two factors, where every cell has its own mean, it is the average of the cells'
@@ -186,17 +208,29 @@ a defined residual (`exact_fit_without_one_unit`), then no unit with a defined r
 
 ## Detection and power
 
-Each fit reports its pinned `test_level` and `power`. Its
-`comparison_family` is `each_effect_alone`. Each interval uses the two-sided Student's
-`t` critical value at the test level and the fit's residual degrees of freedom. The
-detection threshold (`resolution_threshold`) is that critical value times the effect's
+Each fit reports its pinned `test_level` and `power`. Its `comparison_family` is
+`by_factor`. Each contrast gives its `adjustment`. The interval uses the fitted contrast
+standard error and the fit's residual degrees of freedom.
+
+- **Dunnett-adjusted.** The critical value is the two-sided maximum absolute `t` quantile
+  for the contrasts with the control. The calculation uses the contrast correlations
+  from the fit and a seeded multivariate `t` integration. [Dunnett (1955), *Journal of
+  the American Statistical Association* 50:1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+- **Tukey–Kramer-adjusted.** The critical value is the studentized range quantile for
+  the number of levels, divided by `√2`. Each pair uses its own model standard error.
+  The range adjustment is approximate for correlated margins. [Kramer (1956),
+  *Biometrics* 12:307–310.](https://doi.org/10.2307/3001469)
+- **Pointwise.** Block contrasts, families of one contrast, and exact fits use the
+  two-sided Student's `t` critical value.
+
+The detection threshold (`resolution_threshold`) is the critical value times the effect's
 standard error. The test calls an effect **Detected** when the absolute estimate on the
 analysis scale exceeds that threshold. Otherwise the call is **Not detected**. The test
 calls a term **Detected** when its `p` is below the test level.
 
 The `detectable_effect` is `δ` times the effect's standard error, where `δ` is the
 noncentrality for which the two tails of the noncentral `t` outside the critical
-values sum to the pinned power. The standard error uses the experiment's fitted residual
+values for the adjustment sum to the pinned power. The standard error uses the experiment's fitted residual
 standard deviation. The Effects table labels the detectable effect as an estimate at
 the noise this experiment measured. Using this estimate for planning can bias the power
 calculation for a new experiment.
@@ -253,7 +287,7 @@ responses and one entry per fitted response: `fitted` with the fit, `refused` wi
 refusal, or `withheld` with its reason.
 
 Before predicting cell and interaction means for a fit, the read checks the total
-number of cells across those grids against a shared cell budget. The budget is the
+number of cells and contrasts against a shared budget. The budget is the
 5 MiB prepared-payload limit divided by the minimum JSON size of a cell, rounded down.
 Each fitted response uses part of the budget. A grid that exceeds the remaining budget
 refuses the read as `413 prepared_payload_too_large`. The complete serialized response
@@ -330,14 +364,16 @@ convention version, including when the fit is refused or withheld. The choices c
 applicable rules and settings marked `effects_read` in the [register](analysis-choices.md).
 Test level and power cite the pinned convention. The model choice records the selected
 terms and cites the design rule or the revision that set `effects_model`. Default methods
-cite their rules and the facts the read can name. The design levels follow the reference-level rule's order.
+cite their rules and the facts the read can name. The comparison rule cites the declared
+control levels. The design levels follow the coefficient reference level rule's order.
 Raw scale cites the default rule. Log scale cites the change that created the response
 and carries `non_default: true`. The fit also reports the test level and power it used.
 A response without a plan has null versions and omits the convention choice. It retains
 its exclusions and the available design facts.
 
 **Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
-model version, analysis plan revision, convention version, primary response objective, scale,
+model version, analysis plan revision, convention version, the primary and fitted response
+objectives, declared control levels, scale,
 each active factor's ID, latest version, and planned unit symbol, followed by the units in ID order.
 For each unit the digest includes its ID, block, center status, whether its replicate
 structure is declared, and its levels by factor ID. For each run it includes the
@@ -361,8 +397,8 @@ For a full quadratic, it shows the square terms and the canonical analysis when 
 It also shows cell means with intervals and fitted unit counts, the residual standard
 deviation, the units left out, the outlier test, and the three fit checks with their warnings.
 Tests that are unavailable give their reasons. The headings give the confidence level
-for judging each factor or effect alone and the power for the
-detectable effect. If there is no fit, the tab shows the refusal or why the fit is withheld.
+and power. Each interval gives the adjustment used. If there is no fit, the tab shows
+the refusal or why the fit is withheld.
 For a withheld fit with blocking runs, it links each run and shows its freshness,
 reasons, and available refresh status.
 Log-scale effects are shown as ratios.
@@ -396,11 +432,13 @@ on regenerated campaigns of the pilot's design with and without its planted effe
 `backend/tests/test_study_effects_reference.py` checks numeric and categorical two-level
 models against independent coefficient, standard error, and interval calculations,
 including designs with center runs and a missing response.
+`backend/tests/test_study_effects_comparisons.py` checks both adjustments against independent
+intervals for unequal group sizes. It also checks the order of the comparisons for FP-510.
 
 ## Not covered
 
 Mixed models or random blocks, optimization across responses, model selection, outlier
-removal, free-form regression, power-driven design, adjustment across responses,
-effects or terms, covariates, optima, the joint studied region, and interactions of
+removal, free-form regression, power-driven design, adjustment across factors,
+responses or terms, covariates, optima, the joint studied region, and interactions of
 three factors. Each response is fitted alone. The read reports the number
 of active responses alongside the fits.

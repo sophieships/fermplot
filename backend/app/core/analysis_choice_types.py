@@ -11,6 +11,7 @@ FactName = Literal[
     "anchor_event_type",
     "block_selection",
     "comparison_series",
+    "control_levels",
     "declared_run_origin",
     "design_blocks_and_factors",
     "design_levels",

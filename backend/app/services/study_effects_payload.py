@@ -74,7 +74,8 @@ def fit_payload(
         model_version=effects.model_version,
         model=effects.model,
         scale=effects.scale.value,
-        comparison_family=effects.comparison_family,
+        comparison_family="by_factor",
+        best_levels=effects.best_levels,
         test_level=effects.test_level,
         power=effects.power,
         screening=effects.screening,
@@ -131,6 +132,9 @@ def fit_payload(
                 resolution_threshold=effect.resolution_threshold,
                 detectable_effect=effect.detectable_effect,
                 resolved=effect.resolved,
+                adjustment=effect.adjustment,
+                priority=effect.priority,
+                best_vs_runner_up=effect.best_vs_runner_up,
             )
             for effect in effects.effects
         ],

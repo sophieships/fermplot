@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorCoding
+from app.core.study_levels import FactorCoding, study_level_label
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
@@ -17,11 +17,13 @@ from app.models.analysis_plans import (
 )
 from app.models.domain import (
     ExperimentChange,
+    ExperimentDesignUnit,
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
     FactorDefinition,
     FactorDefinitionVersion,
     Run,
+    SampleRole,
     Unit,
 )
 from app.schemas.analysis_choice_records import PersonOrigin
@@ -38,7 +40,7 @@ from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
-from app.services.prepared_study import prepare_design_runs, prepare_study
+from app.services.prepared_study import prepare_design_runs, prepare_study, read_unit_conditions
 from app.services.study_effects import Scale
 from app.services.study_effects_prepared_design import ActiveFactor, effects_suggestions
 from app.services.study_effects_read import (
@@ -98,6 +100,33 @@ def _primary_objective(
         )
     )
     return ResponseObjective(objective) if objective is not None else None
+
+
+def _control_levels(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict[UUID, str]:
+    unit = ExperimentDesignUnit
+    controls = db.scalars(
+        select(unit.id).where(
+            unit.workspace_id == workspace_id,
+            unit.experiment_id == experiment_id,
+            unit.retired_at.is_(None),
+            unit.sample_role == SampleRole.CONTROL,
+        )
+    ).all()
+    levels: dict[UUID, list[str]] = {}
+    for conditions in read_unit_conditions(db, workspace_id, controls).values():
+        for condition in conditions:
+            if condition.kind != "planned":
+                continue
+            value = condition.value_categorical
+            if condition.value_numeric is not None:
+                value = study_level_label(condition.value_numeric)
+            assert value is not None
+            levels.setdefault(condition.factor_id, []).append(value)
+    return {
+        factor: values[0]
+        for factor, values in levels.items()
+        if len(values) == len(controls) and len(set(values)) == 1
+    }
 
 
 def read_effects_suggestions(
@@ -280,7 +309,8 @@ def read_study_effects(
                 AnalysisConventionVersion.id == revision.convention_version_id
             )
         ).scalar_one()
-        model = AnalysisPlanV1.model_validate(revision.document).effects_model
+        document = AnalysisPlanV1.model_validate(revision.document)
+        model = document.effects_model
         plan = EffectsPlan(
             revision.revision,
             pinned.version,
@@ -302,6 +332,7 @@ def read_study_effects(
                     key=lambda entry: entry[0].key,
                 )
             ),
+            primary_question=document.primary_question,
         )
     return study_effects(
         study,
@@ -311,4 +342,5 @@ def read_study_effects(
         unit_symbols=_planned_unit_symbols(db, study.rows),
         consumed_runs=consumed_runs,
         primary_objective=_primary_objective(db, workspace_id, experiment_id),
+        control_levels=_control_levels(db, workspace_id, experiment_id),
     )

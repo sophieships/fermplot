@@ -864,6 +864,7 @@
                 "anchor_event_type",
                 "block_selection",
                 "comparison_series",
+                "control_levels",
                 "declared_run_origin",
                 "design_blocks_and_factors",
                 "design_levels",
@@ -6066,6 +6067,7 @@
               "anchor_event_type",
               "block_selection",
               "comparison_series",
+              "control_levels",
               "declared_run_origin",
               "design_blocks_and_factors",
               "design_levels",
@@ -6135,6 +6137,7 @@
                 "anchor_event_type",
                 "block_selection",
                 "comparison_series",
+                "control_levels",
                 "declared_run_origin",
                 "design_blocks_and_factors",
                 "design_levels",
@@ -8871,6 +8874,7 @@
                 "anchor_event_type",
                 "block_selection",
                 "comparison_series",
+                "control_levels",
                 "declared_run_origin",
                 "design_blocks_and_factors",
                 "design_levels",
@@ -9970,8 +9974,29 @@
       },
       "EffectsEffect": {
         "additionalProperties": false,
-        "description": "A contrast with the reference level, with its detection threshold and detectable effect.",
+        "description": "A contrast between fitted margins, with its detection threshold and detectable effect.",
         "properties": {
+          "adjustment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dunnett",
+                  "tukey_kramer",
+                  "pointwise"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment"
+          },
+          "best_vs_runner_up": {
+            "default": false,
+            "title": "Best Vs Runner Up",
+            "type": "boolean"
+          },
           "detectable_effect": {
             "title": "Detectable Effect",
             "type": "number"
@@ -10009,6 +10034,21 @@
           "low": {
             "title": "Low",
             "type": "number"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "primary",
+                  "secondary"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
           },
           "reference": {
             "anyOf": [
@@ -10166,6 +10206,13 @@
         "additionalProperties": false,
         "description": "The fitted model, with the field names of ``app.services.study_effects``.",
         "properties": {
+          "best_levels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Best Levels",
+            "type": "object"
+          },
           "canonical_analysis": {
             "anyOf": [
               {
@@ -10184,7 +10231,10 @@
             "type": "array"
           },
           "comparison_family": {
-            "const": "each_effect_alone",
+            "enum": [
+              "by_factor",
+              "each_effect_alone"
+            ],
             "title": "Comparison Family",
             "type": "string"
           },

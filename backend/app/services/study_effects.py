@@ -8,7 +8,6 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from itertools import combinations, product
-from typing import Literal
 
 import numpy as np
 
@@ -28,13 +27,19 @@ from app.services.study_effects_aliases import omitted_interactions
 from app.services.study_effects_canonical import canonical_analysis
 from app.services.study_effects_cell_means import CellMean, fitted_cell_means
 from app.services.study_effects_contrasts import (
+    ComparisonPlan,
     Effect,
     EquivalenceContrast,
     LevelMean,
     fitted_margins,
     judge_equivalence,
 )
-from app.services.study_effects_design import EffectsDesign, Level, numeric_coding_from_design
+from app.services.study_effects_design import (
+    CellBudgetExceeded,
+    EffectsDesign,
+    Level,
+    numeric_coding_from_design,
+)
 from app.services.study_effects_fit_checks import study_fit_checks
 from app.services.study_effects_ols import (
     ROUNDING,
@@ -45,7 +50,7 @@ from app.services.study_effects_ols import (
 )
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 11
+STUDY_MODEL_VERSION = 12
 
 
 class Scale(StrEnum):
@@ -66,10 +71,6 @@ class RefusalReason(StrEnum):
     NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
     RANK_DEFICIENT = "rank_deficient"
     INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
-
-
-class CellBudgetExceeded(Exception):
-    """The fitted design needs more predicted cells than the caller can accept."""
 
 
 class LeftOutReason(StrEnum):
@@ -152,7 +153,6 @@ class StudyEffects:
     model_version: int
     model: EffectsModel
     scale: Scale
-    comparison_family: Literal["each_effect_alone"]
     test_level: float
     power: float
     screening: bool
@@ -168,6 +168,7 @@ class StudyEffects:
     interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
     margins: tuple[LevelMean, ...]
     effects: tuple[Effect, ...]
+    best_levels: dict[str, str]
     equivalence: list[EffectsEquivalence]
     units: tuple[UnitFit, ...]
     left_out: tuple[LeftOutUnit, ...]
@@ -359,6 +360,7 @@ def fit_study_effects(
     max_cells: int | None = None,
     model: EffectsModel | None = None,
     declared_numeric: Collection[str] = (),
+    comparisons: ComparisonPlan = ComparisonPlan(),
 ) -> StudyEffects | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
@@ -367,7 +369,7 @@ def fit_study_effects(
     Raises:
         ValueError: no factor, a factor named twice, a repeated unit id, a unit without
             exactly one level per factor, an invalid scale, or an invalid test level or power.
-        CellBudgetExceeded: the fitted design has more cells than ``max_cells`` allows.
+        CellBudgetExceeded: cells and contrasts exceed ``max_cells``.
     """
     _check_call(units, tuple(factors))
     numeric = numeric_coding_from_design(
@@ -385,6 +387,7 @@ def fit_study_effects(
         power=power,
         max_cells=max_cells,
         declared_numeric=declared_numeric,
+        comparisons=comparisons,
     )
 
 
@@ -398,6 +401,7 @@ def fit_effects_design(
     max_cells: int | None,
     declared_numeric: Collection[str],
     equivalence: Sequence[EquivalenceContrast] = (),
+    comparisons: ComparisonPlan = ComparisonPlan(),
 ) -> StudyEffects | Refusal:
     """Fit response values supplied in the design's unit ID order."""
     scale = Scale(scale)
@@ -428,15 +432,19 @@ def fit_effects_design(
         for pair in combinations(range(design.offset, len(design.variables)), 2)
         if pair != categorical
     ]
+    max_contrasts = None
     if max_cells is not None:
-        cell_count = sum(
+        max_contrasts = max_cells - sum(
             math.prod(len(design.variables[i]) for i in variables)
             for variables in (categorical, *pairs)
         )
-        if cell_count > max_cells:
+        if max_contrasts < 0:
             raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
     fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
+    margins, effects, best_levels = fitted_margins(
+        design, fit, power, cells, comparisons, max_contrasts=max_contrasts
+    )
     fits = [
         UnitFit(unit.unit_id, response, count, fit.standardized(index))
         for index, (unit, response, count) in enumerate(used)
@@ -448,7 +456,6 @@ def fit_effects_design(
         )
         for a, b in pairs
     }
-    margins, effects = fitted_margins(design, fit, power)
     fit_checks, warnings = study_fit_checks(
         fit,
         design,
@@ -464,7 +471,6 @@ def fit_effects_design(
         model_version=STUDY_MODEL_VERSION,
         model=selection.model,
         scale=scale,
-        comparison_family="each_effect_alone",
         test_level=test_level,
         power=power,
         screening=screening,
@@ -489,6 +495,7 @@ def fit_effects_design(
         interaction_means=interaction_means,
         margins=tuple(margins),
         effects=tuple(effects),
+        best_levels=best_levels,
         equivalence=judge_equivalence(
             design,
             fit,
