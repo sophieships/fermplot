@@ -210,7 +210,8 @@ const RetainedBalanceResultSchema = z
         z.object({
           time_hours: z.number(),
           level: z.enum(['injections', 'aliquots', 'samples']),
-          relative_spread: z.string().nullable(),
+          relative_spread: z.union([z.number(), z.string()]).nullable(),
+          threshold: z.number(),
           withheld: z.boolean(),
           readings: z.array(EvidenceRecordSchema),
         })

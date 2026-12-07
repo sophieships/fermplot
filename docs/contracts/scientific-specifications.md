@@ -490,8 +490,9 @@ mean at that level. Identical readings have zero spread. A nonzero range at a ze
 mean has no finite relative spread, so it is treated as above the threshold. A spread
 above a supplied acceptance limit gives `repeats_disagree` with the input, time,
 level, and readings. Without a supplied limit, a spread above 10% reports the same
-evidence as an advisory and the mean remains available. A spread equal to the
-threshold is accepted.
+evidence as an advisory and the mean remains available. The stored disagreement
+records the threshold and the spread. A spread above the finite number range is stored as
+an exact fraction. A spread equal to the threshold is accepted.
 
 FDA describes when a test method may average replicate injections or repeat
 preparations of one sample and calls for withholding a result when replicate

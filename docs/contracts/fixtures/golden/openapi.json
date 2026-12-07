@@ -4910,6 +4910,9 @@
           "relative_spread": {
             "anyOf": [
               {
+                "type": "number"
+              },
+              {
                 "type": "string"
               },
               {
@@ -4917,6 +4920,10 @@
               }
             ],
             "title": "Relative Spread"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
           },
           "time_hours": {
             "title": "Time Hours",
@@ -4932,6 +4939,7 @@
           "level",
           "readings",
           "relative_spread",
+          "threshold",
           "withheld"
         ],
         "title": "BalanceRepeatDisagreement",

@@ -61,7 +61,8 @@ class BalanceRepeatDisagreement(TypedDict):
     time_hours: FiniteFloat
     level: Literal["injections", "aliquots", "samples"]
     readings: tuple[RepeatReading, ...]
-    relative_spread: str | None
+    relative_spread: FiniteFloat | str | None
+    threshold: Annotated[FiniteFloat, NotAChoice("Records the effective repeat threshold.")]
     withheld: Annotated[bool, NotAChoice("Records whether the acceptance limit applied.")]
 
 

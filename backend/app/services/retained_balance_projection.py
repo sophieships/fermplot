@@ -2,11 +2,19 @@
 
 from collections.abc import Mapping
 from dataclasses import fields
+from fractions import Fraction
+from sys import float_info
 
 from pydantic_core import to_json
 
 from app.schemas.retained_balance_results import RetainedBalanceResult, balance_output_identity
 from app.services.scientific_balance_results import BalanceResult
+
+
+def _relative_spread(value: Fraction | None) -> float | str | None:
+    if value is None:
+        return None
+    return float(value) if value <= float_info.max else str(value)
 
 
 def retain_balance_result(result: BalanceResult) -> RetainedBalanceResult:
@@ -37,11 +45,8 @@ def retain_balance_result(result: BalanceResult) -> RetainedBalanceResult:
                             "time_hours": item.time_hours,
                             "level": item.level,
                             "readings": item.readings,
-                            "relative_spread": (
-                                str(item.relative_spread)
-                                if item.relative_spread is not None
-                                else None
-                            ),
+                            "relative_spread": _relative_spread(item.relative_spread),
+                            "threshold": float(item.threshold),
                             "withheld": item.withheld,
                         }
                         for item in items
