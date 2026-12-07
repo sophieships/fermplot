@@ -71,3 +71,29 @@ it('submits the natural settings and shows support and the one-run interval', as
   ]);
   expect(url.searchParams.has('block')).toBe(false);
 });
+
+it('keeps focus on Predict while the prediction is pending', async () => {
+  const { experiment_id: experimentId, factor_ids: factorIds, responses } = effectsPayload;
+  const [response] = responses;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(() => new Promise<Response>(() => {}))
+  );
+  render(
+    <EffectsPredict
+      experimentId={experimentId}
+      factorIds={factorIds}
+      response={response}
+      fit={response.fit!}
+    />,
+    { wrapper: testQueryWrapper() }
+  );
+
+  const user = userEvent.setup();
+  const form = within(screen.getByRole('region', { name: 'Predict at a setting' }));
+  await user.click(form.getByRole('button', { name: 'Predict' }));
+
+  const pending = await form.findByRole('button', { name: 'Predicting…' });
+  expect(pending).toHaveFocus();
+  expect(pending).toHaveAttribute('aria-disabled', 'true');
+});

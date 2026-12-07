@@ -46,6 +46,7 @@ export function EffectsPredict({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (request.isPending) return;
     const data = new FormData(event.currentTarget);
     const setting = fit.factors.map((factor) => {
       const factorId = factorIds[factor];
@@ -65,7 +66,7 @@ export function EffectsPredict({
         Predict at a setting
       </h4>
       <form onSubmit={submit} onChange={() => request.reset()}>
-        <fieldset disabled={request.isPending} className="flex flex-wrap items-end gap-3">
+        <fieldset className="flex flex-wrap items-end gap-3">
           {fit.factors.map((factor) => {
             const coding = fit.factor_coding[factor];
             const field = factorIds[factor];
@@ -112,7 +113,9 @@ export function EffectsPredict({
               ))}
             </select>
           </div>
-          <Button type="submit">{request.isPending ? 'Predicting…' : 'Predict'}</Button>
+          <Button type="submit" aria-disabled={request.isPending}>
+            {request.isPending ? 'Predicting…' : 'Predict'}
+          </Button>
         </fieldset>
       </form>
       {request.isError && (
