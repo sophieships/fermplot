@@ -42,6 +42,7 @@ class Surface:
 
     reference: Design
     selection: StudyEffectsDesign
+    coding_scale: np.ndarray
     run_means: np.ndarray
     probes: np.ndarray
     probe_means: np.ndarray
@@ -84,8 +85,12 @@ def _surface(
         "two_factor_interactions" if maximum is None else "full_quadratic",
         numeric_factors=factors,
     )
+    coding_scale = np.max(np.abs(rows.astype(float)), axis=0)
     np.testing.assert_allclose(
-        selection.matrix, reference.prediction_rows(reference.coded)[0], rtol=0, atol=1e-14
+        selection.matrix,
+        reference.prediction_rows(reference.coded * coding_scale)[0],
+        rtol=0,
+        atol=1e-14,
     )
     corner = reference.coded[(reference.coded > 0).all(axis=1)][0]
     probes = np.stack((np.zeros(len(factors)), corner))
@@ -93,6 +98,7 @@ def _surface(
     return Surface(
         reference,
         selection,
+        coding_scale,
         _truth(reference.coded, maximum),
         probes,
         _truth(probes, maximum),
@@ -136,10 +142,9 @@ def _campaign(name: str, surface: Surface, index: int, seeds: tuple[int, int]) -
     curvature = fitted.fit_checks.curvature
     canonical = fitted.canonical_analysis
     stationary = canonical.surfaces[0].stationary_point if canonical else None
+    probes = surface.probes * surface.coding_scale
     points = (
-        surface.probes
-        if stationary is None
-        else [*surface.probes, [coordinate.coded for coordinate in stationary]]
+        probes if stationary is None else [*probes, [coordinate.coded for coordinate in stationary]]
     )
 
     assert isinstance(surface.selection.matrix, np.ndarray)

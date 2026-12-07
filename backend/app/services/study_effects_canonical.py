@@ -1,6 +1,6 @@
 """Find stationary points of fitted quadratic Effects surfaces."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from decimal import Decimal, localcontext
 from typing import Literal
 
@@ -18,7 +18,7 @@ TOLERANCE = 1e-9
 
 
 def _coordinate(
-    factor: str, coding: EffectsNumericCoding, coded: float
+    factor: str, coding: EffectsNumericCoding, coded: float, levels: Collection[float]
 ) -> EffectsStationaryCoordinate:
     with localcontext() as context:
         context.prec += len(coding.center.as_tuple().digits)
@@ -27,7 +27,7 @@ def _coordinate(
         factor=factor,
         coded=coded,
         natural=natural,
-        in_range=abs(coded) <= 1 + TOLERANCE,
+        in_range=min(levels) - TOLERANCE <= coded <= max(levels) + TOLERANCE,
     )
 
 
@@ -73,7 +73,7 @@ def canonical_analysis(
                 factor = design.factors[i - design.offset]
                 coding = design.coding[factor]
                 assert isinstance(coding, EffectsNumericCoding)
-                point.append(_coordinate(factor, coding, float(coded)))
+                point.append(_coordinate(factor, coding, float(coded), design.codes[i].values()))
         surfaces.append(EffectsStationarySurface(levels=list(cell), stationary_point=point))
     return EffectsCanonicalAnalysis(
         classification=classification, eigenvalues=eigenvalues.tolist(), surfaces=surfaces

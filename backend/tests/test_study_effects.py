@@ -10,13 +10,12 @@ from scipy import optimize, stats
 from app.services.study_effects import (
     LeftOutReason,
     LeftOutUnit,
-    Refusal,
-    RefusalReason,
     Scale,
     StudyEffects,
     StudyUnit,
     fit_study_effects,
 )
+from app.services.study_effects_matrix import Refusal, RefusalReason
 
 EXACT = 1e-9
 R = RefusalReason

@@ -1,5 +1,6 @@
 """Convention and experiment data for analysis plan and Effects API tests."""
 
+from itertools import product
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.test_study_effects_reference import _fixture
 
 
 def insert_convention_version_two(engine):
@@ -31,6 +33,35 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
     factorial = variant in ("factorial", "screening")
     quadratic = variant in ("quadratic", "quadratic-saturated")
+    surface_name = {"box-behnken": "F", "central-composite": "E"}.get(variant)
+    surface = _fixture(surface_name)["inputs"] if surface_name else None
+    names = (
+        [item["name"] for item in surface["factors"]]
+        if surface
+        else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
+    )
+    absent = None
+    if surface:
+        settings = [row["levels"] for row in surface["units"]]
+        if variant == "central-composite":
+            absent = 4
+        midpoint = ["1.95", "0.35"] if absent is not None else ["1.95", "0.35", "3.75"]
+        centers = {i for i, row in enumerate(settings) if row == midpoint}
+    elif variant == "grid":
+        settings = list(product(("1", "2", "3"), repeat=2))
+        centers = {4}
+    elif quadratic:
+        settings = [[value] for value in ("2", "10", "6", "2")]
+        if variant == "quadratic-saturated":
+            settings.pop()
+        centers = {2}
+    else:
+        settings = [
+            ["10" if i & bit else "2" for bit in ((2, 1) if factorial else (2,))]
+            for i in range(8 if variant == "factorial" else 4)
+        ]
+        centers = set()
+    bound = [i for i in range(len(settings)) if i != absent]
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
     created = client.post(
@@ -46,7 +77,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         db.get_one(Run, fixture.run_id).experiment_id = experiment_id
         flasks = [
             retained_run(db, metric, name=f"Flask {index}", experiment_id=experiment_id)
-            for index in range({"factorial": 7, "quadratic-saturated": 2}.get(variant, 3))
+            for index in range(len(bound) - 1)
         ]
         for flask in flasks:
             attach_retained_source(db, flask, fixture.root, quota=False)
@@ -87,15 +118,29 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit": {
                         "position": index + 1,
                         "sample_role": "treatment",
-                        "design_role": "center_point" if quadratic and index == 2 else "factorial",
+                        "design_role": "center_point" if index in centers else "factorial",
                         "replicate_kind": "independent",
                     },
                 }
-                for index, run_id in enumerate(run_ids)
+                for index, run_id in zip(bound, run_ids, strict=True)
             ]
         },
     )
-    names = ["Dose", "Feed"] if factorial else ["Dose"]
+    if absent is not None:
+        write(
+            "PUT",
+            "/design-units",
+            {
+                "units": [
+                    {
+                        "position": absent + 1,
+                        "sample_role": "treatment",
+                        "design_role": "factorial",
+                        "replicate_kind": "independent",
+                    }
+                ]
+            },
+        )
     write(
         "PUT",
         "/factors",
@@ -116,14 +161,10 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                     "unit_id": unit["id"],
                     "factor_id": factor["id"],
                     "kind": "planned",
-                    "value_numeric": ("2", "10", "6", "2")[unit["position"] - 1]
-                    if quadratic
-                    else "10"
-                    if (unit["position"] - 1) & bit
-                    else "2",
+                    "value_numeric": level,
                 }
                 for unit in client.get(root + "/design-units").json()["units"]
-                for factor, bit in zip(factors, (2, 1) if factorial else (2,), strict=True)
+                for factor, level in zip(factors, settings[unit["position"] - 1], strict=True)
             ]
         },
     )

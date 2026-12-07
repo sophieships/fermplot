@@ -5,12 +5,12 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, study_level_label
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
 from app.schemas.study_effects import EffectsExclusion, EffectsRefusal
-from app.services.study_effects import StudyEffectsDesign, StudyUnit, default_effects_coding
+from app.services.study_effects import StudyEffectsDesign, StudyUnit, effects_coding_defaults
+from app.services.study_effects_design import EffectsDesignShape
 from app.services.study_summary import cohort_exclusion
 
 
@@ -42,6 +42,7 @@ class PreparedEffectsDesign:
     """The units and factor codings available to the Effects fit."""
 
     units: list[EffectsDesignUnit] | None = None
+    shape: EffectsDesignShape = field(default_factory=EffectsDesignShape)
     default_numeric_factors: frozenset[str] = frozenset()
     numeric_factors: frozenset[str] = frozenset()
     factor_units: dict[str, str | None] = field(default_factory=dict)
@@ -78,6 +79,8 @@ def prepare_effects_design(
     unit_symbols: Mapping[UUID, str],
     model: EffectsModel | None,
     codings: Mapping[UUID, FactorCoding],
+    *,
+    planned_units: Sequence[StudyUnit] | None = None,
 ) -> PreparedEffectsDesign:
     """Apply eligibility, replicate grouping and factor coding to the prepared runs."""
     design = PreparedEffectsDesign()
@@ -146,8 +149,8 @@ def prepare_effects_design(
             for name, level, allowed in zip(names, unit.levels, grid, strict=True)
         )
 
-    design.default_numeric_factors = default_effects_coding(
-        _model_units([unit for unit in units if admitted(unit, ())], names),
+    design.shape, design.default_numeric_factors = effects_coding_defaults(
+        _model_units(units, names) if planned_units is None else planned_units,
         names,
         {factor.name for factor in factors if factor.kind == "numeric"},
         model,
@@ -196,7 +199,6 @@ def select_effects_model(
     design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     model: EffectsModel | None,
-    primary_objective: ResponseObjective | None,
 ) -> StudyEffectsDesign | None:
     """Select a model on the admitted design units."""
     if design.refusal is not None or design.units is None:
@@ -207,7 +209,7 @@ def select_effects_model(
         names,
         model,
         numeric_factors=design.numeric_factors,
-        primary_objective=primary_objective,
+        shape=design.shape,
     )
 
 
@@ -217,28 +219,31 @@ def effects_suggestions(
     unit_symbols: Mapping[UUID, str],
     model: EffectsModel | None,
     codings: Mapping[UUID, FactorCoding],
-    primary_objective: ResponseObjective | None,
+    *,
+    planned_units: Sequence[StudyUnit],
 ) -> tuple[EffectsModelSuggestion | None, frozenset[str] | None]:
     """Suggest terms and default factor codings from the design units."""
-    design = prepare_effects_design(runs, factors, unit_symbols, None, codings)
-    selection = (
-        select_effects_model(design, factors, None, primary_objective) if design.units else None
+    design = prepare_effects_design(
+        runs, factors, unit_symbols, None, codings, planned_units=planned_units
     )
+    selection = select_effects_model(design, factors, None) if design.units else None
     suggestion = (
         None
         if selection is None
         else EffectsModelSuggestion(
             model=selection.suggestion,
             reason="screening_design"
-            if selection.screening
+            if selection.suggestion == "main_effects"
             else "supports_full_quadratic"
             if selection.suggestion == "full_quadratic"
             else "supports_two_factor_interactions",
         )
     )
-    defaults = (
+    coding_design = (
         design
         if model is None
-        else prepare_effects_design(runs, factors, unit_symbols, model, codings)
+        else prepare_effects_design(
+            runs, factors, unit_symbols, model, codings, planned_units=planned_units
+        )
     )
-    return suggestion, defaults.default_numeric_factors if defaults.units else None
+    return suggestion, coding_design.default_numeric_factors if coding_design.units else None

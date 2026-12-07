@@ -13,13 +13,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.services.study_effects import (
-    Refusal,
-    Scale,
-    StudyEffects,
-    fit_study_effects,
-)
+from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
+from app.services.study_effects_matrix import Refusal
 from scripts.study_calibration.design import (
     CONTROL_LEVELS,
     FACTORS,

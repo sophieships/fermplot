@@ -11,8 +11,6 @@ import pytest
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.services import study_effects
 from app.services.study_effects import (
-    Refusal,
-    RefusalReason,
     Scale,
     StudyEffects,
     StudyEffectsDesign,
@@ -21,6 +19,7 @@ from app.services.study_effects import (
     fit_study_effects,
 )
 from app.services.study_effects_contrasts import EquivalenceContrast
+from app.services.study_effects_matrix import Refusal, RefusalReason
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 
@@ -323,7 +322,6 @@ def test_effects_and_calls_survive_affine_changes_to_natural_units(shift, scale)
 @pytest.mark.parametrize(
     ("name", "categorical_refusal", "model", "residual_df"),
     [
-        ("E", RefusalReason.RANK_DEFICIENT, "two_factor_interactions", 9),
         ("G", RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM, "main_effects", 6),
     ],
 )
@@ -340,14 +338,70 @@ def test_numeric_designs_fit_without_crossing_every_pair_of_levels(
     assert all(coding.kind == "numeric" for coding in result.factor_coding.values())
 
 
-@pytest.mark.parametrize("model", [None, "main_effects"])
-def test_box_behnken_preserves_the_estimable_categorical_model(model):
-    result = _fit(_fixture("F")["inputs"], numeric=True, model=model)
+def test_eight_factor_definitive_screening_starts_with_numeric_main_effects():
+    names = tuple("ABCDEFGH")
+    conference = [[0, *([1] * 7)]]
+    conference += [
+        [-1, *(0 if i == j else 1 if (j - i) % 7 in {1, 2, 4} else -1 for j in range(7))]
+        for i in range(7)
+    ]
+    points = [*conference, *[[-value for value in row] for row in conference], [0] * 8]
+    units = [
+        StudyUnit(
+            str(i),
+            None,
+            dict(zip(names, map(str, row), strict=True)),
+            [4 + row[0] + row[2] * row[3]],
+            True,
+            center=i == 16,
+        )
+        for i, row in enumerate(points)
+    ]
+    result = fit_study_effects(
+        units, names, Scale.RAW, test_level=0.05, power=0.8, declared_numeric=names
+    )
 
+    assert isinstance(result, StudyEffects)
     assert result.model == "main_effects"
-    assert all(coding.kind == "categorical" for coding in result.factor_coding.values())
     assert result.residual_df == 8
-    # This fixture has no main-effects reference fit. Pin the numbers from origin/main (731da1efb).
+    assert all(coding.kind == "numeric" for coding in result.factor_coding.values())
+    effect = next(
+        effect for effect in result.effects if (effect.factor, effect.level) == ("A", "1")
+    )
+    assert effect.estimate == pytest.approx(2)
+
+
+@pytest.mark.parametrize("names", [("Dose",), ("Dose", "Feed")])
+def test_dose_series_and_three_by_three_grid_keep_level_means(names):
+    units = [
+        StudyUnit(
+            str(i),
+            None,
+            dict(zip(names, map(str, point), strict=True)),
+            [5 + 2 * (point[0] == 0) + replicate],
+            True,
+            center=len(names) == 2 and not any(point),
+        )
+        for i, (point, replicate) in enumerate(
+            product(product((-1, 0, 1), repeat=len(names)), (0, 1))
+        )
+    ]
+    result = fit_study_effects(
+        units, names, Scale.RAW, test_level=0.05, power=0.8, declared_numeric=names
+    )
+
+    assert isinstance(result, StudyEffects)
+    assert result.factor_coding["Dose"].kind == "categorical"
+    middle = next(
+        effect for effect in result.effects if (effect.factor, effect.level) == ("Dose", "0")
+    )
+    assert middle.estimate == pytest.approx(2)
+
+
+def test_box_behnken_with_categorical_coding_adjusts_its_comparisons():
+    result = _fit(_fixture("F")["inputs"], model="main_effects", authored=True)
+
+    assert result.residual_df == 8
     assert (result.residual_sd, result.residual_sum_of_squares) == pytest.approx(
         (0.10125370363596607, 0.0820185000000004), rel=1e-9, abs=1e-12
     )

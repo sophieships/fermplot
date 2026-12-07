@@ -46,7 +46,6 @@ FACTS: Mapping[FactName, FactClass] = {
     "reading_source_kind": "recorded",
     "replicate_membership": "declared",
     "requested_comparison_time": "declared",
-    "primary_response_objective": "declared",
     "response_scale": "declared",
     "run_cohort_membership": "recorded",
     "run_origin_base": "recorded",

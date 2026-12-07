@@ -19,10 +19,11 @@ vi.mock('@/providers/auth-provider', () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows a factor suggestion, saves a coding, and clears it to use the suggestion', async () => {
+it('shows the suggested quadratic and numeric coding and lets the scientist replace both', async () => {
   const factorId = 'dddddddd-1111-4222-8333-444444444444';
   const document = {
     schema_version: 1,
+    effects_model: 'main_effects' as const,
     factor_codings: [{ factor_id: factorId, coding: 'categories' as const }],
   };
   const current = {
@@ -40,6 +41,7 @@ it('shows a factor suggestion, saves a coding, and clears it to use the suggesti
         ...plan,
         current: revision === 2 ? current : initial,
         revisions: revision === 2 ? [current] : [initial],
+        effects_model_suggestion: { model: 'full_quadratic', reason: 'supports_full_quadratic' },
         effects_factor_coding_suggestions: [
           { factor_id: factorId, name: 'Dose', coding: 'number' },
         ],
@@ -53,10 +55,15 @@ it('shows a factor suggestion, saves a coding, and clears it to use the suggesti
   render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
     wrapper: testQueryWrapper(makeQueryClient()),
   });
-  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  expect(await screen.findByText('Full quadratic (suggested)')).toBeVisible();
+  expect(screen.getByText('Number (suggested)')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Revise' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
   const select = dialog.getByRole('combobox', { name: 'Dose' });
+  const model = dialog.getByRole('combobox', { name: 'Effects model' });
+  expect(model).toHaveDisplayValue('Full quadratic (suggested)');
   expect(select).toHaveDisplayValue('Number (suggested)');
+  await user.selectOptions(model, 'main_effects');
   await user.selectOptions(select, 'categories');
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -66,7 +73,10 @@ it('shows a factor suggestion, saves a coding, and clears it to use the suggesti
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const reopened = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
   const coding = reopened.getByRole('combobox', { name: 'Dose' });
+  const savedModel = reopened.getByRole('combobox', { name: 'Effects model' });
+  expect(savedModel).toHaveDisplayValue('Main effects');
   expect(coding).toHaveDisplayValue('Categories');
+  await user.selectOptions(savedModel, '');
   await user.selectOptions(coding, '');
   expect(coding).toHaveDisplayValue('Number (suggested)');
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));

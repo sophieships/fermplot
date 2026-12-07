@@ -58,7 +58,7 @@ def test_interaction_means_predict_unrun_numeric_pairs_with_pointwise_intervals(
     )
 
 
-def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepared_studies):
+def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepared_studies):
     inputs = _fixture("F")["inputs"]
     factors = [ActiveFactor(uuid4(), factor["name"], 1, "numeric") for factor in inputs["factors"]]
     titer = prepared_studies.response("Titer")
@@ -80,8 +80,17 @@ def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepare
     (requested,) = study_effects(study, factors, scales, plan).responses
 
     assert suggested.fit is not None
-    assert suggested.fit.model == "main_effects"
-    assert all(coding.kind == "categorical" for coding in suggested.fit.factor_coding.values())
+    assert suggested.fit.model == "full_quadratic"
+    assert all(coding.kind == "numeric" for coding in suggested.fit.factor_coding.values())
+    effect = next(
+        effect
+        for effect in suggested.fit.effects
+        if (effect.factor, effect.level, effect.reference) == ("A", "3.25", "0.65")
+    )
+    assert effect.adjustment == "tukey_kramer"
+    assert (effect.estimate, effect.low, effect.high) == pytest.approx(
+        (1.61925, 1.487202711134417, 1.7512972888655831)
+    )
     assert requested.fit is not None
     assert requested.fit.model == "two_factor_interactions"
     assert all(coding.kind == "numeric" for coding in requested.fit.factor_coding.values())
@@ -95,13 +104,13 @@ def test_the_read_codings_follow_the_estimability_of_the_requested_model(prepare
         analysis_plan_revision=2,
     )
     numeric = {factor.id: ("number", author) for factor in factors}
-    for model, terms in ((None, "two_factor"), ("main_effects", "main")):
+    for model, terms in ((None, "quadratic"), ("main_effects", "main")):
         plan = replace(EFFECTS_PLAN, revision=2, model=model, factor_codings=numeric)
         (revised,) = study_effects(study, factors, scales, plan).responses
         reference = compute(inputs, {"terms": terms})
         fit = revised.fit
         assert fit is not None
-        assert fit.model == (model or "two_factor_interactions")
+        assert fit.model == (model or "full_quadratic")
         assert all(coding.kind == "numeric" for coding in fit.factor_coding.values())
         assert (fit.residual_df, fit.residual_sum_of_squares) == pytest.approx(
             (reference["df"], reference["rss"]), rel=1e-9, abs=1e-12
@@ -178,4 +187,5 @@ def test_the_read_warns_at_the_pinned_test_level(prepared_studies, confidence, w
     assert entry.fit is not None
     assert entry.fit.fit_checks.lack_of_fit.p_value == pytest.approx(0.004319071755194142)
     assert entry.fit.fit_checks.curvature.p_value == pytest.approx(0.0014425266771876158)
+    assert [term.factors for term in entry.fit.terms] == [["A"], ["B"], ["C"]]
     assert entry.fit.warnings == warnings

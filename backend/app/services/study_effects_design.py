@@ -3,6 +3,7 @@
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 from itertools import combinations, product
 
@@ -16,6 +17,82 @@ Level = str | None
 
 class CellBudgetExceeded(Exception):
     """The fitted design needs more reported cells and contrasts than the caller can accept."""
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsDesignShape:
+    """Design features that select a coding basis and starting model."""
+
+    response_surface: bool = False
+    definitive_screening: bool = False
+    factorial_levels: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+
+def effects_design_shape(
+    names: Sequence[str], points: Sequence[tuple[str, ...]], numeric_factors: Collection[str]
+) -> EffectsDesignShape:
+    """Recognize response-surface and definitive screening layouts on quantitative axes."""
+    indices = [i for i, name in enumerate(names) if name in numeric_factors]
+    width = len(indices)
+    if width < 2:
+        return EffectsDesignShape()
+    levels = [ordered_study_levels({point[i] for point in points}) for i in indices]
+    sizes = [len(axis) for axis in levels]
+    if any(size not in (3, 5) for size in sizes):
+        return EffectsDesignShape()
+    codes = [_numeric_codes(axis)[2] for axis in levels]
+    if any(
+        abs(axis_codes[low] + axis_codes[high]) > 1e-9
+        for axis, axis_codes in zip(levels, codes, strict=True)
+        for low, high in zip(axis, reversed(axis), strict=True)
+    ):
+        return EffectsDesignShape()
+
+    positions = [
+        dict(zip(axis, range(-(size // 2), size // 2 + 1), strict=True))
+        for axis, size in zip(levels, sizes, strict=True)
+    ]
+    rows = {
+        tuple(axis[point[i]] for i, axis in zip(indices, positions, strict=True))
+        for point in points
+    }
+    rows.discard((0,) * width)
+    axial = {
+        (0,) * i + (sign * (size // 2),) + (0,) * (width - i - 1)
+        for i, size in enumerate(sizes)
+        for sign in (-1, 1)
+    }
+    corners = rows - axial
+    if (
+        (width > 2 or 5 in sizes)
+        and axial <= rows
+        and corners
+        and all(all(abs(value) == 1 for value in corner) for corner in corners)
+    ):
+        return EffectsDesignShape(
+            response_surface=True,
+            factorial_levels={
+                names[i]: (axis[size // 2 - 1], axis[size // 2 + 1])
+                for i, axis, size in zip(indices, levels, sizes, strict=True)
+            },
+        )
+    if width < 3 or 5 in sizes:
+        return EffectsDesignShape()
+
+    groups = Counter(tuple(bool(value) for value in row) for row in rows)
+    active_counts = {sum(group) for group in groups}
+    if (
+        len(active_counts) == 1
+        and 1 < min(active_counts) < width
+        and all(count == 2 ** sum(group) for group, count in groups.items())
+    ):
+        return EffectsDesignShape(response_surface=True)
+    return EffectsDesignShape(
+        definitive_screening=(
+            all(row.count(0) <= 1 and tuple(-value for value in row) in rows for row in rows)
+            and all(axis.count(0) == 2 for axis in zip(*rows, strict=True))
+        )
+    )
 
 
 def numeric_coding_from_design(
@@ -39,14 +116,17 @@ def numeric_coding_from_design(
     return frozenset(names[i] for i in numeric)
 
 
-def _numeric_codes(levels: tuple[str, ...]) -> tuple[Decimal, Decimal, dict[str, float]]:
+def _numeric_codes(
+    levels: tuple[str, ...], basis: tuple[str, str] | None = None
+) -> tuple[Decimal, Decimal, dict[str, float]]:
     numbers = tuple(map(Decimal, levels))
-    low, high = min(numbers), max(numbers)
+    low, high = (min(numbers), max(numbers)) if basis is None else tuple(map(Decimal, basis))
+    values = (*numbers, low, high)
     with localcontext() as context:
         context.prec = max(
             context.prec,
-            max(number.adjusted() for number in numbers)
-            - min(number.adjusted() - len(number.as_tuple().digits) + 1 for number in numbers)
+            max(number.adjusted() for number in values)
+            - min(number.adjusted() - len(number.as_tuple().digits) + 1 for number in values)
             + 2,
         )
         half_range = (high - low) / 2
@@ -72,6 +152,7 @@ class EffectsDesign:
         *,
         interactions: bool = True,
         quadratic: bool = False,
+        factorial_levels: Mapping[str, tuple[str, str]] | None = None,
     ) -> None:
         labels = {block for block, _ in planned}
         unblocked: tuple[Level, ...] = (None,) if None in labels else ()
@@ -91,8 +172,9 @@ class EffectsDesign:
         for i, (name, levels) in enumerate(
             zip(factors, self.levels, strict=True), start=self.offset
         ):
-            if name in numeric_factors:
-                center, half_range, codes = _numeric_codes(levels)
+            if name in numeric_factors and len(levels) >= 2:
+                basis = factorial_levels.get(name) if factorial_levels is not None else None
+                center, half_range, codes = _numeric_codes(levels, basis)
                 self.codes[i] = codes
                 self.coding[name] = EffectsNumericCoding(
                     kind="numeric", center=center, half_range=half_range, unit=None

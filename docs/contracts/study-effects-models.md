@@ -9,50 +9,71 @@ order for the terms selected:
 4. the square of each numerically coded factor, in factor order.
 
 The [analysis plan](analysis-plan.md) can select `main_effects` (block and factor terms),
-`two_factor_interactions` (also interactions), or `full_quadratic` (also squares). When it
-leaves `effects_model` unset, Effects uses the suggestion from the admitted design units
-and the declared objective of the active primary response. The rule
-`effects_terms_suggested_from_design` version 4 suggests `full_quadratic` if the response
-maximizes or minimizes, the design has at least one numeric coding, and the quadratic
-model has full column rank and at least one residual degree of freedom. Otherwise it uses
-the two-factor model to decide whether the design is a screening design. A design is a screening design
-(`screening: true`) when the model with all two-factor interactions lacks full column
-rank or at least one residual degree of freedom. It gets `main_effects` with reason
-`screening_design`. Other designs get `two_factor_interactions` with reason
-`supports_two_factor_interactions`. A quadratic suggestion has reason
-`supports_full_quadratic`.
+`two_factor_interactions` (also interactions), or `full_quadratic` (also squares).
+When the plan leaves `effects_model` unset, Effects uses the design suggestion.
+The rule `effects_terms_suggested_from_design` version 5 uses the admitted design units.
+The plan computes the suggestion with no model override.
+It suggests `full_quadratic` for central composite and Box–Behnken designs when the
+model has numeric terms, full column rank, and at least one residual degree of freedom.
+The reason is `supports_full_quadratic`.
 
-Effects selects the model once for all responses, before reading their values. A request
+Definitive screening designs start with `main_effects`. Other designs start with
+`main_effects` when the two-factor model lacks full rank or residual degrees of freedom.
+Both suggestions have reason `screening_design`. The two-factor model's rank and
+residual degrees of freedom also determine the separate `screening` flag.
+The remaining designs start with `two_factor_interactions`. The reason is
+`supports_two_factor_interactions`.
+
+Effects suggests the model before it reads response values. If missing values make the
+suggested quadratic inestimable for a response, Effects uses two-factor interactions
+when the fitted units support them. Otherwise it uses main effects. A request
 for `two_factor_interactions` on a screening design with interactions is refused for each
 response. The refusal names the first interaction whose model prefix lacks rank or residual
 degrees of freedom on the design's units. A response whose fitted units cannot support the
 selected model is refused. Each fit reports `screening` based on the units that supplied
-its response. It uses the same rank and residual degrees of freedom checks as the model
-suggestion. A single factor has no interaction. For a quadratic, residual
+its response. Effects uses those units for omitted interaction aliases and keeps the
+coding from the design. A single factor has no interaction. For a quadratic, residual
 degrees of freedom are checked before rank. A rank refusal names the first dependent term
-in model order, with a square represented by the factor twice. In a two-level factorial
-with center runs and spare residual degrees of freedom, the second square is dependent.
+in model order, with a square represented by the factor twice. A two-level design with
+center runs uses the model from the plan or its design suggestion and reports the
+curvature test. In that design, a second square is dependent.
 
 **Factor coding.** An [analysis plan](analysis-plan.md) can set a factor's coding to
 `number` or `categories` for every response. A model that the chosen coding makes
 unfittable returns its fit refusal. For unset factors, the default rule
-`numeric_coding_from_design` version 1 codes a
-declared numeric factor as numbers when it has exactly two distinct non-center levels.
+`numeric_coding_from_design` version 2 codes declared numeric factors as numbers in
+central composite, Box–Behnken, and definitive screening designs. It also codes declared
+numeric factors as numbers when they have exactly two distinct non-center levels.
+Multilevel dose series and complete 3 × 3 grids use categorical coding by default.
+The 3 × 3 rule applies when a two-factor layout has the same settings as a face-centered
+central composite design. Effects recognizes design shapes from planned quantitative
+settings, including units without a run and units with an archived run.
+Categorical factors use treatment columns against their reference level.
+Effects does not recognize a central composite crossed with a numeric two-level factor.
+
 For other declared numeric factors, Effects first checks the plan's model, or the
 categorical model suggestion when the plan leaves the choice unset, using categorical
 coding and the units that coding admits. If that model lacks rank, residual degrees of
 freedom, or a required combination of levels, Effects also codes a numeric factor as
 numbers when its non-center levels do not cross every level of another factor.
-Every other factor is categorical and uses treatment columns against its reference level.
-Numeric columns use `(x − center) / half-range`. The center is the midpoint of the smallest
-and largest admitted planned levels, and the half-range is half their difference.
-Effects parses the planned level text and computes the coding in decimal before
-converting it to binary64. Each interaction is a product of its parent terms' columns. Margins and cell means
-average each square over the numeric levels as the mean of their squared codes.
+
+Numeric columns use `(x − center) / half-range`. In central composite designs, the
+factorial levels set the center and half-range. The factorial points use codes ±1.
+The axial points use codes ±α along their axis. Natural-unit predictions are invariant
+under this change of scale. See Myers, Montgomery, and Anderson-Cook,
+[*Response Surface Methodology*][rsm],
+third edition, Chapter 7. In other designs, the smallest and largest admitted
+planned levels set the center and half-range.
+
+[rsm]: https://toc.library.ethz.ch/objects/pdf/e01_978-0-470-17446-3_01.pdf
+
+Effects parses the planned level text and computes the coding in decimal before it
+converts the code to binary64. Each interaction multiplies its parent terms' columns.
+Margins and cell means average each square over the numeric levels.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 12. Changes to authored
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 13. Changes to authored
 codings enter the Effects inputs digest through the analysis plan revision.
 
 ## Canonical analysis

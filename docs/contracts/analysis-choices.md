@@ -66,20 +66,16 @@ origin has one of four kinds.
 The `non_default` flag marks a choice that overrides its default rule. The Effects read
 attributes the log scale to the change that created the response. It attributes the
 authored model to the analysis plan revision that set it. With the model unset,
-`effects_terms_suggested_from_design` version 4 uses the design units and the declared
-`primary_response_objective` to suggest the model. The fact is null when no active
-response is primary.
+`effects_terms_suggested_from_design` version 5 uses the design units to suggest the
+model. See [Effects models](study-effects-models.md) for the selection rule.
 The scientist can override it at the experiment level. The analysis plan read exposes the
 suggestion with its design-based reason. The scientist can set `effects_factor_coding`
 for individual factors at the experiment level. Records for this key map factor names
 to their effective coding and group factors by origin. Authored codings cite the author
 and `analysis_plan_revision` that set each coding. The unset factors cite
-`numeric_coding_from_design` version 1.
-The rule uses the declared `factor_kinds` and the planned design. It assigns numeric
-coding to a declared numeric factor with exactly two non-center levels. For other
-declared numeric factors, incomplete crossings permit numeric coding only if the
-design cannot support the requested or suggested categorical model. Design declarations can come from
-several changes or a backfill. They join the choice records when
+`numeric_coding_from_design` version 2. The rule uses the declared `factor_kinds`
+and planned settings. Design declarations can come from several changes or a backfill.
+They join the choice records when
 [per-result choice tracking](https://github.com/sophieships/fermplot/issues/414) records
 their origins.
 

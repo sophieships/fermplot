@@ -7,7 +7,8 @@ import random
 
 import pytest
 
-from app.services.study_effects import Refusal, Scale, StudyUnit, fit_study_effects
+from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from app.services.study_effects_matrix import Refusal
 from scripts.study_calibration.design import (
     DEFAULT_BASE_SEED,
     FACTORS,
