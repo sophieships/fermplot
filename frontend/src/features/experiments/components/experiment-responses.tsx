@@ -464,11 +464,13 @@ function ResponsesPanel({
                 onChange={(rows) => {
                   if (
                     command.roleDiagnostics.length &&
-                    rows.some(
-                      (row) =>
-                        row.balance?.closure !==
-                        drafts.find(({ key }) => key === row.key)?.balance?.closure
-                    )
+                    rows.some((row) => {
+                      const previous = drafts.find(({ key }) => key === row.key)?.balance;
+                      return (
+                        row.balance?.closure !== previous?.closure ||
+                        row.balance?.massClosure !== previous?.massClosure
+                      );
+                    })
                   )
                     command.clearRoleDiagnostics();
                   setDrafts(rows);
@@ -477,6 +479,7 @@ function ResponsesPanel({
                 onReload={reload}
                 balanceMethods={balanceMethods}
                 closureCatalog={closureCatalog}
+                solutionKind={balances.data?.solution_quantity_kind}
                 roleDiagnostics={command.roleDiagnostics}
               />
               <DesignCommandFeedback command={command} subject="responses">

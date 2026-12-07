@@ -7,6 +7,7 @@ import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { humanizeCode } from '@/lib/status';
 import { type ClosureCatalog, closureEntryMetric, closureSpeciesName } from '../lib/closure-drafts';
+import { DENSITY_FORM_LABELS, MASS_VOLUME_LABELS } from '../lib/mass-closure-drafts';
 import { rateFitLabel, SOURCE_LABELS, specDraft } from '../lib/response-spec-drafts';
 import { EVENT_SELECTION_LABELS } from '../lib/response-window-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
@@ -26,7 +27,9 @@ export function ResponseDefinitionDetails({
 }) {
   const [open, setOpen] = useState(false);
   if ('inputs' in response.active_spec) {
-    const { calculation, species } = response.active_spec.spec;
+    const { calculation, inputs, species } = response.active_spec.spec;
+    const mass = calculation.method === 'mass_closure:v1' ? calculation.parameters : null;
+    const density = mass?.density;
     const speciesNames = species?.map(({ inputs }) => {
       const code = closureEntryMetric(
         Object.values(inputs).map(({ metric_id }) => metric_id),
@@ -39,6 +42,28 @@ export function ResponseDefinitionDetails({
         <summary className="cursor-pointer">Definition details</summary>
         {calculation.method === 'closure:v1' && (
           <p className="mt-2">Element · {humanizeCode(calculation.parameters.element)}</p>
+        )}
+        {mass && (
+          <ul className="mt-2">
+            <li>
+              Volume source ·{' '}
+              {mass.volume_source === 'measured' || mass.volume_source === 'weight_over_density'
+                ? MASS_VOLUME_LABELS[mass.volume_source]
+                : humanizeCode(mass.volume_source)}
+            </li>
+            {mass.tare_g != null && <li>Tare · {mass.tare_g} g</li>}
+            {mass.volume_reading && <li>Reading · {humanizeCode(mass.volume_reading)}</li>}
+            {(density || inputs.density) && (
+              <li>
+                Density ·{' '}
+                {density
+                  ? 'constant' in density
+                    ? `${DENSITY_FORM_LABELS.constant} · ${density.constant} g/L · ${density.source}`
+                    : `${DENSITY_FORM_LABELS.value} · ${density.g_per_l} g/L · ${density.window.start_hours}–${density.window.end_hours} h`
+                  : DENSITY_FORM_LABELS.series}
+              </li>
+            )}
+          </ul>
         )}
         <ul className="mt-2">
           {response.active_spec.inputs.map((input) => (

@@ -3,12 +3,17 @@ import { LoadError } from '@/components/load-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
-import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
+import type {
+  BalanceMethodOption,
+  BalanceMethodsRead,
+  BalanceRoleOption,
+} from '@/lib/api/endpoints/balance-methods';
 import type { BalanceRole } from '@/lib/balance-role-labels';
 import type { BalanceDraft } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
 import { BalanceRoleField } from './balance-role-field';
 import { ClosureSpecFields } from './closure-spec-fields';
+import { MassClosureFields } from './mass-closure-fields';
 import { ResponseWindowFields } from './response-window-fields';
 
 export function BalanceSpecFields({
@@ -17,6 +22,7 @@ export function BalanceSpecFields({
   methodField,
   option,
   closureCatalog,
+  solutionKind,
   draft,
   disabled,
   previewOutcome,
@@ -28,6 +34,7 @@ export function BalanceSpecFields({
   methodField: ReactNode;
   option: BalanceMethodOption;
   closureCatalog?: ClosureCatalog;
+  solutionKind?: BalanceMethodsRead['solution_quantity_kind'];
   draft: BalanceDraft;
   disabled: boolean;
   previewOutcome: { role: BalanceRole; text: string } | null;
@@ -40,6 +47,41 @@ export function BalanceSpecFields({
   const selected = (role: BalanceRole) =>
     metrics.data.find(({ id }) => id === draft.inputs[role]?.metricId);
   const roles = [...option.roles].sort((a, b) => Number(b.required) - Number(a.required));
+  const errorsFor = (role: string) =>
+    roleErrors.filter((error) => error.role === role).map((error) => error.message);
+  const renderRole = (role: BalanceRoleOption) => {
+    const paired = role.same_species_as;
+    const resolvedPair =
+      paired && !draft.inputs[paired]
+        ? roles.find(
+            (candidate) =>
+              candidate.stands_in_for === paired &&
+              candidate.role !== role.role &&
+              draft.inputs[candidate.role]
+          )?.role
+        : paired;
+    const pairedMetric = resolvedPair ? selected(resolvedPair) : undefined;
+    return (
+      <BalanceRoleField
+        key={role.role}
+        experimentId={experimentId}
+        id={`${id}-${role.role}`}
+        option={role}
+        input={draft.inputs[role.role]}
+        metric={selected(role.role)}
+        species={role.species ?? pairedMetric?.species ?? undefined}
+        disabled={disabled}
+        filterPending={
+          !role.species && Boolean(resolvedPair && draft.inputs[resolvedPair] && !pairedMetric)
+        }
+        previewOutcome={previewOutcome?.role === role.role ? previewOutcome.text : undefined}
+        errors={errorsFor(role.role)}
+        onChange={(input) =>
+          onChange({ ...draft, inputs: { ...draft.inputs, [role.role]: input } })
+        }
+      />
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -76,41 +118,29 @@ export function BalanceSpecFields({
         onChange={(patch) => onChange({ ...draft, ...patch })}
       />
       {metrics.error && <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />}
-      {roles.map((role) => {
-        const paired = role.same_species_as;
-        const resolvedPair =
-          paired && !draft.inputs[paired]
-            ? roles.find(
-                (candidate) =>
-                  candidate.stands_in_for === paired &&
-                  candidate.role !== role.role &&
-                  draft.inputs[candidate.role]
-              )?.role
-            : paired;
-        const pairedMetric = resolvedPair ? selected(resolvedPair) : undefined;
-        return (
-          <BalanceRoleField
-            key={role.role}
-            experimentId={experimentId}
-            id={`${id}-${role.role}`}
-            option={role}
-            input={draft.inputs[role.role]}
-            metric={selected(role.role)}
-            species={role.species ?? pairedMetric?.species ?? undefined}
-            disabled={disabled}
-            filterPending={
-              !role.species && Boolean(resolvedPair && draft.inputs[resolvedPair] && !pairedMetric)
-            }
-            previewOutcome={previewOutcome?.role === role.role ? previewOutcome.text : undefined}
-            errors={roleErrors
-              .filter((error) => error.role === role.role)
-              .map((error) => error.message)}
-            onChange={(input) =>
-              onChange({ ...draft, inputs: { ...draft.inputs, [role.role]: input } })
-            }
-          />
-        );
-      })}
+      {draft.massClosure && solutionKind && (
+        <MassClosureFields
+          experimentId={experimentId}
+          id={id}
+          option={option}
+          solutionKind={solutionKind}
+          draft={draft.massClosure}
+          inputs={draft.inputs}
+          disabled={disabled}
+          errorsFor={errorsFor}
+          renderRole={renderRole}
+          onChange={(massClosure, inputs = draft.inputs) =>
+            onChange({ ...draft, massClosure, inputs })
+          }
+        />
+      )}
+      {roles
+        .filter(
+          ({ role }) =>
+            !draft.massClosure?.gas ||
+            (role !== 'oxygen_uptake' && role !== 'carbon_dioxide_release')
+        )
+        .map(renderRole)}
       {draft.closure && closureCatalog && (
         <ClosureSpecFields
           experimentId={experimentId}

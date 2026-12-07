@@ -43,8 +43,14 @@ export function closureEntryKey(key: string) {
 
 export function balanceRoleLabel(key: string, speciesNames: readonly (string | undefined)[] = []) {
   if (isBalanceRole(key)) return BALANCE_ROLE_LABELS[key];
+  const solution = solutionInputName(key);
+  if (solution) return solution;
   const entry = closureEntryKey(key);
   if (!entry) return key;
   const name = speciesNames[entry.index] ?? `Entry ${entry.index + 1}`;
   return entry.role ? `${name} · ${ENTRY_ROLE_LABELS[entry.role]}` : name;
+}
+
+export function solutionInputName(key: string) {
+  return /^solutions\.([^.]+)$/.exec(key)?.[1];
 }
