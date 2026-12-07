@@ -15,6 +15,7 @@ from uuid import UUID
 
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
 from app.schemas.balance_specs import (
+    INDEPENDENT_VOLUME_SOURCES,
     ClosureDensityConstant,
     ClosureDensityValue,
     MassClosureCalculation,
@@ -27,18 +28,15 @@ from app.services.reactor_gas import GasFractionRefusal
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure, mass_closure
 from app.services.reactor_record import (
-    ControllerVolume,
     Density,
     DensityConstant,
     DensitySeries,
     DensityValue,
     MeasuredVolume,
     ReactorRecord,
-    ReconstructedVolume,
     Series,
     VolumeReading,
     WeightOverDensity,
-    WorkingVolume,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
 from app.services.run_balance_inputs import RunFacts
@@ -64,22 +62,15 @@ def _density(parameters: MassClosureParameters, series: Mapping[str, Series]) ->
 
 def _volume(
     parameters: MassClosureParameters, series: Mapping[str, Series]
-) -> tuple[WorkingVolume, Density | None]:
-    source = parameters.volume_source
-    if source == "weight_over_density":
+) -> tuple[WeightOverDensity | MeasuredVolume, Density | None]:
+    if parameters.volume_source == "weight_over_density":
         scale, tare = series["vessel_mass"], parameters.tare_g
         assert tare is not None
         mass = Series(scale.times_hours, [reading - tare for reading in scale.values])
         return WeightOverDensity(mass, _density(parameters, series)), None
-    litres = series["volume"]
-    if source == "measured":
-        assert parameters.volume_reading is not None
-        return MeasuredVolume(litres, VolumeReading(parameters.volume_reading)), _density(
-            parameters, series
-        )
-    if source == "controller":
-        return ControllerVolume(litres), None
-    return ReconstructedVolume(litres, "not_counted"), None
+    assert parameters.volume_reading is not None
+    volume = MeasuredVolume(series["volume"], VolumeReading(parameters.volume_reading))
+    return volume, _density(parameters, series)
 
 
 def _reduce(
@@ -91,9 +82,9 @@ def _reduce(
     operation_mode: str | None,
 ) -> tuple[MassClosure | Refusal, GasTotals | Literal["gas"] | None]:
     """Return the mass ledger and any gas form evidence over the selected window."""
-    volume, density = _volume(parameters, series)
-    if isinstance(volume, (ControllerVolume, ReconstructedVolume)):
+    if parameters.volume_source not in INDEPENDENT_VOLUME_SOURCES:
         return Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME), None
+    volume, density = _volume(parameters, series)
     if isinstance(volume, MeasuredVolume) and volume.reading is VolumeReading.GASSED_LEVEL:
         return Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME), None
     clock = (
