@@ -13,6 +13,7 @@ import {
 import { useResponsePreview } from '../hooks/use-response-preview';
 import type { RoleDiagnostic } from '../hooks/use-study-command';
 import { balanceDraft, changeBalanceMethod } from '../lib/balance-drafts';
+import type { ClosureCatalog } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
 import {
   moveDraft,
@@ -36,6 +37,7 @@ export function ResponseEditor({
   onDenied,
   onReload,
   balanceMethods = [],
+  closureCatalog,
   roleDiagnostics = [],
 }: {
   experimentId: string;
@@ -47,6 +49,7 @@ export function ResponseEditor({
   onDenied: () => void;
   onReload: () => void;
   balanceMethods?: readonly BalanceMethodOption[];
+  closureCatalog?: ClosureCatalog;
   roleDiagnostics?: readonly RoleDiagnostic[];
 }) {
   const update = (key: string, patch: Partial<ResponseDraft>) =>
@@ -240,12 +243,14 @@ export function ResponseEditor({
                       balance={{
                         draft: balance,
                         option: balanceOption,
+                        closureCatalog,
                         renderFields: (previewOutcome) => (
                           <BalanceSpecFields
                             experimentId={experimentId}
                             id={id}
                             draft={balance}
                             option={balanceOption}
+                            closureCatalog={closureCatalog}
                             disabled={disabled}
                             previewOutcome={previewOutcome}
                             roleErrors={roleDiagnostics.filter(

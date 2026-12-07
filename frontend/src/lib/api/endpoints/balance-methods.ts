@@ -6,6 +6,7 @@ type Schemas = components['schemas'];
 export type BalanceMethodsRead = Schemas['BalanceMethodsRead'];
 export type BalanceMethodOption = Schemas['BalanceMethodOption'];
 export type BalanceRoleOption = Schemas['BalanceRoleOption'];
+export type EntryRoleOption = Schemas['EntryRoleOption'];
 export type ScientificSpecV2Input = Schemas['ScientificSpecV2-Input'];
 export type ScientificSpecV2Output = Schemas['ScientificSpecV2-Output'];
 

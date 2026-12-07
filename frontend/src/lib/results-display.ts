@@ -1,4 +1,5 @@
 import type { components } from '@/lib/api/generated/openapi';
+import { balanceRoleLabel, closureEntryKey } from '@/lib/balance-role-labels';
 import { formatMeasurement, formatMeasurementBounds, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
@@ -199,7 +200,7 @@ export function balanceDisplay(result: DisplayedBalance): CellDisplay {
     return { outcome, text: formatMeasurement(value, symbol), detail: null };
   }
   if (reason === 'run_fact_acquisition_ambiguous') {
-    const channel = role ? ` for ${role}` : '';
+    const channel = role ? ` for ${closureEntryKey(role) ? balanceRoleLabel(role) : role}` : '';
     const time = time_hours == null ? '' : ` at ${time_hours} h`;
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
   }

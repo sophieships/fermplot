@@ -10,7 +10,7 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
-import { BALANCE_ROLE_LABELS, type BalanceRole, isBalanceRole } from '@/lib/balance-role-labels';
+import { balanceRoleLabel, closureEntryKey, isBalanceRole } from '@/lib/balance-role-labels';
 import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
@@ -68,7 +68,7 @@ const diagnosticMessages: Record<string, string> = {
   dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
 };
 
-export type RoleDiagnostic = { label: string; role: BalanceRole; message: string };
+export type RoleDiagnostic = { label: string; role: string; message: string };
 
 type PendingCommand<TBody> = {
   body: TBody;
@@ -248,12 +248,17 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
             index === undefined
               ? 'Batch'
               : (command.labels[Number(index)] ?? `Row ${Number(index) + 1}`);
-          const role = /^\/responses\/\d+\/spec\/inputs\/([^/]+)$/.exec(item.pointer)?.[1];
-          if (item.code === 'balance_role_invalid' && item.message && role && isBalanceRole(role)) {
+          const role = /^\/responses\/\d+\/spec\/(?:inputs\/)?([^/]+)$/.exec(item.pointer)?.[1];
+          if (
+            item.code === 'balance_role_invalid' &&
+            item.message &&
+            role &&
+            (isBalanceRole(role) || closureEntryKey(role))
+          ) {
             roles.push({
               label,
               role,
-              message: `${label} — ${BALANCE_ROLE_LABELS[role]}: ${item.message}`,
+              message: `${label} — ${balanceRoleLabel(role)}: ${item.message}`,
             });
           } else {
             messages.push(
@@ -330,6 +335,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
       if (!pendingRef.current) clear();
     },
     reset: clear,
+    clearRoleDiagnostics: () => setRoleDiagnostics([]),
     acceptLatest: () => {
       if (latest && canAcceptLatest) {
         setReviewedEtag(latest.page.etag);

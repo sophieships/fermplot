@@ -113,7 +113,7 @@ The response editor offers every observation, a time interval, a process phase o
 between events. The region between the selected start and end events includes both endpoints.
 Value at an event uses a single event instant.
 
-The editor also authors net formation, yield, and growth rate on amounts. These
+The editor also authors net formation, yield, growth rate on amounts, and element closures. These
 specifications require a maximum bracket gap in hours and use the run's volume and
 the method's fixed output unit. The balance method catalog supplies each input
 role and its required quantity kind. The metric pickers filter by that quantity

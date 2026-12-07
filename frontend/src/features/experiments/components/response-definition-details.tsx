@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
-import { BALANCE_ROLE_LABELS, isBalanceRole } from '@/lib/balance-role-labels';
+import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
+import { humanizeCode } from '@/lib/status';
+import { type ClosureCatalog, closureEntryMetric, closureSpeciesName } from '../lib/closure-drafts';
 import { rateFitLabel, SOURCE_LABELS, specDraft } from '../lib/response-spec-drafts';
 import { EVENT_SELECTION_LABELS } from '../lib/response-window-drafts';
 import { ResponseSavedBindings } from './response-bindings-editor';
@@ -14,24 +16,34 @@ export function ResponseDefinitionDetails({
   response,
   units,
   metricName,
+  closureCatalog,
 }: {
   experimentId: string;
   response: ResponseDefinition;
   units: readonly DesignCatalogUnit[];
   metricName: (id: string) => string;
+  closureCatalog: ClosureCatalog;
 }) {
   const [open, setOpen] = useState(false);
   if ('inputs' in response.active_spec) {
+    const { calculation, species } = response.active_spec.spec;
+    const speciesNames = species?.map(({ inputs }) => {
+      const code = closureEntryMetric(
+        Object.values(inputs).map(({ metric_id }) => metric_id),
+        closureCatalog
+      )?.species;
+      return code ? closureSpeciesName(code, closureCatalog) : undefined;
+    });
     return (
       <details className="mt-2 text-xs">
         <summary className="cursor-pointer">Definition details</summary>
+        {calculation.method === 'closure:v1' && (
+          <p className="mt-2">Element · {humanizeCode(calculation.parameters.element)}</p>
+        )}
         <ul className="mt-2">
           {response.active_spec.inputs.map((input) => (
             <li key={input.input_key}>
-              {isBalanceRole(input.input_key)
-                ? BALANCE_ROLE_LABELS[input.input_key]
-                : input.input_key}{' '}
-              · {metricName(input.metric_id)}
+              {balanceRoleLabel(input.input_key, speciesNames)} · {metricName(input.metric_id)}
             </li>
           ))}
         </ul>

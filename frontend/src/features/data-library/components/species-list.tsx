@@ -93,8 +93,12 @@ function SpeciesTable({ rows }: { rows: Species[] }): React.ReactElement {
   );
 }
 
-export function SpeciesList(): React.ReactElement {
-  const [searchInput, setSearchInput] = useState('');
+export function SpeciesList({
+  initialSpecies = '',
+}: {
+  initialSpecies?: string;
+}): React.ReactElement {
+  const [searchInput, setSearchInput] = useState(initialSpecies);
   const {
     species,
     total,
@@ -106,7 +110,7 @@ export function SpeciesList(): React.ReactElement {
     isError,
     error,
     refetch,
-  } = useSpecies();
+  } = useSpecies(initialSpecies);
 
   let body: React.ReactNode;
   if (isError) {

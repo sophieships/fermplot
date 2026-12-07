@@ -56,7 +56,7 @@ function EmptySelectionState() {
 }
 
 export function MetricsPage() {
-  const { metric: selectedMetricCode, tab } = metricsRoute.useSearch();
+  const { metric: selectedMetricCode, tab, species } = metricsRoute.useSearch();
   const navigate = metricsRoute.useNavigate();
   const [formOpen, setFormOpen] = useState(false);
   const [editingMetric, setEditingMetric] = useState<Metric | undefined>(undefined);
@@ -221,7 +221,7 @@ export function MetricsPage() {
             </div>
           </TabsContent>
           <TabsContent value="species" className="flex min-h-0 flex-col">
-            <SpeciesList />
+            <SpeciesList key={species} initialSpecies={species} />
           </TabsContent>
         </Tabs>
       </PageContainer>

@@ -2,9 +2,10 @@ import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { BalanceRoleOption } from '@/lib/api/endpoints/balance-methods';
+import type { BalanceRoleOption, EntryRoleOption } from '@/lib/api/endpoints/balance-methods';
 import type { components } from '@/lib/api/generated/openapi';
-import { BALANCE_ROLE_LABELS } from '@/lib/balance-role-labels';
+import { BALANCE_ROLE_LABELS, ENTRY_ROLE_LABELS } from '@/lib/balance-role-labels';
+import { cn } from '@/lib/utils';
 import { SourceKindSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
@@ -31,7 +32,7 @@ export function BalanceRoleField({
 }: {
   experimentId: string;
   id: string;
-  option: BalanceRoleOption;
+  option: BalanceRoleOption | EntryRoleOption;
   input?: ResponseInputDraft;
   metric?: SelectedMetric;
   species?: string;
@@ -41,20 +42,25 @@ export function BalanceRoleField({
   errors: readonly string[];
   onChange: (input: ResponseInputDraft | undefined) => void;
 }) {
-  const delivered = option.quantity_kind === 'cumulative_amount_delivered';
+  const topLevel = 'required' in option;
+  const delivered = topLevel && option.quantity_kind === 'cumulative_amount_delivered';
+  const label = topLevel ? BALANCE_ROLE_LABELS[option.role] : ENTRY_ROLE_LABELS[option.role];
   return (
     <fieldset
-      className="min-w-0 space-y-3 rounded-md border px-3 pb-3"
+      className={cn(
+        'min-w-0 space-y-3 rounded-md border px-3 pb-3',
+        !topLevel && input && 'sm:col-span-2'
+      )}
       disabled={disabled}
       aria-describedby={delivered ? `${id}-feed-note` : undefined}
     >
-      <legend className="px-1 text-sm font-medium">{BALANCE_ROLE_LABELS[option.role]}</legend>
+      <legend className="px-1 text-sm font-medium">{label}</legend>
       {delivered && (
         <p id={`${id}-feed-note`} className="text-muted-foreground text-xs">
           Leave empty when the run&apos;s solutions record this feed.
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={cn('grid gap-3', (topLevel || input) && 'sm:grid-cols-2 lg:grid-cols-3')}>
         <div>
           <Label htmlFor={`${id}-metric`}>Metric</Label>
           <MetricPicker

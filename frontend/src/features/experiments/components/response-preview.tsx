@@ -9,13 +9,19 @@ import { useWhileCurrent } from '@/hooks/use-matching-preview';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { ResponsePreview } from '@/lib/api/endpoints/response-preview';
-import { BALANCE_ROLE_LABELS, type BalanceRole, isBalanceRole } from '@/lib/balance-role-labels';
+import { type BalanceRole, balanceRoleLabel, isBalanceRole } from '@/lib/balance-role-labels';
 import { balanceDisplay, reasonLabel, scalarDisplay } from '@/lib/results-display';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
 import { type BalanceDraft, buildBalanceSpec } from '../lib/balance-drafts';
+import {
+  type ClosureCatalog,
+  closureEntryMetric,
+  closureEntryMetricIds,
+  closureSpeciesName,
+} from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
 import {
   ACCOUNTING_LABELS,
@@ -129,6 +135,7 @@ export function ResponsePreviewControl(
         balance: {
           draft: BalanceDraft;
           option: BalanceMethodOption;
+          closureCatalog?: ClosureCatalog;
           renderFields: (outcome: { role: BalanceRole; text: string } | null) => ReactNode;
         };
       }
@@ -155,7 +162,9 @@ export function ResponsePreviewControl(
   );
   const page = !runs.error && !runs.isFetching && !disabled ? runs.data : undefined;
   const run = page?.runs.find((row) => row.id === runId);
-  const built = balance ? buildBalanceSpec(balance.draft, [balance.option]) : buildSpec(spec);
+  const built = balance
+    ? buildBalanceSpec(balance.draft, [balance.option], balance.closureCatalog)
+    : buildSpec(spec);
   const { request } = preview;
   const shown = useWhileCurrent(
     request,
@@ -165,14 +174,19 @@ export function ResponsePreviewControl(
   const result = shown.result?.preview;
   const balanceResult = result?.kind === 'balance_response_preview' ? result.result : null;
   const role = balanceResult?.role;
-  const labeledRole = role && isBalanceRole(role) ? BALANCE_ROLE_LABELS[role] : role;
+  const catalog = balance?.closureCatalog;
+  const speciesNames = balance?.draft.closure?.entries.map((entry) => {
+    const code = catalog && closureEntryMetric(closureEntryMetricIds(entry), catalog)?.species;
+    return code && catalog ? closureSpeciesName(code, catalog) : undefined;
+  });
+  const roleLabel = (key: string) => balanceRoleLabel(key, speciesNames);
   const display =
     balance && balanceResult
       ? balanceDisplay({
           ...balanceResult,
           unit: balance.option.unit,
           basis: balance.option.basis,
-          role: labeledRole ?? null,
+          role: role ? roleLabel(role) : null,
           missing_terms: [],
         })
       : null;
@@ -184,7 +198,7 @@ export function ResponsePreviewControl(
     balance?.option.roles.some((option) => option.role === role)
       ? {
           role,
-          text: `${BALANCE_ROLE_LABELS[role]} — ${display.text}${display.detail ? ` · ${display.detail}` : ''}`,
+          text: `${roleLabel(role)} — ${display.text}${display.detail ? ` · ${display.detail}` : ''}`,
         }
       : null;
   const control = (
@@ -309,6 +323,7 @@ export function ResponsePreviewControl(
           result={balanceResult}
           display={roleOutcome ? null : display}
           unit={balance.option.unit}
+          roleLabel={roleLabel}
         />
       )}
       {result?.kind === 'response_preview' && (

@@ -20,9 +20,11 @@ import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import type { EventSelector } from '@/lib/validation/experiment-responses.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { useClosureSpecies } from '../hooks/use-closure-species';
 import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useStudyCommand } from '../hooks/use-study-command';
+import { type ClosureCatalog, closureEntryMetricIds } from '../lib/closure-drafts';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
   harvestTiterDraft,
@@ -87,6 +89,7 @@ function ResponseTable({
   metrics,
   units,
   balanceMethods,
+  closureCatalog,
   onEdit,
 }: {
   experimentId: string;
@@ -94,6 +97,7 @@ function ResponseTable({
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
   balanceMethods: readonly BalanceMethodOption[];
+  closureCatalog: ClosureCatalog;
   onEdit?: (response: ResponseDefinition) => void;
 }) {
   const metricName = (id: string) => {
@@ -161,6 +165,7 @@ function ResponseTable({
                   response={row}
                   units={units}
                   metricName={metricName}
+                  closureCatalog={closureCatalog}
                 />
               </td>
               <td className="px-3 py-3">{row.retired_at ? 'Retired' : 'Active'}</td>
@@ -202,19 +207,41 @@ function ResponsesPanel({
   const activeQuery = useResponseDefinitions(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
   const balances = useBalanceMethods(active);
-  const balanceMethods = balances.data ?? [];
+  const balanceMethods = balances.data?.methods ?? [];
   const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
+  const storedInputs = [
+    ...(query.data?.data.responses ?? []),
+    ...(activeQuery.data?.data.responses ?? []),
+  ].flatMap(({ active_spec }) =>
+    'inputs' in active_spec
+      ? active_spec.inputs
+      : [{ metric_id: active_spec.metric_id, input_key: '' }]
+  );
+  const draftEntryIds =
+    drafts?.flatMap(
+      ({ balance }) => balance?.closure?.entries.flatMap(closureEntryMetricIds) ?? []
+    ) ?? [];
   const metrics = useSelectedMetrics(
-    [...(query.data?.data.responses ?? []), ...(activeQuery.data?.data.responses ?? [])]
-      .flatMap(({ active_spec }) =>
-        'inputs' in active_spec
-          ? active_spec.inputs.map((input) => input.metric_id)
-          : [active_spec.metric_id]
-      )
-      .concat(drafts?.map((row) => row.spec.metricId) ?? []),
+    storedInputs
+      .map(({ metric_id }) => metric_id)
+      .concat(drafts?.map((row) => row.spec.metricId) ?? [], draftEntryIds),
     active
   );
   const metricChoices = metrics.data;
+  const entryIds = new Set([
+    ...draftEntryIds,
+    ...storedInputs
+      .filter(({ input_key }) => input_key.startsWith('species.'))
+      .map(({ metric_id }) => metric_id),
+  ]);
+  const species = useClosureSpecies(
+    metricChoices.flatMap(({ id, species }) => (entryIds.has(id) && species ? [species] : []))
+  );
+  const closureCatalog = {
+    metrics: metricChoices,
+    species: species.data,
+    entryRoles: balances.data?.entry_roles ?? [],
+  };
   const [editing, setEditing] = useState(false);
   const [draftEtag, setDraftEtag] = useState('');
   const onDenied = useCallback(() => {
@@ -259,7 +286,13 @@ function ResponsesPanel({
     const untouched = activeRows.filter(
       (row) => !drafts.some((draft) => draft.original?.id === row.id)
     );
-    const prepared = prepareResponses(drafts, untouched, metricChoices, balanceMethods);
+    const prepared = prepareResponses(
+      drafts,
+      untouched,
+      metricChoices,
+      balanceMethods,
+      closureCatalog
+    );
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
       return;
@@ -308,6 +341,9 @@ function ResponsesPanel({
       )}
       {Boolean(balances.error) && (
         <LoadError error={balances.error} onRetry={() => void balances.refetch()} />
+      )}
+      {Boolean(species.error) && (
+        <LoadError error={species.error} onRetry={() => void species.refetch()} />
       )}
       {!snapshot ? (
         !query.error && (
@@ -387,6 +423,7 @@ function ResponsesPanel({
                 metrics={metricChoices}
                 units={catalog.data ?? []}
                 balanceMethods={balanceMethods}
+                closureCatalog={closureCatalog}
                 onEdit={
                   readOnlyReason || command.pending || !catalogReady
                     ? undefined
@@ -424,10 +461,22 @@ function ResponsesPanel({
                 metrics={metricChoices}
                 units={catalog.data ?? []}
                 disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
-                onChange={setDrafts}
+                onChange={(rows) => {
+                  if (
+                    command.roleDiagnostics.length &&
+                    rows.some(
+                      (row) =>
+                        row.balance?.closure !==
+                        drafts.find(({ key }) => key === row.key)?.balance?.closure
+                    )
+                  )
+                    command.clearRoleDiagnostics();
+                  setDrafts(rows);
+                }}
                 onDenied={onDenied}
                 onReload={reload}
                 balanceMethods={balanceMethods}
+                closureCatalog={closureCatalog}
                 roleDiagnostics={command.roleDiagnostics}
               />
               <DesignCommandFeedback command={command} subject="responses">
@@ -438,6 +487,7 @@ function ResponsesPanel({
                     metrics={metricChoices}
                     units={catalog.data ?? []}
                     balanceMethods={balanceMethods}
+                    closureCatalog={closureCatalog}
                   />
                 )}
               </DesignCommandFeedback>
