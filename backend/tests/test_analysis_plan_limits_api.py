@@ -5,8 +5,10 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
+from tests.migration_fixtures import _refused
 from tests.response_fixtures import _put_responses
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import (
@@ -104,6 +106,56 @@ def test_limits_refuse_responses_outside_the_experiment_and_workspace(study):
         refused = _save(study, {"response_id": identity, "lower": 2})
         assert refused.status_code == 404, refused.text
         assert refused.json()["detail"] == {"code": "not_found"}
+
+
+def test_limit_rows_are_scoped_validated_and_sealed(study):
+    response = _response_id(study)
+    foreign = add_other_response(study, _new_experiment(study.client), primary=True)
+    table = "experiment_analysis_plan_response_limits"
+    insert = f"""
+        INSERT INTO {table}
+            (plan_revision_id, response_id, experiment_id, workspace_id, analysis_scale,
+             lower, upper, after_results)
+        VALUES (:revision, :response, :experiment, :workspace, :scale, :lower, :upper, false)
+    """
+    scope = {
+        "revision": uuid4(),
+        "response": response,
+        "experiment": study.experiment_id,
+        "workspace": DEVELOPMENT_SANDBOX_ID,
+        "scale": "raw",
+        "lower": 1.0,
+        "upper": None,
+    }
+    for change in ({"response": foreign}, {"scale": "log"}):
+        assert _refused(study.engine, insert, {**scope, **change}) == (
+            "23503",
+            "fk_analysis_plan_limit_response",
+        )
+    for change in (
+        {"lower": None},
+        {"lower": float("nan")},
+        {"lower": None, "upper": float("inf")},
+        {"upper": 0.5},
+    ):
+        assert _refused(study.engine, insert, {**scope, **change}) == (
+            "23514",
+            "chk_analysis_plan_limit_bounds",
+        )
+
+    other = add_other_response(study, study.experiment_id, primary=False)
+    saved = _save(study, {"response_id": response, "upper": 3})
+    assert saved.status_code == 200, saved.text
+    revision = _current(study)["id"]
+    assert (
+        _refused(study.engine, insert, {**scope, "revision": revision, "response": other})[0]
+        == "23514"
+    )
+    for mutation in (f"UPDATE {table} SET upper = 8", f"DELETE FROM {table}"):
+        assert (
+            _refused(study.engine, mutation + " WHERE plan_revision_id = :id", {"id": revision})[0]
+            == "23514"
+        )
 
 
 def test_only_the_changed_limits_response_gets_evidence_and_a_capture(study):
