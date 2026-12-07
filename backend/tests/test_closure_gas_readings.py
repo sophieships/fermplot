@@ -14,8 +14,9 @@ from app.schemas.scientific_specs import SpecInput
 from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import WithdrawalSource
 from app.services.reactor_refusals import RefusalReason
+from app.services.scientific_balance_results import BalanceInputAccounting
 from app.services.scientific_closure import evaluate_closure
-from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
+from app.services.scientific_methods import Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
 from tests.scientific_balance_fixtures import vessel_facts
 from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
@@ -107,7 +108,7 @@ def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flo
         assert result.value == pytest.approx(0.9833333333333333, abs=1e-9)
         assert result.gas is not None
         assert result.gas.outlet_flow_method == "measured"
-    assert result.accounting[role] == ObservationAccounting()
+    assert result.accounting[role] == BalanceInputAccounting()
 
 
 def test_measured_outlet_flow_gives_the_same_closure_without_an_inert_reading():
@@ -129,8 +130,8 @@ def test_measured_outlet_flow_gives_the_same_closure_without_an_inert_reading():
     )
 
     for inert, buckets in (
-        (inputs[role], ObservationAccounting(included=3)),
-        (unavailable, ObservationAccounting()),
+        (inputs[role], BalanceInputAccounting(included=3)),
+        (unavailable, BalanceInputAccounting()),
     ):
         result = evaluate_closure_fixture(spec, inputs | {role: inert}, identities, closure.SPECIES)
         assert (result.outcome, result.reason, result.role) == ("value", None, None)

@@ -436,6 +436,35 @@ other reading outside the window is `outside_window`.
 as `rate:v1` does. An input whose unit, acquisition or window did not resolve refuses the
 result with its reason and role, and no input's observations are read.
 
+`balance_repeat_mean:v1` reduces admitted quantitative assays for one input and
+acquisition to one value per sample time. It averages injections in an aliquot, aliquot
+means within a sample, and sample means at the same time, giving equal weight at each
+level. A missing aliquot label groups the unlabeled injections of that sample. The
+means use exact rational arithmetic on the decimal readings and round to a float only
+at the end. Each sample's withdrawal still contributes its own volume. Corrections
+replace the reading in its history. Coincident readings with a censored value or
+without sample identity retain the usual `repeated_time` refusal, as do repeated
+online readings.
+
+The result keeps the pooled value, sample codes, and each source reading with its ID,
+aliquot, and injection. `pooled_groups` counts the times with a pooled value and
+`pooled_readings` counts their source readings once. The input buckets still count raw
+readings. If a pooled value supplies the opening, its opening evidence references the
+first reading ID in lexical order and the pool gives the full list.
+
+At each level, spread is (maximum − minimum) / mean of the values at that level.
+Identical readings have zero spread. Different readings with a zero mean have
+undefined spread and exceed any finite threshold. A spread above a supplied
+acceptance limit gives `repeats_disagree` with the input, time, level, and readings.
+Without a supplied limit, a spread above 10% reports the same evidence as an advisory
+and the mean remains available.
+
+The method follows the practice of averaging co-valid replicate injections and
+applying a method's variability limit described in FDA's May 2022 guidance
+[*Investigating Out-of-Specification (OOS) Test Results for Pharmaceutical Production*,
+sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download). The balance's
+level-by-level weighting, relative spread, and 10% advisory are fermPlot conventions.
+
 A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
 (`contracts/reactor-balance.md`) is a no-result reason of the same name, with the role and
 time that decided it; `bracket_too_wide` carries the segment's bounds
@@ -444,7 +473,7 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 | Outcome | Reasons |
 | --- | --- |
 | `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `bottle_reversal` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `bottle_reversal`, `repeats_disagree` |
 | `ambiguous` | `repeated_time`, `delivered_twice` |
 
 Refusal evidence names the input that decided it. `delivered_twice` names both the spec input

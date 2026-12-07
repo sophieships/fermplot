@@ -887,6 +887,7 @@
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
+                "sample_identity",
                 "sample_role_selection"
               ]
             },
@@ -6170,6 +6171,7 @@
               "response_scale",
               "run_cohort_membership",
               "run_origin_base",
+              "sample_identity",
               "sample_role_selection"
             ],
             "title": "Name",
@@ -6239,6 +6241,7 @@
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
+                "sample_identity",
                 "sample_role_selection"
               ]
             },
@@ -8975,6 +8978,7 @@
                 "response_scale",
                 "run_cohort_membership",
                 "run_origin_base",
+                "sample_identity",
                 "sample_role_selection"
               ],
               "type": "string"

@@ -9,8 +9,9 @@ from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_record import OpeningContext
 from app.services.run_balance_inputs import RunFacts
+from app.services.scientific_balance_results import BalanceInputAccounting
 from app.services.scientific_mass import evaluate_mass_closure
-from app.services.scientific_methods import ObservationAccounting, ReasonCode, Unresolved
+from app.services.scientific_methods import ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
 
 FACTS = RunFacts(OpeningContext(closure.RUN))
@@ -80,7 +81,7 @@ def test_inert_and_water_readings_the_measured_outlet_flow_leaves_unread_cannot_
     assert (result.outcome, result.reason, result.role) == ("value", None, None)
     assert result.value == pytest.approx(1.0)
     assert {key: result.accounting[key] for key in unread} == dict.fromkeys(
-        unread, ObservationAccounting()
+        unread, BalanceInputAccounting()
     )
 
 

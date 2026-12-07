@@ -23,10 +23,9 @@ from app.services.reactor_record import (
     VolumeReading,
     WithdrawalSource,
 )
+from app.services.scientific_balance_results import BalanceInputAccounting
 from app.services.scientific_methods import (
     Observation,
-    ObservationAccounting,
-    RateObservationAccounting,
     ResolvedInterval,
     RunEvaluationInput,
     evaluate,
@@ -384,8 +383,8 @@ def test_every_input_accounts_for_every_observation_in_evaluator_order():
 
     assert _value(result) == pytest.approx(1, rel=1e-12)
     assert result.accounting == {
-        "sampled_volume": ObservationAccounting(outside_window=4, included=7),
-        "concentration": RateObservationAccounting(
+        "sampled_volume": BalanceInputAccounting(outside_window=4, included=7),
+        "concentration": BalanceInputAccounting(
             quality_excluded=1,
             missing_value=2,
             untimed=1,
@@ -406,6 +405,6 @@ def test_an_online_reading_on_a_window_bound_is_its_own_bracket():
         inoculation=2,
     )
     assert _value(result) == pytest.approx(2 * (9 - 3), rel=1e-12)
-    assert result.accounting["sampled_volume"] == ObservationAccounting(
+    assert result.accounting["sampled_volume"] == BalanceInputAccounting(
         outside_window=4, included=7
     )

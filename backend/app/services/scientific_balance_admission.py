@@ -7,9 +7,16 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from uuid import UUID
 
+from app.core.analysis_balance_choices import REPEAT_ADVISORY_THRESHOLD
 from app.schemas.balance_specs import ScientificSpecV2, entry_key, optical_density_keys, spec_inputs
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput, Window
+from app.services.balance_repeats import (
+    BalanceEvaluationInput,
+    RepeatDisagreement,
+    RepeatGroup,
+    reduce_assay_repeats,
+)
 from app.services.reactor_inputs import (
     biomass_from_optical_density,
     classify_balance_observations,
@@ -18,6 +25,7 @@ from app.services.reactor_inputs import (
 from app.services.reactor_record import Series
 from app.services.scientific_balance_results import (
     NO_CALIBRATIONS,
+    BalanceInputAccounting,
     BalanceReason,
     BalanceResult,
     CensoredAssay,
@@ -25,9 +33,7 @@ from app.services.scientific_balance_results import (
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,
-    ObservationAccounting,
     Outcome,
-    RateObservationAccounting,
     ReasonCode,
     ResolvedInterval,
     RunEvaluationInput,
@@ -75,6 +81,7 @@ class Admitted:
     series: Mapping[str, Series]
     bounds: tuple[float, float]
     censored_assays: tuple[CensoredAssay, ...]
+    assay_origins: Mapping[str, Mapping[float, str]]
 
 
 def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) -> UUID:
@@ -109,6 +116,8 @@ def admit_inputs(
     ``result`` is the method's empty result on the run of ``one_run``. A contributing input
     with unresolved context returns it with that reason and role before bucketing.
     A contributing non-finite reading returns it with every input's buckets.
+    Quantitative sample readings are pooled before the series is built. A group over
+    its acceptance limit withholds the result with its readings and role.
     An ``unused`` input still supplies context for caller-error checks and buckets for
     a resolved acquisition. An optical density input being read needs a calibration
     before context is checked. Its included readings become broth concentrations.
@@ -123,10 +132,7 @@ def admit_inputs(
     specified = spec_inputs(spec)
     result = replace(
         result,
-        accounting={
-            key: RateObservationAccounting() if key == logged else ObservationAccounting()
-            for key in specified
-        },
+        accounting={key: BalanceInputAccounting() for key in specified},
     )
     pairs = optical_density_keys(spec)
     down = optical_density_stand_downs(pairs, inputs)
@@ -160,6 +166,9 @@ def admit_inputs(
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
     series: dict[str, Series] = {}
+    assay_origins: dict[str, Mapping[float, str]] = {}
+    repeat_groups: dict[str, tuple[RepeatGroup, ...]] = {}
+    disagreements: dict[str, tuple[RepeatDisagreement, ...]] = {}
     censored_assays: tuple[CensoredAssay, ...] = ()
     unassayed_delivery = {
         entry_key(index, "delivered")
@@ -171,7 +180,7 @@ def admit_inputs(
         if key in unused and isinstance(run_input.acquisition, Unresolved):
             continue
         observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
-        accounting[key], points, censored = classify_balance_observations(
+        accounting[key], readings, censored = classify_balance_observations(
             run_input,
             quality,
             observation_bounds,
@@ -181,16 +190,55 @@ def admit_inputs(
         )
         if key in unused:
             continue
+        if active[key].source_kind == "assay_results":
+            repeat_input = run_input if isinstance(run_input, BalanceEvaluationInput) else None
+            reduced = reduce_assay_repeats(
+                readings,
+                limit=repeat_input.repeat_limit if repeat_input else None,
+                advisory_threshold=(
+                    repeat_input.repeat_advisory_threshold
+                    if repeat_input
+                    else REPEAT_ADVISORY_THRESHOLD
+                ),
+            )
+            points = reduced.points
+            assay_origins[key] = reduced.origins
+            accounting[key] = replace(
+                accounting[key],
+                pooled_groups=len(reduced.groups),
+                pooled_readings=sum(len(group.readings) for group in reduced.groups),
+            )
+            if accounting[key].pooled_groups:
+                repeat_groups[key] = reduced.groups
+            if reduced.disagreements:
+                disagreements[key] = reduced.disagreements
+        else:
+            points = [(time, value) for time, value, _ in readings]
         if key in used:
             points = biomass_from_optical_density(points, used[key])
         series[pairs.get(key, key)] = Series.from_points(points)
         if censored:
             censored_assays = censored
-    result = replace(result, accounting=accounting, calibrations=used)
+    result = replace(
+        result,
+        accounting=accounting,
+        calibrations=used,
+        repeat_groups=repeat_groups,
+        repeat_disagreements=disagreements,
+    )
     non_finite = next(
         (key for key in active if key not in unused and accounting[key].non_finite), None
     )
     if non_finite is not None:
         reason = ReasonCode.NON_FINITE_VALUE
         return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)
-    return Admitted(result, series, bounds, censored_assays)
+    for key, groups in result.repeat_disagreements.items():
+        if rejected := next((group for group in groups if group.withheld), None):
+            return replace(
+                result,
+                outcome=Outcome.INCOMPATIBLE,
+                reason=BalanceReason.REPEATS_DISAGREE,
+                role=key,
+                time_hours=rejected.time_hours,
+            )
+    return Admitted(result, series, bounds, censored_assays, assay_origins)

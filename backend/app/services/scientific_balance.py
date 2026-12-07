@@ -7,7 +7,6 @@ reduces admitted observations and turns balance refusals into no-result reasons 
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -278,18 +277,10 @@ def evaluate_balance(
     if isinstance(admitted, BalanceResult):
         return admitted
     assay_origins = None
-    if opening_role is not None and spec.inputs[opening_role].source_kind == "assay_results":
-        quality = frozenset(spec.selection.quality)
-        origins = {
-            observation.time_hours: observation.origin_id
-            for observation in inputs[opening_role].observations
-            if observation.time_hours is not None
-            and observation.quality in quality
-            and observation.censoring is None
-            and observation.value is not None
-            and math.isfinite(observation.value)
+    if opening_role is not None and opening_role in admitted.assay_origins:
+        assay_origins = {
+            names.get(opening_role, opening_role): admitted.assay_origins[opening_role]
         }
-        assay_origins = {names.get(opening_role, opening_role): origins}
     parameters = spec.calculation.parameters
     record = apply_run_facts(
         _record(admitted.series, names),

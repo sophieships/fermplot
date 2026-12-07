@@ -127,6 +127,7 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "response_scale": "Response scale",
         "run_cohort_membership": "Run cohort membership",
         "run_origin_base": "Recorded run origin",
+        "sample_identity": "Sample identity",
         "sample_role_selection": "Selected sample role",
     },
 )
