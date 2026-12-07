@@ -15,6 +15,7 @@ __all__ = [
     "EffectsPredictor",
     "FittedRegion",
     "LimitVerdict",
+    "SettingEvaluation",
     "SettingPrediction",
     "SettingSupport",
     "block_spread",
@@ -64,12 +65,37 @@ class BlockSpread(TypedDict):
 
 
 @dataclass(frozen=True, slots=True)
+class SettingEvaluation:
+    """The point estimate, standard error, and support before back-transformation."""
+
+    fit: EffectsOLS
+    estimate: float
+    error: float
+    support: SettingSupport
+
+    def bounds(self, width: float) -> Bounds:
+        """Back-transform the endpoints of a symmetric analysis-scale interval."""
+        return self.fit.back(self.estimate - width), self.fit.back(self.estimate + width)
+
+    def prediction_bounds(self, runs: int) -> Bounds:
+        """Return the two-sided prediction bounds for a mean of independent units."""
+        width = self.fit.critical * math.hypot(self.error, self.fit.sd / math.sqrt(runs))
+        return self.bounds(width)
+
+
+@dataclass(frozen=True, slots=True)
 class EffectsPredictor:
     """The model and contributing settings of one fitted response."""
 
     design: EffectsDesign
     fit: EffectsOLS
     settings: Sequence[tuple[Level, tuple[str, ...]]]
+
+    def evaluate(
+        self, setting: Mapping[str, str | float], *, block: str | None = None
+    ) -> SettingEvaluation:
+        """Evaluate the prediction row before forming response-scale bounds."""
+        return _evaluate_setting(self.design, self.fit, self.settings, setting, block)
 
     def predict(
         self, setting: Mapping[str, str | float], *, block: str | None = None, runs: int = 1
@@ -147,21 +173,13 @@ class FittedRegion:
         )
 
 
-def predict_setting(
+def _evaluate_setting(
     design: EffectsDesign,
     fit: EffectsOLS,
     fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
     setting: Mapping[str, str | float],
-    *,
-    block: str | None = None,
-    runs: int = 1,
-) -> SettingPrediction:
-    """Predict from planned level names or numeric codes, averaging blocks by default.
-
-    Supply only the (block, levels) pairs that contributed to the response fit.
-    """
-    if type(runs) is not int or runs < 1:
-        raise ValueError("A prediction requires a positive integer run count")
+    block: str | None,
+) -> SettingEvaluation:
     if block is not None and not any(label == block for label, _ in fitted_settings):
         raise ValueError(f"Unknown block {block!r}")
     if setting.keys() != set(design.factors):
@@ -187,18 +205,33 @@ def predict_setting(
     row = design.row(fixed)
     leverage = fit.prediction_leverage(row)
     estimate, error = fit.estimate(row)
-    prediction_width = fit.critical * math.hypot(error, fit.sd / math.sqrt(runs))
-    one_sided_width = float(t.isf(fit.test_level, fit.df)) * math.hypot(error, fit.sd)
+    support = FittedRegion(design, fit, fitted_settings).support(point, leverage)
+    return SettingEvaluation(fit, estimate, error, support)
 
-    def bounds(width: float) -> Bounds:
-        return fit.back(estimate - width), fit.back(estimate + width)
 
+def predict_setting(
+    design: EffectsDesign,
+    fit: EffectsOLS,
+    fitted_settings: Sequence[tuple[Level, tuple[str, ...]]],
+    setting: Mapping[str, str | float],
+    *,
+    block: str | None = None,
+    runs: int = 1,
+) -> SettingPrediction:
+    """Predict from planned level names or numeric codes, averaging blocks by default.
+
+    Supply only the (block, levels) pairs that contributed to the response fit.
+    """
+    if type(runs) is not int or runs < 1:
+        raise ValueError("A prediction requires a positive integer run count")
+    evaluated = _evaluate_setting(design, fit, fitted_settings, setting, block)
+    one_sided_width = float(t.isf(fit.test_level, fit.df)) * math.hypot(evaluated.error, fit.sd)
     return SettingPrediction(
-        estimate=fit.back(estimate),
-        confidence=bounds(fit.critical * error),
-        prediction=bounds(prediction_width),
-        one_sided=bounds(one_sided_width),
-        support=FittedRegion(design, fit, fitted_settings).support(point, leverage),
+        estimate=fit.back(evaluated.estimate),
+        confidence=evaluated.bounds(fit.critical * evaluated.error),
+        prediction=evaluated.prediction_bounds(runs),
+        one_sided=evaluated.bounds(one_sided_width),
+        support=evaluated.support,
         runs=runs,
         block=block,
     )

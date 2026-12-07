@@ -11564,6 +11564,25 @@
               }
             ]
           },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "level_not_designed",
+                  "factor_units_differ",
+                  "undeclared_replicates",
+                  "replicate_group_inconsistent",
+                  "prediction_out_of_bounds",
+                  "no_current_values"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/EffectsConfirmationRun"
@@ -11572,8 +11591,15 @@
             "type": "array"
           },
           "units": {
-            "title": "Units",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
           }
         },
         "required": [

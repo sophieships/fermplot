@@ -120,6 +120,7 @@ def _digest(
                     "id": unit.unit_id,
                     "block": unit.block,
                     "replicates_declared": unit.declared,
+                    "replicate_group": unit.replicate_group,
                     "center": unit.center,
                     "levels": {
                         str(factor.id): level
@@ -449,7 +450,7 @@ def study_effects(
                 report_confirmations(
                     response,
                     predictors[item.id],
-                    design.validation,
+                    design,
                     plan.response_limits.get(item.id),
                 )
             dependencies = {key: value for key, value in digests.items() if key != str(item.id)}

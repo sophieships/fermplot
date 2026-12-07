@@ -77,7 +77,7 @@ const confirmation = z.strictObject({
   block: label,
   prediction: z.strictObject({ estimate: number, support, interval: bounds.nullable() }).nullable(),
   m: integer.nonnegative(),
-  units: integer.nonnegative(),
+  units: integer.nonnegative().nullable(),
   grouped_units: z.boolean(),
   mean: number.nullable(),
   inside: z.boolean().nullable(),
@@ -89,6 +89,16 @@ const confirmation = z.strictObject({
       limits: z.array(z.strictObject(limit)),
     })
   ),
+  reason: z
+    .enum([
+      'level_not_designed',
+      'factor_units_differ',
+      'undeclared_replicates',
+      'replicate_group_inconsistent',
+      'prediction_out_of_bounds',
+      'no_current_values',
+    ])
+    .nullish(),
 });
 
 const fit = z.strictObject({

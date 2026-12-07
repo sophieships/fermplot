@@ -72,9 +72,11 @@ function Setting({
           <div key={factor}>
             <dt className="text-muted-foreground text-xs">{factor}</dt>
             <dd className="font-mono tabular-nums">
-              {coding.kind === 'numeric'
-                ? `${formatMeasurement(Number(setting.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
-                : coded}
+              {coded === undefined
+                ? setting.natural[factor]
+                : coding.kind === 'numeric'
+                  ? `${formatMeasurement(Number(setting.natural[factor]), coding.unit)} (${formatMeasurementValue(Number(coded))} coded)`
+                  : coded}
             </dd>
           </div>
         );
@@ -181,7 +183,8 @@ function ConfirmationGroup({
   group: Confirmation;
   unit?: string | null;
 }) {
-  const interval = group.prediction?.interval;
+  const prediction = group.prediction;
+  const interval = prediction?.interval;
   const block =
     group.block ??
     (fit.design_points.some((point) => point.block !== null) ? 'Average of blocks' : null);
@@ -210,6 +213,14 @@ function ConfirmationGroup({
             {group.mean === null ? 'Unknown' : formatMeasurement(group.mean, unit)}
           </dd>
         </div>
+        {prediction && (
+          <div>
+            <dt className="text-muted-foreground text-xs">Predicted</dt>
+            <dd className="font-mono tabular-nums">
+              {formatMeasurement(prediction.estimate, unit)}
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="text-muted-foreground text-xs">
             {interval
@@ -219,6 +230,9 @@ function ConfirmationGroup({
           <dd className="font-mono tabular-nums">
             {interval ? boundsText(interval, unit) : 'Unavailable'}
           </dd>
+          {group.reason && (
+            <dd className="text-muted-foreground text-xs">{humanizeCode(group.reason)}</dd>
+          )}
         </div>
         {group.inside !== null && (
           <div className="self-end">
@@ -227,6 +241,11 @@ function ConfirmationGroup({
           </div>
         )}
       </dl>
+      {prediction && prediction.support.status !== 'tested' && (
+        <p className="text-muted-foreground wrap-anywhere px-3 pb-2 text-xs">
+          {supportText(prediction.support)}
+        </p>
+      )}
       <div className="overflow-x-auto">
         <table aria-label="Confirmation results" className="w-full border-t text-left">
           <thead className="text-muted-foreground border-b text-xs">
@@ -285,7 +304,7 @@ export function EffectsCandidates({
           </h4>
           {fit.confirmations.map((group) => (
             <ConfirmationGroup
-              key={JSON.stringify(group.coded)}
+              key={group.runs[0]?.run_id}
               fit={fit}
               group={group}
               unit={response.output_unit?.symbol}

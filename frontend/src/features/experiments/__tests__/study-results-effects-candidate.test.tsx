@@ -117,3 +117,53 @@ it('shows the confirmation interval for the current runs and the result of each 
   expect(section.getByRole('row', { name: 'Confirmation A 6.5 g/L pass' })).toBeVisible();
   expect(section.getByRole('row', { name: 'Confirmation C Unknown unknown' })).toBeVisible();
 });
+
+it('shows the confirmation estimate and support when the interval is unavailable', async () => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.factor_coding.Temperature = {
+    kind: 'numeric',
+    center: '30',
+    half_range: '7.5',
+    unit: '°C',
+  };
+  response.fit!.confirmations = [
+    {
+      natural: { Temperature: '3000000', IPTG: '0.1' },
+      coded: { Temperature: 399996, IPTG: '0.1' },
+      block: null,
+      prediction: {
+        estimate: 3,
+        support: {
+          status: 'outside_range',
+          leverage: 1000000,
+          max_leverage: 0.5,
+          factors: ['Temperature'],
+        },
+        interval: null,
+      },
+      m: 1,
+      units: 1,
+      grouped_units: false,
+      mean: 4,
+      inside: null,
+      runs: [
+        {
+          run_id: '00000000-0000-4000-8000-000000000011',
+          run_name: 'Confirmation A',
+          value: 4,
+          limits: [],
+        },
+      ],
+      reason: 'prediction_out_of_bounds',
+    },
+  ];
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = within(screen.getByRole('region', { name: 'Confirmation runs' }));
+  expect(section.getByText('3 g/L')).toBeVisible();
+  expect(section.getByText('Outside tested ranges or combinations: Temperature')).toBeVisible();
+  expect(section.getByText('Prediction out of bounds')).toBeVisible();
+  expect(section.getByText('Unavailable')).toBeVisible();
+});

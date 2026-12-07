@@ -4,11 +4,20 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import FiniteFloat
+from pydantic import FiniteFloat, SerializerFunctionWrapHandler, model_serializer
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict
+from app.schemas.common import ClosedStrict, SerializedFields
 from app.schemas.study_effects_candidates import Bounds, EffectsPredictionSupport
+
+ConfirmationReason = Literal[
+    "level_not_designed",
+    "factor_units_differ",
+    "undeclared_replicates",
+    "replicate_group_inconsistent",
+    "prediction_out_of_bounds",
+    "no_current_values",
+]
 
 
 @choice_bearing()
@@ -50,8 +59,21 @@ class EffectsConfirmation(ClosedStrict):
     block: Annotated[str | None, NotAChoice("Identifies the fitted block used if applicable.")]
     prediction: EffectsConfirmationPrediction | None
     m: Annotated[int, NotAChoice("Counts runs with current values.")]
-    units: Annotated[int, NotAChoice("Counts independent units with current values.")]
+    units: Annotated[int | None, NotAChoice("Counts independent units with current values.")]
     grouped_units: Annotated[bool, NotAChoice("Flags units representing several runs.")]
     mean: Annotated[FiniteFloat | None, NotAChoice("Reports the mean on the response scale.")]
     inside: Annotated[bool | None, NotAChoice("Reports whether the mean lies inside the interval.")]
     runs: list[EffectsConfirmationRun]
+    reason: Annotated[
+        ConfirmationReason | None, NotAChoice("Explains an unavailable prediction or interval.")
+    ] = None
+
+    @model_serializer(mode="wrap")
+    def preserve_retained_field_presence(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> SerializedFields:
+        """Keep the original fields of a confirmation group captured before reasons."""
+        value = handler(self)
+        if "reason" not in self.model_fields_set:
+            value.pop("reason", None)
+        return value

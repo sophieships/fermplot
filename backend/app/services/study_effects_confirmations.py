@@ -2,18 +2,20 @@
 
 import math
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from decimal import Decimal
 from statistics import mean
 from typing import Literal
 from uuid import UUID
 
+import numpy as np
+
 from app.core.choice_records import choice_record
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
-from app.schemas.prepared_study import PreparedRun
 from app.schemas.study_effects import EffectsFit, EffectsNumericCoding, ResponseEffects
 from app.schemas.study_effects_candidates import EffectsPredictionSupport
 from app.schemas.study_effects_confirmations import (
+    ConfirmationReason,
     EffectsConfirmation,
     EffectsConfirmationLimit,
     EffectsConfirmationPrediction,
@@ -22,26 +24,30 @@ from app.schemas.study_effects_confirmations import (
 from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
 from app.services.study_effects_design import coded_value
 from app.services.study_effects_predictions import TOLERANCE, EffectsPredictor
+from app.services.study_effects_prepared_design import (
+    EffectsRunSetting,
+    PreparedEffectsDesign,
+    UnitShape,
+)
 
 type Point = tuple[str | float, ...]
 
 
 def confirmation_inputs(
-    validation: Sequence[tuple[PreparedRun, tuple[str, ...]]], response_id: UUID
+    validation: Sequence[EffectsRunSetting], response_id: UUID
 ) -> list[dict[str, object]]:
     """Identify the validation setting, unit and cell evidence behind the comparisons."""
     return [
         {
-            "run": run.id,
-            "unit": run.unit.id,
-            "block": run.unit.block_label,
-            "replicate_kind": run.unit.replicate_kind,
-            "replicate_group": run.unit.replicate_group,
-            "levels": levels,
-            "cell": cell_inputs(response_cell(run, response_id)),
+            "run": item.run.id,
+            "unit": item.unit.id,
+            "block": item.unit.block_label,
+            "replicate_kind": item.unit.replicate_kind,
+            "replicate_group": item.replicate_group,
+            "conditions": item.conditions,
+            "cell": cell_inputs(response_cell(item.run, response_id)),
         }
-        for run, levels in sorted(validation, key=lambda item: item[0].id)
-        if run.unit is not None
+        for item in sorted(validation, key=lambda item: item.run.id)
     ]
 
 
@@ -67,25 +73,79 @@ def _observed_limit(
     return EffectsConfirmationLimit(lower=limit.lower, upper=limit.upper, verdict=verdict)
 
 
+def _replicate_reason(
+    members: Sequence[EffectsRunSetting], conflicts: Collection[str]
+) -> ConfirmationReason | None:
+    if any(member.replicate_group in conflicts for member in members):
+        return "replicate_group_inconsistent"
+    if any(not member.replicates_declared for member in members):
+        return "undeclared_replicates"
+    return None
+
+
+def _prediction(
+    predictor: EffectsPredictor,
+    coded: dict[str, str | float],
+    block: str | None,
+    count: int | None,
+    reason: ConfirmationReason | None,
+) -> tuple[EffectsConfirmationPrediction | None, ConfirmationReason | None]:
+    if coded.keys() != set(predictor.design.factors):
+        return None, "factor_units_differ"
+    if any(
+        isinstance(level, str) and level not in levels
+        for level, levels in zip(coded.values(), predictor.design.levels, strict=True)
+    ):
+        return None, "level_not_designed"
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            evaluated = predictor.evaluate(coded, block=block)
+            estimate = predictor.fit.back(evaluated.estimate)
+    except (FloatingPointError, OverflowError):
+        return None, "prediction_out_of_bounds"
+    if not math.isfinite(estimate):
+        return None, "prediction_out_of_bounds"
+    interval = None
+    if count and reason is None:
+        try:
+            bounds = evaluated.prediction_bounds(count)
+        except OverflowError:
+            reason = "prediction_out_of_bounds"
+        else:
+            if all(map(math.isfinite, bounds)):
+                interval = bounds
+            else:
+                reason = "prediction_out_of_bounds"
+    return (
+        EffectsConfirmationPrediction(
+            estimate=estimate,
+            support=EffectsPredictionSupport.model_validate(evaluated.support),
+            interval=interval,
+        ),
+        reason,
+    )
+
+
 def _comparison(
     predictor: EffectsPredictor,
     response_id: UUID,
     limit: AnalysisPlanResponseLimit | None,
     natural: dict[str, str | Decimal],
     coded: dict[str, str | float],
-    members: Sequence[PreparedRun],
+    members: Sequence[EffectsRunSetting],
     fitted_groups: bool,
+    conflicts: Collection[str],
 ) -> EffectsConfirmation:
-    values: dict[tuple[str | None, str | UUID], list[float | None]] = defaultdict(list)
+    reason = _replicate_reason(members, conflicts)
+    values: dict[str | UUID, list[float | None]] = defaultdict(list)
     runs = []
     blocks = set()
-    for run in members:
-        unit = run.unit
-        assert unit is not None
-        blocks.add(unit.block_label)
-        group = unit.replicate_group if unit.replicate_kind == "grouped" else None
+    for member in members:
+        run = member.run
+        blocks.add(member.unit.block_label)
+        group = member.replicate_group
         value = current_value(response_cell(run, response_id))
-        values[unit.block_label, group or unit.id].append(value)
+        values[group if group is not None else member.unit.id].append(value)
         runs.append(
             EffectsConfirmationRun(
                 run_id=run.id,
@@ -99,30 +159,18 @@ def _comparison(
         block = None
     current = ([value for value in row if value is not None] for row in values.values())
     units = [row for row in current if row]
-    count = len(units)
+    count = len(units) if reason is None else None
     m = sum(map(len, units))
     observed = None
-    if units:
+    if count:
         if not predictor.fit.log_scale:
             observed = mean(map(mean, units))
         elif all(value > 0 for row in units for value in row):
             observed = math.exp(mean(mean(map(math.log, row)) for row in units))
-    prediction = interval = None
-    if all(
-        level in levels if isinstance(level, str) else math.isfinite(level)
-        for level, levels in zip(coded.values(), predictor.design.levels, strict=True)
-    ):
-        try:
-            result = predictor.predict(coded, block=block, runs=max(count, 1))
-        except OverflowError:
-            pass
-        else:
-            interval = result["prediction"] if count else None
-            prediction = EffectsConfirmationPrediction(
-                estimate=result["estimate"],
-                support=EffectsPredictionSupport.model_validate(result["support"]),
-                interval=interval,
-            )
+    if reason is None and count == 0:
+        reason = "no_current_values"
+    prediction, reason = _prediction(predictor, coded, block, count, reason)
+    interval = prediction.interval if prediction is not None else None
     return EffectsConfirmation(
         natural=natural,
         coded=coded,
@@ -136,33 +184,56 @@ def _comparison(
         if interval is not None and observed is not None
         else None,
         runs=runs,
+        reason=reason,
     )
 
 
 def report_confirmations(
     response: ResponseEffects,
     predictor: EffectsPredictor,
-    validation: Sequence[tuple[PreparedRun, tuple[str, ...]]],
+    prepared: PreparedEffectsDesign,
     limit: AnalysisPlanResponseLimit | None,
 ) -> None:
     """Group held-out runs by setting and attach the comparisons to their fit."""
     fit = response.fit
     assert isinstance(fit, EffectsFit)
     design = predictor.design
-    groups: dict[Point, tuple[dict[str, str | Decimal], list[PreparedRun]]] = {}
-    for run, levels in sorted(validation, key=lambda item: item[0].id):
+    shapes: dict[str, set[tuple[UnitShape, tuple[UUID | None, ...]]]] = defaultdict(set)
+    groups: dict[
+        tuple[tuple[UUID | None, ...], Point],
+        tuple[dict[str, str | Decimal], dict[str, str | float], list[EffectsRunSetting]],
+    ] = {}
+    for member in sorted(prepared.validation, key=lambda item: item.run.id):
+        unit_ids = tuple(unit_id for _, unit_id in member.conditions or ())
+        if member.replicate_group is not None:
+            shapes[member.replicate_group].add((member.shape, unit_ids))
+        if member.conditions is None:
+            continue
         natural: dict[str, str | Decimal] = {}
         coded: dict[str, str | float] = {}
-        for factor, level in zip(design.factors, levels, strict=True):
+        point = []
+        for factor, (level, unit_id) in zip(design.factors, member.conditions, strict=True):
             coding = design.coding[factor]
-            if isinstance(coding, EffectsNumericCoding):
-                natural[factor] = number = Decimal(level)
-                coded[factor] = coded_value(coding, number)
-            else:
-                natural[factor] = coded[factor] = level
-        point = tuple(coded.values())
-        key = next((key for key in groups if _same_setting(key, point)), point)
-        groups.setdefault(key, (natural, []))[1].append(run)
+            numeric = isinstance(coding, EffectsNumericCoding)
+            natural[factor] = Decimal(level) if numeric else level
+            coordinate: str | float = level
+            if unit_id == prepared.factor_unit_ids[factor]:
+                coordinate = coded_value(coding, Decimal(level)) if numeric else level
+                coded[factor] = coordinate
+            point.append(coordinate)
+        coordinates = tuple(point)
+        key = next(
+            (key for key in groups if key[0] == unit_ids and _same_setting(key[1], coordinates)),
+            (unit_ids, coordinates),
+        )
+        groups.setdefault(key, (natural, coded, []))[2].append(member)
+    conflicts = {group for group, points in shapes.items() if len(points) > 1}
+    fitted_ids = {unit.unit_id for unit in fit.units}
+    conflicts.update(
+        unit.replicate_group
+        for unit in prepared.units or ()
+        if unit.replicate_group is not None and unit.unit_id in fitted_ids
+    )
     fitted_groups = any(len(unit.run_ids) > 1 for unit in fit.units)
     fit.confirmations.extend(
         _comparison(
@@ -170,11 +241,12 @@ def report_confirmations(
             response.response_id,
             limit,
             natural,
-            dict(zip(design.factors, point, strict=True)),
+            coded,
             members,
             fitted_groups,
+            conflicts,
         )
-        for point, (natural, members) in groups.items()
+        for natural, coded, members in groups.values()
     )
     if not fit.candidates and any(
         group.prediction is not None and group.prediction.interval is not None
