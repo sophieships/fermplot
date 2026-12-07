@@ -277,7 +277,8 @@ time. A sample keeps its own withdrawal. At each level the relative spread is th
 divided by the absolute mean. A nonzero range at a zero mean exceeds the threshold. An
 approval limit withholds above that value and lists the readings. When the limit is unset,
 the experiment's pinned conventions supply `repeat_relative_difference`. Preview uses
-the current organization conventions for an experiment without a pin. Above the threshold,
+the current organization conventions for an experiment without a pin. Balance input
+resolution requires a convention that supplies the advisory. Above the threshold,
 the resolver records the same evidence as an advisory and keeps the mean. The hierarchy,
 spread statistic, and advisory threshold are fermPlot conventions.
 [FDA, *Investigating Out-of-Specification Test Results for Pharmaceutical Production*,

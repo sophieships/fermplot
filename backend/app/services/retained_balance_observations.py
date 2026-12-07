@@ -23,6 +23,7 @@ from app.services.balance_repeats import (
 from app.services.reactor_inputs import classify_balance_observations
 from app.services.retained_publication import _ChunkWriter
 from app.services.retained_records import _observation, resolved_window_instance
+from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_methods import Observation, ResolvedAcquisition, Unresolved
 from app.services.scientific_outcomes import ReasonCode
 
@@ -32,7 +33,13 @@ def balance_observation(record: RetainedObservation) -> Observation:
     observation = _observation(record)
     if record.assay_result_id is None:
         return observation
-    assert record.sample_id is not None and record.sample_code is not None
+    if record.sample_id is None or record.sample_code is None:
+        error = RetainedStorageError("retained_balance_sample_identity")
+        error.add_note(
+            f"Assay {record.assay_result_id}: "
+            f"sample_id={record.sample_id}, sample_code={record.sample_code!r}"
+        )
+        raise error
     origin = record.origin
     return BalanceObservation(
         origin_id=str(record.assay_result_id),
@@ -48,26 +55,43 @@ def balance_observation(record: RetainedObservation) -> Observation:
     )
 
 
+def balance_advisory(context: BalanceSnapshotContext) -> float:
+    """Read the advisory supplied by the frozen convention."""
+    advisory = context.convention.repeat_relative_difference
+    if advisory is None:
+        error = RetainedStorageError("retained_balance_convention")
+        error.add_note(
+            f"Convention {context.convention_version}: repeat_relative_difference={advisory}"
+        )
+        raise error
+    return advisory
+
+
 def balance_input(
     context: BalanceSnapshotContext, key: str, observations: Iterable[Observation]
 ) -> BalanceEvaluationInput:
     """Rebuild one evaluator input using only the resolved snapshot and observation bytes."""
     info = context.inputs[key]
     approval = cast(PilotMetricApproval, info.plan.consumed_approval)
-    advisory = context.convention.repeat_relative_difference
-    assert advisory is not None
     reason = info.reason or info.acquisition_reason
-    acquisition = ResolvedAcquisition(info.acquisition.id) if info.acquisition else None
+    if reason is not None:
+        acquisition = Unresolved(reason)
+    elif info.acquisition is not None:
+        acquisition = ResolvedAcquisition(info.acquisition.id)
+    else:
+        error = RetainedStorageError("retained_balance_acquisition")
+        error.add_note(f"Input {key!r}: acquisition=None, reason=None")
+        raise error
     return BalanceEvaluationInput(
         run_id=context.run_id,
-        acquisition=Unresolved(reason) if reason else cast(ResolvedAcquisition, acquisition),
+        acquisition=acquisition,
         values_unit_id=Unresolved(info.output_unit_reason)
         if info.output_unit_reason
         else info.basis_unit_id,
         window_instance=resolved_window_instance(info.window),
         observations=() if reason else observations,
         repeat_limit=approval.repeat_limit,
-        repeat_advisory_threshold=advisory,
+        repeat_advisory_threshold=balance_advisory(context),
     )
 
 

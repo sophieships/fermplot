@@ -56,7 +56,7 @@ from app.services.analysis_plans import current_analysis_plan
 from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.experiments import visible_experiment
 from app.services.retained_assays import AssayInputs
-from app.services.retained_balance_observations import _collect, _repeats
+from app.services.retained_balance_observations import _collect, _repeats, balance_advisory
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES, load_catalogue, retained_units
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_execution import (
@@ -212,6 +212,7 @@ def _stream(
         runtime_implementation=platform.python_implementation(),
         resolver_implementation_digest=BALANCE_RESOLVER_IMPLEMENTATION_DIGEST,
     )
+    balance_advisory(context)
     opening = (
         run_opening_context(db, run_id) if spec.calculation.method == "net_formation:v1" else None
     )
