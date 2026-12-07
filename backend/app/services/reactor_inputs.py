@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -25,6 +26,7 @@ from app.services.reactor_record import (
     WithdrawalSource,
 )
 from app.services.reactor_vessel import BalanceRefused, integrate_feed_rate
+from app.services.scientific_balance_results import CensoredAssay
 from app.services.scientific_methods import (
     ObservationAccounting,
     RateObservationAccounting,
@@ -45,6 +47,7 @@ from app.services.unit_conversion import conversion_root, normalize_value
 BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
+_logger = logging.getLogger(__name__)
 
 
 def classify_balance_observations(
@@ -54,7 +57,8 @@ def classify_balance_observations(
     *,
     online: bool,
     logged: bool,
-) -> tuple[ObservationAccounting, list[tuple[float, float]]]:
+    allow_left_censored: bool,
+) -> tuple[ObservationAccounting, list[tuple[float, float]], tuple[CensoredAssay, ...]]:
     """Bucket one input's observations and return the points the balance reads.
 
     An online input keeps the readings that bracket the window's bounds as well as those
@@ -64,7 +68,7 @@ def classify_balance_observations(
     acquisition = run_input.acquisition
     assert isinstance(acquisition, ResolvedAcquisition), "checked by input_context_reason"
     counts = dict.fromkeys(RateObservationAccounting.__dataclass_fields__, 0)
-    timed: list[tuple[float, float]] = []
+    timed: list[tuple[float, float, str | None]] = []
     for observation in run_input.observations:
         if observation.acquisition_id != acquisition.acquisition_id:
             raise ValueError(
@@ -74,29 +78,47 @@ def classify_balance_observations(
         value, time = observation.value, observation.time_hours
         if observation.quality not in quality:
             counts["quality_excluded"] += 1
+        elif observation.censoring is not None and (
+            not allow_left_censored or observation.censoring != "left"
+        ):
+            counts["missing_value"] += 1
         elif value is None or classify_reading(value) == "missing":
             counts["missing_value"] += 1
         elif time is None:
             counts["untimed"] += 1
         else:
-            timed.append((time, value))
+            timed.append((time, value, observation.origin_id if observation.censoring else None))
     low, high = bounds
     if online:
-        low = max((time for time, _ in timed if time <= low), default=low)
-        high = min((time for time, _ in timed if time >= high), default=high)
+        low = max((time for time, _, _ in timed if time <= low), default=low)
+        high = min((time for time, _, _ in timed if time >= high), default=high)
     points: list[tuple[float, float]] = []
-    for time, value in timed:
+    censored = []
+    for time, value, origin in timed:
         if not low <= time <= high:
             counts["outside_window"] += 1
         elif isinf(value):
             counts["non_finite"] += 1
+        elif origin is not None:
+            assay = CensoredAssay(origin, time, value)
+            if value <= 0:
+                _logger.warning(
+                    "Assay %s reporting limit must be positive, got %g g/L",
+                    assay.assay_origin,
+                    value,
+                )
+                counts["missing_value"] += 1
+                continue
+            censored.append(assay)
+            counts["included"] += 1
+            points.append((time, 0.0))
         else:
             counts["nonpositive" if logged and value <= 0 else "included"] += 1
             points.append((time, value))
     if logged:
-        return RateObservationAccounting(**counts), points
+        return RateObservationAccounting(**counts), points, tuple(censored)
     del counts["nonpositive"]
-    return ObservationAccounting(**counts), points
+    return ObservationAccounting(**counts), points, tuple(censored)
 
 
 def optical_density_stand_downs(

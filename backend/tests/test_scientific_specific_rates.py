@@ -6,7 +6,8 @@ from app.schemas.balance_specs import BalanceRole
 from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import WithdrawalSource
 from app.services.scientific_balance import evaluate_balance
-from tests.scientific_balance_fixtures import balance_spec, run_input
+from app.services.scientific_methods import Observation
+from tests.scientific_balance_fixtures import ACQUISITION, balance_spec, run_input
 from tests.scientific_balance_fixtures import balance_value as _value
 from tests.scientific_balance_fixtures import evaluate_run as _evaluate
 
@@ -32,6 +33,26 @@ def test_mean_specific_consumption_is_positive_and_counts_delivery():
     }
     result = _evaluate("mean_specific_rate:v1", inputs, gap=3, direction="consumption")
     assert _value(result) == pytest.approx(0.1600)
+
+
+def test_mean_specific_consumption_carries_bounds_and_a_common_display_value():
+    result = _evaluate(
+        "mean_specific_rate:v1",
+        {
+            "volume": [(0, 1), (1, 1)],
+            "biomass": [(0, 1), (1, 1)],
+            "species": [
+                (0, 2),
+                Observation("residual", ACQUISITION, "good", 0.0001, 1, censoring="left"),
+            ],
+        },
+        direction="consumption",
+    )
+    assert result.outcome == "bounded"
+    assert result.value is None
+    assert result.display_value == 2.0
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == pytest.approx((1.9999, 2.0))
 
 
 def test_fitted_specific_rate_reads_exposure_at_species_observations():

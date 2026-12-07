@@ -319,7 +319,7 @@ def test_a_cumulative_sampling_channel_and_sample_list_cannot_both_enter_a_recor
     assert type(refused.value).__name__ == expected["code"]
 
 
-def _pilot_rate_inputs(client, db, run_id, channels, assays):
+def _pilot_balance_inputs(client, db, run_id, channels, assays):
     samples = listed(client, run_id, "samples")
     density = _assay_series(samples, assays, "broth_density")
     mass = _series(channels["vessel_weight"])
@@ -338,7 +338,23 @@ def _pilot_rate_inputs(client, db, run_id, channels, assays):
             [Observation(str(i), acq, "good", v, t) for i, (t, v) in enumerate(volume)],
         )
     }
-    for role, metric in (("biomass", "dry_cell_weight"), ("product", "pilot_threonine")):
+    feed = channels["pilot_feed_total"][0]
+    glucose_g_per_ml = CASE["streams"]["feed"]["glucose_g_per_l"] / 1000
+    feed_total = _series(channels["pilot_feed_total"])
+    inputs["glucose_feed"] = (
+        {"metric_id": feed.measurement_type_id, "source_kind": "measurements"},
+        ResolvedAcquisition(feed.acquisition_id),
+        db.scalar(select(Unit.id).where(Unit.symbol == "g")),
+        [
+            Observation(str(i), feed.acquisition_id, "good", v * glucose_g_per_ml, t)
+            for i, (t, v) in enumerate(zip(feed_total.times_hours, feed_total.values, strict=True))
+        ],
+    )
+    for role, metric in (
+        ("biomass", "dry_cell_weight"),
+        ("product", "pilot_threonine"),
+        ("glucose", "glucose"),
+    ):
         rows = [assay for assay in assays if assay["metric_code"] == metric]
         acq = UUID(rows[0]["acquisition_id"])
         inputs[role] = (
@@ -352,16 +368,16 @@ def _pilot_rate_inputs(client, db, run_id, channels, assays):
                     row["quality"],
                     row["canonical_value_numeric"],
                     hours[row["sample_id"]],
+                    censoring=row["censoring"],
                 )
                 for row in rows
-                if row["censoring"] is None
             ],
         )
     return inputs
 
 
 @pytest.mark.integration
-def test_pilot_rate_responses_against_files_and_truth(recorded_pilot):
+def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
     client, engine, run_id = recorded_pilot
     channels = read_channels(engine, run_id)
     assays = listed(client, run_id, "assay-results", limit=200)
@@ -386,10 +402,30 @@ def test_pilot_rate_responses_against_files_and_truth(recorded_pilot):
         run = db.get_one(Run, run_uuid)
         samples = db.scalars(select(Sample).where(Sample.run_id == run_uuid)).all()
         withdrawals = sample_withdrawals(samples, has_sampled_volume=False)
-        sources = _pilot_rate_inputs(client, db, run_id, channels, assays)
+        sources = _pilot_balance_inputs(client, db, run_id, channels, assays)
         rates: tuple[tuple[str, str, str | None, dict[BalanceRole, str]], ...] = (
             ("mu", "growth_rate_on_amounts:v1", None, {"concentration": "biomass"}),
             ("qp", "specific_rate:v1", "formation", {"species": "product", "biomass": "biomass"}),
+            (
+                "qs",
+                "specific_rate:v1",
+                "consumption",
+                {
+                    "species": "glucose",
+                    "biomass": "biomass",
+                    "delivered": "glucose_feed",
+                },
+            ),
+            (
+                "yield_glucose_consumed",
+                "yield:v1",
+                None,
+                {
+                    "formed_concentration": "product",
+                    "consumed_concentration": "glucose",
+                    "consumed_delivered": "glucose_feed",
+                },
+            ),
         )
         for name, method, direction, roles in rates:
             supplied = {role: sources[source] for role, source in roles.items()}
@@ -399,7 +435,12 @@ def test_pilot_rate_responses_against_files_and_truth(recorded_pilot):
                 parameters["direction"] = direction
             window = {"kind": "event_span"}
             for edge in ("start", "end"):
-                event = events[CASE["rate_fits"][name][f"{edge}_event"]]
+                edge_event = (
+                    CASE["rate_fits"][name][f"{edge}_event"]
+                    if method != "yield:v1"
+                    else {"start": "inoculation", "end": "final_harvest"}[edge]
+                )
+                event = events[edge_event]
                 window[edge] = {
                     "policy": "explicit_per_run:v1",
                     "bindings": [
@@ -438,3 +479,13 @@ def test_pilot_rate_responses_against_files_and_truth(recorded_pilot):
     qp = results["qp"].value
     assert qp == pytest.approx(EXPECTED["qp"]["value"], rel=TOLERANCES["qp"]["files_relative"])
     assert qp == pytest.approx(TRUTH["qp"], rel=TOLERANCES["qp"]["truth_relative"])
+    for name in ("yield_glucose_consumed", "qs"):
+        result = results[name]
+        assert result.outcome == "bounded"
+        assert result.bounds is not None
+        assert (result.bounds.lower, result.bounds.upper) == pytest.approx(
+            (EXPECTED[name]["lower"], EXPECTED[name]["upper"]),
+            rel=TOLERANCES[name]["files_relative"],
+            abs=0,
+        )
+    assert results["yield_glucose_consumed"].display_value is None

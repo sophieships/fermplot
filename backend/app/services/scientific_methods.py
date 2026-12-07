@@ -12,6 +12,7 @@ from uuid import UUID
 
 import numpy as np
 
+from app.core.assay_rows import Censoring
 from app.core.digests import sha256_hex
 from app.core.elapsed import exact_time_distance
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
@@ -75,6 +76,7 @@ class Observation:
     ``value`` is already in the spec's output unit. ``None`` and NaN are the storage
     markers for a reading that is absent; an infinity is a reading that cannot be
     reduced. ``time_hours`` is the native selected time, or ``None`` for an untimed assay.
+    ``censoring`` marks a reporting limit in ``value``.
     """
 
     origin_id: str
@@ -83,6 +85,7 @@ class Observation:
     value: float | None
     time_hours: float | None = None
     titer_partner: TiterPartner | None = None
+    censoring: Censoring | None = None
 
     def __post_init__(self) -> None:
         """Reject invalid origins, quality labels and numeric inputs."""
@@ -798,7 +801,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             counts["quality_excluded"] += 1
             continue
         reading = classify_reading(value)
-        if value is None or reading == "missing":
+        if observation.censoring is not None or value is None or reading == "missing":
             counts["missing_value"] += 1
         elif time is None:
             if untimed is None:

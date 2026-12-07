@@ -222,8 +222,45 @@ opening state. Its end amount, withdrawn amount and net formation are unknown.
 
 **Yield.** Net formation of one species over net consumption of another, over the two
 species' shared interval. Species are never compared over different spans. A species
-whose net formation is unknown is `insufficient_observations`, and consumption that is not
-positive is refused.
+whose net formation is unknown gives `insufficient_observations`. A scalar yield requires
+positive consumption.
+
+### Substrate below the reporting limit
+
+The evaluator can read a left-censored substrate assay. This applies to net formation of
+a substrate, the consumption term of a yield, and both specific rates in the consumption
+direction. The caller supplies the assay ID, time and reporting limit in g/L. The usual
+quality selection and time window apply. A censored assay cannot establish a measured
+opening amount. The stored response resolver still withholds censored assays.
+
+The substrate concentration lies between zero and its reporting limit. To find the
+endpoints, the evaluator checks how each assay changes the result at zero and at its
+limit. For an amount or specific rate, each assay can move the result up or down.
+For yield, the evaluator first finds the bounds of consumption and then divides
+product formation by that range. If consumption can be zero or negative but can also
+be positive, a positive yield has no finite upper bound. If consumption cannot be
+positive, the yield gives `non_positive_consumption`.
+A specific uptake range keeps a lower end at or below zero when consumption at the
+limit is zero or negative.
+
+The outcome is `bounded` with reason `residual_below_quantification_limit`. It carries
+the interval endpoints and the assays with their limits. A null endpoint means there is
+no finite bound in that direction. The evaluator gives a display value only if both
+ends round to the same number at four significant figures. A censored assay with no
+effect on the result contributes no evidence to the range. If no censored assay
+affects the result, the evaluator gives a scalar. A reporting limit of zero or less
+counts as `missing_value`.
+
+Zero residual is an endpoint for the calculation. It cannot serve as the reported
+measurement. Substitution can bias later analyses. ICH M10 treats a result below the
+lower limit of quantification as unquantified. See [Helsel, *Statistics for Censored
+Environmental Data*](https://doi.org/10.1002/9781118162729) and
+[ICH M10, *Bioanalytical Method Validation and Study Sample Analysis*](https://ich.org/guidelines/m10/).
+
+Use the full range for limit checks and comparisons. If the range crosses the limit,
+the outcome is unknown. A yield from 0.20 to below 0.25 g/g gives an unknown result
+against a lower limit of 0.24 g/g. The pilot yield range of 0.223784 to 0.223873 g/g
+passes a lower limit of 0.22 g/g. The evaluator does not check limits on these quantities.
 
 **Analytical sample share.** A single analytical draw above 5% of the working volume
 just before the draw gives a warning with its time and fraction. A draw of exactly 5% gives no
@@ -282,8 +319,7 @@ species observation times. It uses equal-weight least squares with an intercept 
 requires at least three species observations. `mean_specific_rate:v1` divides the net
 change over the window by exposure at its end. Both return g species/(g biomass·h),
 equivalent to 1/h on a common mass basis.
-The input resolver withholds censored assays as it does for yield. A substrate with too
-few usable observations gives `insufficient_observations`.
+A substrate with too few usable observations gives `insufficient_observations`.
 
 ## Refusals
 
@@ -326,6 +362,5 @@ Not read by any quantity:
   evaporating with the off-gas;
 - carbon monoxide, taken up or released;
 - a continuous liquid outflow (`reactor-closure.md`, "Five streams");
-- values censored at a quantification limit;
 - the uncertainty of net formation, yields and closures. The growth rate's interval
   covers only the scatter about its fit.

@@ -12,7 +12,13 @@ from app.services.scientific_methods import Outcome, RateFit, ReasonCode
 
 
 def reduce_specific_rate(
-    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters, *, fitted: bool
+    record: ReactorRecord,
+    start: float,
+    end: float,
+    parameters: BalanceParameters,
+    *,
+    fitted: bool,
+    require_positive_consumption: bool = True,
 ) -> BalanceReduction | Refusal:
     """Reduce the species ledger on integrated biomass to a mean or a fitted slope."""
     assert isinstance(parameters, SpecificRateParameters)
@@ -29,9 +35,10 @@ def reduce_specific_rate(
     if isinstance(terms, Refusal):
         return terms
     direction = -1 if parameters.direction == "consumption" else 1
+    check_consumption = direction < 0 and require_positive_consumption
     net = terms.formation.values
     times = terms.formation.times_hours
-    if direction < 0 and net[-1] >= 0:
+    if check_consumption and net[-1] >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     reason = None
     outcome = Outcome.VALUE
@@ -44,7 +51,7 @@ def reduce_specific_rate(
         value, outcome, reason = reduced.value, reduced.outcome, reduced.reason
     else:
         value = direction * net[-1] / terms.exposure[-1]
-    if direction < 0 and value is not None and value <= 0:
+    if check_consumption and value is not None and value <= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=species)
     if value is not None and not math.isfinite(value):
         return BalanceReduction(
