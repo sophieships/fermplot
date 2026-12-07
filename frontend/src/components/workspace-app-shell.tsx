@@ -1,18 +1,22 @@
 'use client';
 
+import { lazy, Suspense } from 'react';
 import { AppSidebar } from '@/components/app-sidebar';
 import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';
 import { DemoBanner } from '@/components/demo-banner';
 import { KeyboardShortcutsProvider } from '@/components/keyboard-shortcuts-provider';
 import { HelpModal } from '@/components/modals/help-modal';
 import { KeyboardShortcutsModal } from '@/components/modals/keyboard-shortcuts-modal';
-import { SearchModal } from '@/components/modals/search-modal';
 import { SettingsModal } from '@/components/modals/settings-modal';
 import { SiteHeader } from '@/components/site-header';
 import { StaleCatalogueBanner } from '@/components/stale-catalogue-banner';
 import { Button } from '@/components/ui/button';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { useCurrentUser } from '@/providers/auth-provider';
+
+const SearchModal = lazy(() =>
+  import('@/components/modals/search-modal').then((module) => ({ default: module.SearchModal }))
+);
 
 function WorkspaceStatus({
   title,
@@ -81,7 +85,9 @@ export function WorkspaceAppShell({ children }: { children: React.ReactNode }): 
           </SidebarInset>
         </BreadcrumbTitleProvider>
         <KeyboardShortcutsModal />
-        <SearchModal />
+        <Suspense fallback={null}>
+          <SearchModal />
+        </Suspense>
         <HelpModal />
         <SettingsModal />
       </KeyboardShortcutsProvider>
