@@ -152,8 +152,7 @@ The comparison family follows the question for each factor, as specified by
   Hsu's comparison with the best.
 - Maximizing or minimizing with response limits gives all-pairs comparisons over
   every level before applying the limits. The analysis plan has no response limits
-  yet. When it gains them, `fitted_margins` will select that family for the optimizing
-  question.
+  yet, so no response takes this family today.
 - Other questions give Tukey–Kramer all-pairs comparisons.
 
 A family with one contrast uses a pointwise interval.
