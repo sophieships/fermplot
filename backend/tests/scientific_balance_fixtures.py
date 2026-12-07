@@ -58,7 +58,8 @@ def balance_spec(method, roles, window=None, gap=GAP, *, direction=None):
                     "metric_id": str(UNIT),
                     "source_kind": (
                         "assay_results"
-                        if method == NET and role == "concentration"
+                        if role in {"consumed_concentration", "species"}
+                        or (method == NET and role == "concentration")
                         else "measurements"
                     ),
                 }

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal
@@ -30,10 +31,49 @@ NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
 
 
 class BalanceReason(StrEnum):
-    """A no-result reason of a balance quantity that no balance refusal gives."""
+    """A reason specific to balance evaluation."""
 
     PARTIAL_COVERAGE = "partial_coverage"
     CALIBRATION_MISSING = "calibration_missing"
+    RESIDUAL_BELOW_QUANTIFICATION_LIMIT = "residual_below_quantification_limit"
+
+
+class BalanceOutcome(StrEnum):
+    """A balance outcome that can carry bounds instead of a scalar."""
+
+    BOUNDED = "bounded"
+
+
+@dataclass(frozen=True, slots=True)
+class CensoredAssay:
+    """The origin and reporting limit of a left-censored substrate reading."""
+
+    assay_origin: str
+    time_hours: float
+    reporting_limit_g_per_l: float
+
+
+@dataclass(frozen=True, slots=True)
+class CensoredBounds:
+    """A balance range and its censored assays. ``None`` means an unbounded endpoint."""
+
+    lower: float | None
+    upper: float | None
+    assays: tuple[CensoredAssay, ...]
+
+    @property
+    def display_value(self) -> float | None:
+        """Return the rounded value when both endpoints display alike."""
+        if self.lower is None or self.upper is None:
+            return None
+        lower, upper = (_round_for_display(end) for end in (self.lower, self.upper))
+        return lower if lower == upper else None
+
+
+def _round_for_display(value: float) -> float:
+    exact = Decimal.from_float(value)
+    place = Decimal(1).scaleb(exact.adjusted() - 3)
+    return float(exact.quantize(place, rounding=ROUND_HALF_UP))
 
 
 _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
@@ -64,15 +104,16 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
 class BalanceReduction:
     """One method's reduced value and evidence before input accounting is attached."""
 
-    outcome: Outcome
+    outcome: Outcome | BalanceOutcome
     value: float | None
     start_hours: float | None
     end_hours: float | None
-    reason: ReasonCode | None = None
+    reason: ReasonCode | BalanceReason | None = None
     fit: RateFitEvidence | None = None
     opening_amount: OpeningAmountEvidence | None = None
     volume_correction: RebuiltVolumeCorrection | None = None
     volume_warning: str | None = None
+    bounds: CensoredBounds | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,15 +127,17 @@ class BalanceResult:
     ``actual_start_hours`` and ``actual_end_hours`` are the first and last observation the
     value spans. A growth rate's ``fit`` has the slope's standard error, whose interval
     covers only the scatter of the corrected log amounts about the fit, not volume or assay
-    error (``interval_covers``); net formation, yield and closure have no interval and say
-    why in ``interval_withheld``. ``closure`` and ``mass_closure`` hold the counted terms, and
+    error (``interval_covers``). ``interval_withheld`` explains why a method omits a
+    confidence interval. ``bounds`` describes a range due to censoring, and
+    ``display_value`` holds its common rounded value when available. ``closure`` and
+    ``mass_closure`` hold the counted terms, and
     a partial one is ``partial_coverage`` with no value; ``gas`` holds the totals its gas
     form gave. ``calibrations`` holds each calibration used, by optical density input key.
     """
 
     run_id: UUID
     method: BalanceMethod
-    outcome: Outcome
+    outcome: Outcome | BalanceOutcome
     accounting: Mapping[str, ObservationAccounting]
     value: float | None = None
     reason: ReasonCode | RefusalReason | BalanceReason | None = None
@@ -118,6 +161,8 @@ class BalanceResult:
     volume_warning: str | None = None
     species: str | None = None
     inoculation_event_count: int | None = None
+    bounds: CensoredBounds | None = None
+    display_value: float | None = None
 
 
 def refused(result: BalanceResult, refusal: Refusal, role: str | None) -> BalanceResult:

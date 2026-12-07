@@ -60,7 +60,7 @@ NULL/NaN values are missing markers. A selected infinity returns incompatible.
 Time coordinates must be finite; observations and resolved times reject booleans.
 Untimed observations cannot enter time-bounded windows. All-window extrema
 and mean can use untimed observations. Text/censoring interpretation is not a method.
-The input resolver withholds a censored assay result (`metric-identity.md`) as the
+The stored response resolver withholds a censored assay result (`metric-identity.md`) as the
 resolver exclusion `result_censored`, after acquisition selection and only when no
 other resolver reason applies, so a censored result never decides which acquisition is
 selected and never reaches a method.
@@ -417,6 +417,8 @@ no source or origin.
 
 Every input reports the evaluator's buckets in the evaluator's order. For each input
 read, the buckets add up to the observations it was given. Every role needs a native time.
+The caller can supply left-censored substrate assays for
+[bounded results](reactor-balance.md#substrate-below-the-reporting-limit).
 Concentration and optical density use the requested window. For `net_formation:v1`,
 the lower bound is the run's inoculation and the supplied window sets the upper bound.
 The run context supplies the species code, inoculation, zero declarations and whether

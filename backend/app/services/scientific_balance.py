@@ -44,11 +44,13 @@ from app.services.reactor_record import (
     VolumeReading,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.scientific_balance_bounds import reduce_bounded
 from app.services.scientific_balance_results import (
     NO_CALIBRATIONS,
     BalanceReason,
     BalanceReduction,
     BalanceResult,
+    CensoredAssay,
     IntervalCovers,
     IntervalWithheld,
     refused,
@@ -206,6 +208,7 @@ class Admitted:
     result: BalanceResult
     series: Mapping[str, Series]
     bounds: tuple[float, float]
+    censored_assays: tuple[CensoredAssay, ...]
 
 
 def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) -> UUID:
@@ -233,6 +236,7 @@ def admit_inputs(
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
     opening_hours: float | None = None,
+    censored_role: str | None = None,
 ) -> BalanceResult | Admitted:
     """Bucket every input's observations and return the readings the balance reads.
 
@@ -290,6 +294,7 @@ def admit_inputs(
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
     series: dict[str, Series] = {}
+    censored_assays: tuple[CensoredAssay, ...] = ()
     unassayed_delivery = {
         entry_key(index, "delivered")
         for index, entry in enumerate(spec.species)
@@ -300,18 +305,21 @@ def admit_inputs(
         if key in unused and isinstance(run_input.acquisition, Unresolved):
             continue
         observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
-        accounting[key], points = classify_balance_observations(
+        accounting[key], points, censored = classify_balance_observations(
             run_input,
             quality,
             observation_bounds,
             online=key not in offline,
             logged=key == logged,
+            allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )
         if key in unused:
             continue
         if key in used:
             points = biomass_from_optical_density(points, used[key])
         series[pairs.get(key, key)] = Series.from_points(points)
+        if censored:
+            censored_assays = censored
     result = replace(result, accounting=accounting, calibrations=used)
     non_finite = next(
         (key for key in active if key not in unused and accounting[key].non_finite), None
@@ -319,7 +327,7 @@ def admit_inputs(
     if non_finite is not None:
         reason = ReasonCode.NON_FINITE_VALUE
         return replace(result, outcome=REASON_OUTCOME[reason], reason=reason, role=non_finite)
-    return Admitted(result, series, bounds)
+    return Admitted(result, series, bounds, censored_assays)
 
 
 def _record(
@@ -405,13 +413,18 @@ def evaluate_balance(
         interval_withheld=definition.interval_withheld,
     )
     opening_role = None
+    censored_role = None
     if method == "net_formation:v1":
         if not formation_species:
             raise ValueError("net formation requires the concentration metric's species code")
         opening = opening or OpeningContext(empty.run_id)
         opening_role = "concentration"
+        if formation_species in opening.substrates:
+            censored_role = opening_role
     elif isinstance(spec.calculation, SpecificRateCalculation):
         opening_role = "species"
+        if spec.calculation.parameters.direction == "consumption":
+            censored_role = opening_role
         if opening is not None and formation_species is not None:
             declaration = opening.declarations.get(formation_species)
             opening = replace(
@@ -424,6 +437,8 @@ def evaluate_balance(
         formation_species = None
     else:
         opening, formation_species = None, None
+        if method == "yield:v1":
+            censored_role = "consumed_concentration"
     if opening is not None and opening.run_id != empty.run_id:
         raise ValueError("the opening context belongs to another run")
     names = {opening_role: formation_species} if opening_role and formation_species else {}
@@ -437,6 +452,7 @@ def evaluate_balance(
         opening_hours=opening.inoculation_hours
         if method == "net_formation:v1" and opening is not None
         else None,
+        censored_role=censored_role,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
@@ -451,15 +467,29 @@ def evaluate_balance(
             for observation in inputs[opening_role].observations
             if observation.time_hours is not None
             and observation.quality in quality
+            and observation.censoring is None
             and observation.value is not None
             and math.isfinite(observation.value)
         }
         opening = replace(opening, assay_origins={names.get(opening_role, opening_role): origins})
-    reduced = definition.reduce(
-        _record(admitted.series, opening, names, withdrawals),
-        *admitted.bounds,
-        spec.calculation.parameters,
-    )
+    record = _record(admitted.series, opening, names, withdrawals)
+    parameters = spec.calculation.parameters
+
+    def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
+        return definition.reduce(given, *admitted.bounds, parameters)
+
+    if admitted.censored_assays and censored_role is not None:
+        reduced = reduce_bounded(
+            record,
+            method,
+            parameters,
+            admitted.bounds,
+            names.get(censored_role, censored_role),
+            admitted.censored_assays,
+            reduce,
+        )
+    else:
+        reduced = reduce(record)
     if isinstance(reduced, Refusal):
         return refused(admitted.result, reduced, _refusal_role(reduced, admitted.result))
     return replace(
@@ -473,4 +503,6 @@ def evaluate_balance(
         opening_amount=reduced.opening_amount,
         volume_correction=reduced.volume_correction,
         volume_warning=reduced.volume_warning,
+        bounds=reduced.bounds,
+        display_value=reduced.bounds.display_value if reduced.bounds is not None else None,
     )

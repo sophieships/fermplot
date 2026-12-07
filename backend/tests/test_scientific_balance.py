@@ -17,6 +17,7 @@ from app.services.reactor_balance import corrected_log_amounts
 from app.services.reactor_inputs import Withdrawals
 from app.services.reactor_record import (
     MeasuredVolume,
+    OpeningContext,
     ReactorRecord,
     Series,
     VolumeReading,
@@ -39,6 +40,7 @@ from tests.scientific_balance_fixtures import (
     NET,
     PHASE,
     PHASE_WINDOW,
+    RUN,
     UNIT,
     YIELD,
     balance_spec,
@@ -224,6 +226,120 @@ def test_a_yield_above_the_stoichiometric_ceiling_is_still_reported():
     )
     assert _value(result) == pytest.approx(1.0, rel=1e-12)
     assert result.value > 2 * 46.069 / 180.156
+
+
+@pytest.mark.parametrize(
+    ("censoring", "residual", "range_end", "scalar"),
+    [
+        ("left", 2, 0.25, None),
+        ("left", 10, None, None),
+        ("left", 12, None, None),
+        (None, 2, None, 0.25),
+    ],
+)
+def test_yield_from_ten_grams_of_substrate_with_a_residual(censoring, residual, range_end, scalar):
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 1), (1, 1)],
+            "formed_concentration": [(0, 0), (1, 2)],
+            "consumed_concentration": [
+                (0, 10),
+                Observation("residual", ACQUISITION, "good", residual, 1, censoring=censoring),
+            ],
+        },
+    )
+    assert result.value == scalar
+    assert result.display_value is None
+    if censoring is None:
+        assert _value(result) == 0.25
+        assert result.bounds is None
+        return
+    assert result.outcome == "bounded"
+    assert result.reason == "residual_below_quantification_limit"
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (0.20, range_end)
+    (assay,) = result.bounds.assays
+    assert (assay.assay_origin, assay.reporting_limit_g_per_l) == ("residual", residual)
+
+
+def test_yield_keeps_its_scalar_when_a_censored_interior_assay_has_no_effect():
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "formed_concentration": [(0, 0), (1, 1), (2, 2)],
+            "consumed_concentration": [
+                (0, 10),
+                Observation("interior", ACQUISITION, "good", 2, 1, censoring="left"),
+                (2, 2),
+            ],
+        },
+        gap=2,
+    )
+    assert _value(result) == 0.25
+    assert result.bounds is None
+
+
+@pytest.mark.parametrize("limit", [0, -2])
+def test_yield_excludes_and_records_a_nonpositive_reporting_limit(limit, caplog):
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 1), (2, 1)],
+            "formed_concentration": [(0, 0), (1, 1), (2, 2)],
+            "consumed_concentration": [
+                (0, 10),
+                Observation("invalid-limit", ACQUISITION, "good", limit, 1, censoring="left"),
+                (2, 2),
+            ],
+        },
+        gap=2,
+    )
+    assert _value(result) == 0.25
+    assert result.accounting["consumed_concentration"].missing_value == 1
+    assert (
+        f"Assay invalid-limit reporting limit must be positive, got {limit} g/L" in caplog.messages
+    )
+
+
+def test_yield_combines_censored_opening_and_closing_assays_in_opposite_directions():
+    result = _evaluate(
+        YIELD,
+        {
+            "volume": [(0, 1), (1, 1)],
+            "formed_concentration": [(0, 0), (1, 2)],
+            "consumed_delivered": [(0, 0), (1, 8)],
+            "consumed_concentration": [
+                Observation("opening", ACQUISITION, "good", 2, 0, censoring="left"),
+                Observation("closing", ACQUISITION, "good", 4, 1, censoring="left"),
+            ],
+        },
+    )
+    assert result.outcome == "bounded"
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (0.20, 0.50)
+    assert [assay.assay_origin for assay in result.bounds.assays] == ["opening", "closing"]
+
+
+def test_net_formation_bounds_substrate_consumption_with_a_censored_residual():
+    inputs: dict[BalanceRole, RunEvaluationInput] = {
+        "volume": _input([(0, 1), (5, 1)]),
+        "concentration": _input(
+            [(0, 10), Observation("residual", ACQUISITION, "good", 2, 5, censoring="left")]
+        ),
+    }
+    result = evaluate_balance(
+        balance_spec(NET, inputs, gap=5),
+        inputs,
+        opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
+        formation_species="glucose",
+    )
+    assert result.outcome == "bounded"
+    assert result.opening_amount is not None
+    assert result.opening_amount.assay_origin == "0"
+    assert result.bounds is not None
+    assert (result.bounds.lower, result.bounds.upper) == (-10, -8)
 
 
 def test_a_phase_window_reads_the_resolved_phase_like_an_interval():

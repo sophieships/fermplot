@@ -349,6 +349,32 @@ def species_balance(
     return balances if isinstance(balances, Refusal) else balances[species]
 
 
+def species_yield_terms(
+    record: ReactorRecord,
+    *,
+    formed: str,
+    consumed: str,
+    start_hours: float,
+    end_hours: float,
+    max_bracket_gap_hours: float,
+) -> tuple[SpeciesBalance, SpeciesBalance] | Refusal:
+    """Return the formed and consumed species balances over their shared interval."""
+    balances = species_balances(
+        record,
+        [formed, consumed],
+        start_hours,
+        end_hours,
+        max_bracket_gap_hours=max_bracket_gap_hours,
+    )
+    if isinstance(balances, Refusal):
+        return balances
+    formed_g, consumed_g = balances[formed].net_formation_g, balances[consumed].net_formation_g
+    if formed_g is None or consumed_g is None:
+        unknown = formed if formed_g is None else consumed
+        return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=unknown)
+    return balances[formed], balances[consumed]
+
+
 def species_yield(
     record: ReactorRecord,
     *,
@@ -358,27 +384,23 @@ def species_yield(
     end_hours: float,
     max_bracket_gap_hours: float,
 ) -> SpeciesYield | Refusal:
-    """Return net formation of ``formed`` over net consumption of ``consumed``.
-
-    Both run over the interval ``species_balances`` gives them. An unknown net formation is
-    too few observations, and consumption that is not positive is refused.
-
-    Raises:
-        ValueError: a bound or the gap is not a number, or the bounds are reversed.
-    """
-    gap = max_bracket_gap_hours
-    balances = species_balances(
-        record, [formed, consumed], start_hours, end_hours, max_bracket_gap_hours=gap
+    """Return net formation of ``formed`` over positive net consumption of ``consumed``."""
+    terms = species_yield_terms(
+        record,
+        formed=formed,
+        consumed=consumed,
+        start_hours=start_hours,
+        end_hours=end_hours,
+        max_bracket_gap_hours=max_bracket_gap_hours,
     )
-    if isinstance(balances, Refusal):
-        return balances
-    formed_g, consumed_g = balances[formed].net_formation_g, balances[consumed].net_formation_g
-    if formed_g is None or consumed_g is None:
-        unknown = formed if formed_g is None else consumed
-        return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species=unknown)
+    if isinstance(terms, Refusal):
+        return terms
+    made, used = terms
+    formed_g, consumed_g = made.net_formation_g, used.net_formation_g
+    assert formed_g is not None and consumed_g is not None
     if consumed_g >= 0:
         return Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species=consumed)
-    return SpeciesYield(formed_g / -consumed_g, balances[formed], balances[consumed])
+    return SpeciesYield(formed_g / -consumed_g, made, used)
 
 
 def corrected_log_amounts(
