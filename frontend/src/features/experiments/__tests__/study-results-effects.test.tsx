@@ -196,18 +196,20 @@ describe('Study effects', () => {
   it('reads a fitted response as terms, effects and residual without significance words', async () => {
     const panel = await openEffects();
     const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
-    expect(row(terms, 'Block')).toHaveTextContent('4.5451, 110.0564Not resolved by this design');
-    expect(row(terms, 'Temperature × IPTG')).toHaveTextContent('881, 11< 0.0001Resolved');
+    expect(within(terms).getByRole('columnheader', { name: 'Detection' })).toBeVisible();
+    expect(row(terms, 'Block')).toHaveTextContent('4.5451, 110.0564Not detected');
+    expect(row(terms, 'Temperature × IPTG')).toHaveTextContent('881, 11< 0.0001Detected');
     expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');
 
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(within(effects).getByRole('columnheader', { name: 'Detection' })).toBeVisible();
     expect(row(effects, 'Block')).toHaveTextContent(
-      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.2581 g/L0.361 g/LNot resolved by this design'
+      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.2581 g/L0.361 g/LNot detected'
     );
     expect(row(effects, 'Temperature')).toHaveTextContent(
       '37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L'
     );
-    expect(row(effects, 'IPTG')).toHaveTextContent('Resolved');
+    expect(within(row(effects, 'IPTG')).getByRole('cell', { name: 'Detected' })).toBeVisible();
 
     expect(panel).toHaveTextContent('Raw scale');
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
@@ -239,10 +241,10 @@ describe('Study effects', () => {
     expect(within(cells).getByRole('cell', { name: '0.1' })).toBeVisible();
   });
 
-  it('describes an unresolved effect without claiming equivalence', async () => {
+  it('reports an effect as not detected without claiming equivalence', async () => {
     const panel = await openEffects();
     const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
-    expect(row(effects, 'Block')).toHaveTextContent('Not resolved by this design');
+    expect(row(effects, 'Block')).toHaveTextContent('Not detected');
     expect(panel).not.toHaveTextContent(/\bno (difference|effect)\b/i);
   });
 
@@ -258,16 +260,22 @@ describe('Study effects', () => {
     expect(
       within(panel).getByRole('heading', { name: 'Each effect judged alone at 95%' })
     ).toBeVisible();
-    expect(within(panel).getByRole('columnheader', { name: 'Resolution threshold' })).toBeVisible();
     expect(
-      within(panel).getByRole('columnheader', { name: 'Effect detected 80% of the time' })
+      within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })
+    ).toBeVisible();
+    expect(
+      within(panel).getByRole('columnheader', {
+        name: 'Effect detected 80% of the time, at the noise this experiment measured (estimate)',
+      })
     ).toBeVisible();
     const screening = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
     expect(
       screening.getByRole('heading', { name: 'Each factor judged alone at 90%' })
     ).toBeVisible();
     expect(
-      screening.getByRole('columnheader', { name: 'Effect detected 90% of the time' })
+      screening.getByRole('columnheader', {
+        name: 'Effect detected 90% of the time, at the noise this experiment measured (estimate)',
+      })
     ).toBeVisible();
   });
 
@@ -399,7 +407,7 @@ describe('Study effects', () => {
     await openEffects();
     const effects = screen.getByRole('region', { name: 'Effects for Titer (log)' });
     expect(row(effects, 'IPTG')).toHaveTextContent(
-      '0.5 vs 0.1×1.53×1.45 to ×1.614×1.055×1.078Resolved'
+      '0.5 vs 0.1×1.53×1.45 to ×1.614×1.055×1.078Detected'
     );
     expect(screen.getByRole('region', { name: 'Effects of Titer (log)' })).toHaveTextContent(
       'Log scale'

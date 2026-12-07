@@ -89,5 +89,5 @@ the tests against logged ratio bounds and report the estimate and interval as ra
 The verdict is `equivalent` when both endpoints are strictly inside the declared bounds
 and `not_shown_equivalent` otherwise. A refused or withheld fit has no equivalence result.
 If the fit no longer supports a target's contrast, its result is null. The read flags a
-target declared after its response had results. The two-sided Effects test continues to
-report an unresolved difference as unresolved.
+target declared after its response had results. The two-sided Effects test still reports
+**Not detected** if the effect fails its detection test.

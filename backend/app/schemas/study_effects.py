@@ -93,7 +93,7 @@ class EffectsInteractionMeans(ClosedStrict):
 
 
 class EffectsEffect(ClosedStrict):
-    """One level's margin against the reference level's, with its resolution and power."""
+    """A contrast with the reference level, with its detection threshold and detectable effect."""
 
     factor: Annotated[
         str | None, NotAChoice("Reports a value or identifier from the fitted model.")

@@ -40,6 +40,7 @@ it('shows square terms and the stationary point with its range for each factor',
   ).toBeVisible();
   expect(panel.getByText('maximum')).toBeVisible();
   expect(panel.getByText('-2, -1')).toBeVisible();
-  expect(panel.getByRole('row', { name: 'Temperature 0.25 32.5 °C Inside' })).toBeVisible();
+  expect(panel.getByRole('columnheader', { name: 'Factor range' })).toBeVisible();
+  expect(panel.getByRole('row', { name: 'Temperature 0.25 32.5 °C Within' })).toBeVisible();
   expect(panel.getByRole('row', { name: 'IPTG 1.5 0.6 mM Outside' })).toBeVisible();
 });

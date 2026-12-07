@@ -50,7 +50,7 @@ function termLabel(factors: readonly string[]) {
   if (factors.length === 2 && factors[0] === factors[1]) return `${factors[0]}²`;
   return factors.length ? factors.join(' × ') : 'Block';
 }
-const resolution = (resolved: boolean) => (resolved ? 'Resolved' : 'Not resolved by this design');
+const detection = (detected: boolean) => (detected ? 'Detected' : 'Not detected');
 
 function cellText(refusal: EffectsRefusal): string {
   if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
@@ -121,7 +121,7 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
       <table className="w-full min-w-[560px] text-left text-sm">
         <thead className="text-muted-foreground border-b text-xs">
           <tr>
-            {['Term', 'F', 'df', 'p', 'Resolution'].map((heading) => (
+            {['Term', 'F', 'df', 'p', 'Detection'].map((heading) => (
               <th key={heading} scope="col" className="px-3 py-2 font-medium">
                 {heading}
               </th>
@@ -141,7 +141,7 @@ function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
                 {term.numerator_df}, {term.denominator_df}
               </td>
               <td className="px-3 py-2 font-mono tabular-nums">{formatPValue(term.p_value)}</td>
-              <td className="px-3 py-2">{resolution(term.resolved)}</td>
+              <td className="px-3 py-2">{detection(term.resolved)}</td>
             </tr>
           ))}
         </tbody>
@@ -170,9 +170,9 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
               'Level',
               'Estimate',
               `${percent(1 - fit.test_level)} interval`,
-              'Resolution threshold',
-              `Effect detected ${percent(fit.power)} of the time`,
-              'Resolution',
+              'Detection threshold (t × SE)',
+              `Effect detected ${percent(fit.power)} of the time, at the noise this experiment measured (estimate)`,
+              'Detection',
               'Coding',
             ].map((heading) => (
               <th key={heading} scope="col" className="px-3 py-2 font-medium">
@@ -200,7 +200,7 @@ function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; un
               <td className="px-3 py-2 font-mono tabular-nums">
                 {value(effect.detectable_effect)}
               </td>
-              <td className="px-3 py-2">{resolution(effect.resolved)}</td>
+              <td className="px-3 py-2">{detection(effect.resolved)}</td>
               <td className="px-3 py-2 capitalize">
                 {effect.factor === null ? '—' : fit.factor_coding[effect.factor].kind}
               </td>
