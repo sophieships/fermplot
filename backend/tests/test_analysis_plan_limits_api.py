@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
+from tests.response_fixtures import _put_responses
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import (
     EMPTY,
@@ -126,3 +127,67 @@ def test_only_the_changed_limits_response_gets_evidence_and_a_capture(study):
     assert change["path"] == "/document/response_limits"
     assert next(item["upper"] for item in change["before"] if item["response_id"] == peak) == 6
     assert next(item["upper"] for item in change["after"] if item["response_id"] == peak) == 7
+
+
+@pytest.mark.parametrize("field", ["response_limits", "equivalence_targets"])
+def test_retired_response_declarations_can_only_be_carried_forward_or_removed(study, field):
+    other = add_other_response(study, study.experiment_id, primary=False)
+    if field == "response_limits":
+        entry = {"response_id": other, "lower": 1}
+        change = {"lower": 2}
+    else:
+        [factor] = study.client.get(study.root + "/factors").json()["factors"]
+        entry = {
+            "response_id": other,
+            "factor_id": factor["id"],
+            "level": "10",
+            "reference_level": "2",
+            "low": -1,
+            "high": 1,
+        }
+        change = {"high": 2}
+
+    def save(document):
+        return _revise(study.client, study.experiment_id, {**EMPTY, **document})
+
+    written = save({field: [entry]})
+    assert written.status_code == 200, written.text
+    retired = _put_responses(
+        study.client, study.experiment_id, {"responses": [{"id": other, "retire": True}]}
+    )
+    assert retired.status_code == 200, retired.text
+    plan = _read(study.client, study.experiment_id)
+    assert next(item for item in plan["equivalence_responses"] if item["id"] == other) == {
+        "id": other,
+        "label": "Other response",
+        "scale": "raw",
+        "retired": True,
+    }
+    same = save(plan["current"]["document"])
+    assert same.status_code == 200, same.text
+    assert _current(study)["revision"] == plan["current"]["revision"]
+
+    unrelated = save({field: [entry], "primary_question": "best_condition"})
+    assert unrelated.status_code == 200, unrelated.text
+    revised = _current(study)
+    assert revised["document"]["primary_question"] == "best_condition"
+    assert revised["document"][field] == [entry]
+
+    def assert_refused(declaration):
+        refused = save({field: [declaration], "primary_question": "best_condition"})
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["detail"] == {
+            "code": "analysis_plan_retired_response_declaration",
+            "response_id": other,
+            "path": f"/document/{field}/0",
+            "message": "Other response is retired. Keep or remove its existing declarations.",
+        }
+
+    assert_refused({**entry, **change})
+    removed = save({"primary_question": "best_condition"})
+    assert removed.status_code == 200, removed.text
+    assert _current(study)["document"] == {
+        "schema_version": 1,
+        "primary_question": "best_condition",
+    }
+    assert_refused(entry)

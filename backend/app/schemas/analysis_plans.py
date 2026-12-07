@@ -183,6 +183,7 @@ class EquivalenceResponseOption(ClosedStrict):
     id: Annotated[UUID, NotAChoice("Identifies a response available for target authoring.")]
     label: Annotated[str, NotAChoice("Labels a response available for target authoring.")]
     scale: Annotated[Literal["raw", "log"], NotAChoice("Echoes the response's declared scale.")]
+    retired: Annotated[bool, NotAChoice("Reports whether the response was retired.")]
 
 
 class AnalysisPlanRead(OffsetPage):

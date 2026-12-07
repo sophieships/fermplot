@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.refusals import Refusal, RefusalKind
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit, EquivalenceResponseOption
 
 
@@ -11,11 +11,11 @@ def validate_response_limits(
     limits: Sequence[AnalysisPlanResponseLimit], responses: Mapping[UUID, EquivalenceResponseOption]
 ) -> None:
     """Require one valid limit declaration per active response of the experiment."""
-    if {item.response_id for item in limits} - responses.keys():
-        raise NotVisible()
     seen = set()
     for item in limits:
         response = responses[item.response_id]
+        if response.retired:
+            continue
         bounds = [bound for bound in (item.lower, item.upper) if bound is not None]
         if item.response_id in seen:
             reason = "declare limits once per response"

@@ -43,11 +43,11 @@ from app.schemas.analysis_plans import (
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plan_codings import validate_factor_codings
 from app.services.analysis_plan_equivalence import (
-    active_response_options,
     equivalence_options,
     validate_equivalence_targets,
 )
 from app.services.analysis_plan_limits import validate_response_limits
+from app.services.analysis_plan_responses import response_options, validate_response_declarations
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -208,13 +208,16 @@ def revise_analysis_plan(
         )
 
     validate_factor_codings(db, experiment, body.document)
-    responses = validate_equivalence_targets(
-        db, experiment.workspace_id, experiment.id, body.document
-    )
+    before = analysis_plan_document(current) if current else _EMPTY_ANALYSIS_PLAN
+    target_values = body.document.equivalence_targets
     limits = body.document.response_limits
-    if limits:
-        responses = responses or active_response_options(db, experiment.workspace_id, experiment.id)
-        validate_response_limits(limits, responses)
+    ids = {item.response_id for item in (*target_values, *limits)}
+    responses = response_options(db, experiment.workspace_id, experiment.id, ids=ids) if ids else {}
+    validate_response_declarations(body.document, before, responses)
+    validate_equivalence_targets(
+        db, experiment.workspace_id, experiment.id, body.document, responses
+    )
+    validate_response_limits(limits, responses)
     digest = canonical_digest(body.document.model_dump(mode="json"), ARTIFACT_V1)
     pinned_id = current.convention_version_id if current else latest_convention.id
     new_convention_id = latest_convention.id if body.convention_version is not None else pinned_id
@@ -242,7 +245,6 @@ def revise_analysis_plan(
         latest_convention.version if body.convention_version is not None else pinned_version
     )
     evidence = _results_evidence(db, experiment)
-    before = analysis_plan_document(current)
     previous_targets = {
         AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
         for item in current.equivalence_targets
@@ -251,7 +253,6 @@ def revise_analysis_plan(
         AnalysisPlanResponseLimit.model_validate(item, from_attributes=True): item.after_results
         for item in current.response_limits
     }
-    target_values = body.document.equivalence_targets
     document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
     changed_responses = {
         item.response_id
@@ -463,15 +464,14 @@ def read_analysis_plan(
     current = revisions[0] if not offset and revisions else None
     if offset and total:
         current = _revision_read(*db.execute(query.limit(1)).one())
-    factors, responses = equivalence_options(db, workspace_id, experiment_id)
     return AnalysisPlanRead(
         current=current,
         current_convention_version=current_analysis_convention(db).version,
         missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
         effects_model_suggestion=effects_model_suggestion,
         effects_factor_coding_suggestions=effects_factor_coding_suggestions,
-        equivalence_factors=factors,
-        equivalence_responses=responses,
+        equivalence_factors=equivalence_options(db, workspace_id, experiment_id),
+        equivalence_responses=list(response_options(db, workspace_id, experiment_id).values()),
         revisions=revisions,
         total=total,
         limit=limit,

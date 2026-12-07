@@ -107,8 +107,8 @@ it('adds a ratio target to the selected response and removes it in the next revi
         current: revision === 2 ? current : initial,
         equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
         equivalence_responses: [
-          { id: 'raw', label: 'Activity', scale: 'raw' },
-          { id: 'ratio', label: 'Titer', scale: 'log' },
+          { id: 'raw', label: 'Activity', scale: 'raw', retired: false },
+          { id: 'ratio', label: 'Titer', scale: 'log', retired: false },
         ],
       }),
     write: () => {
@@ -177,8 +177,8 @@ it('sets a one-sided response limit and removes it in the next revision', async 
         current: revision === 2 ? current : initial,
         revisions: revision === 2 ? [current] : [initial],
         equivalence_responses: [
-          { id: 'raw', label: 'Activity', scale: 'raw' },
-          { id: 'titer', label: 'Titer', scale: 'log' },
+          { id: 'raw', label: 'Activity', scale: 'raw', retired: false },
+          { id: 'titer', label: 'Titer', scale: 'log', retired: false },
         ],
       }),
     write: () => {
@@ -215,4 +215,52 @@ it('sets a one-sided response limit and removes it in the next revision', async 
   await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+});
+
+it('labels retired responses in both editors and lets their declarations be removed', async () => {
+  const factorId = 'dddddddd-1111-4222-8333-444444444444';
+  const target = {
+    response_id: 'retired-id',
+    factor_id: factorId,
+    level: 'High',
+    reference_level: 'Low',
+    low: -1,
+    high: 1,
+  };
+  const { writes } = setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        current: {
+          ...initial,
+          document: {
+            schema_version: 1,
+            equivalence_targets: [target],
+            response_limits: [{ response_id: 'retired-id', upper: 5 }],
+          },
+        },
+        equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
+        equivalence_responses: [
+          { id: 'retired-id', label: 'Titer', scale: 'raw', retired: true },
+          { id: 'active-id', label: 'Activity', scale: 'raw', retired: false },
+        ],
+      }),
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
+  expect(dialog.getByText('Titer (retired) · Upper 5')).toBeVisible();
+  expect(dialog.getByText('Titer (retired) · Dose High vs Low · -1 to 1')).toBeVisible();
+  for (const menu of dialog.getAllByRole('combobox', { name: 'Response' })) {
+    expect(within(menu).getAllByRole('option')).toHaveLength(1);
+    expect(menu).toHaveDisplayValue('Activity');
+  }
+  await user.click(dialog.getByRole('button', { name: 'Remove limits for Titer (retired)' }));
+  await user.click(dialog.getByRole('button', { name: /Remove target Titer \(retired\)/ }));
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({ document: { schema_version: 1 } });
 });

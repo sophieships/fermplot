@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { components } from '@/lib/api/generated/openapi';
-import { planBound, responseLimitLabel } from '../lib/analysis-plan-display';
+import { planBound, planResponseLabel, responseLimitLabel } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 
 type Limit = components['schemas']['AnalysisPlanResponseLimit'];
@@ -26,9 +26,10 @@ export function AnalysisPlanLimitsEditor({
   onChange: (limits: Limit[]) => void;
 }) {
   const id = useId();
-  const [responseId, setResponseId] = useState(responses[0]?.id ?? '');
+  const activeResponses = responses.filter((item) => !item.retired);
+  const [responseId, setResponseId] = useState(activeResponses[0]?.id ?? '');
   const [draft, setDraft] = useState<{ lower: string; upper: string } | null>(null);
-  const response = responses.find((item) => item.id === responseId);
+  const response = activeResponses.find((item) => item.id === responseId);
   const selected = limits.find((item) => item.response_id === responseId);
   const inputs = draft ?? {
     lower: selected?.lower?.toString() ?? '',
@@ -51,7 +52,7 @@ export function AnalysisPlanLimitsEditor({
     (lower.data != null || upper.data != null) &&
     (lower.data !== (selected?.lower ?? undefined) ||
       upper.data !== (selected?.upper ?? undefined));
-  if (!responses.length && !limits.length) return null;
+  if (!activeResponses.length && !limits.length) return null;
 
   return (
     <section aria-labelledby={id} className="space-y-2 border-t pt-4">
@@ -61,8 +62,7 @@ export function AnalysisPlanLimitsEditor({
       {limits.length > 0 && (
         <ul className="divide-y rounded-md border">
           {limits.map((item) => {
-            const label =
-              responses.find(({ id }) => id === item.response_id)?.label ?? item.response_id;
+            const label = planResponseLabel(responses.find(({ id }) => id === item.response_id));
             return (
               <li
                 key={item.response_id}
@@ -100,7 +100,7 @@ export function AnalysisPlanLimitsEditor({
                 setDraft(null);
               }}
             >
-              {responses.map((item) => (
+              {activeResponses.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>

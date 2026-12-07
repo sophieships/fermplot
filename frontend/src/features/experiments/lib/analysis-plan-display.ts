@@ -8,6 +8,11 @@ type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
 
 export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
 
+export function planResponseLabel(response?: components['schemas']['EquivalenceResponseOption']) {
+  if (!response) return 'Response';
+  return response.retired ? `${response.label} (retired)` : response.label;
+}
+
 export function responseLimitLabel({ lower, upper }: ResponseLimit) {
   if (lower == null) return `Upper ${upper}`;
   if (upper == null) return `Lower ${lower}`;

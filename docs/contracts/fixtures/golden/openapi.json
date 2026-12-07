@@ -12349,6 +12349,10 @@
             "title": "Label",
             "type": "string"
           },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          },
           "scale": {
             "enum": [
               "raw",
@@ -12361,7 +12365,8 @@
         "required": [
           "id",
           "label",
-          "scale"
+          "scale",
+          "retired"
         ],
         "title": "EquivalenceResponseOption",
         "type": "object"

@@ -34,9 +34,8 @@ convention versions and experiment-wide fields.
 `GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
 the current organization convention version, missing declarations, `effects_model_suggestion`,
 and `effects_factor_coding_suggestions`.
-It also lists active responses with their scales in `equivalence_responses` for
-declaring equivalence targets and response limits, and factors with at least two
-planned non-center levels for declaring equivalence targets.
+It also lists response labels, scales, and retirement status in `equivalence_responses`,
+and factors with at least two planned non-center levels for declaring equivalence targets.
 Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
 changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
@@ -99,13 +98,19 @@ use the experiment-wide evidence rule.
 `response_limits` declares finite `lower` and `upper` bounds in the response's
 original units. A declaration requires at least one bound. When both are given,
 `lower` must be less than `upper`. Bounds for a log-scale response must be positive.
-Each active response in the experiment and workspace can occur once. The canonical
+Each response in the experiment and workspace can occur once. The canonical
 document orders declarations by response ID and omits an empty list. Immutable
 child rows bind each declaration to the revision and the response's scope and scale.
 Changes limited to response declarations record after-results evidence only for
 responses whose targets or limits were added, changed, or removed. An authored limit
 records whether its response had results at declaration. Carrying the same limit
 forward preserves that timing.
+
+New or changed response limits and equivalence targets require an active response.
+After retirement, a declaration from the current revision can be carried forward
+unchanged or removed. Adding or changing a declaration for a retired response returns
+`analysis_plan_retired_response_declaration` with its response ID and the path to the
+entry in canonical document order. The editor labels carried declarations as retired.
 
 Before applying a revision that changes the Effects model, factor coding, convention
 pin, equivalence target, or response limit, the command retains the old Effects outcome
