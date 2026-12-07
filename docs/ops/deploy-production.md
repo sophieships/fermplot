@@ -780,7 +780,7 @@ before switching the root cron entry:
 ```bash
 ssh fermplot-alpha
 sudo touch /var/log/fermplot-backup.log && sudo chmod 640 /var/log/fermplot-backup.log
-sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh     # run once by hand first
+sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh --suffix install-check
 sudo tail -20 /var/log/fermplot-backup.log
 ```
 
@@ -800,10 +800,10 @@ object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacit
 dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
 and the script exits 1. A run killed mid-dump can still upload that day's object: gzip
 closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
-an error. Treat a day's object as unusable unless that day published its heartbeat, and
-rerun the script to replace it. The existing `fermplot-cloudwatch-capacity-metric` policy
-allows the heartbeat. With `backup_alert_email` set, the
-[backup Terraform configuration](data-volume-recovery.md) creates the
+an error. Check the backup log for a successful run that wrote the key before using the
+object. If the run failed, rerun the script with a fresh `--suffix`. The existing
+`fermplot-cloudwatch-capacity-metric` policy allows the heartbeat. With `backup_alert_email`
+set, the [backup Terraform configuration](data-volume-recovery.md) creates the
 `fermplot-backup-missed` alarm and its dedicated SNS topic in the heartbeat's Region.
 Confirm the email subscription and check the state after a successful backup:
 
@@ -816,11 +816,12 @@ To test delivery, temporarily set the alarm state with `aws cloudwatch set-alarm
 --region us-east-1 --alarm-name fermplot-backup-missed --state-value ALARM
 --state-reason rehearsal`. The next metric evaluation restores its computed state.
 
-Confirm the schedule and that objects are arriving:
+Confirm the schedule and list the seven most recently modified backups:
 
 ```bash
 sudo crontab -l | grep pg-backup
-aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --human-readable | tail -7
+TZ=UTC aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --human-readable \
+  | awk '$NF ~ /\.sql\.gz$/' | LC_ALL=C sort -k1,1 -k2,2 | tail -n 7
 ```
 
 **Restore rehearsal runs on the Mac**, not on the box. The instance profile is write-only
@@ -833,8 +834,9 @@ cd <your fermplot checkout>
 ./scripts/ops/pg-restore-rehearsal.sh
 ```
 
-It downloads the newest `alpha/*.sql.gz`, checks the gzip stream, starts a throwaway
-`postgres:16-alpine`, creates the `fermplot` and `fermplot_app` roles the dump's
+It downloads the `alpha/*.sql.gz` object with the most recent modification time,
+checks the gzip stream, starts a throwaway `postgres:16-alpine`, creates the
+`fermplot` and `fermplot_app` roles the dump's
 `OWNER`/`GRANT` statements name (a plain `pg_dump` carries no `CREATE ROLE`), restores
 with `ON_ERROR_STOP=1`, prints row counts for `users`, `workspaces` and `runs`, and
 removes the container on exit, success or failure. Non-zero exit means the backup is not

@@ -30,6 +30,13 @@ fail() {
     exit 1
 }
 
+suffix=""
+if (( $# )); then
+    [[ $# == 2 && "$1" == --suffix ]] || fail "usage: pg-backup-to-s3.sh [--suffix <text>]"
+    [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || fail "--suffix must match [A-Za-z0-9._-]+"
+    suffix="$2"
+fi
+
 # Not sourced: sourcing would run the file as shell and put POSTGRES_PASSWORD in this
 # process's environment (visible via /proc). The last assignment wins, as compose reads it.
 env_value() {
@@ -68,8 +75,19 @@ POSTGRES_USER="$(env_value POSTGRES_USER)" || fail "no POSTGRES_USER in $ENV_FIL
 POSTGRES_DB="$(env_value POSTGRES_DB)" || fail "no POSTGRES_DB in $ENV_FILE"
 [ -n "$POSTGRES_USER" ] && [ -n "$POSTGRES_DB" ] || fail "POSTGRES_USER or POSTGRES_DB is empty in $ENV_FILE"
 
-KEY="$PREFIX/$(date -u +%F).sql.gz"
+KEY="$PREFIX/$(date -u +%F)${suffix:+-$suffix}.sql.gz"
 DESTINATION="s3://$BUCKET/$KEY"
+
+# A keyed listing can include longer keys, and an empty result exits 1.
+list_backup() {
+    local listing status=0
+    listing="$("$aws_cli" s3 ls "$DESTINATION")" || status=$?
+    [[ "$status" == 0 || "$status" == 1 ]] || return "$status"
+    awk -v name="${KEY##*/}" 'match($0, /^[^ ]+ +[^ ]+ +[0-9]+ /) && substr($0, RLENGTH + 1) == name' <<<"$listing"
+}
+
+existing="$(list_backup)" || fail "cannot list $DESTINATION"
+[[ -z "$existing" ]] || fail "$DESTINATION already exists"
 
 log "backing up database '$POSTGRES_DB' as role '$POSTGRES_USER' to $DESTINATION"
 
@@ -86,9 +104,9 @@ if ! docker compose --env-file "$ENV_FILE" \
     fail "pg_dump | gzip | aws s3 cp pipeline returned non-zero; $DESTINATION is not trustworthy"
 fi
 
-# `aws s3 ls` on a missing key exits non-zero, which proves the object landed.
+uploaded="$(list_backup)" && [[ -n "$uploaded" ]] || fail "$DESTINATION is not listed after upload"
 log "uploaded:"
-"$aws_cli" s3 ls "$DESTINATION" --human-readable || fail "$DESTINATION is not listed after upload"
+printf '%s\n' "$uploaded"
 
 # The alarm fermplot-backup-missed fires when this heartbeat is absent for 26 hours.
 "$aws_cli" cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
@@ -96,6 +114,7 @@ log "uploaded:"
     || fail "backup verified but the heartbeat was not published"
 
 log "recent backups:"
-"$aws_cli" s3 ls "s3://$BUCKET/$PREFIX/" --human-readable | tail -n 7
+TZ=UTC "$aws_cli" s3 ls "s3://$BUCKET/$PREFIX/" --human-readable \
+    | awk '$NF ~ /\.sql\.gz$/' | LC_ALL=C sort -k1,1 -k2,2 | tail -n 7
 
 log "done"

@@ -26,11 +26,11 @@ only HTTP, but they import a module that refuses to load without `DATABASE_URL`.
 
 ## 1. Backups
 
-Run the backup by hand and check that its heartbeat published
+Run the backup by hand with a fresh suffix and check that its heartbeat published
 ([deploy-production.md](deploy-production.md) (i)):
 
 ```bash
-ssh fermplot-alpha 'sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh && sudo tail -5 /var/log/fermplot-backup.log'
+ssh fermplot-alpha 'sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh --suffix pre-slot && sudo tail -5 /var/log/fermplot-backup.log'
 ```
 
 The swap keeps the old data in `/srv/fermplot/prev/<timestamp>/` until step 11. Anything

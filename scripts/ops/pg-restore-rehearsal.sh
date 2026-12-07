@@ -45,9 +45,11 @@ else
     # s3 cp and s3 ls cannot check the bucket owner, so check it before the first read.
     aws s3api head-bucket --bucket "$BUCKET" --expected-bucket-owner "$account" \
         || { echo "bucket $BUCKET is missing or not owned by the caller's account" >&2; exit 1; }
-    # Keys are <prefix>/YYYY-MM-DD.sql.gz, so lexical order is chronological order.
+    # A suffixed dump can be newer than the nightly dump from the same day.
     log "finding the newest object under s3://$BUCKET/$PREFIX/"
-    latest="$(aws s3 ls "s3://$BUCKET/$PREFIX/" | awk '{print $4}' | grep -E '\.sql\.gz$' | sort | tail -n 1)"
+    latest="$(TZ=UTC aws s3 ls "s3://$BUCKET/$PREFIX/" \
+        | LC_ALL=C sort -k1,1 -k2,2 \
+        | awk '$4 ~ /\.sql\.gz$/ { latest = $4 } END { print latest }')"
     [ -n "$latest" ] || { echo "no .sql.gz objects under s3://$BUCKET/$PREFIX/" >&2; exit 1; }
     log "downloading $latest"
     aws s3 cp "s3://$BUCKET/$PREFIX/$latest" "$DUMP" --only-show-errors
