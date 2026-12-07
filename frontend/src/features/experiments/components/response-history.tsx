@@ -327,6 +327,12 @@ export function ResponseHistory({
                                 )}
                               </div>
                             )}
+                            {entry.science.scalar.method === 'growth_rate_on_amounts:v1' &&
+                              entry.rate_interval && (
+                                <div className="mt-2">
+                                  <FieldList value={{ rate_interval: entry.rate_interval }} />
+                                </div>
+                              )}
                             <div className="mt-3">
                               <FieldList
                                 value={Object.fromEntries(
