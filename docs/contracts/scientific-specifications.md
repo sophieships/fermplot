@@ -356,8 +356,10 @@ person in the choice record. Exact matching retains its zero-tolerance rule.
 
 `ScientificSpecV2` (`schemas/balance_specs.py`) specifies a quantity of an open reactor
 read from several inputs (`contracts/reactor-balance.md`). `ScientificSpecV1` and every
-stored spec keep their meaning. No route, job, stored result or API schema accepts a
-version 2 spec yet; the pure evaluators and the scoring harness are its only readers.
+stored spec keep their meaning. The response definition PUT accepts either version,
+using `schema_version` to select the format. The definition GET returns the effective
+specification and the pinned metric for each input key. Refresh and recompute refuse
+version 2 definitions with `409 method_not_runnable`.
 
 A version 2 spec dumps no key for an optional field left at its default: `species`,
 `absent_gases` and `gas` on a spec that declares none, and `sort` on a measured entry.
@@ -371,6 +373,11 @@ the `SpecInput` above: metric, source kind, acquisition selection and assay meth
 method reads its own roles; a missing required role, or a role the method does not
 read, fails validation. The method fixes the result unit, so the spec has no `output`.
 Only `closure:v1` also reads a species list ("Closures" below).
+
+Stored definitions refuse `inputs.volume` with `422` and item code `volume_from_run`.
+The stored output identity is g for net formation, dimensionless with basis g/g for
+yield and either closure, and 1/h for growth and both specific rates. A rate definition
+can be stored before its 1/h catalog unit is available.
 
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |
@@ -414,8 +421,8 @@ initial charges, sample order and calibrations. A `sampled_volume` role supplies
 withdrawals when present. `mass_closure:v1` has its own independent mass basis.
 
 Each balance method is at implementation version 1. `method_implementation_digest` identifies
-one method and its version. The balance methods and their reasons stay
-out of `METHOD_REGISTRY`, `MethodName` and `ReasonCode`, which the API publishes. The
+one method and its version. The API publishes balance methods and reasons in `MethodName`
+and `ReasonCode`. Balance execution uses `BALANCE_METHODS`. The
 inputs arrive on the run's clock: deciding that they share one (same source, an origin or
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.

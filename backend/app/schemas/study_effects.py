@@ -32,7 +32,7 @@ EffectsRefusalReason = Literal[
     "rank_deficient",
     "interaction_not_estimable",
 ]
-WithheldReason = Literal["responses_not_current", "no_current_values"]
+WithheldReason = Literal["responses_not_current", "no_current_values", "method_not_runnable"]
 EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
 EffectPriority = Literal["primary", "secondary"]
 EffectBestCall = Literal["best", "not_best", "could_be_best"]
@@ -420,7 +420,8 @@ class ResponseEffects(ClosedStrict, ResponseModel):
             raise ValueError("a fit withheld for noncurrent cells names their runs")
         reason = self.refusal.reason if self.refusal is not None else None
         if (self.inputs_digest is None) != (
-            reason
+            self.withheld == "method_not_runnable"
+            or reason
             in ("analysis_plan_missing", "replicate_group_inconsistent", "factor_units_differ")
         ):
             raise ValueError("the digest requires an analysis plan and a formed design")

@@ -22,6 +22,7 @@ from app.core.withdrawal_kinds import (
 
 BalanceChoiceKey = Literal[
     "addition_kind",
+    "balance_parameters",
     "feed_rate_basis",
     "opening_assay_window",
     "opening_substrate_supplied_later",
@@ -53,6 +54,8 @@ REPEAT_ADVISORY_THRESHOLD = 0.10
 
 _GAS = "RunGasSourceDeclare"
 _VOLUME = "RunVolumeSourceDeclare"
+_SPEC = "ScientificSpecV2"
+_EXCHANGE_ROLES = ("oxygen_uptake", "carbon_dioxide_release")
 _GAS_INPUT_FIELDS = (
     "metric_id",
     "source_kind",
@@ -75,11 +78,75 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
         "tests/test_balance_repeats.py::test_repeat_injections_supply_one_balance_value",
         facts=("observation_times", "sample_identity"),
     ),
+    "balance_parameters": ChoiceEntry(
+        "declaration",
+        "Balance calculation parameters and closure declarations",
+        frozenset({"response"}),
+        frozenset({"response_results"}),
+        schema_paths=tuple(
+            f"{_SPEC}.{path}"
+            for path in (
+                *(
+                    f"calculation[{method}:v1].parameters.max_bracket_gap_hours"
+                    for method in (
+                        "net_formation",
+                        "yield",
+                        "growth_rate_on_amounts",
+                        "specific_rate",
+                        "mean_specific_rate",
+                        "closure",
+                        "mass_closure",
+                    )
+                ),
+                "calculation[closure:v1].parameters.element",
+                *(
+                    f"calculation[mass_closure:v1].parameters.{field}"
+                    for field in (
+                        "volume_source",
+                        "volume_reading",
+                        "tare_g",
+                        "density[ClosureDensityConstant].constant",
+                        "density[ClosureDensityConstant].source",
+                        "density[ClosureDensityValue].g_per_l",
+                        "density[ClosureDensityValue].window.kind",
+                        "density[ClosureDensityValue].window.start_hours",
+                        "density[ClosureDensityValue].window.end_hours",
+                    )
+                ),
+                "species.sort",
+                "absent_gases",
+                "gas[composition].form",
+                "gas[composition].lines.flow_basis",
+                "gas[composition].lines.fraction_basis",
+                "gas[composition].lines.oxygen[GasConstant].constant",
+                "gas[composition].lines.carbon_dioxide[GasConstant].constant",
+                "gas[composition].lines.inert[GasConstant].constant",
+                "gas[composition].outlet.fraction_basis",
+                "gas[composition].outlet.flow.basis",
+                "gas[composition].outlet.inert.gas",
+                "gas[rates].form",
+                "gas[totals].form",
+                *(
+                    f"gas[{form}].{role}.sign"
+                    for form in ("rates", "totals")
+                    for role in _EXCHANGE_ROLES
+                ),
+                *(
+                    f"gas[rates].{role}.divided_by[GasConstant].constant"
+                    for role in _EXCHANGE_ROLES
+                ),
+            )
+        ),
+    ),
     "specific_rate_direction": ChoiceEntry(
         "declaration",
         "Formation or consumption for fitted and mean specific rates",
         frozenset({"response"}),
         frozenset({"response_results"}),
+        schema_paths=tuple(
+            f"{_SPEC}.calculation[{method}:v1].parameters.direction"
+            for method in ("specific_rate", "mean_specific_rate")
+        ),
     ),
     "specific_rate_knots": ChoiceEntry(
         "guarantee",

@@ -17,6 +17,7 @@ from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.kernel.refusals import BatchRefusal, RefusalKind
 from app.models.domain import (
     ExperimentResponseDefinition,
+    ExperimentResponseSpecMetric,
     ExperimentResponseSpecVersion,
     MeasurementType,
     Run,
@@ -24,6 +25,7 @@ from app.models.domain import (
     Unit,
 )
 from app.models.run_events import EventKind
+from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.scientific_specs import (
     EventSelector,
     ScientificSpecV1,
@@ -31,6 +33,7 @@ from app.schemas.scientific_specs import (
     event_selectors,
 )
 from app.services.analysis_plans import ensure_analysis_plan
+from app.services.balance_response_specs import balance_output, balance_response_metrics
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,
@@ -142,11 +145,11 @@ def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
 
 
 def event_window_authoring_issue(
-    db: Session, workspace_id: UUID, spec: ScientificSpecV1, spec_pointer: str
+    db: Session, workspace_id: UUID, spec: ResponseSpec, spec_pointer: str
 ) -> dict[str, str] | None:
     """Check the catalog and bound event kinds when a caller supplies a new specification."""
     window = spec.selection.window
-    if spec.calculation.method == "event_value:v1":
+    if isinstance(spec, ScientificSpecV1) and spec.calculation.method == "event_value:v1":
         params = spec.calculation.parameters
         if params.tolerance_rule is not None:
             metric = db.get(MeasurementType, spec.input.metric_id)
@@ -227,7 +230,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             row = cast(ExperimentResponseDefinition, row)
             if row.retired_at is None:
                 before[str(row.id)] = {"retired_at": None, "is_primary": row.is_primary}
-                changes.append((row, None, None, None))
+                changes.append((row, None, None, None, {}, None))
                 retired += 1
                 context_changed = True
             continue
@@ -246,21 +249,26 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         _validate_objective(index, content)
         # The command body is the unset-excluded request; the stored spec is the effective
         # specification with every default applied.
+        metrics = {}
+        balance_identity = None
+        spec_pointer = f"/responses/{index}/spec"
         if item.get("spec") is not None:
-            parsed = ScientificSpecV1.model_validate(item["spec"])
-            pointer = dimensionless_pointer(parsed)
-            if pointer is not None:
-                _batch_error(f"/responses/{index}/spec{pointer}", "dimensionless_unsupported")
-            issue = event_window_authoring_issue(
-                db, context.workspace_id, parsed, f"/responses/{index}/spec"
-            )
+            parsed = RESPONSE_SPEC.validate_python(item["spec"])
+            if isinstance(parsed, ScientificSpecV1):
+                if (pointer := dimensionless_pointer(parsed)) is not None:
+                    _batch_error(f"{spec_pointer}{pointer}", "dimensionless_unsupported")
+            else:
+                metrics = balance_response_metrics(db, parsed, spec_pointer)
+                balance_identity = balance_output(db, parsed, spec_pointer)
+            issue = event_window_authoring_issue(db, context.workspace_id, parsed, spec_pointer)
             if issue is not None:
                 raise BatchRefusal("design_validation_failed", [issue], error_total=1)
             spec = parsed.model_dump(mode="json")
         else:
             assert previous is not None, "a new response carries its spec"
             spec = previous.spec
-        _validate_spec_references(db, index, spec)
+        if spec["schema_version"] == 1:
+            _validate_spec_references(db, index, spec)
         digest = canonical_spec_digest(spec)
         if previous is None:
             added += 1
@@ -278,7 +286,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                 old[field] != content[field] for field in CONTEXT_FIELDS
             ):
                 context_changed = True
-        changes.append((row, content, spec, digest))
+        changes.append((row, content, spec, digest, metrics, balance_identity))
     _capacity(db, ExperimentResponseDefinition, experiment, added, retired, RESPONSE_DEFINITIONS)
     changed_ids = {row.id for row, *_ in changes}
     untouched = [
@@ -315,7 +323,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         if row in db:
             row.retired_at, row.is_primary = now, False
     db.flush()
-    for row, content, spec, digest in changes:
+    for row, content, spec, digest, metrics, balance_identity in changes:
         if content is None:
             after[str(row.id)] = {"retired_at": now.isoformat(), "is_primary": False}
             continue
@@ -328,6 +336,15 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         if previous is not None and previous.spec_digest == digest:
             version = previous
         else:
+            if balance_identity is not None:
+                unit_id, dimensionless = balance_identity
+                metric_id = metric_code = None
+            else:
+                metric_id = UUID(spec["input"]["metric_id"])
+                metric_code = db.get_one(MeasurementType, metric_id).code
+                output = spec["output"]
+                unit_id = UUID(output["unit_id"]) if output["unit_id"] else None
+                dimensionless = output["dimensionless"]
             version = ExperimentResponseSpecVersion(
                 id=uuid4(),
                 workspace_id=context.workspace_id,
@@ -341,22 +358,27 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
                         spec,
                         authored,
                         version_choices(db, previous) if previous is not None else (),
-                        metric_code=db.get_one(
-                            MeasurementType, UUID(spec["input"]["metric_id"])
-                        ).code,
+                        metric_code=metric_code,
                     )
                 ],
                 spec_digest=digest,
                 method=spec["calculation"]["method"],
-                metric_id=UUID(spec["input"]["metric_id"]),
-                output_unit_id=(
-                    UUID(spec["output"]["unit_id"]) if spec["output"]["unit_id"] else None
-                ),
-                output_dimensionless=spec["output"]["dimensionless"],
+                metric_id=metric_id,
+                output_unit_id=unit_id,
+                output_dimensionless=dimensionless,
                 change_id=change_id,
             )
             db.add(version)
             db.flush()
+            db.add_all(
+                ExperimentResponseSpecMetric(
+                    spec_version_id=version.id,
+                    workspace_id=context.workspace_id,
+                    input_key=key,
+                    metric_id=metric,
+                )
+                for key, metric in metrics.items()
+            )
         after[str(row.id)] = {
             **content,
             "spec_version_id": str(version.id),

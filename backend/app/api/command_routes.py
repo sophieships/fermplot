@@ -157,7 +157,8 @@ def _batch_refusal(
                     str(part).replace("~", "~0").replace("/", "~1")
                     for part in error["loc"]
                     if part != "body" and part not in union_members
-                ),
+                )
+                + ("/schema_version" if error["type"] == "invalid_schema_version" else ""),
                 "code": error["type"],
             }
             for error in errors[:100]

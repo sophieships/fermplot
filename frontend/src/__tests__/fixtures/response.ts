@@ -32,6 +32,39 @@ export function responseDefinition(
   return { ...definition, ...overrides };
 }
 
+export function yieldResponseDefinition(
+  formedMetric: string,
+  consumedMetric: string
+): ResponseDefinition {
+  return responseDefinition({
+    label: 'Yield',
+    active_spec: {
+      id: ids.specVersion,
+      version: 2,
+      spec_digest: 'a'.repeat(64),
+      created_at: '2026-09-05T00:00:00Z',
+      method: 'yield:v1',
+      inputs: [
+        { input_key: 'formed_concentration', metric_id: formedMetric },
+        { input_key: 'consumed_concentration', metric_id: consumedMetric },
+      ],
+      output_unit_id: null,
+      output_dimensionless: true,
+      output_basis: 'g/g',
+      unavailable_reason: 'method_not_runnable',
+      spec: {
+        schema_version: 2,
+        inputs: {
+          formed_concentration: { ...spec.input, metric_id: formedMetric },
+          consumed_concentration: { ...spec.input, metric_id: consumedMetric },
+        },
+        selection: { ...spec.selection, window: { kind: 'all' } },
+        calculation: { method: 'yield:v1', parameters: { max_bracket_gap_hours: 1 } },
+      },
+    },
+  });
+}
+
 type SelectedMetric = components['schemas']['SelectedMetric'];
 
 export function selectedMetricFixture(

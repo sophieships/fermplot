@@ -82,7 +82,10 @@ def _kind_problem(identity: MetricIdentity, *kinds: str) -> str | None:
 def _formula_problem(code: str | None, species: Mapping[str, SpeciesIdentity]) -> str | None:
     if code is None:
         return "names no species"
-    return f"species {code} has no formula" if species[code].formula is None else None
+    identity = species.get(code)
+    return (
+        f"species {code} has no formula" if identity is None or identity.formula is None else None
+    )
 
 
 def balance_role_problems(
@@ -99,8 +102,7 @@ def balance_role_problems(
     ``_entry_problems`` and the gas form by ``_gas_problems``.
 
     Raises:
-        KeyError: ``identities`` lacks a metric the spec names, or ``species`` a species
-            whose formula a check reads.
+        KeyError: ``identities`` lacks a metric the spec names.
     """
     found = {role: identities[spec_input.metric_id] for role, spec_input in spec.inputs.items()}
     problems: dict[str, str] = {

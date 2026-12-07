@@ -65,6 +65,8 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
     cohort = cohort_exclusion(run)
     if cohort is not None:
         return cohort
+    if cell.unavailable_reason == "method_not_runnable":
+        return "method_not_runnable"
     if cell.freshness != "current":
         return cell.freshness
     if cell.scalar is None:

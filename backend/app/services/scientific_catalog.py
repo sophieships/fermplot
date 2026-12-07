@@ -20,9 +20,11 @@ from app.models.domain import (
     Unit,
     Workspace,
 )
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
+    MOLAR_ROOTS,
     Formulas,
     SpeciesBasisMissing,
     load_species_rows,
@@ -54,6 +56,17 @@ _UNIT_FIELDS = (
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
+
+
+def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
+    """Read a metric's role, species and canonical unit for balance input checks."""
+    unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
+    return MetricIdentity(
+        metric.quantity_kind,
+        metric.species,
+        molar=unit is not None and conversion_root(unit).symbol in MOLAR_ROOTS,
+        canonical_symbol=None if unit is None else unit.symbol,
+    )
 
 
 class CatalogueEpochChanged(Refusal, RuntimeError):

@@ -315,7 +315,14 @@ const PreparedSpecSchema = z.object({
   response_id: UuidSchema,
   version: z.number().int().positive(),
   spec_digest: DigestSchema,
-  spec: ScientificSpecV1Schema,
+  spec: z.union([
+    ScientificSpecV1Schema,
+    z.looseObject({
+      schema_version: z.literal(2),
+      inputs: z.record(z.string(), z.looseObject({ metric_id: UuidSchema })),
+      calculation: z.looseObject({ method: z.string() }),
+    }),
+  ]),
 });
 
 const PreparedResponseSchema = z.object({
@@ -447,7 +454,7 @@ export const PreparedCellSchema = z.object({
   plan_digest: DigestSchema.nullable(),
   freshness: FreshnessSchema,
   freshness_reasons: z.array(FreshnessReasonSchema),
-  unavailable_reason: z.literal('retained_payload_unavailable').nullable(),
+  unavailable_reason: z.enum(['retained_payload_unavailable', 'method_not_runnable']).nullable(),
   scalar: RetainedScalarResultSchema.nullable(),
   rate_interval: RateIntervalSchema.optional(),
   evidence: PreparedEvidenceSchema.nullable(),

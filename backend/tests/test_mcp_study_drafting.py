@@ -11,13 +11,15 @@ from uuid import UUID, uuid4
 import httpx2 as httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import limiter
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.mcp.journal import CommandJournal
-from app.models.domain import CommandReceipt, Experiment, WorkspaceMembership
+from app.models.domain import CommandReceipt, Experiment, MeasurementType, WorkspaceMembership
+from tests.balance_response_fixtures import balance_spec
 from tests.delegated_fixtures import HUMAN, METRIC, METRIC_UNIT, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.mcp_fixtures import (
@@ -128,6 +130,32 @@ def studio(delegated, monkeypatch):
         client, scopes=["experiments:read", "experiments:draft"], role_ceiling="scientist"
     )
     return Studio(client, engine, UUID(payload["credential"]["id"]), secret)
+
+
+def test_find_study_design_lists_balance_availability_through_the_api(studio):
+    created = studio.create()
+    scalar = body(studio.edit("edit_study_responses", "responses", created, [RESPONSE]))
+    before = studio.design(scalar, "responses")["responses"][0]
+    with Session(studio.engine) as db:
+        metric = db.scalar(select(MeasurementType.id).where(MeasurementType.code == "glucose"))
+    stored = body(
+        studio.edit(
+            "edit_study_responses",
+            "responses",
+            scalar,
+            [
+                {
+                    "label": "Net formation",
+                    "position": 2,
+                    "spec": balance_spec("net_formation:v1", concentration=metric),
+                }
+            ],
+        )
+    )
+    [current, balance] = studio.design(stored, "responses")["responses"]
+    assert current == before
+    assert balance["active_spec"]["spec"]["calculation"]["method"] == "net_formation:v1"
+    assert balance["active_spec"]["unavailable_reason"] == "method_not_runnable"
 
 
 def test_an_agent_drafts_a_whole_planned_study_through_mcp_alone(studio):

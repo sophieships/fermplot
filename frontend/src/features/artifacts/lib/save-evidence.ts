@@ -20,12 +20,15 @@ export interface EvidenceHandoff {
 
 export interface ResultsSelection {
   experimentId: string;
-  matrix: PreparedStudy;
+  matrix: Pick<
+    PreparedStudy,
+    'selection' | 'cohort_complete' | 'over_capacity' | 'resolved_run_ids' | 'responses'
+  >;
   title: string;
 }
 
 /** False when the page's controls hold a value that a saved definition cannot express. */
-export function canSaveResultsSelection(matrix: PreparedStudy): boolean {
+export function canSaveResultsSelection(matrix: Pick<PreparedStudy, 'selection'>): boolean {
   return MatrixControlsSchema.safeParse(matrix.selection).success;
 }
 

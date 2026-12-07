@@ -40,6 +40,8 @@ export function useResponsePreview({
           { run_id: input.runId, spec: input.spec },
           { signal }
         );
+        if ('unavailable_reason' in preview)
+          return { preview: null, refusal: { text: 'Method not runnable', reload: false } };
         return { preview, refusal: null };
       } catch (failure) {
         if (signal.aborted) return NOTHING;

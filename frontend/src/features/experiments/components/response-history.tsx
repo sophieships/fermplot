@@ -261,7 +261,11 @@ export function ResponseHistory({
                       {history.data.total} retained executions
                     </p>
                     {!entries.length && (
-                      <p className="text-sm">No successful execution has been retained.</p>
+                      <p className="text-sm">
+                        {history.data.unavailable_reason === 'method_not_runnable'
+                          ? 'Method not runnable'
+                          : 'No successful execution has been retained.'}
+                      </p>
                     )}
                     <ol className="space-y-2">
                       {entries.map((entry) => (

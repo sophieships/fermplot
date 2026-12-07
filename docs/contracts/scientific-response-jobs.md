@@ -98,11 +98,16 @@ The item codes are `target_value_objective_mismatch`, `range_required`, `range_o
 and `range_objective_mismatch`.
 
 A response keeps a stable identity. Its numerical content is an immutable
-`experiment_response_spec_versions` row. The row holds the effective `ScientificSpecV1`,
-its digest, the method, the metric, the output identity, and `choices` for the
-specification. An edit to the specification creates the next version and records the
-changed choices with their origins. The response read exposes those records with
-the active version.
+`experiment_response_spec_versions` row. The row holds the effective specification,
+its digest, the method, the output identity, and the specification's `choices`.
+The PUT selects `ScientificSpecV1` or `ScientificSpecV2` by `schema_version`, with
+version 1 as the default. Version 1 pins a single metric. Version 2 pins the input
+list in `experiment_response_spec_metrics`, including nested closure inputs. Each
+reference shares its version's workspace and prevents deletion of its catalog metric.
+Version 2 authoring checks input quantity kinds, species and closure formulas. A
+refusal names the input in the batch error. An edit to the specification creates the
+next version and records changed choices with their origins. The response read exposes
+those records with the active version.
 
 The response editor offers every observation, a time interval, a process phase or a window
 between events. The region between the selected start and end events includes both endpoints.
@@ -139,7 +144,8 @@ refuses with `response_scale_immutable` ([experiment effects](study-effects.md#t
 A scientist asks fermPlot to calculate selected responses for selected runs again.
 `POST /api/experiments/{experiment_id}/responses/recompute` takes unique, ordered
 `run_ids` (1 to 512) and active `spec_version_ids` (1 to 12), so at most 6,144 pairs. A
-body outside those bounds gives `422 response_validation_failed`.
+body outside those bounds gives `422 response_validation_failed`. Recompute and refresh
+of a version 2 definition give `409 method_not_runnable`.
 
 For a new command, send an [idempotency key](conventions.md#idempotency-keys-2026-11-22)
 in `Idempotency-Key` and the experiment's exact ETag in `If-Match`.
@@ -435,6 +441,13 @@ The shared `prepare_study` projection resolves the whole selected cohort before 
 the table. `resolved_run_ids` names that ordered cohort. `totals` reports complete,
 disjoint counts by role, block, archive state and membership. `unexecuted_units` counts
 active planned units without a run, and no empty planned unit makes a run.
+
+An active version 2 definition appears with its specification and unavailable cells.
+The cells carry `method_not_runnable`, with no scalar result or refresh action.
+Summaries, table evidence, exports and completion snapshots preserve that state.
+Effects withholds the fit for that definition with the same reason, and completion
+records the reason in place of a capture. Response history still lists any earlier
+retained scalar executions.
 
 A cell is current when it consumed the active specification, version and method and
 resolver implementations and the current run data revision. Its catalogue and approval
@@ -791,6 +804,9 @@ execution takes the pointer.
 before saving the response. It takes no receipt, no `If-Match` and makes no version.
 The `preview` job holds a null receipt ID. Its subject `response_previews` shares the
 job ID and holds the queued request and bounded payload.
+
+For a version 2 request the same route returns `200` with the run, specification and
+`unavailable_reason: method_not_runnable`. It admits no job and returns no value.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or

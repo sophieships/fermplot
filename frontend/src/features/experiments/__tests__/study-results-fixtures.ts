@@ -184,6 +184,54 @@ export const preparedResponse = {
   spec_version_id: ids.specVersion,
 };
 
+export function withBalance(matrix: PreparedStudy): PreparedStudy {
+  const response = {
+    ...preparedResponse,
+    id: ids.secondResponse,
+    label: 'Net formation',
+    position: 2,
+    is_primary: false,
+    spec_version_id: ids.secondResponse,
+  };
+  return {
+    ...matrix,
+    responses: [...matrix.responses, response],
+    specs: [
+      ...matrix.specs,
+      {
+        id: response.spec_version_id,
+        response_id: response.id,
+        spec_digest: digest('a'),
+        version: 1,
+        spec: {
+          schema_version: 2,
+          inputs: { concentration: spec.input },
+          selection: spec.selection,
+          calculation: { method: 'net_formation:v1', parameters: { max_bracket_gap_hours: 1 } },
+        },
+      },
+    ],
+    rows: matrix.rows.map((row) => ({
+      ...row,
+      cells: [
+        ...row.cells,
+        cell({
+          response_id: response.id,
+          spec_version_id: response.spec_version_id,
+          freshness: 'unavailable',
+          unavailable_reason: 'method_not_runnable',
+          scalar: null,
+          evidence: null,
+          refresh: null,
+          analysis_run_id: null,
+          analysis_result_id: null,
+          input_manifest_id: null,
+        }),
+      ],
+    })),
+  };
+}
+
 export function study(overrides: Partial<PreparedStudy> = {}): PreparedStudy {
   return {
     schema_version: 1,

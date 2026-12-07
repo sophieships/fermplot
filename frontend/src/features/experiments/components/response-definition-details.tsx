@@ -16,12 +16,28 @@ export function ResponseDefinitionDetails({
   experimentId,
   response,
   units,
+  metricName,
 }: {
   experimentId: string;
   response: ResponseDefinition;
   units: readonly DesignCatalogUnit[];
+  metricName: (id: string) => string;
 }) {
   const [open, setOpen] = useState(false);
+  if ('inputs' in response.active_spec) {
+    return (
+      <details className="mt-2 text-xs">
+        <summary className="cursor-pointer">Definition details</summary>
+        <ul className="mt-2">
+          {response.active_spec.inputs.map((input) => (
+            <li key={input.input_key}>
+              {input.input_key} · {metricName(input.metric_id)}
+            </li>
+          ))}
+        </ul>
+      </details>
+    );
+  }
   const spec = response.active_spec.spec;
   const draft = specDraft(spec);
   const rate = spec.calculation.method === 'rate:v1' ? spec.calculation.parameters : null;

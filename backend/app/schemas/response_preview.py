@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.common import Closed, ClosedStrict, Digest, ResponseModel
 from app.schemas.rate_interval import RateInterval
 from app.schemas.response_input_discovery import ResponseInputStudy
@@ -19,6 +20,19 @@ class ResponsePreviewRequest(Closed):
 
     run_id: UUID
     spec: ScientificSpecV1
+
+
+class BalancePreviewRequest(Closed):
+    """A preview request for a balance definition and one selected run."""
+
+    run_id: UUID
+    spec: ScientificSpecV2
+
+
+class UnavailableResponsePreview(BalancePreviewRequest):
+    """The definition and reason when a preview has no runnable method."""
+
+    unavailable_reason: Literal["method_not_runnable"]
 
 
 class ResponsePreview(ClosedStrict, ResponseModel):

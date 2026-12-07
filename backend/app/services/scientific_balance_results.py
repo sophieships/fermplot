@@ -8,9 +8,9 @@ from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
-from app.schemas.balance_specs import BalanceMethod
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
+from app.schemas.scientific_specs import BalanceMethod
 from app.services.balance_repeats import RepeatDisagreement, RepeatGroup
 from app.services.reactor_balance_results import RebuiltVolumeCorrection
 from app.services.reactor_elements import ElementClosure
@@ -36,10 +36,10 @@ NO_CALIBRATIONS: Mapping[UUID, RunCalibrationRead] = MappingProxyType({})
 class BalanceReason(StrEnum):
     """A reason specific to balance evaluation."""
 
-    PARTIAL_COVERAGE = "partial_coverage"
-    CALIBRATION_MISSING = "calibration_missing"
-    RESIDUAL_BELOW_QUANTIFICATION_LIMIT = "residual_below_quantification_limit"
-    REPEATS_DISAGREE = "repeats_disagree"
+    PARTIAL_COVERAGE = ReasonCode.PARTIAL_COVERAGE
+    CALIBRATION_MISSING = ReasonCode.CALIBRATION_MISSING
+    RESIDUAL_BELOW_QUANTIFICATION_LIMIT = ReasonCode.RESIDUAL_BELOW_QUANTIFICATION_LIMIT
+    REPEATS_DISAGREE = ReasonCode.REPEATS_DISAGREE
 
 
 class BalanceOutcome(StrEnum):

@@ -4468,6 +4468,178 @@
         "title": "AuthModeResponse",
         "type": "object"
       },
+      "BalanceCalculation": {
+        "additionalProperties": false,
+        "description": "One balance method with its bracket gap, which has no default.",
+        "properties": {
+          "method": {
+            "enum": [
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/BalanceParameters"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "BalanceCalculation",
+        "type": "object"
+      },
+      "BalanceParameters": {
+        "additionalProperties": false,
+        "description": "The widest gap between consecutive online readings a value or an integral spans.",
+        "properties": {
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours"
+        ],
+        "title": "BalanceParameters",
+        "type": "object"
+      },
+      "BalancePreviewRequest": {
+        "additionalProperties": false,
+        "description": "A preview request for a balance definition and one selected run.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Input"
+          }
+        },
+        "required": [
+          "run_id",
+          "spec"
+        ],
+        "title": "BalancePreviewRequest",
+        "type": "object"
+      },
+      "BalanceSelection-Input": {
+        "additionalProperties": false,
+        "description": "Quality and a whole run or closed interval for every input.",
+        "properties": {
+          "missing_policy": {
+            "const": "no_result_with_reason",
+            "default": "no_result_with_reason",
+            "title": "Missing Policy",
+            "type": "string"
+          },
+          "quality": {
+            "default": [
+              "good"
+            ],
+            "items": {
+              "enum": [
+                "good",
+                "suspect"
+              ],
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "window": {
+            "discriminator": {
+              "mapping": {
+                "all": "#/components/schemas/AllWindow-Input",
+                "event_span": "#/components/schemas/EventSpanWindow-Input",
+                "interval": "#/components/schemas/IntervalWindow",
+                "phase": "#/components/schemas/PhaseWindow-Input"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllWindow-Input"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalWindow"
+              },
+              {
+                "$ref": "#/components/schemas/PhaseWindow-Input"
+              },
+              {
+                "$ref": "#/components/schemas/EventSpanWindow-Input"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "title": "BalanceSelection",
+        "type": "object"
+      },
+      "BalanceSelection-Output": {
+        "additionalProperties": false,
+        "description": "Quality and a whole run or closed interval for every input.",
+        "properties": {
+          "missing_policy": {
+            "const": "no_result_with_reason",
+            "default": "no_result_with_reason",
+            "title": "Missing Policy",
+            "type": "string"
+          },
+          "quality": {
+            "default": [
+              "good"
+            ],
+            "items": {
+              "enum": [
+                "good",
+                "suspect"
+              ],
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "window": {
+            "discriminator": {
+              "mapping": {
+                "all": "#/components/schemas/AllWindow-Output",
+                "event_span": "#/components/schemas/EventSpanWindow-Output",
+                "interval": "#/components/schemas/IntervalWindow",
+                "phase": "#/components/schemas/PhaseWindow-Output"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllWindow-Output"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalWindow"
+              },
+              {
+                "$ref": "#/components/schemas/PhaseWindow-Output"
+              },
+              {
+                "$ref": "#/components/schemas/EventSpanWindow-Output"
+              }
+            ],
+            "title": "Window"
+          }
+        },
+        "required": [
+          "window",
+          "quality",
+          "missing_policy"
+        ],
+        "title": "BalanceSelection",
+        "type": "object"
+      },
       "BatchFileRead": {
         "additionalProperties": false,
         "description": "One file of a batch: where it goes, its status, its run and job, and why it stopped.",
@@ -4779,6 +4951,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -6619,6 +6792,93 @@
         "title": "ClockAlignmentRead",
         "type": "object"
       },
+      "ClosureCalculation": {
+        "additionalProperties": false,
+        "description": "``closure:v1``: of one element, what stayed and left over what went in.",
+        "properties": {
+          "method": {
+            "const": "closure:v1",
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ClosureParameters"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "ClosureCalculation",
+        "type": "object"
+      },
+      "ClosureDensityConstant": {
+        "additionalProperties": false,
+        "description": "A declared density in g/L with its source.",
+        "properties": {
+          "constant": {
+            "exclusiveMinimum": 0.0,
+            "title": "Constant",
+            "type": "number"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "constant",
+          "source"
+        ],
+        "title": "ClosureDensityConstant",
+        "type": "object"
+      },
+      "ClosureDensityValue": {
+        "additionalProperties": false,
+        "description": "A measured density in g/L with the interval it covers.",
+        "properties": {
+          "g_per_l": {
+            "exclusiveMinimum": 0.0,
+            "title": "G Per L",
+            "type": "number"
+          },
+          "window": {
+            "$ref": "#/components/schemas/IntervalWindow"
+          }
+        },
+        "required": [
+          "g_per_l",
+          "window"
+        ],
+        "title": "ClosureDensityValue",
+        "type": "object"
+      },
+      "ClosureParameters": {
+        "additionalProperties": false,
+        "description": "The element a closure counts, with the bracket gap every balance method has.",
+        "properties": {
+          "element": {
+            "enum": [
+              "carbon",
+              "nitrogen",
+              "electrons"
+            ],
+            "title": "Element",
+            "type": "string"
+          },
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours",
+          "element"
+        ],
+        "title": "ClosureParameters",
+        "type": "object"
+      },
       "CodeNode": {
         "additionalProperties": false,
         "description": "Inline literal code, rendered verbatim and never evaluated.",
@@ -6688,6 +6948,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -14466,7 +14727,10 @@
           "unavailable_reason": {
             "anyOf": [
               {
-                "const": "retained_payload_unavailable",
+                "enum": [
+                  "retained_payload_unavailable",
+                  "method_not_runnable"
+                ],
                 "type": "string"
               },
               {
@@ -16746,6 +17010,180 @@
           "blocks"
         ],
         "title": "MarkdownSpec",
+        "type": "object"
+      },
+      "MassClosureCalculation-Input": {
+        "additionalProperties": false,
+        "description": "``mass_closure:v1``: calculated over independently measured end mass.",
+        "properties": {
+          "method": {
+            "const": "mass_closure:v1",
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/MassClosureParameters-Input"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "MassClosureCalculation",
+        "type": "object"
+      },
+      "MassClosureCalculation-Output": {
+        "additionalProperties": false,
+        "description": "``mass_closure:v1``: calculated over independently measured end mass.",
+        "properties": {
+          "method": {
+            "const": "mass_closure:v1",
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/MassClosureParameters-Output"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "MassClosureCalculation",
+        "type": "object"
+      },
+      "MassClosureParameters-Input": {
+        "additionalProperties": false,
+        "description": "The independent mass basis and density declaration for a mass closure.",
+        "properties": {
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosureDensityConstant"
+              },
+              {
+                "$ref": "#/components/schemas/ClosureDensityValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "volume_reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Reading"
+          },
+          "volume_source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Volume Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours",
+          "volume_source"
+        ],
+        "title": "MassClosureParameters",
+        "type": "object"
+      },
+      "MassClosureParameters-Output": {
+        "additionalProperties": false,
+        "description": "The independent mass basis and density declaration for a mass closure.",
+        "properties": {
+          "density": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClosureDensityConstant"
+              },
+              {
+                "$ref": "#/components/schemas/ClosureDensityValue"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Density"
+          },
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          },
+          "tare_g": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tare G"
+          },
+          "volume_reading": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ungassed_volume",
+                  "gassed_level"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Reading"
+          },
+          "volume_source": {
+            "enum": [
+              "measured",
+              "weight_over_density",
+              "controller",
+              "reconstructed"
+            ],
+            "title": "Volume Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours",
+          "volume_source"
+        ],
+        "title": "MassClosureParameters",
         "type": "object"
       },
       "MatrixCompletionSource": {
@@ -20374,7 +20812,14 @@
                   "sample_mean:v1",
                   "last:v1",
                   "event_value:v1",
-                  "rate:v1"
+                  "rate:v1",
+                  "net_formation:v1",
+                  "yield:v1",
+                  "growth_rate_on_amounts:v1",
+                  "specific_rate:v1",
+                  "mean_specific_rate:v1",
+                  "closure:v1",
+                  "mass_closure:v1"
                 ],
                 "type": "string"
               },
@@ -20489,7 +20934,10 @@
           "unavailable_reason": {
             "anyOf": [
               {
-                "const": "retained_payload_unavailable",
+                "enum": [
+                  "retained_payload_unavailable",
+                  "method_not_runnable"
+                ],
                 "type": "string"
               },
               {
@@ -21368,7 +21816,15 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Output"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Output"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Output"
+              }
+            ],
+            "title": "Spec"
           },
           "spec_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -23524,6 +23980,82 @@
         "title": "RateParameters",
         "type": "object"
       },
+      "RateSpec-Input": {
+        "additionalProperties": false,
+        "description": "A controller rate, its sign, and the volume it was divided by: metric, constant or none.",
+        "properties": {
+          "divided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Divided By"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          },
+          "sign": {
+            "enum": [
+              "as_named",
+              "reversed"
+            ],
+            "title": "Sign",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rate",
+          "sign",
+          "divided_by"
+        ],
+        "title": "RateSpec",
+        "type": "object"
+      },
+      "RateSpec-Output": {
+        "additionalProperties": false,
+        "description": "A controller rate, its sign, and the volume it was divided by: metric, constant or none.",
+        "properties": {
+          "divided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              },
+              {
+                "$ref": "#/components/schemas/GasConstant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Divided By"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          },
+          "sign": {
+            "enum": [
+              "as_named",
+              "reversed"
+            ],
+            "title": "Sign",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rate",
+          "sign",
+          "divided_by"
+        ],
+        "title": "RateSpec",
+        "type": "object"
+      },
       "RateUnitPin": {
         "additionalProperties": false,
         "description": "One reviewed output's exact numerator per one native hour.",
@@ -23551,6 +24083,54 @@
           "numerator_unit_id"
         ],
         "title": "RateUnitPin",
+        "type": "object"
+      },
+      "RatesGas-Input": {
+        "additionalProperties": false,
+        "description": "A controller's oxygen uptake and carbon dioxide evolution rates.",
+        "properties": {
+          "carbon_dioxide_release": {
+            "$ref": "#/components/schemas/RateSpec-Input"
+          },
+          "form": {
+            "const": "rates",
+            "title": "Form",
+            "type": "string"
+          },
+          "oxygen_uptake": {
+            "$ref": "#/components/schemas/RateSpec-Input"
+          }
+        },
+        "required": [
+          "form",
+          "oxygen_uptake",
+          "carbon_dioxide_release"
+        ],
+        "title": "RatesGas",
+        "type": "object"
+      },
+      "RatesGas-Output": {
+        "additionalProperties": false,
+        "description": "A controller's oxygen uptake and carbon dioxide evolution rates.",
+        "properties": {
+          "carbon_dioxide_release": {
+            "$ref": "#/components/schemas/RateSpec-Output"
+          },
+          "form": {
+            "const": "rates",
+            "title": "Form",
+            "type": "string"
+          },
+          "oxygen_uptake": {
+            "$ref": "#/components/schemas/RateSpec-Output"
+          }
+        },
+        "required": [
+          "form",
+          "oxygen_uptake",
+          "carbon_dioxide_release"
+        ],
+        "title": "RatesGas",
         "type": "object"
       },
       "ReadingRead": {
@@ -23631,7 +24211,34 @@
           "non_finite_value",
           "untimed_observation",
           "tied_winning_time",
-          "tied_winning_candidate"
+          "tied_winning_candidate",
+          "no_volume_channel",
+          "no_online_bracket",
+          "bracket_too_wide",
+          "insufficient_observations",
+          "no_shared_interval",
+          "inoculation_event_missing",
+          "opening_amount_missing",
+          "non_positive_consumption",
+          "non_positive_amount",
+          "non_positive_volume",
+          "repeated_time",
+          "decreasing_counter",
+          "gassed_level",
+          "no_offline_bracket",
+          "out_of_range",
+          "gas_basis_unresolved",
+          "non_positive_outlet_inert",
+          "non_positive_input",
+          "too_little_consumed_to_judge",
+          "end_mass_not_independent",
+          "delivered_twice",
+          "bottle_reversal",
+          "partial_coverage",
+          "calibration_missing",
+          "residual_below_quantification_limit",
+          "output_unit_missing",
+          "repeats_disagree"
         ],
         "title": "ReasonCode",
         "type": "string"
@@ -24837,7 +25444,8 @@
               {
                 "enum": [
                   "responses_not_current",
-                  "no_current_values"
+                  "no_current_values",
+                  "method_not_runnable"
                 ],
                 "type": "string"
               },
@@ -25278,6 +25886,18 @@
             "minimum": 0.0,
             "title": "Total",
             "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "const": "method_not_runnable",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           }
         },
         "required": [
@@ -26220,6 +26840,26 @@
         "title": "ResponseRateChoice",
         "type": "object"
       },
+      "ResponseSpecMetricRead": {
+        "description": "One named input metric pinned by a balance definition.",
+        "properties": {
+          "input_key": {
+            "title": "Input Key",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "input_key",
+          "metric_id"
+        ],
+        "title": "ResponseSpecMetricRead",
+        "type": "object"
+      },
       "ResponseSummary": {
         "additionalProperties": false,
         "description": "Whole-cohort and block summaries with a paged eligible run display.",
@@ -26256,6 +26896,7 @@
                 "stale",
                 "uncomputed",
                 "unavailable",
+                "method_not_runnable",
                 "missing",
                 "incompatible",
                 "ambiguous"
@@ -26460,7 +27101,14 @@
             "title": "Range Low"
           },
           "spec": {
-            "$ref": "#/components/schemas/ScientificSpecV1-Input",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScientificSpecV1-Input"
+              },
+              {
+                "$ref": "#/components/schemas/ScientificSpecV2-Input"
+              }
+            ],
             "title": "Spec"
           },
           "target_value": {
@@ -33535,6 +34183,283 @@
         "title": "ScientificSpecV1",
         "type": "object"
       },
+      "ScientificSpecV2-Input": {
+        "additionalProperties": false,
+        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA mass closure reads ``solutions``, keyed by solution name. A gas declared\nabsent counts as zero, and a spec with a gas form declares none absent. A field left\nat its default is left out of the dump, so a stored spec keeps its digest when a new\noptional field arrives.",
+        "properties": {
+          "absent_gases": {
+            "default": [],
+            "items": {
+              "enum": [
+                "oxygen",
+                "carbon_dioxide"
+              ],
+              "type": "string"
+            },
+            "title": "Absent Gases",
+            "type": "array"
+          },
+          "calculation": {
+            "discriminator": {
+              "mapping": {
+                "closure:v1": "#/components/schemas/ClosureCalculation",
+                "growth_rate_on_amounts:v1": "#/components/schemas/BalanceCalculation",
+                "mass_closure:v1": "#/components/schemas/MassClosureCalculation-Input",
+                "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "net_formation:v1": "#/components/schemas/BalanceCalculation",
+                "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "yield:v1": "#/components/schemas/BalanceCalculation"
+              },
+              "propertyName": "method"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BalanceCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/SpecificRateCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/ClosureCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/MassClosureCalculation-Input"
+              }
+            ],
+            "title": "Calculation"
+          },
+          "gas": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "composition": "#/components/schemas/CompositionGas-Input",
+                    "rates": "#/components/schemas/RatesGas-Input",
+                    "totals": "#/components/schemas/TotalsGas-Input"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CompositionGas-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RatesGas-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TotalsGas-Input"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SpecInput-Input"
+            },
+            "propertyNames": {
+              "enum": [
+                "volume",
+                "sampled_volume",
+                "concentration",
+                "delivered",
+                "formed_concentration",
+                "formed_optical_density",
+                "formed_delivered",
+                "consumed_concentration",
+                "consumed_delivered",
+                "vessel_mass",
+                "density",
+                "mass_removed",
+                "oxygen_uptake",
+                "carbon_dioxide_release",
+                "species",
+                "biomass"
+              ]
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/BalanceSelection-Input"
+          },
+          "solutions": {
+            "patternProperties": {
+              "^[^.]+$": {
+                "$ref": "#/components/schemas/SpecInput-Input"
+              }
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Solutions",
+            "type": "object"
+          },
+          "species": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpeciesEntry-Input"
+            },
+            "title": "Species",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "inputs",
+          "calculation"
+        ],
+        "title": "ScientificSpecV2",
+        "type": "object"
+      },
+      "ScientificSpecV2-Output": {
+        "additionalProperties": false,
+        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA mass closure reads ``solutions``, keyed by solution name. A gas declared\nabsent counts as zero, and a spec with a gas form declares none absent. A field left\nat its default is left out of the dump, so a stored spec keeps its digest when a new\noptional field arrives.",
+        "properties": {
+          "absent_gases": {
+            "default": [],
+            "items": {
+              "enum": [
+                "oxygen",
+                "carbon_dioxide"
+              ],
+              "type": "string"
+            },
+            "title": "Absent Gases",
+            "type": "array"
+          },
+          "calculation": {
+            "discriminator": {
+              "mapping": {
+                "closure:v1": "#/components/schemas/ClosureCalculation",
+                "growth_rate_on_amounts:v1": "#/components/schemas/BalanceCalculation",
+                "mass_closure:v1": "#/components/schemas/MassClosureCalculation-Output",
+                "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "net_formation:v1": "#/components/schemas/BalanceCalculation",
+                "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "yield:v1": "#/components/schemas/BalanceCalculation"
+              },
+              "propertyName": "method"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BalanceCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/SpecificRateCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/ClosureCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/MassClosureCalculation-Output"
+              }
+            ],
+            "title": "Calculation"
+          },
+          "gas": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "composition": "#/components/schemas/CompositionGas-Output",
+                    "rates": "#/components/schemas/RatesGas-Output",
+                    "totals": "#/components/schemas/TotalsGas-Output"
+                  },
+                  "propertyName": "form"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CompositionGas-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RatesGas-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TotalsGas-Output"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gas"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SpecInput-Output"
+            },
+            "propertyNames": {
+              "enum": [
+                "volume",
+                "sampled_volume",
+                "concentration",
+                "delivered",
+                "formed_concentration",
+                "formed_optical_density",
+                "formed_delivered",
+                "consumed_concentration",
+                "consumed_delivered",
+                "vessel_mass",
+                "density",
+                "mass_removed",
+                "oxygen_uptake",
+                "carbon_dioxide_release",
+                "species",
+                "biomass"
+              ]
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/BalanceSelection-Output"
+          },
+          "solutions": {
+            "patternProperties": {
+              "^[^.]+$": {
+                "$ref": "#/components/schemas/SpecInput-Output"
+              }
+            },
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Solutions",
+            "type": "object"
+          },
+          "species": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SpeciesEntry-Output"
+            },
+            "title": "Species",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "inputs",
+          "selection",
+          "calculation"
+        ],
+        "title": "ScientificSpecV2",
+        "type": "object"
+      },
       "SelectedMetric": {
         "additionalProperties": false,
         "description": "A selected global metric's current label and state, without approval inference.",
@@ -37138,7 +38063,17 @@
         "type": "object"
       },
       "SpecVersionRead": {
-        "description": "Immutable effective spec content pinned by jobs and current results.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SpecVersionV1Read"
+          },
+          {
+            "$ref": "#/components/schemas/SpecVersionV2Read"
+          }
+        ]
+      },
+      "SpecVersionV1Read": {
+        "description": "A scalar definition with one metric and a declared output identity.",
         "properties": {
           "choices": {
             "anyOf": [
@@ -37220,7 +38155,119 @@
           "output_dimensionless",
           "created_at"
         ],
-        "title": "SpecVersionRead",
+        "title": "SpecVersionV1Read",
+        "type": "object"
+      },
+      "SpecVersionV2Read": {
+        "description": "A balance definition with per-input metric pins and a method-defined output.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ResponseSpecMetricRead"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1",
+              "specific_rate:v1",
+              "mean_specific_rate:v1",
+              "closure:v1",
+              "mass_closure:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "metric_id": {
+            "title": "Metric Id",
+            "type": "null"
+          },
+          "output_basis": {
+            "anyOf": [
+              {
+                "const": "g/g",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Basis"
+          },
+          "output_dimensionless": {
+            "title": "Output Dimensionless",
+            "type": "boolean"
+          },
+          "output_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Unit Id"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          },
+          "spec_digest": {
+            "title": "Spec Digest",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "const": "method_not_runnable",
+            "title": "Unavailable Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "spec",
+          "spec_digest",
+          "method",
+          "output_unit_id",
+          "output_dimensionless",
+          "created_at",
+          "inputs",
+          "output_basis",
+          "unavailable_reason"
+        ],
+        "title": "SpecVersionV2Read",
         "type": "object"
       },
       "SpeciesCitationRead": {
@@ -37517,6 +38564,90 @@
           "name"
         ],
         "title": "SpeciesCreate",
+        "type": "object"
+      },
+      "SpeciesEntry-Input": {
+        "additionalProperties": false,
+        "description": "Inputs whose metrics name one species of a closure.\n\nA concentration or optical density measures the species. An unmeasured entry\ndeclares its sort, ``flow_only`` or ``unassayed``. A measured entry declares no sort.",
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SpecInput-Input"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "enum": [
+                "concentration",
+                "optical_density",
+                "delivered",
+                "removed"
+              ]
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "flow_only",
+                  "unassayed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
+          }
+        },
+        "required": [
+          "inputs"
+        ],
+        "title": "SpeciesEntry",
+        "type": "object"
+      },
+      "SpeciesEntry-Output": {
+        "additionalProperties": false,
+        "description": "Inputs whose metrics name one species of a closure.\n\nA concentration or optical density measures the species. An unmeasured entry\ndeclares its sort, ``flow_only`` or ``unassayed``. A measured entry declares no sort.",
+        "properties": {
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SpecInput-Output"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "enum": [
+                "concentration",
+                "optical_density",
+                "delivered",
+                "removed"
+              ]
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "flow_only",
+                  "unassayed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
+          }
+        },
+        "required": [
+          "inputs"
+        ],
+        "title": "SpeciesEntry",
         "type": "object"
       },
       "SpeciesLineDeclaration": {
@@ -38011,6 +39142,53 @@
           }
         },
         "title": "SpeciesUpdate",
+        "type": "object"
+      },
+      "SpecificRateCalculation": {
+        "additionalProperties": false,
+        "description": "Species turnover per integrated biomass amount.",
+        "properties": {
+          "method": {
+            "enum": [
+              "specific_rate:v1",
+              "mean_specific_rate:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/SpecificRateParameters"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "SpecificRateCalculation",
+        "type": "object"
+      },
+      "SpecificRateParameters": {
+        "additionalProperties": false,
+        "description": "Which sign of net species change the specific rate measures.",
+        "properties": {
+          "direction": {
+            "enum": [
+              "formation",
+              "consumption"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours",
+          "direction"
+        ],
+        "title": "SpecificRateParameters",
         "type": "object"
       },
       "SplitFailureGroupRead": {
@@ -40532,6 +41710,126 @@
           "sample_code"
         ],
         "title": "TiterPartner",
+        "type": "object"
+      },
+      "TotalSpec-Input": {
+        "additionalProperties": false,
+        "description": "A cumulative net exchange an instrument reports, and its sign.",
+        "properties": {
+          "sign": {
+            "enum": [
+              "as_named",
+              "reversed"
+            ],
+            "title": "Sign",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SpecInput-Input"
+          }
+        },
+        "required": [
+          "total",
+          "sign"
+        ],
+        "title": "TotalSpec",
+        "type": "object"
+      },
+      "TotalSpec-Output": {
+        "additionalProperties": false,
+        "description": "A cumulative net exchange an instrument reports, and its sign.",
+        "properties": {
+          "sign": {
+            "enum": [
+              "as_named",
+              "reversed"
+            ],
+            "title": "Sign",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SpecInput-Output"
+          }
+        },
+        "required": [
+          "total",
+          "sign"
+        ],
+        "title": "TotalSpec",
+        "type": "object"
+      },
+      "TotalsGas-Input": {
+        "additionalProperties": false,
+        "description": "An instrument's cumulative oxygen uptake and carbon dioxide release.",
+        "properties": {
+          "carbon_dioxide_release": {
+            "$ref": "#/components/schemas/TotalSpec-Input"
+          },
+          "form": {
+            "const": "totals",
+            "title": "Form",
+            "type": "string"
+          },
+          "oxygen_uptake": {
+            "$ref": "#/components/schemas/TotalSpec-Input"
+          }
+        },
+        "required": [
+          "form",
+          "oxygen_uptake",
+          "carbon_dioxide_release"
+        ],
+        "title": "TotalsGas",
+        "type": "object"
+      },
+      "TotalsGas-Output": {
+        "additionalProperties": false,
+        "description": "An instrument's cumulative oxygen uptake and carbon dioxide release.",
+        "properties": {
+          "carbon_dioxide_release": {
+            "$ref": "#/components/schemas/TotalSpec-Output"
+          },
+          "form": {
+            "const": "totals",
+            "title": "Form",
+            "type": "string"
+          },
+          "oxygen_uptake": {
+            "$ref": "#/components/schemas/TotalSpec-Output"
+          }
+        },
+        "required": [
+          "form",
+          "oxygen_uptake",
+          "carbon_dioxide_release"
+        ],
+        "title": "TotalsGas",
+        "type": "object"
+      },
+      "UnavailableResponsePreview": {
+        "additionalProperties": false,
+        "description": "The definition and reason when a preview has no runnable method.",
+        "properties": {
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          },
+          "unavailable_reason": {
+            "const": "method_not_runnable",
+            "title": "Unavailable Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "spec",
+          "unavailable_reason"
+        ],
+        "title": "UnavailableResponsePreview",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {
@@ -59013,7 +60311,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ResponsePreviewRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResponsePreviewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BalancePreviewRequest"
+                  }
+                ],
+                "title": "Body"
               }
             }
           },
@@ -59024,7 +60330,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponsePreview"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResponsePreview"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnavailableResponsePreview"
+                    }
+                  ],
+                  "title": "Response Preview Experiment Response"
                 }
               }
             },

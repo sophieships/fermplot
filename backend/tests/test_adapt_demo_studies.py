@@ -1,6 +1,7 @@
 """Synthetic study mapping and interrupted command replay contracts."""
 
 import json
+from typing import cast
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,7 @@ from app.db.adapt_demo_studies import (
     build_plan,
     build_study_plan,
     load_sidecar,
+    refresh_existing_study,
     resolve_corpus_runs,
     verify_studies,
 )
@@ -295,6 +297,29 @@ def test_apply_study_plan_authors_units_conditions_references_responses_and_life
     apply_study_plan(api, plan, Journal(tmp_path / "journal.json", journal.data["identity"]))
     replayed = [c for c in api.calls[count:] if c[0] != "GET"]
     assert {c[1] for c in replayed} == {"/api/auth/refresh"}
+
+
+def test_refresh_existing_study_recomputes_only_the_scalar_definitions(tmp_path, monkeypatch):
+    api = FakeStudyApi()
+    run_ids = [f"run-{n}" for n in range(4)]
+    scalar_versions = [f"scalar-{n}" for n in range(3)]
+    definitions = [
+        {"retired_at": None, "active_spec": {"id": identity, "spec": {"schema_version": 1}}}
+        for identity in scalar_versions
+    ]
+    definitions.append(
+        {"retired_at": None, "active_spec": {"id": "balance", "spec": {"schema_version": 2}}}
+    )
+    pages = {
+        "experiments": [{"id": "m1", "name": "M1 prototype glucose study"}],
+        "runs": [{"id": identity, "experiment_id": "m1"} for identity in run_ids],
+        "responses": definitions,
+    }
+    monkeypatch.setattr(api, "page", lambda path, key: pages[key])
+    result = refresh_existing_study(cast(StudyApi, api), Journal(tmp_path / "journal.json", {}))
+    [body] = [body for _, path, body, _ in api.calls if path.endswith("/recompute")]
+    assert body == {"run_ids": run_ids, "spec_version_ids": scalar_versions}
+    assert result["succeeded_jobs"] == 12
 
 
 def test_apply_study_plan_refuses_foreign_homes_and_unjournaled_existing_studies(tmp_path):

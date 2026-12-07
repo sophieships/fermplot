@@ -17,6 +17,7 @@ from app.core.authorization import (
     get_authorization_context,
     require_workspace_scientist,
 )
+from app.core.capabilities import require_capability_enabled
 from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -26,8 +27,10 @@ from app.kernel.refusals import Refusal
 from app.schemas.auth import Principal
 from app.schemas.response_preview import (
     PREVIEW_REQUEST_BYTES,
+    BalancePreviewRequest,
     ResponsePreview,
     ResponsePreviewRequest,
+    UnavailableResponsePreview,
 )
 from app.services.response_preview import (
     PreviewBusy,
@@ -88,7 +91,7 @@ def _read[T](db: Session, read: Callable[[], T]) -> T:
 
 def _preview_visibility(
     experiment_id: UUID,
-    body: ResponsePreviewRequest,
+    body: ResponsePreviewRequest | BalancePreviewRequest,
     actor: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> None:
@@ -102,7 +105,7 @@ def _preview_visibility(
 
 @router.post(
     "/experiments/{experiment_id}/responses/preview",
-    response_model=ResponsePreview,
+    response_model=ResponsePreview | UnavailableResponsePreview,
     operation_id="preview_experiment_response",
     dependencies=[Depends(_preview_visibility), Depends(require_workspace_scientist)],
 )
@@ -110,12 +113,17 @@ def _preview_visibility(
 async def post_preview(
     request: Request,
     experiment_id: UUID,
-    body: ResponsePreviewRequest,
+    body: ResponsePreviewRequest | BalancePreviewRequest,
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-) -> ResponsePreview:
+) -> ResponsePreview | UnavailableResponsePreview:
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
     workspace_id = active_workspace(actor).id
+    if isinstance(body, BalancePreviewRequest):
+        require_capability_enabled("responses")
+        return UnavailableResponsePreview(
+            run_id=body.run_id, spec=body.spec, unavailable_reason="method_not_runnable"
+        )
     job_id, stop = await to_thread.run_sync(lambda: _admit(db, actor, experiment_id, body))
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
     if reason != "prepared":

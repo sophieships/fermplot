@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from app.schemas.scientific_specs import ScalarMethodName, ScientificSpecV1
 
 BACKEND = Path(__file__).resolve().parents[2]
 FIXTURES = BACKEND / "tests" / "fixtures" / "scientific_regression"
@@ -31,7 +31,7 @@ class RateDefinition(Closed):
 class Response(Closed):
     key: str
     metric: str
-    method: MethodName
+    method: ScalarMethodName
     unit: str
     coverage: tuple[str, ...]
     overrides: dict = {}

@@ -450,7 +450,7 @@ export function MatrixControls({
   );
 }
 
-export function TotalsSummary({ study }: { study: PreparedStudy }) {
+export function TotalsSummary({ study }: { study: Pick<PreparedStudy, 'totals'> }) {
   return (
     <section aria-label="Cohort totals" className="text-muted-foreground space-y-2 text-sm">
       <p>
@@ -597,7 +597,10 @@ export function MatrixTable({
   onHistory,
   updatedCells,
 }: {
-  study: PreparedStudy;
+  study: Pick<
+    PreparedStudy,
+    'rows' | 'responses' | 'treatment_groups' | 'over_capacity' | 'factor_columns'
+  >;
   selection: MatrixSelection;
   completed?: boolean;
   factorUnits?: FactorUnitLabels;

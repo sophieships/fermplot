@@ -9,6 +9,7 @@ import { isExperimentEditable } from '@/lib/validation/experiments.schema';
 import { OpenPreparedRefreshStatusSchema } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useResponseJobCommand } from './use-response-jobs';
+import { runnableResponses } from './use-study-results';
 
 export function useResponseRefresh(
   experiment: Experiment,
@@ -35,14 +36,17 @@ export function useResponseRefresh(
     );
     const currentCells = currentRows.flatMap((row) => row.cells);
     const cells = rows.flatMap((row) => row.cells.map((cell) => ({ runId: row.id, cell })));
+    const specVersionIds = runnableResponses(study)
+      .map((response) => response.spec_version_id)
+      .sort();
     return {
       currentBody: {
         run_ids: currentRows.map((row) => row.id).sort(),
-        spec_version_ids: study?.responses.map((response) => response.spec_version_id).sort() ?? [],
+        spec_version_ids: specVersionIds,
       },
       body: {
         run_ids: rows.map((row) => row.id).sort(),
-        spec_version_ids: study?.responses.map((response) => response.spec_version_id).sort() ?? [],
+        spec_version_ids: specVersionIds,
       },
       identities: cells
         .filter(({ cell }) => cell.refresh)

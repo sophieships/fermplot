@@ -46,7 +46,7 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedUnit,
 )
-from app.services.experiment_responses import latest_spec_versions
+from app.services.experiment_responses import latest_spec_version, latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
@@ -389,6 +389,7 @@ def _published(
     workspace_id: UUID,
     response_id: UUID,
     run_id: UUID,
+    spec: ExperimentResponseSpecVersion | None = None,
 ) -> dict[UUID, ResponsePublication]:
     """Judge the cell's published result exactly as the study matrix judges it."""
     published = published_results(db, workspace_id, [response_id], [run_id]).get(
@@ -396,11 +397,14 @@ def _published(
     )
     if published is None:
         return {}
-    spec = db.scalars(
-        latest_spec_versions([response_id]).where(
-            ExperimentResponseSpecVersion.workspace_id == workspace_id,
-        )
-    ).one()
+    spec = (
+        spec
+        or db.scalars(
+            latest_spec_versions([response_id]).where(
+                ExperimentResponseSpecVersion.workspace_id == workspace_id,
+            )
+        ).one()
+    )
     plan = active_plan(db)
     digests = CurrentResponseDigests(
         db,
@@ -438,9 +442,10 @@ def read_response_history(
 ) -> ResponseHistoryPage:
     """Read a bounded page of immutable outcomes without following retained files."""
     check_history_visibility(db, workspace_id, experiment_id, response_id, run_id)
+    active = latest_spec_version(db, response_id)
     query = _query(workspace_id, experiment_id, response_id, run_id)
     total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
-    published = _published(db, workspace_id, response_id, run_id)
+    published = _published(db, workspace_id, response_id, run_id, active)
     rows = _bounded_rows(
         db,
         query.order_by(
@@ -459,6 +464,9 @@ def read_response_history(
                 _entry(row, workspace_id=workspace_id, run_id=run_id, published=published)
                 for row in rows
             ],
+            unavailable_reason="method_not_runnable"
+            if active.spec.get("schema_version") == 2
+            else None,
             total=total,
             limit=limit,
             offset=offset,

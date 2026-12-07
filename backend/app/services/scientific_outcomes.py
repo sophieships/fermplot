@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from enum import StrEnum
 
+from app.services.reactor_refusals import RefusalReason
+
 
 class Outcome(StrEnum):
     """What one evaluation produced; only ``VALUE`` carries a number."""
@@ -42,6 +44,33 @@ class ReasonCode(StrEnum):
     UNTIMED_OBSERVATION = "untimed_observation"
     TIED_WINNING_TIME = "tied_winning_time"
     TIED_WINNING_CANDIDATE = "tied_winning_candidate"
+    NO_VOLUME_CHANNEL = RefusalReason.NO_VOLUME_CHANNEL
+    NO_ONLINE_BRACKET = RefusalReason.NO_ONLINE_BRACKET
+    BRACKET_TOO_WIDE = RefusalReason.BRACKET_TOO_WIDE
+    INSUFFICIENT_OBSERVATIONS = RefusalReason.INSUFFICIENT_OBSERVATIONS
+    NO_SHARED_INTERVAL = RefusalReason.NO_SHARED_INTERVAL
+    INOCULATION_EVENT_MISSING = RefusalReason.INOCULATION_EVENT_MISSING
+    OPENING_AMOUNT_MISSING = RefusalReason.OPENING_AMOUNT_MISSING
+    NON_POSITIVE_CONSUMPTION = RefusalReason.NON_POSITIVE_CONSUMPTION
+    NON_POSITIVE_AMOUNT = RefusalReason.NON_POSITIVE_AMOUNT
+    NON_POSITIVE_VOLUME = RefusalReason.NON_POSITIVE_VOLUME
+    REPEATED_TIME = RefusalReason.REPEATED_TIME
+    DECREASING_COUNTER = RefusalReason.DECREASING_COUNTER
+    GASSED_LEVEL = RefusalReason.GASSED_LEVEL
+    NO_OFFLINE_BRACKET = RefusalReason.NO_OFFLINE_BRACKET
+    OUT_OF_RANGE = RefusalReason.OUT_OF_RANGE
+    GAS_BASIS_UNRESOLVED = RefusalReason.GAS_BASIS_UNRESOLVED
+    NON_POSITIVE_OUTLET_INERT = RefusalReason.NON_POSITIVE_OUTLET_INERT
+    NON_POSITIVE_INPUT = RefusalReason.NON_POSITIVE_INPUT
+    TOO_LITTLE_CONSUMED_TO_JUDGE = RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE
+    END_MASS_NOT_INDEPENDENT = RefusalReason.END_MASS_NOT_INDEPENDENT
+    DELIVERED_TWICE = RefusalReason.DELIVERED_TWICE
+    BOTTLE_REVERSAL = RefusalReason.BOTTLE_REVERSAL
+    PARTIAL_COVERAGE = "partial_coverage"
+    CALIBRATION_MISSING = "calibration_missing"
+    RESIDUAL_BELOW_QUANTIFICATION_LIMIT = "residual_below_quantification_limit"
+    OUTPUT_UNIT_MISSING = "output_unit_missing"
+    REPEATS_DISAGREE = "repeats_disagree"
 
 
 REASON_OUTCOME: Mapping[ReasonCode, Outcome] = {

@@ -16,7 +16,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from app.schemas.scientific_specs import ScalarMethodName, ScientificSpecV1
 from app.services.scientific_methods import (
     METHOD_REGISTRY,
     ORIGIN_SAMPLE_LIMIT,
@@ -808,12 +808,12 @@ def test_typed_inputs_reject_what_they_cannot_mean(build, reason):
 
 
 def test_registry_covers_exactly_the_specified_methods():
-    assert set(METHOD_REGISTRY) == set(get_args(MethodName))
+    assert set(METHOD_REGISTRY) == set(get_args(ScalarMethodName))
     for name, definition in METHOD_REGISTRY.items():
         assert (definition.name, definition.version) == (name, 1)
 
 
-@pytest.mark.parametrize("method", get_args(MethodName))
+@pytest.mark.parametrize("method", get_args(ScalarMethodName))
 def test_registry_parameters_fixtures_and_identity_are_usable(method):
     definition = METHOD_REGISTRY[method]
     parameters = {"selection": "exact"} if method == "event_value:v1" else {}

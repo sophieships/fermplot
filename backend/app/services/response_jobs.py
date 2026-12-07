@@ -215,6 +215,11 @@ def _prepare_admission(
     mode: AdmissionMode,
 ) -> _Admission:
     body = request.body
+    versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
+    if mode != "system" and any(
+        version.spec.get("schema_version") == 2 for version in versions.values()
+    ):
+        raise HTTPException(409, detail={"code": "method_not_runnable"})
     plan = active_plan(db)
     if plan is None:
         raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
@@ -269,7 +274,6 @@ def _prepare_admission(
         if mode != "system":
             _selection_conflict(f"/run_ids/{index}", refusal)
         del runs[run_id]
-    versions = _spec_versions(db, workspace_id, experiment_id, body["spec_version_ids"])
     ordered_versions = [versions[version_id] for version_id in body["spec_version_ids"]]
     definitions = {
         row.id: row
@@ -291,6 +295,8 @@ def _prepare_admission(
             refusal = "response_retired"
         elif latest_spec_version(db, version.response_id).id != version.id:
             refusal = "response_version_stale"
+        elif version.spec.get("schema_version") == 2:
+            refusal = "method_not_runnable"
         else:
             refusal = plan_admission_refusal(
                 plan.registration.plan,

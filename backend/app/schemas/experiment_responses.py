@@ -7,24 +7,59 @@ from uuid import UUID
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     JsonValue,
     StrictBool,
     StringConstraints,
+    Tag,
+    TypeAdapter,
+    ValidationError,
     field_validator,
     model_validator,
 )
 from pydantic.experimental.missing_sentinel import MISSING
+from pydantic_core import PydanticCustomError
 
 from app.core.listing import OffsetPage
 from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.schemas.analysis_choice_records import ChoiceRecord
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import CommandReceiptRead, ResponseModel, Revision
 from app.schemas.experiment_design import RetireDesignItem, stored_decimal
-from app.schemas.scientific_specs import MethodName, ScientificSpecV1
+from app.schemas.scientific_specs import (
+    BalanceMethod,
+    MethodName,
+    ScalarMethodName,
+    ScientificSpecV1,
+)
+
+
+def _spec_version(value: object) -> str | None:
+    if isinstance(value, dict):
+        version = value.get("schema_version")
+        if (
+            "schema_version" not in value
+            and not {"inputs", "species", "solutions", "gas"} & value.keys()
+        ):
+            version = 1
+    else:
+        version = getattr(value, "schema_version", None)
+    return f"v{version}" if type(version) is int else None
+
+
+ResponseSpec = Annotated[
+    Annotated[ScientificSpecV1, Tag("v1")] | Annotated[ScientificSpecV2, Tag("v2")],
+    Discriminator(
+        _spec_version,
+        custom_error_type="invalid_schema_version",
+        custom_error_message="schema_version must be the integer 1 or 2",
+    ),
+]
+RESPONSE_SPEC = TypeAdapter(ResponseSpec)
 
 
 def _objective_decimal(value: str | None) -> str | None:
@@ -49,9 +84,29 @@ class ResponseUpsert(BaseModel):
     range_high: str | None = Field(None, min_length=1, max_length=80)
     is_primary: StrictBool | MISSING = MISSING
     analysis_scale: Literal["raw", "log"] | MISSING = MISSING
-    spec: ScientificSpecV1 | MISSING = MISSING
+    spec: ResponseSpec | MISSING = MISSING
 
     _finite = field_validator("target_value", "range_low", "range_high")(_objective_decimal)
+
+    @field_validator("spec", mode="before")
+    @classmethod
+    def _volume_comes_from_the_run(cls, value: object) -> object:
+        if isinstance(value, dict) and value.get("schema_version") == 2:
+            inputs = value.get("inputs")
+            if isinstance(inputs, dict) and "volume" in inputs:
+                raise ValidationError.from_exception_data(
+                    cls.__name__,
+                    [
+                        {
+                            "loc": ("inputs", "volume"),
+                            "type": PydanticCustomError(
+                                "volume_from_run", "The run supplies volume"
+                            ),
+                            "input": inputs["volume"],
+                        }
+                    ],
+                )
+        return value
 
     @model_validator(mode="after")
     def validate_required_values(self) -> "ResponseUpsert":
@@ -68,24 +123,47 @@ class ResponseBatch(BaseModel):
     """Atomic batch of response upserts and retirements."""
 
     model_config = ConfigDict(extra="forbid")
-    responses: list[ResponseUpsert | RetireDesignItem] = Field(
+    responses: list[Annotated[ResponseUpsert, Tag("ResponseUpsert")] | RetireDesignItem] = Field(
         min_length=1, max_length=RESPONSE_DEFINITIONS
     )
 
 
-class SpecVersionRead(BaseModel):
+class _SpecVersionRead[Spec: ResponseSpec, Method: MethodName, Metric: UUID | None](BaseModel):
     """Immutable effective spec content pinned by jobs and current results."""
 
     id: UUID
     version: int
-    spec: ScientificSpecV1
+    spec: Spec
     choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
     spec_digest: str
-    method: MethodName
-    metric_id: UUID
+    method: Method
+    metric_id: Metric
     output_unit_id: UUID | None
     output_dimensionless: bool
     created_at: datetime
+
+
+class SpecVersionV1Read(_SpecVersionRead[ScientificSpecV1, ScalarMethodName, UUID]):
+    """A scalar definition with one metric and a declared output identity."""
+
+
+class ResponseSpecMetricRead(BaseModel):
+    """One named input metric pinned by a balance definition."""
+
+    input_key: str
+    metric_id: UUID
+
+
+class SpecVersionV2Read(_SpecVersionRead[ScientificSpecV2, BalanceMethod, None]):
+    """A balance definition with per-input metric pins and a method-defined output."""
+
+    metric_id: None = None
+    inputs: list[ResponseSpecMetricRead]
+    output_basis: Literal["g/g"] | None
+    unavailable_reason: Literal["method_not_runnable"]
+
+
+type SpecVersionRead = SpecVersionV1Read | SpecVersionV2Read
 
 
 class ResponseDefinitionRead(BaseModel):

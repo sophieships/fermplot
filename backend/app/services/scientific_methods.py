@@ -22,9 +22,9 @@ from app.schemas.scientific_specs import (
     ExplicitAcquisitions,
     ExplicitEvents,
     ExplicitPhases,
-    MethodName,
     RateParameters,
     RunPhaseBinding,
+    ScalarMethodName,
     ScientificSpecV1,
     SourceKind,
     SpecInput,
@@ -247,7 +247,7 @@ class ScalarResult:
     """
 
     run_id: UUID
-    method: MethodName
+    method: ScalarMethodName
     outcome: Outcome
     accounting: ObservationAccounting
     value: float | None = None
@@ -541,7 +541,7 @@ class MethodDefinition:
     digest is the evaluator's version digest, not a deployment or catalogue identity.
     """
 
-    name: MethodName
+    name: ScalarMethodName
     version: int
     empty_reason: ReasonCode
     reducer: Callable[[ScientificSpecV1, ResolvedEventInstant | None], _Reducer]
@@ -569,7 +569,7 @@ def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -
     return _EventValue(calculation.parameters, event.time_hours)
 
 
-METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
+METHOD_REGISTRY: Mapping[ScalarMethodName, MethodDefinition] = {
     "rate:v1": MethodDefinition(
         name="rate:v1",
         version=1,

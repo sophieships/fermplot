@@ -290,7 +290,7 @@ class ExperimentResponseDefinition(Base):
 
 
 class ExperimentResponseSpecVersion(Base):
-    """Immutable effective ``ScientificSpecV1`` of one response at one version.
+    """Immutable effective scientific specification of a response at one version.
 
     Jobs and current result pointers pin the version they used. A database trigger
     refuses updates; the experiment cascade is the only deletion path.
@@ -301,12 +301,12 @@ class ExperimentResponseSpecVersion(Base):
         experiment_id: Owning experiment.
         response_id: Stable response identity.
         version: Version number within the response, from 1.
-        spec: Canonical effective specification JSON with every default applied.
+        spec: Canonical effective specification JSON.
         choices: Origins of the effective specification choices, when recorded.
         spec_digest: SHA-256 of the canonical spec JSON.
         method: Method name copied from the spec calculation.
-        metric_id: Catalogue metric the spec selects.
-        output_unit_id: Requested output unit, or null for an explicit dimensionless identity.
+        metric_id: The scalar specification's metric. Balance specs pin inputs separately.
+        output_unit_id: Catalog unit for the output identity, when available.
         output_dimensionless: Whether the output identity is explicitly dimensionless.
         change_id: Authored change that created this version.
         created_at: Timestamp of creation.
@@ -317,6 +317,7 @@ class ExperimentResponseSpecVersion(Base):
         UniqueConstraint(
             "response_id", "version", name="uq_experiment_response_spec_versions_version"
         ),
+        UniqueConstraint("id", "workspace_id", name="uq_response_spec_version_workspace"),
         UniqueConstraint(
             "id",
             "response_id",
@@ -334,8 +335,15 @@ class ExperimentResponseSpecVersion(Base):
             name="chk_experiment_response_spec_versions_spec",
         ),
         CheckConstraint(
-            "(output_unit_id IS NULL) = output_dimensionless",
+            "(output_unit_id IS NULL) = output_dimensionless "
+            "OR (spec->>'schema_version' IS NOT DISTINCT FROM '2' AND NOT output_dimensionless "
+            "AND (spec #>> '{calculation,method}' IN ("
+            "'growth_rate_on_amounts:v1', 'specific_rate:v1', 'mean_specific_rate:v1')) IS TRUE)",
             name="chk_experiment_response_spec_versions_output_identity",
+        ),
+        CheckConstraint(
+            "metric_id IS NOT NULL OR spec->>'schema_version' IS NOT DISTINCT FROM '2'",
+            name="chk_response_spec_version_metric",
         ),
         ForeignKeyConstraint(
             ["response_id", "experiment_id", "workspace_id"],
@@ -373,10 +381,8 @@ class ExperimentResponseSpecVersion(Base):
     choices: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
     spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     method: Mapped[MethodName] = mapped_column(String(30), nullable=False)
-    metric_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("measurement_types.id", ondelete="RESTRICT"),
-        nullable=False,
+    metric_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="RESTRICT")
     )
     output_unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"), nullable=True
