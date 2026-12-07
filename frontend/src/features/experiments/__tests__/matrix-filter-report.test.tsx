@@ -80,7 +80,7 @@ it.each([
 
 it.each([
   [false, 'Missing planned value for Dose'],
-  [true, `Missing planned value for Dose · ${ids.factorVersion}`],
+  [true, 'Missing planned value for Dose 1'],
 ] as const)(
   'labels a missing factor when a second version is displayed (%s)',
   async (multiple, reason) => {
