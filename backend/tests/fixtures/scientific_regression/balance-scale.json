@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "case": "balance-scale",
+  "sources": [
+    {
+      "filename": "assays.csv",
+      "sha256": "27e14e7c84c48c384b913a1cd0fcf52a3ba8f52699411ac030465e73c7e6cb49"
+    },
+    {
+      "filename": "scale.csv",
+      "sha256": "bd61c1f39a0dcb5cd3cad689fed9d6f0fce55118ed4da9f8e202e18268d7a12a"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "formation": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "concentration": {
+            "metric_id": "metric:ethanol_conc",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "net_formation:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+3"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 4,
+      "prepared_input_digest": "a9b64e23a7141a064b84b98b1d4a3eacde38d2b71aff15175a486729e85ec2bf",
+      "retained_sources": [
+        "27e14e7c84c48c384b913a1cd0fcf52a3ba8f52699411ac030465e73c7e6cb49",
+        "bd61c1f39a0dcb5cd3cad689fed9d6f0fce55118ed4da9f8e202e18268d7a12a"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "net_formation:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.999999999999ap+2"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+3"
+        },
+        "unit": "g",
+        "basis": null,
+        "volume_source": "weight_over_density",
+        "withdrawal_source": "not_supplied",
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "opening_amount": {
+          "source": "measured",
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "rule_id": "opening_assay_window",
+          "rule_version": 1,
+          "assay_origin": "assay:sample:balance-scale:S0:metric:ethanol_conc:None",
+          "distance_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          }
+        },
+        "sample_order_assumption": {
+          "coincident_sample_times": 2,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
+        "interval_withheld": "not_propagated_through_balance"
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}

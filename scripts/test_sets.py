@@ -16,6 +16,7 @@ SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 SCIENTIFIC_ROOTS = (
     "app.services.scientific_methods",
     "app.services.retained_execution",
+    "app.services.retained_balance",
     "app.services.scientific_queries",
     "app.services.scientific_admission",
     "app.services.growth_window",
@@ -63,7 +64,8 @@ def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
     They are the modules ``SCIENTIFIC_ROOTS`` import, directly or through others, and the
     ``SCIENTIFIC_DIRECT`` modules themselves. ``scientific_methods`` and
     ``retained_execution`` are the evaluator and the resolver; they hold
-    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``scientific_queries`` and
+    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``retained_balance`` resolves the
+    inputs to balance methods and holds ``BALANCE_RESOLVER_VERSION``. ``scientific_queries`` and
     ``scientific_admission`` are the public read path whose answers the regression records
     in each baseline's ``reads`` section. Growth windows, balances, closures and mass closures are
     explicit roots so changes to their calculation paths select the regression.

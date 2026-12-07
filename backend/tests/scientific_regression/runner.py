@@ -60,6 +60,7 @@ from tests.scientific_regression.records import (
     CLASSIFICATION,
     ComparableRecord,
     Identities,
+    canonical_observation,
     digest,
     metric_science,
     science_fields,
@@ -463,8 +464,9 @@ def manifest_for(case, destination):
     return path
 
 
-def identities_for(fixture, case):
+def identities_for(fixture, case, *, upload_digests=None):
     identities = Identities()
+    run_sources = select(DataSource.id).where(DataSource.run_id == fixture.run_id)
     identities.add(fixture.actor.active_workspace.id, "workspace:regression")
     identities.add(fixture.run_id, f"run:{case.key}")
     identities.add(ABSENT_RUN, "fixture:absent-run-binding")
@@ -474,21 +476,37 @@ def identities_for(fixture, case):
             identities.add(metric.id, f"metric:{metric.code}")
         for unit in db.scalars(select(Unit)):
             identities.add(unit.id, f"unit:{unit.symbol}")
-        for source in db.scalars(select(DataSource)):
+        sources = {
+            source.id: source
+            for source in db.scalars(select(DataSource).where(DataSource.id.in_(run_sources)))
+        }
+        for source in sources.values():
             identities.add(source.id, f"source:{case.key}:{source.checksum}")
-            identities.add(source.uploaded_file_id, f"upload:{case.key}:{source.checksum}")
-        for segment in db.scalars(select(AcquisitionSourceSegment)):
+            if source.uploaded_file_id not in sources:
+                upload_digest = (
+                    source.checksum
+                    if upload_digests is None
+                    else upload_digests[source.uploaded_file_id]
+                )
+                identities.add(source.uploaded_file_id, f"upload:{case.key}:{upload_digest}")
+        for segment in db.scalars(
+            select(AcquisitionSourceSegment).where(
+                AcquisitionSourceSegment.data_source_id.in_(run_sources)
+            )
+        ):
             origin = f"{identities.canonical(segment.data_source_id)}/{segment.channel_kind}:{segment.channel_key}"
             identities.add(segment.id, f"segment:{origin}")
             identities.add(segment.acquisition_id, f"acquisition:{origin}")
-        for mapping in db.scalars(select(MetricMapping)):
+        for mapping in db.scalars(
+            select(MetricMapping).where(MetricMapping.data_source_id.in_(run_sources))
+        ):
             identities.add(
                 mapping.id,
                 f"mapping:{identities.canonical(mapping.data_source_id)}/{mapping.column_name}",
             )
-        for sample in db.scalars(select(Sample)):
+        for sample in db.scalars(select(Sample).where(Sample.run_id == fixture.run_id)):
             identities.add(sample.id, f"sample:{case.key}:{sample.sample_code}")
-        for assay in db.scalars(select(AssayResult)):
+        for assay in db.scalars(select(AssayResult).where(AssayResult.run_id == fixture.run_id)):
             if assay.method in {"zero", "censored", "projection"}:
                 identity = f"manual:{case.key}:{assay.method}"
             else:
@@ -497,7 +515,9 @@ def identities_for(fixture, case):
             acquisition = db.get(Acquisition, assay.acquisition_id)
             if acquisition.native_origin["kind"] == "manual_entry":
                 identities.add(acquisition.id, f"acquisition:{identity}")
-        for alignment in db.scalars(select(SourceClockAlignment)):
+        for alignment in db.scalars(
+            select(SourceClockAlignment).where(SourceClockAlignment.data_source_id.in_(run_sources))
+        ):
             stable = f"alignment:{identities.canonical(alignment.data_source_id)}"
             identities.add(alignment.id, stable)
             identities.add(alignment.principal_id, "principal:scientific-regression")
@@ -506,7 +526,7 @@ def identities_for(fixture, case):
             (RunEvent, "event", "event_type"),
             (ProcessPhase, "phase", "phase_type"),
         ):
-            for row in db.scalars(select(model)):
+            for row in db.scalars(select(model).where(model.run_id == fixture.run_id)):
                 identities.add(row.id, f"{prefix}:{case.key}:{getattr(row, kind)}")
     return identities
 
@@ -527,12 +547,7 @@ def collect_case(fixture, case):
         for chunk in prepared.chunks:
             if chunk.kind == "observations":
                 for observation in _chunk_records(fixture.root, chunk, lambda: None):
-                    record = observation.model_dump(mode="json", exclude={"ingestion_job_id"})
-                    if record["unit_evidence"] is not None:
-                        record["unit_evidence"] = canonical_unit_evidence(
-                            record["unit_evidence"], fingerprints
-                        )
-                    records.append(identities.canonical(record))
+                    records.append(canonical_observation(observation, fingerprints, identities))
         records.sort(
             key=lambda record: json.dumps(
                 [record["origin"], record["assay_result_id"]], sort_keys=True
@@ -613,11 +628,3 @@ def collect_case(fixture, case):
         },
         publications,
     )
-
-
-def canonical_unit_evidence(evidence, fingerprints):
-    evidence = dict(evidence)
-    if "catalogue_fingerprint" in evidence:
-        assert evidence["catalogue_fingerprint"] == fingerprints[evidence["metric_id"]]
-        evidence["catalogue_fingerprint"] = "current-catalogue:captured-in-context"
-    return evidence

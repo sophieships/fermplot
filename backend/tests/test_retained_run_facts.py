@@ -7,12 +7,12 @@ import pytest
 from app.services.retained_balance_projection import retain_balance_result
 from tests.balance_response_fixtures import (
     _author_version,
+    _formation_spec,
     _prepare_version,
     _prepared,
     balance_spec,
 )
 from tests.channel_rules_fixtures import apply
-from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.retained_balance_fixtures import (
     _activate,
     _declare_probe,
@@ -32,35 +32,6 @@ from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _approved_revision, _staged
 
 pytestmark = pytest.mark.integration
-
-
-def _formation_spec(lab, *, inoculate=True):
-    _upload(
-        lab,
-        "product.csv",
-        "Sample,Time (h),Draw,Lactate\nS0,0,0.1,1\nS10,10,0.1,3\nS20,20,0.1,5\n",
-        layout=profile(
-            ["Sample", "Time (h)", "Draw", "Lactate"],
-            [
-                SAMPLE_CODE,
-                HOURS,
-                {"role": "sample_volume", "unit": "L"},
-                analyte("lactate_conc", "g/L"),
-            ],
-            target="samples",
-            units="none",
-        ),
-    )
-    if inoculate:
-        event = lab.client.post(
-            lab.url + "/events",
-            headers=keyed({}),
-            json={"event_type": "inoculation", "event_ts_utc": "2026-01-01T00:00:00Z"},
-        )
-        assert event.status_code == 201, event.text
-    spec = balance_spec("net_formation:v1", concentration=lab.metrics["lactate_conc"][0])
-    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
-    return spec
 
 
 def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(lab):

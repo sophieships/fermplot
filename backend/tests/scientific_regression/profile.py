@@ -8,7 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from app.schemas.scientific_specs import ScalarMethodName, ScientificSpecV1
+from app.schemas.retained_balance_results import BalanceBasis, BalanceUnit
+from app.schemas.scientific_specs import BalanceMethod, ScalarMethodName, ScientificSpecV1
 
 BACKEND = Path(__file__).resolve().parents[2]
 FIXTURES = BACKEND / "tests" / "fixtures" / "scientific_regression"
@@ -58,9 +59,23 @@ class Case(Closed):
     quality_setup: dict = {}
 
 
+class BalanceResponse(Closed):
+    key: str
+    method: BalanceMethod
+    unit: BalanceUnit
+    basis: BalanceBasis | None = None
+    expected: float | tuple[float, float]
+
+
+class BalanceCase(Closed):
+    key: str
+    kind: Literal["balance"]
+    responses: tuple[BalanceResponse]
+
+
 class Profile(Closed):
     schema_version: Literal[1]
-    cases: tuple[Case, ...]
+    cases: tuple[Case | BalanceCase, ...]
 
 
 def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
@@ -73,6 +88,8 @@ def validate_profile(profile: Profile, root: Path = BACKEND) -> Profile:
         responses = [response.key for response in case.responses]
         if not responses or len(responses) != len(set(responses)):
             raise ValueError(f"{case.key}: empty or duplicate response keys")
+        if isinstance(case, BalanceCase):
+            continue
         for response in case.responses:
             ScientificSpecV1.model_validate(
                 {

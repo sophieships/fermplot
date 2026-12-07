@@ -1,0 +1,184 @@
+"""Collect comparable balance inputs and outputs from published response jobs."""
+
+import hashlib
+import json
+from time import monotonic
+from types import SimpleNamespace
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
+    DataSource,
+    RunSolution,
+    SourceProfile,
+    SourceProfileRevision,
+    UploadedFile,
+)
+from app.schemas.retained_balance_results import RetainedBalanceResult
+from app.services.scientific_catalog import unit_evidence_fingerprints
+from tests.balance_response_fixtures import (
+    _amount_growth,
+    _bounded_yield,
+    _cells,
+    _compute,
+    _define,
+    _fed_run,
+    _formation,
+    _measured_formation,
+    _scale_formation,
+)
+from tests.retained_balance_fixtures import _activate
+from tests.retained_replay import _chunk_records, _load_retained_graph
+from tests.scientific_regression.records import (
+    ComparableRecord,
+    canonical_observation,
+    digest,
+    metric_science,
+)
+from tests.scientific_regression.runner import identities_for
+
+
+def _fed_substrate(lab):
+    _fed_run(lab)
+    return _formation(lab, "glucose")
+
+
+CASES = {
+    "balance-formation": _measured_formation,
+    "balance-scale": _scale_formation,
+    "balance-fed": _fed_substrate,
+    "balance-growth": _amount_growth,
+    "balance-bounded-yield": _bounded_yield,
+}
+
+
+def _resolved_inputs(context, identities):
+    inputs = {}
+    for key, info in context.inputs.items():
+        document = info.model_dump(mode="json", exclude={"plan", "accounting", "metric"})
+        document["approval"] = info.plan.consumed_approval.model_dump(mode="json")
+        document["metric"] = metric_science(info.metric)
+        inputs[key] = document
+    snapshot = context.model_dump(
+        mode="json",
+        include={
+            "run_origin_ts_utc",
+            "run_origin_kind",
+            "run_facts",
+            "run_fact_inputs",
+            "run_fact_refusal",
+            "run_gas_source",
+            "metric_identities",
+            "species_identities",
+            "convention",
+            "selected_count",
+        },
+    )
+    snapshot["metric_identities"] = {
+        identities.canonical(metric): identity
+        for metric, identity in snapshot["metric_identities"].items()
+    }
+    snapshot["run_facts"]["samples"].sort(key=lambda sample: sample["sample_code"])
+    snapshot["inputs"] = inputs
+    return identities.canonical(snapshot)
+
+
+def collect_balance_case(lab, case):
+    started = monotonic()
+    (response,) = case.responses
+    spec = CASES[case.key](lab)
+    definitions = _define(lab, **{response.key: spec})
+    _activate(lab)
+    imported = monotonic()
+    (job,) = _compute(lab, definitions)
+    published = monotonic()
+    cell = _cells(lab, definitions)[response.key]
+    assert cell["freshness"] == "current"
+    assert cell["analysis_result_id"] == job["result"]["analysis_result_id"]
+
+    fixture = lab.fixture
+    identity_fixture = SimpleNamespace(engine=fixture.engine, actor=fixture.actor, run_id=lab.run)
+    with Session(fixture.engine) as db:
+        run = db.get_one(AnalysisRun, UUID(job["result"]["analysis_run_id"]))
+        workspace_id = fixture.actor.active_workspace.id
+        context, chunks, sources, formats = _load_retained_graph(
+            db, workspace_id, run.input_manifest_id
+        )
+        fingerprints = unit_evidence_fingerprints(db)
+        stored = db.get_one(AnalysisResult, UUID(cell["analysis_result_id"])).scalar_outputs
+        uploads = (
+            db.scalars(
+                select(UploadedFile)
+                .join(DataSource, DataSource.uploaded_file_id == UploadedFile.id)
+                .where(DataSource.run_id == lab.run)
+                .order_by(UploadedFile.filename)
+            )
+            .unique()
+            .all()
+        )
+        upload_digests = {}
+        for upload in uploads:
+            assert upload.file_path is not None
+            upload_digests[upload.id] = hashlib.sha256(
+                (fixture.root / upload.file_path).read_bytes()
+            ).hexdigest()
+        identities = identities_for(identity_fixture, case, upload_digests=upload_digests)
+        for revision, name in db.execute(
+            select(SourceProfileRevision, SourceProfile.name)
+            .join(SourceProfile, SourceProfileRevision.profile_id == SourceProfile.id)
+            .where(SourceProfile.workspace_id == workspace_id)
+        ):
+            identities.add(revision.profile_id, f"profile:{name}")
+            identities.add(revision.id, f"profile:{name}:{revision.revision_number}")
+        for solution in db.scalars(select(RunSolution).where(RunSolution.run_id == lab.run)):
+            identities.add(solution.id, f"solution:{solution.name}")
+    assert cell["scalar"] == stored
+    result = RetainedBalanceResult.model_validate_json(json.dumps(stored))
+    observations = sorted(
+        (
+            canonical_observation(record, fingerprints, identities)
+            for chunk, version in zip(chunks, formats, strict=True)
+            if chunk.kind == "observations"
+            for record in _chunk_records(fixture.root, chunk, lambda: None, version)
+        ),
+        key=lambda record: json.dumps(record, sort_keys=True),
+    )
+    resolved = _resolved_inputs(context, identities)
+    retained_result = result.model_dump(
+        mode="json",
+        exclude={"run_id", "implementation_digest", "evaluator_version"},
+        exclude_defaults=True,
+    )
+    actual = ComparableRecord(
+        case=case.key,
+        sources=tuple(
+            {"filename": upload.filename, "sha256": upload_digests[upload.id]} for upload in uploads
+        ),
+        ingestion={},
+        catalogue={},
+        responses={
+            response.key: {
+                "spec": identities.canonical(context.spec.model_dump(mode="json")),
+                "prepared_input_count": len(observations),
+                "prepared_input_digest": digest({"snapshot": resolved, "records": observations}),
+                "retained_sources": sorted(source.sha256 for source in sources),
+                "result": identities.canonical(retained_result),
+            }
+        },
+        reads={"representations": ["response-job", "matrix"]},
+    )
+    return (
+        actual.model_dump(mode="json"),
+        {response.key: {"snapshot": resolved, "records": observations}},
+        {
+            "import_seconds": imported - started,
+            "evaluation_seconds": published - imported,
+            "readback_seconds": monotonic() - published,
+            "resolver_digest": context.resolver_implementation_digest,
+            "evaluator_digest": result.implementation_digest,
+        },
+    )

@@ -5,27 +5,38 @@ from time import monotonic
 import pytest
 from sqlalchemy import create_engine
 
-from tests.scientific_regression.profile import load_profile
+from tests.balance_response_fixtures import jobs_lab as jobs_lab
+from tests.retained_balance_fixtures import lab as lab
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.scientific_regression.profile import BalanceCase, load_profile
 from tests.scientific_regression.runner import collect_case, fixture_setup
 
 
 @pytest.mark.integration
 @pytest.mark.parametrize("case", load_profile().cases, ids=lambda case: case.key)
-def test_scientific_regression(guarded_database, tmp_path, monkeypatch, case):
-    engine = create_engine(guarded_database.database_url)
+def test_scientific_regression(guarded_database, tmp_path, monkeypatch, request, case):
+    engine = None
     actual = None
     inputs = None
     stage = "ingestion"
     try:
-        fixture = fixture_setup(engine, tmp_path / "sources", case, monkeypatch)
-        stage = "collection"
-        actual, inputs, metadata, publications = collect_case(fixture, case)
-        from tests.scientific_regression.readback import readback
+        if isinstance(case, BalanceCase):
+            from tests.scientific_regression.balance_runner import collect_balance_case
 
-        stage = "readback"
-        started = monotonic()
-        actual["reads"] = readback(fixture, case, publications, actual)
-        metadata["readback_seconds"] = monotonic() - started
+            balance_lab = request.getfixturevalue("jobs_lab")
+            stage = "collection"
+            actual, inputs, metadata = collect_balance_case(balance_lab, case)
+        else:
+            engine = create_engine(guarded_database.database_url)
+            fixture = fixture_setup(engine, tmp_path / "sources", case, monkeypatch)
+            stage = "collection"
+            actual, inputs, metadata, publications = collect_case(fixture, case)
+            from tests.scientific_regression.readback import readback
+
+            stage = "readback"
+            started = monotonic()
+            actual["reads"] = readback(fixture, case, publications, actual)
+            metadata["readback_seconds"] = monotonic() - started
         from tests.scientific_regression.report import compare
 
         stage = "comparison"
@@ -36,7 +47,8 @@ def test_scientific_regression(guarded_database, tmp_path, monkeypatch, case):
         record_failure(case, stage, error, actual, inputs)
         raise
     finally:
-        engine.dispose()
+        if engine is not None:
+            engine.dispose()
 
 
 @pytest.mark.integration

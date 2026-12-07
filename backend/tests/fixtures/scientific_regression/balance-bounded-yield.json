@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "case": "balance-bounded-yield",
+  "sources": [
+    {
+      "filename": "probe.csv",
+      "sha256": "e23f58f715412e65a8fb660d999b96483b0cd0148ac489e8b92a613221bf0e17"
+    },
+    {
+      "filename": "product.csv",
+      "sha256": "fd0e0e224aa112d7671fca814045e5bd51fea6d6e35ea3d4eac1908d907e58f4"
+    },
+    {
+      "filename": "substrate.csv",
+      "sha256": "a9c3fb2069a17764ce6f65eee7239ec3b8024a09959913f36c437205416c56e6"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "yield": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "formed_concentration": {
+            "metric_id": "metric:lactate_conc",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          },
+          "consumed_concentration": {
+            "metric_id": "metric:glucose",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "yield:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+0"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 6,
+      "prepared_input_digest": "14187ae96fa154b08a49908ec428a292d5f1d8fb1a5be698dddbd0f62bec080a",
+      "retained_sources": [
+        "a9c3fb2069a17764ce6f65eee7239ec3b8024a09959913f36c437205416c56e6",
+        "e23f58f715412e65a8fb660d999b96483b0cd0148ac489e8b92a613221bf0e17",
+        "fd0e0e224aa112d7671fca814045e5bd51fea6d6e35ea3d4eac1908d907e58f4"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "yield:v1",
+        "outcome": "bounded",
+        "reason": "residual_below_quantification_limit",
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+3"
+        },
+        "unit": "1",
+        "basis": "g/g",
+        "bounds": {
+          "lower": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p-1"
+          },
+          "upper": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0295fad40a57fp-1"
+          },
+          "assays": [
+            {
+              "assay_origin": "assay:sample:balance-bounded-yield:S10:metric:glucose:None",
+              "time_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.4000000000000p+3"
+              },
+              "reporting_limit_g_per_l": {
+                "kind": "finite",
+                "hexadecimal": "0x1.999999999999ap-4"
+              }
+            }
+          ]
+        },
+        "volume_source": "measured",
+        "withdrawal_source": "not_supplied",
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "formed_concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "consumed_concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "sample_order_assumption": {
+          "coincident_sample_times": 2,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
+        "interval_withheld": "not_propagated_through_balance"
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}

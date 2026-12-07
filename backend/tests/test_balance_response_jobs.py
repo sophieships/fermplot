@@ -9,173 +9,41 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Run, Species, SpeciesPart, SystemRecomputeState
+from app.models.domain import MeasurementType, Run, SpeciesPart, SystemRecomputeState
 from app.services import scientific_balance
-from tests.balance_response_fixtures import balance_spec
-from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
-from tests.response_fixtures import (
-    _etag,
-    _put_responses,
-    _versions,
-    claim_response,
-    publish_claimed_response,
+from tests.balance_response_fixtures import (
+    _addition,
+    _amount_growth,
+    _assays,
+    _cells,
+    _compute,
+    _define,
+    _fed_yield,
+    _feed,
+    _formation,
+    _formation_spec,
+    _inoculate,
+    _measured_formation,
+    _publish,
+    _refresh,
+    _scale,
+    _scale_formation,
+    _titer,
+    balance_spec,
 )
-from tests.retained_balance_fixtures import _activate, _online, _probe, _upload
+from tests.balance_response_fixtures import jobs_lab as jobs_lab
+from tests.response_fixtures import claim_response
+from tests.retained_balance_fixtures import _activate, _online, _probe
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.test_retained_run_facts import _formation_spec
-from tests.test_run_balance_facts import DENSITY, ORIGIN
 from tests.test_system_recompute import _status
-from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
 
 
-@pytest.fixture
-def jobs_lab(lab, guarded_database):
-    lab.database_url = guarded_database.database_url
-    lab.root = f"/api/experiments/{lab.experiment}"
-    with Session(lab.fixture.engine) as db, db.begin():
-        for code in ("ethanol_conc", "dry_cell_weight"):
-            metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
-            metric.default_unit_id = lab.units["g/L"]
-            metric.is_reviewed = True
-            lab.metrics[code] = (metric.id, metric.default_unit_id)
-    return lab
-
-
-def _write(lab, method, path, status, **body):
-    reply = lab.client.request(method, lab.url + path, json=body, headers=keyed({}))
-    assert reply.status_code == status, reply.text
-    return reply.json()["result"]
-
-
-def _inoculate(lab):
-    _write(lab, "POST", "/events", 201, event_type="inoculation", event_ts_utc=ORIGIN)
-
-
-def _assays(lab, rows, *codes, draw=False):
-    headers = ["Sample", "Time (h)"]
-    roles = [SAMPLE_CODE, HOURS]
-    if draw:
-        headers.append("Draw")
-        roles.append({"role": "sample_volume", "unit": "L"})
-    headers.extend(codes)
-    roles.extend(analyte(code, "g/L") for code in codes)
-    _upload(
-        lab,
-        "assays.csv",
-        ",".join(headers) + "\n" + rows,
-        layout=profile(headers, roles, target="samples", units="none"),
-    )
-
-
-def _define(lab, **specs):
-    reply = _put_responses(
-        lab.client,
-        lab.experiment,
-        {
-            "responses": [
-                {"label": label, "position": index, "is_primary": index == 1, "spec": spec}
-                for index, (label, spec) in enumerate(specs.items(), 1)
-            ]
-        },
-    )
-    assert reply.status_code == 200, reply.text
-    return _versions(lab.client, lab.experiment)
-
-
-def _refresh(lab, definitions, *runs):
-    return lab.client.post(
-        lab.root + "/responses/refresh",
-        headers=keyed({"If-Match": _etag(lab.client, lab.experiment)}),
-        json={
-            "run_ids": [str(run) for run in (runs or (lab.run,))],
-            "spec_version_ids": [item["active_spec"]["id"] for item in definitions.values()],
-        },
-    )
-
-
-def _publish(lab):
-    fixture = lab.fixture
-    claim = publish_claimed_response(
-        fixture.engine,
-        claim_response(fixture.engine),
-        database_url=lab.database_url,
-        storage_root=fixture.root,
-    )
-    reply = lab.client.get(f"/api/response-jobs/{claim.job_id}")
-    assert reply.status_code == 200, reply.text
-    job = reply.json()
-    assert job["state"] == "succeeded" and job["result"]
-    return job
-
-
-def _compute(lab, definitions, *runs):
-    response = _refresh(lab, definitions, *runs)
-    assert response.status_code == 202, response.text
-    for _ in range(len(definitions) * max(1, len(runs))):
-        _publish(lab)
-
-
-def _cells(lab, definitions, run=None):
-    reply = lab.client.get(lab.root + "/matrix")
-    assert reply.status_code == 200, reply.text
-    row = next(row for row in reply.json()["rows"] if row["id"] == str(run or lab.run))
-    labels = {definition["id"]: label for label, definition in definitions.items()}
-    return {labels[cell["response_id"]]: cell for cell in row["cells"]}
-
-
-def _titer(lab, code):
-    metric, unit = lab.metrics[code]
-    return {
-        "input": {"metric_id": str(metric), "source_kind": "assay_results"},
-        "calculation": {"method": "max:v1"},
-        "output": {"unit_id": str(unit)},
-    }
-
-
-def _formation(lab, code):
-    spec = balance_spec("net_formation:v1", concentration=lab.metrics[code][0])
-    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
-    return spec
-
-
-def _feed(lab, *, species="glucose"):
-    result = _write(
-        lab,
-        "POST",
-        "/solutions",
-        201,
-        name="Feed",
-        lines=[{"kind": "species", "species": species, "value": 400, "unit": "g/L"}],
-    )
-    return result["id"]
-
-
-def _addition(lab, feed, amount):
-    return _write(
-        lab, "POST", f"/solutions/{feed}/additions", 201, time_hours=5, amount=amount, unit="L"
-    )
-
-
-def _scale(lab):
-    _write(
-        lab,
-        "PUT",
-        "/volume-source",
-        200,
-        source="weight_over_density",
-        metric_id=str(lab.metrics["vessel_weight"][0]),
-        broth_mass_tared=True,
-        density=DENSITY,
-    )
-
-
 def test_measured_formation_publishes_choices_and_an_addition_stales_it(jobs_lab):
     lab = jobs_lab
-    _probe(lab)
-    definitions = _define(lab, Formation=_formation_spec(lab))
+    definitions = _define(lab, Formation=_measured_formation(lab))
     feed = _feed(lab)
     _activate(lab)
     _compute(lab, definitions)
@@ -211,8 +79,7 @@ def test_measured_formation_publishes_choices_and_an_addition_stales_it(jobs_lab
 
 def test_scale_and_undeclared_runs_publish_different_outcomes_in_one_batch(jobs_lab):
     lab = jobs_lab
-    _online(lab, "scale.csv", "0,2060\n10,2163\n", {"Broth Weight (g)": ("vessel_weight", "g")})
-    _scale(lab)
+    formation = _scale_formation(lab)
     other = copy(lab)
     with Session(lab.fixture.engine) as db, db.begin():
         run = db.get_one(Run, lab.run)
@@ -229,10 +96,9 @@ def test_scale_and_undeclared_runs_publish_different_outcomes_in_one_batch(jobs_
             )
         )
     other.url = f"/api/runs/{other.run}"
-    for vessel in (lab, other):
-        _assays(vessel, f"S0,0,1\nS10,10,{4 if vessel is lab else 5}\n", "ethanol_conc")
-        _inoculate(vessel)
-    definitions = _define(lab, Formation=_formation(lab, "ethanol_conc"))
+    _assays(other, "S0,0,1\nS10,10,5\n", "ethanol_conc")
+    _inoculate(other)
+    definitions = _define(lab, Formation=formation)
     _activate(lab)
     _compute(lab, definitions, lab.run, other.run)
     scale = _cells(lab, definitions)["Formation"]["scalar"]
@@ -246,13 +112,7 @@ def test_scale_and_undeclared_runs_publish_different_outcomes_in_one_batch(jobs_
 
 def test_growth_uses_sample_corrected_amounts(jobs_lab):
     lab = jobs_lab
-    _probe(lab, readings="0,1.5\n2,1.4\n4,1.3\n6,1.2\n")
-    _assays(lab, "S0,0,0.1,0.5\nS2,2,0.1,1\nS4,4,0.1,2\nS6,6,0.1,4\n", "dry_cell_weight", draw=True)
-    growth = balance_spec(
-        "growth_rate_on_amounts:v1", concentration=lab.metrics["dry_cell_weight"][0]
-    )
-    growth["calculation"]["parameters"]["max_bracket_gap_hours"] = 2
-    definitions = _define(lab, Growth=growth)
+    definitions = _define(lab, Growth=_amount_growth(lab))
     _activate(lab)
     _compute(lab, definitions)
     result = _cells(lab, definitions)["Growth"]["scalar"]
@@ -339,24 +199,7 @@ def test_admission_locates_each_missing_balance_approval(jobs_lab, omitted, poin
 @pytest.fixture
 def yielded(jobs_lab):
     lab = jobs_lab
-    with Session(lab.fixture.engine) as db, db.begin():
-        db.add(
-            Species(
-                code="feed_sugar", name="Feed sugar", formula="C6H12O6", formula_kind="molecular"
-            )
-        )
-        db.flush()
-        db.add(SpeciesPart(species_code="feed_sugar", gives_species="glucose", gives_moles=1))
-    _probe(lab, readings="0,2\n10,2.05\n")
-    _assays(lab, "S0,0,1,10\nS10,10,6,5\n", "ethanol_conc", "glucose")
-    _inoculate(lab)
-    _addition(lab, _feed(lab, species="feed_sugar"), 0.05)
-    yield_spec = balance_spec(
-        "yield:v1",
-        formed_concentration=lab.metrics["ethanol_conc"][0],
-        consumed_concentration=lab.metrics["glucose"][0],
-    )
-    yield_spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    yield_spec = _fed_yield(lab)
     definitions = _define(
         lab,
         Formation=_formation(lab, "ethanol_conc"),

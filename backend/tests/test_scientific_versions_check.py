@@ -19,6 +19,9 @@ SPEC.loader.exec_module(check_scientific_versions)
 EVALUATOR = "backend/app/services/scientific_methods.py"
 RESOLVER = "backend/app/services/retained_execution.py"
 CASE = "backend/tests/fixtures/scientific_regression/rate-contracts.json"
+BALANCE_CASE = "backend/tests/fixtures/scientific_regression/balance-formation.json"
+BALANCE_RESOLVER = "backend/app/services/retained_balance.py"
+BALANCE_METHODS = "backend/app/services/scientific_balance.py"
 
 
 def _case(
@@ -45,6 +48,31 @@ def _case(
     )
 
 
+def _balance_case(value="0x1.d99999999999ap+2", *, digest="aa"):
+    return json.dumps(
+        {
+            "case": "balance-formation",
+            "sources": [{"sha256": "cc"}],
+            "responses": {
+                "formation": {
+                    "spec": {"schema_version": 2, "calculation": {"method": "net_formation:v1"}},
+                    "prepared_input_digest": digest,
+                    "result": {"value": value},
+                },
+            },
+        }
+    )
+
+
+def _methods(formation=1, yield_=1):
+    return (
+        "BALANCE_METHODS: dict = {\n"
+        f'    "net_formation:v1": BalanceMethodDefinition({formation}),\n'
+        f'    "yield:v1": BalanceMethodDefinition(version={yield_}),\n'
+        "}\n"
+    )
+
+
 class Repository:
     def __init__(self, root: Path):
         self.root = root
@@ -56,6 +84,9 @@ class Repository:
                 EVALUATOR: '"""Evaluator."""\nEVALUATOR_VERSION = 2\n',
                 RESOLVER: '"""Resolver."""\nRESOLVER_VERSION: int = 7\n',
                 CASE: _case(),
+                BALANCE_RESOLVER: "BALANCE_RESOLVER_VERSION = 1\n",
+                BALANCE_METHODS: _methods(),
+                BALANCE_CASE: _balance_case(),
                 "backend/tests/fixtures/scientific_regression/profile.json": '{"cases": []}',
             }
         )
@@ -103,6 +134,54 @@ def test_a_changed_resolved_input_names_the_resolver(repository, capsys):
 
     assert repository.check() == 1
     assert f"bump RESOLVER_VERSION ({RESOLVER})" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "other_bump",
+    [
+        {},
+        {BALANCE_METHODS: _methods(yield_=2)},
+        {BALANCE_RESOLVER: "BALANCE_RESOLVER_VERSION = 2\n"},
+        {EVALUATOR: "EVALUATOR_VERSION = 3\n"},
+    ],
+    ids=["none", "other-method", "balance-resolver", "v1-evaluator"],
+)
+def test_changed_balance_result_requires_its_method_bump(repository, capsys, other_bump):
+    repository.commit({BALANCE_CASE: _balance_case("0x1p+3"), **other_bump})
+
+    assert repository.check() == 1
+    error = capsys.readouterr().err
+    assert "balance-formation/formation" in error
+    assert f"bump net_formation:v1 ({BALANCE_METHODS})" in error
+
+    repository.commit({BALANCE_METHODS: _methods(formation=2)})
+    assert repository.check() == 0
+
+
+@pytest.mark.parametrize("value", ["0x1.d99999999999ap+2", "0x1p+3"])
+def test_changed_balance_inputs_require_the_balance_resolver_bump(repository, capsys, value):
+    repository.commit(
+        {BALANCE_CASE: _balance_case(value, digest="dd"), BALANCE_METHODS: _methods(formation=2)}
+    )
+
+    assert repository.check() == 1
+    assert f"bump BALANCE_RESOLVER_VERSION ({BALANCE_RESOLVER})" in capsys.readouterr().err
+
+    repository.commit({BALANCE_RESOLVER: "BALANCE_RESOLVER_VERSION = 2\n"})
+    assert repository.check() == 0
+
+
+def test_balance_bumps_do_not_release_v1_changes(repository, capsys):
+    repository.commit(
+        {
+            CASE: _case("0x1p+2"),
+            BALANCE_METHODS: _methods(formation=2),
+            BALANCE_RESOLVER: "BALANCE_RESOLVER_VERSION = 2\n",
+        }
+    )
+
+    assert repository.check() == 1
+    assert f"bump EVALUATOR_VERSION ({EVALUATOR})" in capsys.readouterr().err
 
 
 def test_an_uncommitted_change_fails_too(repository):

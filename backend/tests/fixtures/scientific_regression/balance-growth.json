@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "case": "balance-growth",
+  "sources": [
+    {
+      "filename": "assays.csv",
+      "sha256": "447211db8a09c902a9e91000126730e5792a8a1049096f82a7a301221d4f3838"
+    },
+    {
+      "filename": "probe.csv",
+      "sha256": "e705e50baa9f5b51444b1b1f6ea4725a5b065d3b028bb31d0e73846015e84fbc"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "growth": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "concentration": {
+            "metric_id": "metric:dry_cell_weight",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "growth_rate_on_amounts:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+1"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 8,
+      "prepared_input_digest": "2e08f70fe4f7111329ed71bac7e8e6314e78ac9489ab3025df44d324aaa47031",
+      "retained_sources": [
+        "447211db8a09c902a9e91000126730e5792a8a1049096f82a7a301221d4f3838",
+        "e705e50baa9f5b51444b1b1f6ea4725a5b065d3b028bb31d0e73846015e84fbc"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "growth_rate_on_amounts:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.62e42fefa39efp-2"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+2"
+        },
+        "unit": "1/h",
+        "basis": null,
+        "volume_source": "measured",
+        "withdrawal_source": "samples",
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 4,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 4,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "sample_order_assumption": {
+          "coincident_sample_times": 4,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
+        "fit": {
+          "n": 4,
+          "r_squared": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p+0"
+          },
+          "r_squared_reason": null,
+          "actual_start_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "actual_end_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+2"
+          },
+          "standard_error": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0a0b02501c799p-56"
+          },
+          "degrees_of_freedom": 2,
+          "residual_autocorrelation": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.5555555555555p-2"
+          },
+          "standard_error_reason": null
+        },
+        "interval_covers": "scatter_about_fit"
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}
