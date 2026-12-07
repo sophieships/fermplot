@@ -237,6 +237,9 @@ def test_a_changed_test_file_runs_in_full_beside_core_when_the_selection_falls_b
         ),
     )
     monkeypatch.setattr(sys, "stderr", io.StringIO())
+    monkeypatch.setenv(
+        "FRONTEND_TEST_PATHS", "src/__tests__/inherited-from-the-outer-gate.test.tsx"
+    )
 
     assert test_changed.main(["--paths-from-stdin", "--gate"]) == 0
 
