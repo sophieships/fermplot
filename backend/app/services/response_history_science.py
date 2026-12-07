@@ -1,10 +1,11 @@
 """Project scientific history from the result and its immutable input manifest."""
 
+import json
 from uuid import UUID
 
 from sqlalchemy import Row
 
-from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.schemas.response_history import (
     ResponseHistoryBalanceScience,
     ResponseHistoryScience,
@@ -56,8 +57,8 @@ def history_science(
     ResponseHistoryScience | ResponseHistoryBalanceScience,
 ]:
     """Read the scientific evidence only if its stored identities agree."""
-    payload = canonical_bytes(row.context, ASCII_COMPACT_FINITE)
-    output = canonical_bytes(row.scalar_outputs, ASCII_COMPACT_FINITE)
+    payload = json.dumps(row.context)  # noqa: TID251 - Scalar history preserves stored key order.
+    output = json.dumps(row.scalar_outputs)  # noqa: TID251 - Match the retained response encoding.
     context: RetainedManifestContext | BalanceManifestContext
     science: ResponseHistoryScience | ResponseHistoryBalanceScience
     if row.spec.get("schema_version") == 2:
