@@ -12,6 +12,7 @@ from app.kernel.refusals import CodedError
 
 Censoring = Literal["left", "right"]
 RepeatIdentity = tuple[str | None, str | None, int | None]
+ASSAY_REPEAT_FIELDS = ("aliquot", "injection", "repeat")
 REPEAT_LABEL_LIMIT = 255
 MAX_REPEAT_ORDINAL = 2_147_483_647
 
@@ -92,6 +93,7 @@ class AssayRead:
 
     columns: tuple[str, ...]
     rows: list[ParsedAssayRow]
+    repeat_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

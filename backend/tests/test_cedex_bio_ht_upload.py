@@ -308,10 +308,7 @@ def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(i
             {"IGGHD": "acetate_conc"} | dict.fromkeys(["LDH2D", "GLC3D", "ASNHD", "ASPD", "LAC2D"]),
             "repeat acetate_conc",
             "assay_duplicate_result",
-            (
-                "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01. "
-                "Their aliquot, injection, and repeat values are the same."
-            ),
+            "Rows 2 and 3 repeat acetate_conc for sample 10AMB26002BR01.",
         ),
     ],
 )

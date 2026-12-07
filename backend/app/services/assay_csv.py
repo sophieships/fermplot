@@ -8,6 +8,7 @@ from datetime import datetime
 from pydantic import ValidationError
 
 from app.core.assay_rows import (
+    ASSAY_REPEAT_FIELDS,
     AssayCSVError,
     AssayParseResult,
     ParsedAssayRow,
@@ -15,6 +16,7 @@ from app.core.assay_rows import (
     read_repeat_label,
     read_repeat_ordinal,
 )
+from app.core.layout_profile.refusal import echo
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
@@ -33,7 +35,10 @@ from app.core.withdrawal_kinds import (
 )
 from app.kernel.refusals import CodedError
 from app.schemas.sample_storage import STORAGE_LABEL_LIMIT, StorageLabel, StorageTemperature
-from app.services.assay_failure_messages import duplicate_assay_message
+from app.services.assay_failure_messages import (
+    duplicate_assay_message,
+    invalid_assay_repeat_message,
+)
 from app.services.assay_sample_metadata import validate_sample_metadata
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
@@ -239,11 +244,13 @@ def _parse_repeat(row: dict[str, str], row_number: int) -> RepeatIdentity:
         field = "repeat"
         ordinal = read_repeat_ordinal(row.get(field, ""))
     except ValueError as exc:
-        raw = row[field]
-        raise AssayCSVError(
-            f"Row {row_number}: {field} {raw!r} {exc}",
-            context={"row": row_number, "field": field, "value": raw},
-        ) from exc
+        context: dict[str, object] = {
+            "row": row_number,
+            "field": field,
+            "value": echo(row[field]),
+            "rule": str(exc),
+        }
+        raise AssayCSVError(invalid_assay_repeat_message(context), context=context) from exc
     return aliquot, injection, ordinal
 
 
@@ -367,7 +374,7 @@ def _rows_from_records(
     ]
 
 
-def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
+def _validate_results(rows: Sequence[ParsedAssayRow], repeat_fields: Collection[str]) -> None:
     """Refuse an empty read, indistinguishable results, or conflicting sample fields."""
     if not rows:
         raise AssayCSVError("Assay CSV contains no data rows")
@@ -375,16 +382,21 @@ def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
     for row in rows:
         identity = (row.sample_code, row.analyte, row.repeat_identity)
         if identity in seen_results:
-            previous_row = seen_results[identity]
-            raise AssayCSVError(
-                duplicate_assay_message(previous_row, row.row_number, row.analyte, row.sample_code),
-                code="assay_duplicate_result",
-                context={
-                    "row": row.row_number,
-                    "previous_row": previous_row,
-                    "sample_code": row.sample_code,
-                    "analyte": row.analyte,
+            context: dict[str, object] = {
+                "row": row.row_number,
+                "previous_row": seen_results[identity],
+                "sample_code": row.sample_code,
+                "analyte": row.analyte,
+                **{
+                    field: value
+                    for field, value in zip(ASSAY_REPEAT_FIELDS, row.repeat_identity, strict=True)
+                    if field in repeat_fields
                 },
+            }
+            raise AssayCSVError(
+                duplicate_assay_message(context),
+                code="assay_duplicate_result",
+                context=context,
             )
         seen_results[identity] = row.row_number
     validate_sample_metadata(rows)
@@ -410,6 +422,7 @@ def parse_assay_csv(
     payload, checksum = read_source_bytes(file_path, expected_checksum)
     profile = interpretation or current_interpretation("assay", None)
     reader = sample_reader_type(profile)
+    repeat_fields: Collection[str]
     if reader is None:
         if not is_current(profile):
             raise AssayCSVError(
@@ -423,13 +436,15 @@ def parse_assay_csv(
             )
         original_columns, columns, records = _read_assay_rows(_decoded(payload))
         rows = _rows_from_records(columns, records, profile)
+        repeat_fields = columns
     else:
         try:
             read = reader.read(payload, profile)
         except CodedError as exc:
             raise AssayCSVError(str(exc), code=exc.code, context=exc.context) from exc
         original_columns, rows = list(read.columns), read.rows
-    _validate_results(rows)
+        repeat_fields = read.repeat_fields
+    _validate_results(rows, repeat_fields)
     return AssayParseResult(
         rows=tuple(rows),
         original_columns=tuple(original_columns),

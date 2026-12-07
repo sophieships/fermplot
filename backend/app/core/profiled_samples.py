@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from app.core.assay_rows import AssayRead
+from app.core.assay_rows import ASSAY_REPEAT_FIELDS, AssayRead
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.samples import read_samples
@@ -65,7 +65,11 @@ class ProfiledSamplesReader:
         if profile.target != "samples":
             raise _unsupported(interpretation)
         rows = read_samples(data, profile, timezone=interpretation.timezone, censored=cls.censored)
-        return AssayRead(columns=profile.header.find, rows=rows)
+        return AssayRead(
+            columns=profile.header.find,
+            rows=rows,
+            repeat_fields=tuple(role for role in ASSAY_REPEAT_FIELDS if profile.positions(role)),
+        )
 
 
 class ProfiledSamplesV1Reader(ProfiledSamplesReader):

@@ -494,10 +494,13 @@ A manual assay records the metric version current at the write. See
 [Historical references](metric-identity.md#historical-references).
 New manual results on a run share an acquisition by metric and method. Within each
 sample in the set, the write assigns consecutive repeat ordinals starting at one.
+The database enforces unique ordinals within that sample and requires the method key
+on each result to match the set.
 Existing manual results keep their acquisitions.
 Under the run lock, a manual create checks existing manual results for the sample,
-metric, and method. Method matching ignores surrounding whitespace and case. An omitted
-or blank method counts as unspecified. A match normally refuses the write with
+metric, and method. PostgreSQL trims surrounding whitespace and lowercases the method
+to compute its key. An omitted or blank method counts as unspecified. A match normally
+refuses the write with
 `409 assay_result_exists` and `existing_result_id`. If several stored results match,
 the refusal names the earliest created result, with ID breaking ties. The Assays form
 uses the run listing's `result_id` filter to load the result for **Correct**.

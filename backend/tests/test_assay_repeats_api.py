@@ -59,10 +59,47 @@ def test_assay_upload_refuses_a_byte_identical_row(
     assert (job["status"], job["error_code"]) == ("dead_letter", "assay_duplicate_result")
     assert job["safe_error_message"] == (
         "Rows 2 and 3 repeat glucose for sample S10. "
-        "Their aliquot, injection, and repeat values are the same."
+        "Shared repeat fields are aliquot 'A', injection 'I1', repeat 1."
     )
     response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
     assert response.json()["assay_results"] == []
+
+
+def test_assay_upload_names_the_invalid_repeat_cell(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    run_id = create_run("invalid assay repeat")
+    content = "sample_code,sample_time_hours,analyte,value,unit,repeat\nS10,10,glucose,5,g/L,1.5\n"
+
+    job = ingest(client, api_key, "invalid-repeat.csv", content, run_id, file_kind="assay")
+
+    assert (job["status"], job["error_code"]) == ("dead_letter", "assay_csv_invalid")
+    assert (
+        job["safe_error_message"] == "Row 2: repeat '1.5' must be an integer from 1 to 2147483647."
+    )
+
+
+def test_assay_upload_admits_blank_repeat_labels(requires_postgres, client, monkeypatch, tmp_path):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    run_id = create_run("blank assay repeat fields")
+    content = (
+        "sample_code,sample_time_hours,analyte,value,unit,aliquot,injection,repeat\n"
+        "S10,10,glucose,5.0,g/L,,,\n"
+    )
+
+    job = ingest(client, api_key, "blank-labels.csv", content, run_id, file_kind="assay")
+
+    assert job["status"] == "completed", job
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+    assert response.status_code == 200, response.text
+    (row,) = response.json()["assay_results"]
+    assert (row["value_numeric"], row["aliquot"], row["injection"], row["repeat_ordinal"]) == (
+        5.0,
+        None,
+        None,
+        None,
+    )
 
 
 def test_manual_assays_and_explicit_repeats_share_the_run_metric_method_set(

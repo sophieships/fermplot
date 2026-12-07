@@ -2379,6 +2379,17 @@ class AssayResult(Base):
             postgresql_where=text("ingestion_job_id IS NOT NULL"),
             postgresql_nulls_not_distinct=True,
         ),
+        Index(
+            "uq_assay_results_manual_repeat",
+            "acquisition_id",
+            "sample_id",
+            "measurement_type_id",
+            "repeat_ordinal",
+            unique=True,
+            postgresql_where=text(
+                "observation_origin->>'kind' = 'manual_entry' AND repeat_ordinal IS NOT NULL"
+            ),
+        ),
         ForeignKeyConstraint(
             ["acquisition_source_segment_id", "acquisition_id"],
             ["acquisition_source_segments.id", "acquisition_source_segments.acquisition_id"],

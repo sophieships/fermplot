@@ -18,9 +18,11 @@ depends_on = None
 
 _GENERATION_INDEX = "uq_assay_results_generation_identity"
 _MANUAL_INDEX = "uq_acquisitions_manual_assay_set"
+_MANUAL_REPEAT_INDEX = "uq_assay_results_manual_repeat"
 _REPEAT_CHECK = "chk_assay_results_repeat_ordinal"
 _BASE_COLUMNS = ["ingestion_job_id", "sample_id", "measurement_type_id"]
 _REPEAT_COLUMNS = ["aliquot", "injection", "repeat_ordinal"]
+_MANUAL_REPEAT_WHERE = "observation_origin->>'kind' = 'manual_entry' AND repeat_ordinal IS NOT NULL"
 _GUARDED_COLUMNS = (
     "acquisition_id, acquisition_source_segment_id, data_source_id, ingestion_job_id, "
     "measurement_id, measurement_type_id, observation_origin"
@@ -33,7 +35,7 @@ _ENTRY_ORIGIN = "OR origin->>'entry_id' IS DISTINCT FROM NEW.id::text"
 _SET_OR_ENTRY_ORIGIN = """OR NOT coalesce(CASE WHEN origin ? 'assay_set' THEN
                   origin - 'assay_set' = jsonb_build_object('schema_version', 1, 'kind', 'manual_entry')
                   AND origin->'assay_set'->>'measurement_type_id' = NEW.measurement_type_id::text
-                  AND jsonb_typeof(origin->'assay_set'->'method') = 'string'
+                  AND origin->'assay_set'->'method' = to_jsonb(public.fermplot_manual_assay_method_key(NEW.method))
                   AND (origin->'assay_set') - ARRAY['measurement_type_id', 'method'] = '{}'::jsonb
                   AND NEW.repeat_ordinal IS NOT NULL
               ELSE origin->>'entry_id' = NEW.id::text END, false)"""
@@ -78,19 +80,32 @@ def upgrade() -> None:
     op.create_check_constraint(_REPEAT_CHECK, "assay_results", "repeat_ordinal > 0")
     _generation_index(repeats=True)
     op.create_index(
+        _MANUAL_REPEAT_INDEX,
+        "assay_results",
+        ["acquisition_id", "sample_id", "measurement_type_id", "repeat_ordinal"],
+        unique=True,
+        postgresql_where=sa.text(_MANUAL_REPEAT_WHERE),
+    )
+    op.create_index(
         _MANUAL_INDEX,
         "acquisitions",
         ["run_id", sa.text("(native_origin['assay_set'])")],
         unique=True,
         postgresql_where=sa.text("native_origin ? 'assay_set'"),
     )
+    op.execute(r"""
+        CREATE FUNCTION public.fermplot_manual_assay_method_key(method text)
+        RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE
+        RETURN lower(btrim(coalesce(method, ''),
+            U&'\0009\000A\000B\000C\000D\001C\001D\001E\001F\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'))
+    """)
     guard = _guard_revision()
     guard._replace_guard(
         guard._ASSAY_FUNCTION.replace(_IMPORTED_ORIGIN, _REPEAT_ORIGIN).replace(
             _ENTRY_ORIGIN, _SET_OR_ENTRY_ORIGIN
         )
     )
-    _replace_trigger(", ".join([_GUARDED_COLUMNS, *_REPEAT_COLUMNS]))
+    _replace_trigger(", ".join([_GUARDED_COLUMNS, *_REPEAT_COLUMNS, "method"]))
 
 
 def downgrade() -> None:
@@ -109,7 +124,9 @@ def downgrade() -> None:
     guard = _guard_revision()
     guard._replace_guard(guard._ASSAY_FUNCTION)
     _replace_trigger(_GUARDED_COLUMNS)
+    op.execute("DROP FUNCTION public.fermplot_manual_assay_method_key(text)")
     op.drop_index(_MANUAL_INDEX, table_name="acquisitions")
+    op.drop_index(_MANUAL_REPEAT_INDEX, table_name="assay_results")
     _generation_index(repeats=False)
     op.drop_constraint(_REPEAT_CHECK, "assay_results", type_="check")
     for column in reversed(_REPEAT_COLUMNS):

@@ -185,8 +185,9 @@ of up to 255 characters. The optional `repeat` column supplies a positive intege
 stored as `repeat_ordinal`. Blank cells leave the corresponding field unset. Rows for
 one sample and analyte can coexist when their aliquot, injection, or repeat values
 differ. When those fields match, including blanks, `assay_duplicate_result` names both
-rows and their shared sample and analyte. Different methods, preparations, or reported
-values alone do not distinguish rows. A samples layout profile reads these same fields
+rows, their shared sample and analyte, and the values of the repeat fields the file
+declares. Different methods, preparations, or reported values alone do not distinguish
+rows. A samples layout profile reads these same fields
 through its `aliquot`, `injection`, and `repeat` roles.
 
 Time-series and assay ingestion read the retained file once, through one reader, and

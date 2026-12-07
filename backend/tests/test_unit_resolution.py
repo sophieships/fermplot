@@ -353,6 +353,7 @@ class TestAssayGasUnits:
         run = Run(id=uuid4(), workspace_id=uuid4())
         sample = Sample(id=uuid4(), run_id=run.id)
         db = MagicMock()
+        db.scalar.return_value = None
         db.query.return_value.filter.return_value.first.return_value = metric
         monkeypatch.setattr(sample_commands, "visible_sample", lambda *_: sample)
         monkeypatch.setattr(sample_commands, "locked_run", lambda *_: run)

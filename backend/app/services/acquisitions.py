@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Acquisition, AcquisitionSourceSegment, DataSource, Run
@@ -203,11 +203,6 @@ def ensure_source_segment(
     return segment
 
 
-def manual_assay_method_key(method: str | None) -> str:
-    """Match manual assay methods without regard to case or surrounding whitespace."""
-    return (method or "").strip().casefold()
-
-
 def ensure_manual_acquisition(
     db: Session,
     *,
@@ -218,7 +213,9 @@ def ensure_manual_acquisition(
     """Find or create the metric and method set on the caller's locked run."""
     assay_set = {
         "measurement_type_id": str(measurement_type_id),
-        "method": manual_assay_method_key(method),
+        "method": db.execute(
+            select(func.public.fermplot_manual_assay_method_key(method, type_=String))
+        ).scalar_one(),
     }
     existing = db.scalar(
         select(Acquisition).where(

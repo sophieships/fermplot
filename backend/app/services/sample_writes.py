@@ -148,7 +148,9 @@ def create_assay_result(
         origin = {"kind": "manual_entry", "entry_id": str(result_id)}
         previous_ordinal = db.scalar(
             select(func.max(AssayResult.repeat_ordinal)).where(
-                AssayResult.acquisition_id == acquisition_id, AssayResult.sample_id == sample.id
+                AssayResult.acquisition_id == acquisition_id,
+                AssayResult.sample_id == sample.id,
+                AssayResult.measurement_type_id == metric.id,
             )
         )
         repeat_ordinal = (previous_ordinal or 0) + 1

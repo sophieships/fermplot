@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic.experimental.missing_sentinel import MISSING
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
@@ -28,7 +29,6 @@ from app.schemas.samples import (
     SampleCorrectRequest,
     SampleCreateRequest,
 )
-from app.services.acquisitions import manual_assay_method_key
 from app.services.assay_reads import assay_value_snapshot
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -221,10 +221,9 @@ def _assay_catalogue(db: Session, epoch: int) -> tuple[UnitResolver, UnitFingerp
 def _refuse_duplicate_manual_assay(
     db: Session, sample: Sample, metric_id: UUID, method: str | None
 ) -> None:
-    normalized_method = manual_assay_method_key(method)
-    candidates = (
-        db.query(AssayResult.id, AssayResult.method)
-        .filter(
+    existing_id = db.scalar(
+        select(AssayResult.id)
+        .where(
             AssayResult.run_id == sample.run_id,
             AssayResult.sample_id == sample.id,
             AssayResult.measurement_type_id == metric_id,
@@ -232,17 +231,19 @@ def _refuse_duplicate_manual_assay(
             AssayResult.ingestion_job_id.is_(None),
             AssayResult.acquisition_source_segment_id.is_(None),
             AssayResult.measurement_id.is_(None),
+            func.public.fermplot_manual_assay_method_key(AssayResult.method)
+            == func.public.fermplot_manual_assay_method_key(method),
         )
         .order_by(AssayResult.created_at, AssayResult.id)
+        .limit(1)
     )
-    for result_id, stored_method in candidates:
-        if manual_assay_method_key(stored_method) == normalized_method:
-            raise Refusal(
-                RefusalKind.CONFLICT,
-                ASSAY_RESULT_EXISTS,
-                message="An assay result already exists for this sample, analyte, and method.",
-                existing_result_id=str(result_id),
-            )
+    if existing_id is not None:
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            ASSAY_RESULT_EXISTS,
+            message="An assay result already exists for this sample, analyte, and method.",
+            existing_result_id=str(existing_id),
+        )
 
 
 def create_assay_result(
