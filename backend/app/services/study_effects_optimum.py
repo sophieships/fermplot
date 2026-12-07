@@ -62,7 +62,7 @@ def _search(
         return sign * (linear + 2 * quadratic @ point)
 
     def slack(point: np.ndarray) -> float:
-        return region.leverage_limit - leverage(point)
+        return region.max_leverage - leverage(point)
 
     starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
     stationary = None

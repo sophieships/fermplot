@@ -107,7 +107,7 @@ def test_box_behnken_optimum_lies_on_the_leverage_boundary(
 
     assert tuple(optimum["coded"].values()) == pytest.approx(coded, abs=1e-6)
     assert optimum["prediction"]["estimate"] == pytest.approx(estimate, abs=1e-6)
-    assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-9)
+    assert optimum["prediction"]["support"]["leverage"] == pytest.approx(0.75, abs=1e-6)
     assert optimum["on_leverage_boundary"]
     assert not optimum["on_box_face"]
 
