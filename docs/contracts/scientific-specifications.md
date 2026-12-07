@@ -249,7 +249,7 @@ files or installed dependency versions, so a comment edit or a dependency upgrad
 stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
 baseline is the signal, and `make ci-scientific-versions` fails a pull request that
-changes a response an existing baseline records without moving either version.
+changes a v1 response an existing baseline records without moving either version.
 Evaluator version 3 uses the [exact correction for listed withdrawals](reactor-balance.md#quantities)
 in the growth fit.
 Resolver version 9 requires [current gas-flow binding evidence](scientific-unit-evidence.md#gas-flow-2026-11-27).
@@ -427,8 +427,11 @@ initial charges, sample order and calibrations. A `sampled_volume` role supplies
 withdrawals when present. `mass_closure:v1` has its own independent mass basis.
 
 Each balance method is at implementation version 1. `method_implementation_digest` identifies
-one method and its version. The API publishes balance methods and reasons in `MethodName`
-and `ReasonCode`. Balance execution uses `BALANCE_METHODS`. The
+one method and its version in `BALANCE_METHODS`. For a v2 regression response with the
+same source data and specification, a change to the resolved inputs requires an increase
+to `BALANCE_RESOLVER_VERSION` in `services/retained_balance.py`. A change to the result
+requires an increase to that method's version in `services/scientific_balance.py`.
+The API publishes balance methods and reasons in `MethodName` and `ReasonCode`. The
 inputs arrive on the run's clock: deciding that they share one (same source, an origin or
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.

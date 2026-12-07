@@ -16,13 +16,12 @@ from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_mass import evaluate_mass_closure
 from tests import scientific_closure_fixtures as closure
+from tests.balance_response_fixtures import DENSITY, ORIGIN
 from tests.scientific_balance_fixtures import GROWTH, NET, YIELD, balance_value, run_input
 from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
 
 pytestmark = pytest.mark.integration
-ORIGIN = "2026-01-01T00:00:00Z"
 HOURS = (0, 10)
-DENSITY = {"form": "constant", "g_per_l": 1030, "source": "Pycnometer"}
 GLUCOSE = {"kind": "species", "species": "glucose", "unit": "g/L"}
 
 

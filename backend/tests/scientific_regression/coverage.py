@@ -1,11 +1,12 @@
 """Independent sentinels and executed semantic coverage of the frozen profile."""
 
 import json
+from math import isclose
 from typing import get_args
 
 from app.schemas.scientific_specs import ScalarMethodName
 from app.services.scientific_methods import Outcome
-from tests.scientific_regression.profile import BACKEND
+from tests.scientific_regression.profile import BACKEND, BalanceCase
 
 LINEAR_ERROR = "0x1.fabfa2e1bc555p-3"
 LOG_ERROR = "0x1.fabfa2e1bc555p-57"
@@ -21,6 +22,8 @@ SENTINELS = {
 
 
 def executed_categories(response):
+    if response["spec"].get("schema_version") == 2:
+        return {response["result"]["method"], response["result"]["outcome"]}
     return {
         response["result"]["method"],
         response["result"]["outcome"],
@@ -31,6 +34,27 @@ def executed_categories(response):
 
 def check_case(case, actual):
     assert set(actual["responses"]) == {response.key for response in case.responses}, case.key
+    if isinstance(case, BalanceCase):
+        for response in case.responses:
+            result = actual["responses"][response.key]["result"]
+            assert (result["method"], result["unit"], result.get("basis")) == (
+                response.method,
+                response.unit,
+                response.basis,
+            ), f"{case.key}/{response.key}: balance output identity"
+            if isinstance(response.expected, tuple):
+                assert result["outcome"] == "bounded"
+                assert result.get("value") is None and result.get("display_value") is None
+                values = [result["bounds"][end] for end in ("lower", "upper")]
+                expected = response.expected
+            else:
+                assert result["outcome"] == "value"
+                values, expected = [result["value"]], (response.expected,)
+            for value, target in zip(values, expected, strict=True):
+                assert isclose(float.fromhex(value["hexadecimal"]), target, abs_tol=5e-7), (
+                    f"independent sentinel {case.key}/{response.key}: expected {target}"
+                )
+        return
     for response in case.responses:
         executed = executed_categories(actual["responses"][response.key])
         assert set(response.coverage) <= executed, (

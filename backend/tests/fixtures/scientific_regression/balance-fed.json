@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "case": "balance-fed",
+  "sources": [
+    {
+      "filename": "assays.csv",
+      "sha256": "d6dc85ae6936e31182be20f3485b3a9eb004c026bdb9e24939bed1a5450a95e3"
+    },
+    {
+      "filename": "probe.csv",
+      "sha256": "9d382f7537536942f846f400cbcd5d00c82ed097c1d21a36163c9ff9c14924a6"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "substrate": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {
+          "concentration": {
+            "metric_id": "metric:glucose",
+            "source_kind": "assay_results",
+            "acquisition_selection": {
+              "policy": "unique_eligible_acquisition:v1"
+            },
+            "assay_method": null
+          }
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "net_formation:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+3"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 4,
+      "prepared_input_digest": "af13f4950bc1e8b419e583af5b53420c863707c21bb6a5d5b40c44116dc7d591",
+      "retained_sources": [
+        "9d382f7537536942f846f400cbcd5d00c82ed097c1d21a36163c9ff9c14924a6",
+        "d6dc85ae6936e31182be20f3485b3a9eb004c026bdb9e24939bed1a5450a95e3"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "net_formation:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "-0x1.dc00000000000p+4"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+3"
+        },
+        "unit": "g",
+        "basis": null,
+        "volume_source": "measured",
+        "withdrawal_source": "not_supplied",
+        "deliveries": {
+          "glucose": []
+        },
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "concentration": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "opening_amount": {
+          "source": "measured",
+          "time_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "rule_id": "opening_assay_window",
+          "rule_version": 1,
+          "assay_origin": "assay:sample:balance-fed:S0:metric:glucose:None",
+          "distance_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          }
+        },
+        "sample_order_assumption": {
+          "coincident_sample_times": 2,
+          "rule_id": "sample_order_default",
+          "rule_version": 1
+        },
+        "interval_withheld": "not_propagated_through_balance"
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}

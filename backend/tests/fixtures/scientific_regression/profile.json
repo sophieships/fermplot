@@ -2098,6 +2098,41 @@
           }
         }
       ]
+    },
+    {
+      "key": "balance-formation",
+      "kind": "balance",
+      "responses": [
+        {"key": "formation", "method": "net_formation:v1", "unit": "g", "expected": 7.400}
+      ]
+    },
+    {
+      "key": "balance-scale",
+      "kind": "balance",
+      "responses": [
+        {"key": "formation", "method": "net_formation:v1", "unit": "g", "expected": 6.400}
+      ]
+    },
+    {
+      "key": "balance-fed",
+      "kind": "balance",
+      "responses": [
+        {"key": "substrate", "method": "net_formation:v1", "unit": "g", "expected": -29.750}
+      ]
+    },
+    {
+      "key": "balance-growth",
+      "kind": "balance",
+      "responses": [
+        {"key": "growth", "method": "growth_rate_on_amounts:v1", "unit": "1/h", "expected": 0.346574}
+      ]
+    },
+    {
+      "key": "balance-bounded-yield",
+      "kind": "balance",
+      "responses": [
+        {"key": "yield", "method": "yield:v1", "unit": "1", "basis": "g/g", "expected": [0.500000, 0.505051]}
+      ]
     }
   ]
 }

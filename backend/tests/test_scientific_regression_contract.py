@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from tests.scientific_regression.coverage import LINEAR_ERROR, LOG_ERROR
-from tests.scientific_regression.profile import load_profile, validate_profile
+from tests.scientific_regression.profile import Case, load_profile, validate_profile
 from tests.scientific_regression.records import CLASSIFICATION, Identities, check_classification
 
 
@@ -13,7 +13,7 @@ def test_frozen_profile_is_present_unique_and_hash_pinned():
     profile = load_profile()
     with pytest.raises(ValueError, match="duplicate scientific case"):
         validate_profile(profile.model_copy(update={"cases": profile.cases * 2}))
-    case = profile.cases[0]
+    case = next(case for case in profile.cases if isinstance(case, Case))
     missing = case.artifacts[0].model_copy(update={"path": "missing-scientific-fixture.csv"})
     with pytest.raises(FileNotFoundError, match="missing-scientific-fixture"):
         validate_profile(

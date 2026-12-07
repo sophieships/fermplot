@@ -11,17 +11,18 @@ from app.models.domain import AssayResult, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.balance_response_fixtures import (
+    _ASSAY,
     _author_version,
+    _bounded_yield,
     _prepare_version,
     _prepared,
+    _yield_spec,
     balance_spec,
 )
-from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.migration_fixtures import _alembic
 from tests.retained_balance_fixtures import (
     _activate,
     _post_preview,
-    _probe,
     _replay,
     _retain_graph,
     _upload,
@@ -33,15 +34,6 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
-_ASSAY = "sample_code,sample_time_hours,analyte,value,unit,method,injection\n"
-
-
-def _yield_spec(lab):
-    return balance_spec(
-        "yield:v1",
-        formed_concentration=lab.metrics["lactate_conc"][0],
-        consumed_concentration=lab.metrics["glucose"][0],
-    )
 
 
 def _preview(lab, spec):
@@ -51,24 +43,9 @@ def _preview(lab, spec):
 
 
 def test_yield_replays_two_assay_sets_and_censored_residual_after_current_rows_change(lab):
-    _upload(
-        lab,
-        "product.csv",
-        _ASSAY + "P0,0,lactate_conc,1,g/L,HPLC,I1\nP10,10,lactate_conc,6,g/L,HPLC,I1\n",
-    )
-    _upload(
-        lab,
-        "substrate.csv",
-        "Sample,Time (h),Glucose (g/L)\nS0,0,10\nS10,10,<0.1\n",
-        layout=profile(
-            ["Sample", "Time (h)", "Glucose (g/L)"],
-            [SAMPLE_CODE, HOURS, analyte("glucose")],
-            target="samples",
-        ),
-    )
-    _probe(lab, readings="0,2\n10,2\n")
+    spec = _bounded_yield(lab)
     plan = _activate(lab)
-    prepared = _prepared(lab, _yield_spec(lab), plan)
+    prepared = _prepared(lab, spec, plan)
     _retain_graph(lab, prepared)
     with Session(lab.fixture.engine) as db:
         pins = dict(

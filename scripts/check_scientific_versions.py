@@ -9,6 +9,9 @@ question and no stored result is stale. With the same inputs, a different resolv
 (everything in the response except ``result``) points at ``RESOLVER_VERSION``, and a
 different ``result`` over the same resolved input points at ``EVALUATOR_VERSION``. Stored
 results stay fresh unless one of the two moves, so the check fails when neither does.
+For balance responses (specification schema 2), resolved input changes require
+``BALANCE_RESOLVER_VERSION`` and result changes require the version of the recorded
+method in ``BALANCE_METHODS``.
 The ``ingestion``, ``catalogue`` and ``reads`` sections are not compared: neither version
 describes them.
 
@@ -25,6 +28,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -33,6 +37,11 @@ BASELINES = "backend/tests/fixtures/scientific_regression"
 VERSIONS = {
     "EVALUATOR_VERSION": "backend/app/services/scientific_methods.py",
     "RESOLVER_VERSION": "backend/app/services/retained_execution.py",
+}
+BALANCE_RESOLVER = "BALANCE_RESOLVER_VERSION"
+BALANCE_VERSIONS = {
+    BALANCE_RESOLVER: "backend/app/services/retained_balance.py",
+    "BALANCE_METHODS": "backend/app/services/scientific_balance.py",
 }
 
 
@@ -81,9 +90,8 @@ class Tree:
                 found[PurePosixPath(path).stem] = record
         return found
 
-    def version(self, name: str) -> int | str | None:
-        """Return the literal a version constant is assigned on this side, or None."""
-        source = self.read(VERSIONS[name])
+    def _assignment(self, path: str, name: str) -> ast.expr | None:
+        source = self.read(path)
         if source is None:
             return None
         for node in ast.parse(source).body:
@@ -91,8 +99,37 @@ class Tree:
                 [node.target] if isinstance(node, ast.AnnAssign) else []
             )
             if any(isinstance(target, ast.Name) and target.id == name for target in targets):
-                return node.value.value if isinstance(node.value, ast.Constant) else None
+                return node.value
         return None
+
+    def version(self, path: str, name: str) -> int | str | None:
+        """Return the literal a version constant is assigned on this side, or None."""
+        value = self._assignment(path, name)
+        return value.value if isinstance(value, ast.Constant) else None
+
+    def balance_method_versions(self) -> dict[str, int]:
+        """Return each balance method's version from its registry entry."""
+        path = BALANCE_VERSIONS["BALANCE_METHODS"]
+        registry = self._assignment(path, "BALANCE_METHODS")
+        if registry is None:
+            return {}
+        if not isinstance(registry, ast.Dict):
+            raise SystemExit(f"scientific versions: cannot read BALANCE_METHODS in {path}")
+        versions = {}
+        for key, definition in zip(registry.keys, registry.values, strict=True):
+            method = key.value if isinstance(key, ast.Constant) else None
+            if isinstance(definition, ast.Call):
+                version = next(
+                    (kw.value for kw in definition.keywords if kw.arg == "version"),
+                    definition.args[0] if definition.args else None,
+                )
+                if isinstance(method, str) and isinstance(version, ast.Constant) and (
+                    type(version.value) is int
+                ):
+                    versions[method] = version.value
+                    continue
+            raise SystemExit(f"scientific versions: cannot read {method!r} version in {path}")
+        return versions
 
 
 def sides(root: Path, base_ref: str, environ: dict[str, str]) -> tuple[Tree, Tree]:
@@ -119,10 +156,9 @@ def _resolved(response: dict) -> dict:
     return {key: value for key, value in response.items() if key != "result"}
 
 
-def changed_responses(base: Tree, head: Tree) -> dict[str, str]:
-    """Map each ``<case>/<response>`` that changed over equal inputs to the constant to bump."""
+def changed_responses(base: Tree, head: Tree) -> Iterator[tuple[str, dict, dict]]:
+    """Yield baseline responses that changed over equal source data and specs."""
     after = head.cases()
-    changed: dict[str, str] = {}
     for case, before in base.cases().items():
         if case not in after or after[case].get("sources") != before.get("sources"):
             continue
@@ -130,12 +166,15 @@ def changed_responses(base: Tree, head: Tree) -> dict[str, str]:
             new = after[case]["responses"].get(key)
             if new is None or new == old or new.get("spec") != old.get("spec"):
                 continue
-            # The prepared-input digest covers every observation the evaluator was given,
-            # so a result that moves over an unchanged resolved input is the evaluator's doing.
-            changed[f"{case}/{key}"] = (
-                "EVALUATOR_VERSION" if _resolved(old) == _resolved(new) else "RESOLVER_VERSION"
-            )
-    return changed
+            yield f"{case}/{key}", old, new
+
+
+def _balance_changes(old: dict, new: dict) -> Iterator[tuple[str, str, str]]:
+    if _resolved(old) != _resolved(new):
+        yield "its resolved input changed", BALANCE_RESOLVER, BALANCE_VERSIONS[BALANCE_RESOLVER]
+    if old["result"] != new["result"]:
+        method = new["spec"]["calculation"]["method"]
+        yield "its result changed", method, BALANCE_VERSIONS["BALANCE_METHODS"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -146,31 +185,57 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     base, head = sides(args.root, args.base_ref, dict(os.environ))
+    moved = set()
     for name, path in VERSIONS.items():
-        if head.version(name) is None:
+        version = head.version(path, name)
+        if version is None:
             print(f"scientific versions: cannot read {name} in {path}", file=sys.stderr)
             return 1
-    moved = [name for name in VERSIONS if base.version(name) != head.version(name)]
-    changed = changed_responses(base, head)
-    if not changed or moved:
-        print(
-            f"scientific versions: {len(changed)} changed responses against {base.ref[:12]}"
-            + (f"; {', '.join(moved)} moved" if moved else "")
-        )
-        return 0
+        if version != base.version(path, name):
+            moved.add(name)
+
+    resolver_path = BALANCE_VERSIONS[BALANCE_RESOLVER]
+    old_resolver = base.version(resolver_path, BALANCE_RESOLVER)
+    new_resolver = head.version(resolver_path, BALANCE_RESOLVER)
+    if type(new_resolver) is not int:
+        print(f"scientific versions: cannot read {BALANCE_RESOLVER} in {resolver_path}", file=sys.stderr)
+        return 1
+    old_methods = base.balance_method_versions()
+    new_methods = head.balance_method_versions()
+    if not new_methods:
+        print(f"scientific versions: cannot read BALANCE_METHODS in {BALANCE_VERSIONS['BALANCE_METHODS']}", file=sys.stderr)
+        return 1
+
+    balance_bumps = {
+        method for method, version in new_methods.items()
+        if method in old_methods and version > old_methods[method]
+    }
+    if type(old_resolver) is int and new_resolver > old_resolver:
+        balance_bumps.add(BALANCE_RESOLVER)
+
+    v1_count = balance_count = 0
+    missing = []
+    for name, old, new in changed_responses(base, head):
+        if (new.get("spec") or {}).get("schema_version") == 2:
+            balance_count += 1
+            for reason, version, path in _balance_changes(old, new):
+                if version not in balance_bumps:
+                    missing.append((name, reason, version, path))
+        else:
+            v1_count += 1
+            if not moved:
+                resolved_changed = _resolved(old) != _resolved(new)
+                version = "RESOLVER_VERSION" if resolved_changed else "EVALUATOR_VERSION"
+                reason = "its resolved input changed" if resolved_changed else "only its result changed"
+                missing.append((name, reason, version, VERSIONS[version]))
+
     print(
-        f"scientific versions: {len(changed)} responses changed against {base.ref[:12]} and "
-        "neither EVALUATOR_VERSION nor RESOLVER_VERSION moved, so stored results would "
-        "stay fresh. Bump the version named for each response:",
-        file=sys.stderr,
+        f"scientific versions: {v1_count} changed v1 responses, "
+        f"{balance_count} changed balance responses against {base.ref[:12]}"
     )
-    for name, constant in sorted(changed.items()):
-        reason = (
-            "only its result changed" if constant == "EVALUATOR_VERSION"
-            else "its resolved input changed"
-        )
-        print(f"  {name}: {reason}; bump {constant} ({VERSIONS[constant]})", file=sys.stderr)
-    return 1
+    for name, reason, version, path in sorted(missing):
+        print(f"  {name}: {reason}; bump {version} ({path})", file=sys.stderr)
+    return int(bool(missing))
 
 
 if __name__ == "__main__":

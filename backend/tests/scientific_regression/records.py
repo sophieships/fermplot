@@ -95,6 +95,15 @@ def science_fields(model, record):
     }
 
 
+def canonical_observation(observation, fingerprints, identities):
+    record = observation.model_dump(mode="json", exclude={"ingestion_job_id"})
+    evidence = record["unit_evidence"]
+    if evidence is not None and "catalogue_fingerprint" in evidence:
+        assert evidence["catalogue_fingerprint"] == fingerprints[evidence["metric_id"]]
+        evidence["catalogue_fingerprint"] = "current-catalogue:captured-in-context"
+    return identities.canonical(record)
+
+
 class Identities:
     def __init__(self):
         self.values = {}
