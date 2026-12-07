@@ -7,7 +7,7 @@ from app.db.study_api import StudyApi
 
 
 def lead_finding(api: StudyApi, study: dict) -> str:
-    """Describe the observed primary response using the same treatment groups as Table 1.
+    """Describe the observed primary response for each factor assignment, across blocks.
 
     Raises:
         ValueError: If no run of the study has a current primary response value.
@@ -36,17 +36,16 @@ def lead_finding(api: StudyApi, study: dict) -> str:
         )
         else {}
     )
-    labelled = []
+    treatments: dict[str, list[str]] = {}
     for group in matrix["treatment_groups"]:
         run_ids = [run_id for run_id in group["run_ids"] if run_id in values]
-        if run_ids:
-            labelled.append(
-                (
-                    sum(values[run_id] for run_id in run_ids) / len(run_ids),
-                    _treatment_label(matrix, group, symbols),
-                    run_ids,
-                )
-            )
+        treatment = _treatment_label(matrix, group, symbols)
+        if run_ids and treatment:
+            treatments.setdefault(treatment, []).extend(run_ids)
+    labelled = [
+        (sum(values[run_id] for run_id in run_ids) / len(run_ids), treatment, run_ids)
+        for treatment, run_ids in treatments.items()
+    ]
     label = primary["label"]
     if len(labelled) < 2:
         return (
