@@ -95,10 +95,12 @@ reason when their own degrees of freedom and contrast permit a test. The fit's
 `warnings` include `lack_of_fit_resolved` and `curvature_resolved` when the respective
 test's `p` is below the fit's pinned test level.
 
-**Terms.** For each term, its sum of squares, degrees of freedom, `F` and `p`. Each row
-compares the model holding every term that does not contain this one, with and without
-this term. Type II sums of squares respect marginality by comparing terms by monomial
-divisibility. A divides both A² and A × B. A² does not divide A × B.
+**Type II term tests.** The Effects table labels the test statistic `F (Type II)`.
+For each term, the fit gives its sum of squares, degrees of freedom, `F` and `p`.
+Each row compares the model holding every term that does not contain this one, with
+and without this term. Type II sums of squares follow [Langsrud (2003)](https://doi.org/10.1023/A:1023260610025).
+Effects compares terms by monomial divisibility. A divides both A² and A × B.
+A² does not divide A × B.
 
 | Term | With | Without |
 | --- | --- | --- |
