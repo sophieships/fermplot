@@ -1,0 +1,83 @@
+import { expect, it } from 'vitest';
+import type { ScientificSpecV2Output } from '@/lib/api/endpoints/balance-methods';
+import { sortedJson } from '@/lib/sorted-json';
+import { balanceDraft, buildBalanceSpec, sameBalanceSpec } from '../lib/balance-drafts';
+import {
+  balanceOptions,
+  delivered,
+  glucoseInput,
+  opticalDensity,
+  storedBalanceSpec,
+} from './balance-response-fixtures';
+import { ids } from './study-results-fixtures';
+
+const explicitInput = {
+  ...glucoseInput,
+  assay_method: 'HPLC',
+  acquisition_selection: {
+    policy: 'explicit_per_run:v1' as const,
+    bindings: [
+      { run_id: ids.run, acquisition_id: ids.reference },
+      { run_id: ids.secondRun, acquisition_id: ids.referenceEntry },
+    ],
+  },
+};
+
+const storedSpecs: ScientificSpecV2Output[] = [
+  {
+    ...storedBalanceSpec,
+    inputs: {
+      concentration: explicitInput,
+      delivered: { ...glucoseInput, metric_id: delivered.id, source_kind: 'measurements' },
+    },
+    selection: {
+      ...storedBalanceSpec.selection,
+      quality: ['good', 'suspect'],
+      window: {
+        kind: 'phase',
+        phase: {
+          policy: 'explicit_per_run:v1',
+          bindings: [{ run_id: ids.run, phase_id: ids.reference }],
+        },
+      },
+    },
+  },
+  {
+    ...storedBalanceSpec,
+    calculation: { method: 'yield:v1', parameters: { max_bracket_gap_hours: 0 } },
+    inputs: {
+      consumed_concentration: explicitInput,
+      formed_optical_density: {
+        ...glucoseInput,
+        metric_id: opticalDensity.id,
+        source_kind: 'measurements',
+      },
+    },
+  },
+  {
+    ...storedBalanceSpec,
+    calculation: {
+      method: 'growth_rate_on_amounts:v1',
+      parameters: { max_bracket_gap_hours: 0.25 },
+    },
+    selection: {
+      ...storedBalanceSpec.selection,
+      window: {
+        kind: 'event_span',
+        start: { policy: 'unique_event_kind:v1', event_kind: 'inoculation' },
+        end: {
+          policy: 'explicit_per_run:v1',
+          bindings: [{ run_id: ids.run, event_id: ids.reference, event_kind: 'final_harvest' }],
+        },
+      },
+    },
+  },
+];
+
+it.each(storedSpecs)('round-trips the stored $calculation.method specification', (stored) => {
+  const built = buildBalanceSpec(balanceDraft(stored), balanceOptions.methods);
+  expect(built.ok).toBe(true);
+  if (!built.ok) throw new Error(built.errors.join(' '));
+  expect(sortedJson(built.spec)).toEqual(sortedJson(stored));
+  expect(sameBalanceSpec(stored, built.spec)).toBe(true);
+});

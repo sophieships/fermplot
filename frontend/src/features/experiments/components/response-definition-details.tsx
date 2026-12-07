@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import { BALANCE_ROLE_LABELS, isBalanceRole } from '@/lib/balance-role-labels';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { rateFitLabel, SOURCE_LABELS, specDraft } from '../lib/response-spec-drafts';
 import { EVENT_SELECTION_LABELS } from '../lib/response-window-drafts';
@@ -13,11 +14,13 @@ export function ResponseDefinitionDetails({
   response,
   units,
   metricName,
+  balanceRoleLabels,
 }: {
   experimentId: string;
   response: ResponseDefinition;
   units: readonly DesignCatalogUnit[];
   metricName: (id: string) => string;
+  balanceRoleLabels: boolean;
 }) {
   const [open, setOpen] = useState(false);
   if ('inputs' in response.active_spec) {
@@ -27,7 +30,10 @@ export function ResponseDefinitionDetails({
         <ul className="mt-2">
           {response.active_spec.inputs.map((input) => (
             <li key={input.input_key}>
-              {input.input_key} · {metricName(input.metric_id)}
+              {balanceRoleLabels && isBalanceRole(input.input_key)
+                ? BALANCE_ROLE_LABELS[input.input_key]
+                : input.input_key}{' '}
+              · {metricName(input.metric_id)}
             </li>
           ))}
         </ul>

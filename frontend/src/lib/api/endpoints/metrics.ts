@@ -12,6 +12,8 @@ export type MetricListResponse = Pick<Schemas['MetricListResponse'], 'metrics' |
 
 export interface MetricsListParams {
   measurement_category?: MeasurementCategory;
+  quantity_kind?: QuantityKind[];
+  species?: string;
   search?: string;
   include_inactive?: boolean;
   include_unreviewed?: boolean;

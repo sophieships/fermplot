@@ -1,3 +1,4 @@
+import type { components } from '@/lib/api/generated/openapi';
 import { sortedJson } from '@/lib/sorted-json';
 import {
   type MethodName,
@@ -11,6 +12,7 @@ import {
 import {
   type BindingDraft,
   buildWindow,
+  eventToleranceHours,
   hours,
   type WindowDraft,
   windowDraft,
@@ -47,23 +49,67 @@ export function rateFitLabel(fit: string): string {
     : 'Unknown fit';
 }
 
-export type SpecDraft = WindowDraft & {
-  method: MethodName;
+export type ResponseInputDraft = {
   sourceKind: SourceKind;
   metricId: string;
   assayMethod: string;
   acquisitionPolicy: 'unique' | 'explicit';
   acquisitionBindings: BindingDraft[];
-  includeSuspect: boolean;
-  titerBasis: TiterBasis | '';
-  densityKgPerL: string;
-  outputChoice: string;
-  rateFit: string;
-  inputBasisChoice: string;
 };
 
+export type SpecDraft = WindowDraft &
+  ResponseInputDraft & {
+    method: MethodName;
+    includeSuspect: boolean;
+    titerBasis: TiterBasis | '';
+    densityKgPerL: string;
+    outputChoice: string;
+    rateFit: string;
+    inputBasisChoice: string;
+  };
+
+type StoredInput = components['schemas']['SpecInput-Output'];
+
+export function responseInputDraft(input?: StoredInput): ResponseInputDraft {
+  const acquisition = input?.acquisition_selection;
+  return {
+    sourceKind: input?.source_kind ?? 'measurements',
+    metricId: input?.metric_id ?? '',
+    assayMethod: input?.assay_method ?? '',
+    acquisitionPolicy: acquisition?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique',
+    acquisitionBindings:
+      acquisition?.policy === 'explicit_per_run:v1'
+        ? acquisition.bindings.map((row) => ({
+            run_id: row.run_id,
+            instance_id: row.acquisition_id,
+          }))
+        : [],
+  };
+}
+
+export function buildResponseInput(draft: ResponseInputDraft, errors: string[]): StoredInput {
+  if (draft.acquisitionPolicy === 'explicit' && !draft.acquisitionBindings.length)
+    errors.push('Bind at least one run to an acquisition.');
+  if (draft.sourceKind !== 'assay_results' && draft.assayMethod.trim())
+    errors.push('An assay method applies only to assay results.');
+  return {
+    metric_id: draft.metricId,
+    source_kind: draft.sourceKind,
+    acquisition_selection:
+      draft.acquisitionPolicy === 'explicit'
+        ? {
+            policy: 'explicit_per_run:v1',
+            bindings: draft.acquisitionBindings.map((row) => ({
+              run_id: row.run_id,
+              acquisition_id: row.instance_id,
+            })),
+          }
+        : { policy: 'unique_eligible_acquisition:v1' },
+    assay_method: draft.assayMethod.trim() || null,
+  };
+}
+
 export function specDraft(spec?: ScientificSpecV1): SpecDraft {
-  const acquisition = spec?.input.acquisition_selection;
   const parameters =
     spec?.calculation.method === 'event_value:v1' ? spec.calculation.parameters : undefined;
   return {
@@ -75,17 +121,7 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
           : (spec.calculation.parameters.input_basis.unit_id ?? '')
         : '',
     method: spec?.calculation.method ?? 'max:v1',
-    sourceKind: spec?.input.source_kind ?? 'measurements',
-    metricId: spec?.input.metric_id ?? '',
-    assayMethod: spec?.input.assay_method ?? '',
-    acquisitionPolicy: acquisition?.policy === 'explicit_per_run:v1' ? 'explicit' : 'unique',
-    acquisitionBindings:
-      acquisition?.policy === 'explicit_per_run:v1'
-        ? acquisition.bindings.map((row) => ({
-            run_id: row.run_id,
-            instance_id: row.acquisition_id,
-          }))
-        : [],
+    ...responseInputDraft(spec?.input),
     ...windowDraft(spec?.selection.window, parameters),
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
     titerBasis: spec?.input.titer_basis ?? '',
@@ -95,6 +131,36 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
         ? 'dimensionless'
         : (spec.output.unit_id ?? '')
       : '',
+  };
+}
+
+export function changeScalarMethod(
+  draft: SpecDraft,
+  method: MethodName,
+  metric?: MetricChoice
+): SpecDraft {
+  return {
+    ...draft,
+    method,
+    ...(method === 'event_value:v1' && !draft.toleranceHours
+      ? {
+          defaultTolerance: true,
+          toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
+        }
+      : {}),
+    titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
+    rateFit:
+      method === 'rate:v1'
+        ? (metric?.rate_choices?.[0]?.approval.fit ?? draft.rateFit)
+        : draft.rateFit,
+    inputBasisChoice: '',
+    outputChoice: method === 'rate:v1' || draft.method === 'rate:v1' ? '' : draft.outputChoice,
+    windowKind:
+      method === 'event_value:v1'
+        ? 'event'
+        : draft.windowKind === 'event'
+          ? 'all'
+          : draft.windowKind,
   };
 }
 
@@ -162,32 +228,14 @@ export function buildSpec(
   } else {
     calculation = { method, parameters: {} };
   }
-  if (draft.acquisitionPolicy === 'explicit' && !draft.acquisitionBindings.length)
-    errors.push('Bind at least one run to an acquisition.');
-  if (draft.sourceKind !== 'assay_results' && draft.assayMethod.trim())
-    errors.push('An assay method applies only to assay results.');
+  const input = buildResponseInput(draft, errors);
   if (errors.length) return { ok: false, errors };
   const spec = {
     schema_version: 1 as const,
     input: {
-      metric_id: draft.metricId,
-      source_kind: draft.sourceKind,
+      ...input,
       ...(draft.titerBasis ? { titer_basis: TiterBasisSchema.parse(draft.titerBasis) } : {}),
       ...(density === undefined ? {} : { density_kg_per_l: density }),
-      acquisition_selection:
-        draft.acquisitionPolicy === 'explicit'
-          ? {
-              policy: 'explicit_per_run:v1' as const,
-              bindings: draft.acquisitionBindings.map((row) => ({
-                run_id: row.run_id,
-                acquisition_id: row.instance_id,
-              })),
-            }
-          : { policy: 'unique_eligible_acquisition:v1' as const },
-      assay_method:
-        draft.sourceKind === 'assay_results' && draft.assayMethod.trim()
-          ? draft.assayMethod.trim()
-          : null,
     },
     selection: {
       window,

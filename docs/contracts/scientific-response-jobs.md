@@ -113,6 +113,13 @@ The response editor offers every observation, a time interval, a process phase o
 between events. The region between the selected start and end events includes both endpoints.
 Value at an event uses a single event instant.
 
+The editor also authors net formation, yield, and growth rate on amounts. These
+specifications require a maximum bracket gap in hours and use the run's volume and
+the method's fixed output unit. The balance method catalog supplies each input
+role and its required quantity kind. The metric pickers filter by that quantity
+kind and, for a paired role, by the species selected for its partner. A formed
+optical density can supply yield's formed input.
+
 For a supplied event instant or either boundary of an event span, response authoring refuses `unique_event_type:v1` with
 `422 design_validation_failed` and item code `event_type_selector_retired`, naming
 `unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit

@@ -7,7 +7,11 @@ import { LoadError } from '@/components/load-error';
 import { type PickerItem, PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { METRIC_PAGE_SIZE, useMetricPage } from '@/hooks/use-metric-search';
+import {
+  METRIC_PAGE_SIZE,
+  type MetricSearchFilter,
+  useMetricPage,
+} from '@/hooks/use-metric-search';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { cn } from '@/lib/utils';
 
@@ -17,6 +21,7 @@ interface MetricSearchListProps {
   onSelect: (metric: MetricListItem) => void;
   multiple?: boolean;
   placeholder?: string;
+  filter?: MetricSearchFilter;
 }
 
 export function MetricSearchList({
@@ -24,11 +29,12 @@ export function MetricSearchList({
   onSelect,
   multiple = false,
   placeholder = 'Search by name or alternative name',
+  filter,
 }: MetricSearchListProps) {
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebounce(search, 250);
   const [offset, setOffset] = useState(0);
-  const page = useMetricPage(debouncedSearch, offset, true);
+  const page = useMetricPage(debouncedSearch, offset, true, filter);
   const paging = page.isFetching || search !== debouncedSearch;
   const metrics = page.data?.metrics ?? [];
   const total = page.data?.total ?? 0;
@@ -106,6 +112,7 @@ interface MetricPickerProps {
   selectedIds?: readonly string[];
   multiple?: boolean;
   className?: string;
+  filter?: MetricSearchFilter;
   onSelect: (metric: MetricListItem) => void;
 }
 
@@ -118,6 +125,7 @@ export function MetricPicker({
   selectedIds = [],
   multiple = false,
   className,
+  filter,
   onSelect,
 }: MetricPickerProps) {
   const [open, setOpen] = useState(false);
@@ -143,21 +151,25 @@ export function MetricPicker({
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
-        <MetricSearchList
-          multiple={multiple}
-          toItems={(metrics) =>
-            metrics.map((metric) => ({
-              id: metric.id,
-              label: metric.display_name,
-              note: metric.code,
-              selected: selectedIds.includes(metric.id),
-            }))
-          }
-          onSelect={(metric) => {
-            onSelect(metric);
-            if (!multiple) setOpen(false);
-          }}
-        />
+        {open && !disabled && (
+          <MetricSearchList
+            key={filter && `${filter.quantity_kind}:${filter.species ?? ''}`}
+            filter={filter}
+            multiple={multiple}
+            toItems={(metrics) =>
+              metrics.map((metric) => ({
+                id: metric.id,
+                label: metric.display_name,
+                note: metric.code,
+                selected: selectedIds.includes(metric.id),
+              }))
+            }
+            onSelect={(metric) => {
+              onSelect(metric);
+              if (!multiple) setOpen(false);
+            }}
+          />
+        )}
       </PopoverContent>
     </Popover>
   );

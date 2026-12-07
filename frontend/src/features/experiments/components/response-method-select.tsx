@@ -1,8 +1,10 @@
 import { Label } from '@/components/ui/label';
+import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
+import { METHOD_LABELS } from '@/lib/response-method-labels';
+import { MethodNameSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 
 type MethodOption = { value: string; label: string };
-type MethodGroup = { label: string; options: readonly MethodOption[] };
 
 function methodOption({ value, label }: MethodOption) {
   return (
@@ -15,13 +17,15 @@ function methodOption({ value, label }: MethodOption) {
 export function ResponseMethodSelect({
   id,
   value,
-  options,
+  rateAvailable,
+  balanceMethods = [],
   disabled,
   onChange,
 }: {
   id: string;
   value: string;
-  options: readonly (MethodOption | MethodGroup)[];
+  rateAvailable: boolean;
+  balanceMethods?: readonly BalanceMethodOption[];
   disabled: boolean;
   onChange: (method: string) => void;
 }) {
@@ -35,14 +39,15 @@ export function ResponseMethodSelect({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       >
-        {options.map((option) =>
-          'options' in option ? (
-            <optgroup key={option.label} label={option.label}>
-              {option.options.map(methodOption)}
-            </optgroup>
-          ) : (
-            methodOption(option)
-          )
+        {MethodNameSchema.options
+          .filter((method) => method !== 'rate:v1' || rateAvailable || value === method)
+          .map((method) => methodOption({ value: method, label: METHOD_LABELS[method] }))}
+        {balanceMethods.length > 0 && (
+          <optgroup label="Balances">
+            {balanceMethods.map(({ method }) =>
+              methodOption({ value: method, label: METHOD_LABELS[method] })
+            )}
+          </optgroup>
         )}
       </select>
     </div>

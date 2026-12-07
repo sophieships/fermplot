@@ -10,6 +10,7 @@ import { experimentEtag } from '@/lib/api/entity-tag';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { BALANCE_ROLE_LABELS, type BalanceRole, isBalanceRole } from '@/lib/balance-role-labels';
 import { CountSchema } from '@/lib/validation/common.schema';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import { isExperimentEditable } from '@/lib/validation/experiments.schema';
@@ -20,7 +21,7 @@ import { DIMENSIONLESS_UNSUPPORTED } from '../lib/response-drafts';
 const ErrorDetailSchema = z.object({
   code: z.string(),
   errors: z
-    .array(z.object({ pointer: z.string(), code: z.string() }))
+    .array(z.object({ pointer: z.string(), code: z.string(), message: z.string().optional() }))
     .max(100)
     .optional(),
   error_total: CountSchema.optional(),
@@ -61,9 +62,13 @@ const diagnosticMessages: Record<string, string> = {
   range_objective_mismatch: 'Use bounds only with the within-range objective.',
   response_scale_immutable: 'An existing response cannot change its analysis scale.',
   metric_unknown: 'Choose a metric from the current catalog.',
+  metric_inactive: 'Choose an active metric.',
   unit_unknown: 'Choose a unit from the current catalog.',
+  output_unit_missing: 'The catalog is missing the output unit for this calculation.',
   dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
 };
+
+export type RoleDiagnostic = { label: string; role: BalanceRole; message: string };
 
 type PendingCommand<TBody> = {
   body: TBody;
@@ -96,6 +101,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [roleDiagnostics, setRoleDiagnostics] = useState<RoleDiagnostic[]>([]);
   const [conflict, setConflict] = useState(false);
   const [latest, setLatest] = useState<{
     page: VersionedDesign<T>;
@@ -120,6 +126,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     setBusy(false);
     setError(null);
     setDiagnostics([]);
+    setRoleDiagnostics([]);
     setConflict(false);
     setLatest(null);
     setReviewedEtag(null);
@@ -155,6 +162,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     setBusy(true);
     setError(null);
     setDiagnostics([]);
+    setRoleDiagnostics([]);
     setSaved(false);
     const request = new AbortController();
     controller.current = request;
@@ -231,17 +239,32 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
                 ? diagnosticMessages[detail.code]
                 : 'No changes were saved. Review the batch and try again.'
         );
-        const messages = (detail?.errors ?? []).map((item) => {
+        const messages: string[] = [];
+        const roles: RoleDiagnostic[] = [];
+        const items = detail?.errors ?? [];
+        for (const item of items) {
           const [, index, field] = /^\/[^/]+\/(\d+)(?:\/([^/]+))?/.exec(item.pointer) ?? [];
           const label =
             index === undefined
               ? 'Batch'
               : (command.labels[Number(index)] ?? `Row ${Number(index) + 1}`);
-          return `${label}${field && designFieldLabels[field] ? ` — ${designFieldLabels[field]}` : ''}: ${diagnosticMessages[item.code] ?? 'Review this value.'}`;
-        });
-        if (detail?.error_total && detail.error_total > messages.length)
-          messages.push(`${detail.error_total - messages.length} additional errors are not shown.`);
+          const role = /^\/responses\/\d+\/spec\/inputs\/([^/]+)$/.exec(item.pointer)?.[1];
+          if (item.code === 'balance_role_invalid' && item.message && role && isBalanceRole(role)) {
+            roles.push({
+              label,
+              role,
+              message: `${label} — ${BALANCE_ROLE_LABELS[role]}: ${item.message}`,
+            });
+          } else {
+            messages.push(
+              `${label}${field && designFieldLabels[field] ? ` — ${designFieldLabels[field]}` : ''}: ${diagnosticMessages[item.code] ?? 'Review this value.'}`
+            );
+          }
+        }
+        if (detail?.error_total && detail.error_total > items.length)
+          messages.push(`${detail.error_total - items.length} additional errors are not shown.`);
         setDiagnostics(messages);
+        setRoleDiagnostics(roles);
       } else
         setError(
           detail?.code === 'command_busy'
@@ -293,6 +316,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     busy,
     error,
     diagnostics,
+    roleDiagnostics,
     conflict,
     latest: latest?.page ?? null,
     canAcceptLatest,
@@ -316,6 +340,7 @@ export function useStudyCommand<T, TBody extends object = DesignBatch>({
     localErrors: (messages: string[]) => {
       setError('Review the highlighted batch details before saving.');
       setDiagnostics(messages);
+      setRoleDiagnostics([]);
     },
   };
 }

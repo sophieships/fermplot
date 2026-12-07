@@ -7,10 +7,10 @@ import { responseSaveReceipt as receipt, responseDefinition } from '@/__tests__/
 import { createTestQueryClient } from '@/__tests__/query-client';
 import type {
   experimentResponsesAPI,
+  ResponseBatch,
   ResponsePage,
 } from '@/lib/api/endpoints/experiment-responses';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
-import type { ResponseBatch } from '@/lib/validation/experiment-responses.schema';
 import { useStudyCommand } from '../hooks/use-study-command';
 import { ids } from './study-results-fixtures';
 
