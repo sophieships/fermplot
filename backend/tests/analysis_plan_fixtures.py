@@ -84,7 +84,12 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     }.get(variant)
     reference_design = _fixture(reference_name)["inputs"] if reference_name else None
     categorical = {"Feed": {"2": "low:light", "10": "high:light"}} if variant == "mixed" else {}
-    comparison_levels = {"wide-categorical": 40, "numeric-eight": 8, "numeric-nine": 9}.get(variant)
+    comparison_levels = {
+        "blocked-categorical": 12,
+        "wide-categorical": 40,
+        "numeric-nine": 9,
+        "numeric-budget": 60,
+    }.get(variant)
     names = (
         [item["name"] for item in reference_design["factors"]]
         if reference_design
@@ -93,8 +98,11 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
     )
     absent = None
+    blocks = None
     if reference_design:
         settings = [row["levels"] for row in reference_design["units"]]
+        if variant == "blocked-composite":
+            blocks = [row["block"] for row in reference_design["units"]]
         if variant == "central-composite":
             absent = 4
         midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
@@ -110,13 +118,22 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         settings = list(product(("1", "2", "3"), repeat=2))
         centers = {4}
     elif comparison_levels is not None:
+        categories = variant in ("blocked-categorical", "wide-categorical")
         levels = [
-            f"Level {index:02}" if variant == "wide-categorical" else str(index**2)
+            f"Level {index:02}" if categories else str(index**2)
             for index in range(comparison_levels)
         ]
-        settings = [[level] for level in levels for _ in range(2)]
-        if variant == "wide-categorical":
+        replicates = {"blocked-categorical": 4, "numeric-budget": 1}.get(variant, 2)
+        settings = [[level] for level in levels for _ in range(replicates)]
+        if categories:
             categorical = {"Dose": {level: level for level in levels}}
+        if variant == "blocked-categorical":
+            blocks = [
+                "B1" if position < 1 + 2 * (level % 2) else "B2"
+                for level in range(comparison_levels)
+                for position in range(replicates)
+            ]
+            absent = 4
         centers = set()
     elif quadratic:
         settings = [[value] for value in ("2", "10", "6", "2")]
@@ -188,11 +205,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                         "sample_role": "treatment",
                         "design_role": "center_point" if index in centers else "factorial",
                         "replicate_kind": "independent",
-                        **(
-                            {"block_label": reference_design["units"][index]["block"]}
-                            if reference_design is not None and variant == "blocked-composite"
-                            else {}
-                        ),
+                        **({"block_label": blocks[index]} if blocks is not None else {}),
                     },
                 }
                 for index, run_id in zip(bound, run_ids, strict=True)
@@ -210,6 +223,7 @@ def study(scalar_fixture, monkeypatch, api_client, request):
                         "sample_role": "treatment",
                         "design_role": "factorial",
                         "replicate_kind": "independent",
+                        **({"block_label": blocks[absent]} if blocks is not None else {}),
                     }
                 ]
             },

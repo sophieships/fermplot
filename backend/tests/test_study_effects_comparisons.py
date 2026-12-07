@@ -9,7 +9,10 @@ import pytest
 from app.core.response_objective import ResponseObjective
 from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_critical_values import ComparisonCriticals
+from app.services.study_effects_critical_values import (
+    ComparisonCriticals,
+    _simulated_best_criticals,
+)
 from app.services.study_effects_design import CellBudgetExceeded
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
@@ -57,6 +60,29 @@ def test_large_signed_product_family_matches_an_independent_integral():
 
     assert family is not None
     assert batch.critical(family) == pytest.approx(34.6476075237, abs=1e-7)
+
+
+def test_shared_hsu_simulation_matches_multivariate_t_for_unbalanced_blocks():
+    basis = np.eye(7)
+    counts = [(1, 3), (3, 2), (1, 6), (4, 2), (1, 2), (3, 5)]
+    design = np.array(
+        [
+            basis[level] + block * basis[-1]
+            for level, block_counts in enumerate(counts)
+            for block, count in enumerate(block_counts)
+            for _ in range(count)
+        ]
+    )
+    means = basis[:6].copy()
+    means[:, -1] = 0.5
+    rows = np.linalg.cholesky(means @ np.linalg.solve(design.T @ design, means.T))
+
+    criticals = _simulated_best_criticals(rows, range(6), df=26, target=0.95)
+
+    # Reference roots average four seeded multivariate t CDFs at 10⁶ points each.
+    assert criticals == pytest.approx(
+        [2.32073368, 2.34620125, 2.37718167, 2.36156460, 2.28030316, 2.39747578], abs=0.004
+    )
 
 
 @pytest.mark.parametrize(

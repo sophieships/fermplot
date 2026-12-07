@@ -149,7 +149,7 @@ class _MarginComparisons:
     best_pair: tuple[int, int] | None
     control: int | None
     use_mcb: bool
-    criticals: list[CriticalFamily]
+    criticals: Sequence[CriticalFamily | None]
 
 
 def fitted_margins(
@@ -236,14 +236,20 @@ def fitted_margins(
                 )
             if max_contrasts < 0:
                 raise CellBudgetExceeded
-        families = []
+        families: Sequence[CriticalFamily | None] = ()
         if factor is not None and fit.sd > 0 and len(levels) > 2:
-            controls = indices if use_mcb else () if control is None else (control,)
-            for index in controls:
-                family = criticals.admit(_control_correlation(fit, rows, index), one_sided=use_mcb)
+            if use_mcb:
+                admitted = criticals.admit_hsu(
+                    _control_correlation(fit, rows, index) for index in indices
+                )
+                if admitted is None:
+                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
+                families = admitted
+            elif control is not None:
+                family = criticals.admit(_control_correlation(fit, rows, control), one_sided=False)
                 if family is None:
                     return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
-                families.append(family)
+                families = (family,)
         comparisons.append(
             _MarginComparisons(
                 factor, tuple(levels), rows, best, best_pair, control, use_mcb, families
@@ -269,7 +275,7 @@ def fitted_margins(
                     levels,
                     rows,
                     best,
-                    [criticals.critical(key) for key in comparison.criticals]
+                    criticals.hsu_criticals(comparison.criticals, rows @ fit.r_inv)
                     if fit.sd
                     else [0.0] * len(levels),
                     minimize=plan.objective is ResponseObjective.MINIMIZE,
@@ -284,7 +290,11 @@ def fitted_margins(
             tukey = _tukey_critical(len(levels), fit.df, fit.test_level)
         if control is not None:
             control_adjustment: EffectAdjustment = "dunnett" if adjusted else "pointwise"
-            critical = criticals.critical(comparison.criticals[0]) if adjusted else fit.critical
+            critical = fit.critical
+            if adjusted:
+                family = comparison.criticals[0]
+                assert family is not None
+                critical = criticals.critical(family)
             controls = [
                 compare(factor, point, points[control], control_adjustment, critical)
                 for i, point in enumerate(points)

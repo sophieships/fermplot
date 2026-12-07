@@ -1,5 +1,6 @@
 """Comparison adjustments and refusals over HTTP."""
 
+import math
 from collections import Counter
 
 import pytest
@@ -29,12 +30,19 @@ def test_forty_categorical_levels_are_compared_with_the_best(study):
     assert all(row["adjustment"] == "hsu" for row in response["fit"]["effects"])
 
 
-@pytest.mark.parametrize(
-    ("study", "outcome"),
-    [(("numeric-eight", "maximize"), "fitted"), (("numeric-nine", "maximize"), "refused")],
-    indirect=["study"],
-)
-def test_quadratic_comparison_budget_applies_to_each_response(study, outcome, monkeypatch):
+@pytest.mark.parametrize("study", [("blocked-categorical", "maximize")], indirect=True)
+def test_unbalanced_blocked_comparisons_fit_after_losing_one_unit(study):
+    refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
+
+    fit = study.effects()["fit"]
+
+    assert Counter(point["block"] for point in fit["design_points"]) == {"B1": 23, "B2": 24}
+    assert {row["level"] for row in fit["effects"] if row["adjustment"] == "hsu"} == {
+        f"Level {i:02}" for i in range(12)
+    }
+
+
+def _choose_quadratic(study):
     (dose,) = study.client.get(study.root + "/factors").json()["factors"]
     study.write(
         "PUT",
@@ -47,27 +55,45 @@ def test_quadratic_comparison_budget_applies_to_each_response(study, outcome, mo
             }
         },
     )
+
+
+@pytest.mark.parametrize("study", [("numeric-nine", "maximize")], indirect=True)
+def test_nine_quadratic_levels_are_compared_with_the_best(study):
+    _choose_quadratic(study)
+    refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
+
+    fit = study.effects()["fit"]
+
+    assert {row["level"] for row in fit["effects"] if row["adjustment"] == "hsu"} == {
+        "0",
+        "1",
+        "4",
+        "9",
+        "16",
+        "25",
+        "36",
+        "49",
+        "64",
+    }
+
+
+@pytest.mark.parametrize("study", [("numeric-budget", "maximize")], indirect=True)
+def test_quadratic_comparison_budget_applies_to_each_response(study, monkeypatch):
+    _choose_quadratic(study)
     add_other_response(study, study.experiment_id, primary=False)
-    refresh_effects_values(study, [3.0 + i // 2 + i % 2 for i in range(len(study.run_ids))])
+    refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
     study.refresh(study.run_ids, "Other response")
 
-    if outcome == "refused":
+    def unexpected_simulation(*args, **kwargs):
+        pytest.fail("The over-budget response began fallback simulation.")
 
-        def unexpected_integration(*args, **kwargs):
-            pytest.fail("The over-budget response began fallback integration.")
-
-        monkeypatch.setattr(
-            study_effects_critical_values, "_integrated_critical", unexpected_integration
-        )
+    monkeypatch.setattr(study_effects_critical_values, "_simulation_chunks", unexpected_simulation)
 
     read = study.client.get(study.root + "/effects")
 
     assert read.status_code == 200, read.text
     peak, other = read.json()["responses"]
-    assert (peak["label"], peak["outcome"]) == ("Peak", outcome)
+    assert (peak["label"], peak["outcome"]) == ("Peak", "refused")
     assert (other["label"], other["outcome"]) == ("Other response", "fitted")
-    if outcome == "refused":
-        assert peak["refusal"]["reason"] == "comparison_family_too_large"
-        assert peak["refusal"]["factors"] == ["Dose"]
-    else:
-        assert peak["fit"]["effects"][0]["adjustment"] == "hsu"
+    assert peak["refusal"]["reason"] == "comparison_family_too_large"
+    assert peak["refusal"]["factors"] == ["Dose"]

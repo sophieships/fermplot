@@ -281,11 +281,12 @@ standard error and the fit's residual degrees of freedom.
   with a control,” *Journal of the American Statistical Association*
   50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
   Collinear contrasts use a univariate `t` quantile. The remaining families use seeded
-  multivariate `t` integration when full rank. The fallback treats a correlation matrix
+  multivariate `t` integration through seven contrasts when full rank. For more than
+  seven contrasts, simulation is faster. The fallback treats a correlation matrix
   as singular when its smallest eigenvalue is at most 10⁻¹² of its largest, as for the
   five levels of each factor in a two-factor central composite.
-  The critical value is then the quantile of the maximum statistic over 2¹⁸ scrambled
-  Sobol draws (seed 0) on the eigen-directions above that bound.
+  For singular or wider families, the critical value is the quantile of the maximum
+  statistic over 2¹⁸ scrambled Sobol draws (seed 0) on the eigen-directions above that bound.
   [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
 - **Tukey–Kramer-adjusted.** The critical value is the studentized range quantile for
   the number of levels, divided by `√2`. Each pair uses its own model standard error.
@@ -311,10 +312,18 @@ calculation for a new experiment.
 Hsu's constrained interval for level `i` estimates `μᵢ − maxⱼ≠ᵢ μⱼ` on a maximizing
 response. Let `Δᵢⱼ` be the fitted difference and `SEᵢⱼ` its standard error. The critical
 value `cᵢ` is the one-sided Dunnett quantile with `i` as control, from the fit's residual
-degrees of freedom and contrast correlation matrix. It uses the same quadrature,
-seeded integration, and singular-matrix simulation as the two-sided calculation.
+degrees of freedom and contrast correlation matrix. Collinear and product-form families
+use the same univariate or quadrature calculation as the two-sided case.
 [Dunnett (1955), *Journal of the American Statistical Association*
 50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+The remaining controls, including those with full-rank contrast matrices, use one
+shared simulation per factor. Draw the standardized level means on the eigen-directions
+of their correlation matrix above 10⁻¹² of the largest eigenvalue. Use 2¹⁸ scrambled Sobol
+draws (seed 0), with the same residual chi scale for all controls within a draw. For each
+control, the quantile is over the maximum of the standardized contrasts with that control.
+The simulation processes draws in chunks and retains only the upper order statistics
+needed for each quantile.
+[Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
 The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
 hold the levels with positive upper endpoints. The lower endpoint is
 `min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
@@ -344,11 +353,13 @@ Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.104
 develops simultaneous bounds from comparisons with each level as control.
 
 Before computing adjusted intervals, each response budgets all its Dunnett and Hsu
-families that need seeded integration or simulation. Each distinct rounded correlation
-matrix and sidedness costs `max(8, d) + floor(d² / 32)`, where `d` is its number of
-nonzero contrasts. The budget is 80 per response. The minimum accounts for the fixed
-cost per family and the quadratic term limits the growth in cost of wider families.
-The cap was calibrated to keep measured workloads near the cap under about three seconds.
+families that need seeded integration or simulation. Each distinct Dunnett fallback matrix
+costs `400 + 48d` for integration or `256 + d × rank` for simulation, where `d` is the
+number of nonzero contrasts. An Hsu factor with `k` levels that needs simulation costs
+`256 + k²` for all its controls. Simulation costs are in units of work per draw for
+the fixed 2¹⁸ draws, including a fixed charge for generating them. The integration
+charge reflects measured root-find times over the admitted dimensions. The budget is
+3,600 per response, calibrated to keep measured workloads under about three seconds.
 A response above the cap returns `comparison_family_too_large`. The read still fits
 other eligible responses.
 
