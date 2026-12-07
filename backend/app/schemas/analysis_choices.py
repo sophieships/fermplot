@@ -124,7 +124,6 @@ CHOICE_LABELS = ChoiceLabelsRead(
         "metric_code": "Metric code",
         "replicate_membership": "Replicate membership",
         "requested_comparison_time": "Requested comparison time",
-        "primary_response_objective": "Primary response objective",
         "response_scale": "Response scale",
         "run_cohort_membership": "Run cohort membership",
         "run_origin_base": "Recorded run origin",

@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
-from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, study_level_label
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
@@ -37,6 +36,7 @@ from app.schemas.analysis_plans import (
 )
 from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedStudy
 from app.schemas.study_effects import StudyEffectsRead
+from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
@@ -85,21 +85,6 @@ def _planned_unit_symbols(db: Session, runs: Sequence[PreparedRun]) -> dict[UUID
             select(Unit.id, Unit.symbol).where(Unit.id.in_(ids))
         ).tuples()
     }
-
-
-def _primary_objective(
-    db: Session, workspace_id: UUID, experiment_id: UUID
-) -> ResponseObjective | None:
-    response = ExperimentResponseDefinition
-    objective = db.scalar(
-        select(response.objective).where(
-            response.workspace_id == workspace_id,
-            response.experiment_id == experiment_id,
-            response.retired_at.is_(None),
-            response.is_primary.is_(True),
-        )
-    )
-    return ResponseObjective(objective) if objective is not None else None
 
 
 def _control_levels(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict[UUID, str]:
@@ -155,7 +140,9 @@ def read_effects_suggestions(
             _planned_unit_symbols(db, runs),
             requested,
             codings,
-            _primary_objective(db, workspace_id, experiment_id),
+            planned_units=planned_study_units(
+                db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+            ),
         )
     return model, [
         EffectsFactorCodingSuggestion(
@@ -334,13 +321,16 @@ def read_study_effects(
             ),
             primary_question=document.primary_question,
         )
+    factors = _active_factors(db, workspace_id, experiment_id)
     return study_effects(
         study,
-        _active_factors(db, workspace_id, experiment_id),
+        factors,
         scales,
         plan,
+        planned_units=planned_study_units(
+            db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+        ),
         unit_symbols=_planned_unit_symbols(db, study.rows),
         consumed_runs=consumed_runs,
-        primary_objective=_primary_objective(db, workspace_id, experiment_id),
         control_levels=_control_levels(db, workspace_id, experiment_id),
     )

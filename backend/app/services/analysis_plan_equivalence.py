@@ -1,7 +1,7 @@
 """Planned contrasts available for equivalence declarations."""
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy import Select, select
@@ -22,7 +22,7 @@ from app.schemas.analysis_plans import (
     EquivalenceFactorOption,
     EquivalenceResponseOption,
 )
-from app.services.study_effects import StudyUnit, default_effects_coding
+from app.services.study_effects import StudyUnit, effects_coding_defaults
 
 
 def planned_conditions(
@@ -44,14 +44,41 @@ def planned_conditions(
     )
 
 
+def planned_study_units(
+    db: Session, workspace_id: UUID, experiment_id: UUID, names: Mapping[UUID, str]
+) -> list[StudyUnit]:
+    """Load the active planned settings, including units with no run."""
+    points: dict[UUID, dict[str, str]] = defaultdict(dict)
+    units: dict[UUID, ExperimentDesignUnit] = {}
+    for item, unit in db.execute(planned_conditions(workspace_id, experiment_id)):
+        if item.factor_id not in names:
+            continue
+        level = item.value_categorical
+        if item.value_numeric is not None:
+            level = study_level_label(item.value_numeric)
+        assert level is not None
+        units[unit.id] = unit
+        points[unit.id][names[item.factor_id]] = level
+    return [
+        StudyUnit(
+            str(identity),
+            unit.block_label,
+            points[identity],
+            (),
+            True,
+            center=unit.design_role == DesignRole.CENTER_POINT,
+        )
+        for identity, unit in units.items()
+    ]
+
+
 def _catalog(
     db: Session, workspace_id: UUID, experiment_id: UUID
 ) -> tuple[
     Sequence[FactorDefinition],
     dict[UUID, EquivalenceFactorOption],
     dict[UUID, EquivalenceResponseOption],
-    dict[UUID, ExperimentDesignUnit],
-    dict[UUID, dict[str, str]],
+    list[StudyUnit],
 ]:
     factor, response = FactorDefinition, ExperimentResponseDefinition
     factors = db.scalars(
@@ -73,25 +100,17 @@ def _catalog(
         .order_by(response.position, response.id)
     ).all()
     names = {item.id: item.name for item in factors}
-    levels: dict[UUID, set[str]] = defaultdict(set)
-    points: dict[UUID, dict[str, str]] = defaultdict(dict)
-    units: dict[UUID, ExperimentDesignUnit] = {}
-    for item, unit in db.execute(planned_conditions(workspace_id, experiment_id)):
-        if item.factor_id not in names:
-            continue
-        level = item.value_categorical
-        if item.value_numeric is not None:
-            level = study_level_label(item.value_numeric)
-        assert level is not None
-        units[unit.id] = unit
-        points[unit.id][names[item.factor_id]] = level
-        if unit.design_role != DesignRole.CENTER_POINT:
-            levels[item.factor_id].add(level)
+    units = planned_study_units(db, workspace_id, experiment_id, names)
+    levels: dict[str, set[str]] = defaultdict(set)
+    for unit in units:
+        if not unit.center:
+            for name, level in unit.levels.items():
+                levels[name].add(level)
     options = {
         identity: EquivalenceFactorOption(
             id=identity,
             name=name,
-            levels=list(ordered_study_levels(levels[identity])),
+            levels=list(ordered_study_levels(levels[name])),
         )
         for identity, name in names.items()
     }
@@ -99,7 +118,7 @@ def _catalog(
         item.id: EquivalenceResponseOption(id=item.id, label=item.label, scale=item.analysis_scale)
         for item in responses
     }
-    return factors, options, responses, units, points
+    return factors, options, responses, units
 
 
 def equivalence_options(
@@ -108,7 +127,7 @@ def equivalence_options(
     experiment_id: UUID,
 ) -> tuple[list[EquivalenceFactorOption], list[EquivalenceResponseOption]]:
     """List planned levels and active responses for authoring."""
-    _, factors, responses, _, _ = _catalog(db, workspace_id, experiment_id)
+    _, factors, responses, _ = _catalog(db, workspace_id, experiment_id)
     return [factor for factor in factors.values() if len(factor.levels) >= 2], list(
         responses.values()
     )
@@ -123,21 +142,11 @@ def validate_equivalence_targets(
     """Refuse targets outside the experiment, its planned contrasts, or the response scale."""
     if not document.equivalence_targets:
         return {}
-    rows, factors, responses, units, points = _catalog(db, workspace_id, experiment_id)
-    grid = {factor.name: set(factor.levels) for factor in factors.values()}
-    design = []
-    for identity, unit in units.items():
-        point = points[identity]
-        center = unit.design_role == DesignRole.CENTER_POINT
-        if len(point) == len(grid) and (
-            not center or all(level in grid[name] for name, level in point.items())
-        ):
-            design.append(
-                StudyUnit(str(identity), unit.block_label, point, (), True, center=center)
-            )
-    default_numeric = default_effects_coding(
-        design,
-        list(grid),
+    rows, factors, responses, units = _catalog(db, workspace_id, experiment_id)
+    names = [factor.name for factor in factors.values()]
+    _, default_numeric = effects_coding_defaults(
+        units,
+        names,
         {row.name for row in rows if row.kind == FactorKind.NUMERIC},
         document.effects_model,
     )

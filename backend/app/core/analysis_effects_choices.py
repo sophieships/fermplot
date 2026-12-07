@@ -95,8 +95,9 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _EXPERIMENT,
         _EFFECTS,
         "numeric_coding_from_design",
-        1,
-        "Code a declared numeric factor as numbers when it has two non-center levels."
+        2,
+        "Code quantitative factors as numbers in central composite, Box–Behnken, and"
+        " definitive screening designs, or when they have two non-center levels."
         " For other numeric factors, require an incomplete crossing and a categorical model"
         " that cannot be estimated on the design.",
         "tests/test_study_effects_numeric.py::test_numeric_center_runs_stay_in_the_fit",
@@ -124,13 +125,13 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _EXPERIMENT,
         _EFFECTS,
         "effects_terms_suggested_from_design",
-        4,
-        "Effects suggests full quadratic for a primary response that maximizes or minimizes"
-        " when at least one factor is numeric and the design supports the fit."
+        5,
+        "Effects suggests full quadratic for central composite and Box–Behnken designs"
+        " when the model is estimable and has residual degrees of freedom."
         " Otherwise it suggests two-factor interactions when the design supports that fit,"
         " and main effects for screening designs.",
-        "tests/test_study_effects_plan_api.py::test_model_suggestion_uses_the_primary_objective_and_design",
-        facts=("design_blocks_and_factors", "primary_response_objective"),
+        "tests/test_study_effects_plan_api.py::test_model_suggestion_matches_the_fit",
+        facts=("design_blocks_and_factors", "design_levels", "factor_kinds"),
         schema_paths=(
             "AnalysisPlanV1.effects_model",
             "AnalysisPlanRead.effects_model_suggestion.model",

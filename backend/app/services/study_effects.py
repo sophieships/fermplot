@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from itertools import combinations, product
+from itertools import combinations
 
 import numpy as np
 
-from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
     EffectsCanonicalAnalysis,
@@ -37,20 +35,23 @@ from app.services.study_effects_contrasts import (
 from app.services.study_effects_design import (
     CellBudgetExceeded,
     EffectsDesign,
+    EffectsDesignShape,
     Level,
+    effects_design_shape,
     numeric_coding_from_design,
 )
 from app.services.study_effects_fit_checks import study_fit_checks
-from app.services.study_effects_ols import (
-    ROUNDING,
-    EffectsOLS,
-    TermTest,
-    term_tests,
-    unsupported_term,
+from app.services.study_effects_matrix import (
+    Refusal,
+    RefusalReason,
+    design_matrix,
+    interaction_refusal,
+    model_matrix,
 )
+from app.services.study_effects_ols import ROUNDING, EffectsOLS, TermTest, term_tests
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 12
+STUDY_MODEL_VERSION = 13
 
 
 class Scale(StrEnum):
@@ -58,19 +59,6 @@ class Scale(StrEnum):
 
     RAW = "raw"
     LOG = "log"
-
-
-class RefusalReason(StrEnum):
-    """Closed stable codes for every way the model declines to give a number."""
-
-    UNDECLARED_REPLICATES = "undeclared_replicates"
-    NON_FINITE_RESPONSE = "non_finite_response"
-    NON_POSITIVE_RESPONSE = "non_positive_response"
-    SINGLE_LEVEL_FACTOR = "single_level_factor"
-    EMPTY_CELL = "empty_cell"
-    NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
-    RANK_DEFICIENT = "rank_deficient"
-    INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
 
 
 class LeftOutReason(StrEnum):
@@ -106,19 +94,6 @@ class StudyUnit:
             raise ValueError(f"unit {self.unit_id}: a factor level must be text")
         object.__setattr__(self, "responses", responses)
         object.__setattr__(self, "levels", dict(self.levels))
-
-
-@dataclass(frozen=True, slots=True)
-class Refusal:
-    """Why there is no number, with the unit or the term and levels that decided it.
-
-    ``factors`` is empty when the block decided it, and ``levels`` then holds the block.
-    """
-
-    reason: RefusalReason
-    unit_id: str | None = None
-    factors: tuple[str, ...] = ()
-    levels: tuple[Level, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,56 +184,6 @@ def _responses(
     return used, left_out
 
 
-def _design_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
-    for index in range(design.offset, len(design.variables)):
-        if len(design.variables[index]) < 2:
-            return Refusal(RefusalReason.SINGLE_LEVEL_FACTOR, factors=design.names([index]))
-    for term in design.terms:
-        if any(v in design.codes for v in term):
-            continue
-        seen = {tuple(cell[v] for v in term) for cell in cells}
-        for combo in product(*(design.variables[v] for v in term)):
-            if combo not in seen:
-                return Refusal(RefusalReason.EMPTY_CELL, factors=design.names(term), levels=combo)
-    return None
-
-
-def _model_matrix(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np.ndarray | Refusal:
-    refusal = _design_refusal(design, cells)
-    if refusal is not None:
-        return refusal
-    if len(cells) <= design.ends[-1]:
-        return Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
-    x = _design_matrix(design, cells)
-    index = unsupported_term(x, design.ends)
-    if index is not None:
-        return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(design.terms[index]))
-    return x
-
-
-def _design_matrix(
-    design: EffectsDesign, cells: list[tuple[Level, ...]], *, through: int | None = None
-) -> np.ndarray:
-    return np.array([design.row(dict(enumerate(cell)), through=through) for cell in cells])
-
-
-def _interaction_refusal(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> Refusal | None:
-    first = len(design.variables)
-    if first == len(design.terms):
-        return None
-    through = bisect_left(design.ends, len(cells))
-    if through <= first or any(len(levels) < 2 for levels in design.levels):
-        return Refusal(
-            RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first])
-        )
-    x = _design_matrix(design, cells, through=through)
-    index = unsupported_term(x, design.ends[first:])
-    assert index is not None
-    return Refusal(
-        RefusalReason.INTERACTION_NOT_ESTIMABLE, factors=design.names(design.terms[first + index])
-    )
-
-
 class StudyEffectsDesign:
     """Select an Effects model on the declared units, independently of any response."""
 
@@ -269,7 +194,7 @@ class StudyEffectsDesign:
         model: EffectsModel | None = None,
         *,
         numeric_factors: Collection[str] = (),
-        primary_objective: ResponseObjective | None = None,
+        shape: EffectsDesignShape | None = None,
     ) -> None:
         self.units = sorted(units, key=lambda unit: unit.unit_id)
         names = tuple(factors)
@@ -277,35 +202,48 @@ class StudyEffectsDesign:
         self.planned = [
             (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
         ]
-        full = EffectsDesign(self.planned, names, numeric_factors)
+        self.shape = (
+            shape
+            if shape is not None
+            else effects_design_shape(
+                names, [levels for _, levels in self.planned], numeric_factors
+            )
+        )
+        basis = self.shape.factorial_levels
+        full = EffectsDesign(self.planned, names, numeric_factors, factorial_levels=basis)
         self.full_design = full
         cells = [full.values(block, levels) for block, levels in self.planned]
-        matrix = _model_matrix(full, cells)
+        matrix = model_matrix(full, cells)
         self.screening = isinstance(matrix, Refusal)
         self.suggestion: EffectsModel = (
-            "main_effects" if self.screening else "two_factor_interactions"
+            "main_effects"
+            if self.screening or self.shape.definitive_screening
+            else "two_factor_interactions"
         )
         quadratic = None
         quadratic_matrix = matrix
         if model == "full_quadratic" or (
-            model is None
-            and numeric_factors
-            and primary_objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+            model is None and numeric_factors and self.shape.response_surface
         ):
-            quadratic = EffectsDesign(self.planned, names, numeric_factors, quadratic=True)
-            quadratic_matrix = _model_matrix(quadratic, cells)
+            quadratic = EffectsDesign(
+                self.planned, names, numeric_factors, quadratic=True, factorial_levels=basis
+            )
+            quadratic_matrix = model_matrix(quadratic, cells)
             if not isinstance(quadratic_matrix, Refusal):
                 self.suggestion = "full_quadratic"
         self.model = self.suggestion if model is None else model
+        self.default_quadratic = model is None and self.model == "full_quadratic"
         self.interaction_refusal = (
-            _interaction_refusal(full, cells)
+            interaction_refusal(full, cells)
             if model == "two_factor_interactions" and self.screening
             else None
         )
         self.design = full
         if self.model == "main_effects":
-            self.design = EffectsDesign(self.planned, names, numeric_factors, interactions=False)
-            matrix = _model_matrix(self.design, cells)
+            self.design = EffectsDesign(
+                self.planned, names, numeric_factors, interactions=False, factorial_levels=basis
+            )
+            matrix = model_matrix(self.design, cells)
         elif self.model == "full_quadratic":
             assert quadratic is not None
             self.design = quadratic
@@ -332,21 +270,40 @@ class StudyEffectsDesign:
             [cell[self.design.offset :] for cell in cells],
             ROUNDING,
             codes={index - self.design.offset: codes for index, codes in self.design.codes.items()},
+            centers={
+                index: coding.center
+                for index, coding in enumerate(self.design.coding.values())
+                if isinstance(coding, EffectsNumericCoding)
+            },
         )
 
 
-def default_effects_coding(
+def effects_coding_defaults(
     units: Sequence[StudyUnit],
     names: Sequence[str],
     numeric: Collection[str],
     model: EffectsModel | None,
-) -> frozenset[str]:
-    """Choose default codings on the supplied design, with categorical center admission."""
-    return numeric_coding_from_design(
-        names,
-        [tuple(unit.levels[name] for name in names) for unit in units if not unit.center],
-        numeric,
-        categorical_refused=lambda: StudyEffectsDesign(units, names, model).estimability_refused,
+) -> tuple[EffectsDesignShape, frozenset[str]]:
+    """Identify the planned quantitative layout and choose default factor codings."""
+    units = [unit for unit in units if all(name in unit.levels for name in names)]
+    points = [tuple(unit.levels[name] for name in names) for unit in units]
+    shape = effects_design_shape(names, points, numeric)
+    if shape.response_surface or shape.definitive_screening:
+        return shape, frozenset(numeric)
+    non_center = [point for unit, point in zip(units, points, strict=True) if not unit.center]
+    grid = [set(levels) for levels in zip(*non_center, strict=True)]
+
+    def categorical_refused() -> bool:
+        admitted = [
+            unit
+            for unit, point in zip(units, points, strict=True)
+            if not unit.center
+            or all(level in allowed for level, allowed in zip(point, grid, strict=True))
+        ]
+        return StudyEffectsDesign(admitted, names, model).estimability_refused
+
+    return shape, numeric_coding_from_design(
+        names, non_center, numeric, categorical_refused=categorical_refused
     )
 
 
@@ -372,13 +329,8 @@ def fit_study_effects(
         CellBudgetExceeded: cells and contrasts exceed ``max_cells``.
     """
     _check_call(units, tuple(factors))
-    numeric = numeric_coding_from_design(
-        factors,
-        [tuple(unit.levels[name] for name in factors) for unit in units if not unit.center],
-        declared_numeric,
-        categorical_refused=lambda: StudyEffectsDesign(units, factors, model).estimability_refused,
-    )
-    design = StudyEffectsDesign(units, factors, model, numeric_factors=numeric)
+    shape, numeric = effects_coding_defaults(units, factors, declared_numeric, model)
+    design = StudyEffectsDesign(units, factors, model, numeric_factors=numeric, shape=shape)
     return fit_effects_design(
         design,
         [unit.responses for unit in design.units],
@@ -420,12 +372,23 @@ def fit_effects_design(
         for unit, cell in zip(selection.units, selection.cells, strict=True)
         if unit.unit_id not in missing
     ]
-    x = _model_matrix(design, cells) if left_out else selection.matrix
+    x = model_matrix(design, cells) if left_out else selection.matrix
+    if left_out and isinstance(x, Refusal) and selection.default_quadratic:
+        full = model_matrix(selection.full_design, cells)
+        selection = StudyEffectsDesign(
+            selection.units,
+            design.factors,
+            "main_effects" if isinstance(full, Refusal) else "two_factor_interactions",
+            numeric_factors=[design.factors[i - design.offset] for i in design.codes],
+            shape=selection.shape,
+        )
+        design = selection.design
+        x = model_matrix(design, cells) if isinstance(full, Refusal) else full
     if isinstance(x, Refusal):
         return x
     screening = selection.screening
     if left_out and not screening and design is not selection.full_design:
-        screening = isinstance(_model_matrix(selection.full_design, cells), Refusal)
+        screening = isinstance(model_matrix(selection.full_design, cells), Refusal)
     categorical = design.categorical
     pairs = [
         pair
@@ -464,7 +427,7 @@ def fit_effects_design(
             isinstance(design.coding.get(name), EffectsNumericCoding) for name in declared_numeric
         ),
         two_factor_matrix=lambda: (
-            x if design is selection.full_design else _design_matrix(selection.full_design, cells)
+            x if design is selection.full_design else design_matrix(selection.full_design, cells)
         ),
     )
     return StudyEffects(

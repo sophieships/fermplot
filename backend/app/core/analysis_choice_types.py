@@ -31,7 +31,6 @@ FactName = Literal[
     "reading_source_kind",
     "replicate_membership",
     "requested_comparison_time",
-    "primary_response_objective",
     "response_scale",
     "run_cohort_membership",
     "run_origin_base",

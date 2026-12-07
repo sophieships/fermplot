@@ -1,7 +1,11 @@
 """Analysis plan model choices and refusals over HTTP."""
 
-import pytest
+from decimal import Decimal
 
+import pytest
+from sqlalchemy.orm import Session
+
+from app.models.domain import Run
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
@@ -136,47 +140,51 @@ def test_requested_interaction_refusal_names_the_interaction_on_a_screening_desi
 
 
 @pytest.mark.parametrize(
-    ("study", "categories", "expected", "objective"),
+    ("study", "categories", "expected", "reason"),
     [
-        (("quadratic", "maximize"), False, "full_quadratic", "maximize"),
-        (("quadratic", "minimize"), False, "full_quadratic", "minimize"),
-        (("quadratic", "descriptive"), False, "two_factor_interactions", "descriptive"),
-        (("quadratic", "maximize"), True, "two_factor_interactions", "maximize"),
-        (("quadratic-saturated", "maximize"), False, "two_factor_interactions", "maximize"),
+        ("box-behnken", False, "full_quadratic", "supports_full_quadratic"),
+        ("box-behnken", True, "main_effects", "screening_design"),
+        (
+            ("quadratic", "maximize"),
+            False,
+            "two_factor_interactions",
+            "supports_two_factor_interactions",
+        ),
     ],
     indirect=["study"],
 )
-def test_model_suggestion_uses_the_primary_objective_and_design(
-    study, categories, expected, objective
-):
+def test_model_suggestion_matches_the_fit(study, categories, expected, reason):
+    factors = study.client.get(study.root + "/factors").json()["factors"]
     if categories:
-        (dose,) = study.client.get(study.root + "/factors").json()["factors"]
         study.write(
             "PUT",
             "/analysis-plan",
             {
                 "document": {
                     "schema_version": 1,
-                    "factor_codings": [{"factor_id": dose["id"], "coding": "categories"}],
+                    "factor_codings": [
+                        {"factor_id": factor["id"], "coding": "categories"} for factor in factors
+                    ],
                 }
             },
         )
-    reason = (
-        "supports_full_quadratic"
-        if expected == "full_quadratic"
-        else "supports_two_factor_interactions"
-    )
     plan = study.client.get(study.root + "/analysis-plan").json()
     assert plan["effects_model_suggestion"] == {"model": expected, "reason": reason}
+    assert plan["effects_factor_coding_suggestions"] == [
+        {"factor_id": factor["id"], "name": factor["name"], "coding": "number"}
+        for factor in factors
+    ]
     study.refresh(study.run_ids)
     result = study.effects()
     assert result["fit"]["model"] == expected
     choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
     assert choice["value"] == expected
-    assert {"name": "primary_response_objective", "value": objective} in choice["origin"]["facts"]
+    assert {name: coding["kind"] for name, coding in result["fit"]["factor_coding"].items()} == {
+        factor["name"]: "categorical" if categories else "numeric" for factor in factors
+    }
     if expected == "full_quadratic":
-        assert result["fit"]["residual_df"] == 1
-        assert ["Dose", "Dose"] in [term["factors"] for term in result["fit"]["terms"]]
+        assert result["fit"]["residual_df"] == 5
+        assert ["A", "A"] in [term["factors"] for term in result["fit"]["terms"]]
 
 
 @pytest.mark.parametrize("study", [("quadratic-saturated", "maximize")], indirect=True)
@@ -192,3 +200,65 @@ def test_authored_quadratic_refusal_keeps_the_requested_model(study):
     assert result["refusal"]["reason"] == "no_residual_degrees_of_freedom"
     choice = next(choice for choice in result["choices"] if choice["key"] == "effects_model_terms")
     assert (choice["value"], choice["origin"]["kind"]) == ("full_quadratic", "person")
+
+
+@pytest.mark.parametrize("study", ["box-behnken"], indirect=True)
+def test_archived_box_behnken_edge_keeps_the_quadratic(study):
+    removed, *remaining = study.run_ids
+    with Session(study.engine) as db:
+        db.get_one(Run, removed).status = "archived"
+        db.commit()
+
+    plan = study.client.get(study.root + "/analysis-plan").json()
+    assert plan["effects_model_suggestion"]["model"] == "full_quadratic"
+    assert [factor["coding"] for factor in plan["effects_factor_coding_suggestions"]] == [
+        "number",
+        "number",
+        "number",
+    ]
+    study.refresh(remaining)
+    effects = study.effects()
+    assert effects["exclusions"]["archived"] == 1
+    assert (effects["fit"]["model"], effects["fit"]["residual_df"]) == ("full_quadratic", 4)
+
+
+@pytest.mark.parametrize("study", ["central-composite"], indirect=True)
+def test_unbound_composite_axial_unit_keeps_the_factorial_coding(study):
+    plan = study.client.get(study.root + "/analysis-plan").json()
+    assert plan["effects_model_suggestion"]["model"] == "full_quadratic"
+    study.refresh(study.run_ids)
+    fit = study.effects()["fit"]
+
+    assert (fit["model"], fit["residual_df"]) == ("full_quadratic", 6)
+    assert Decimal(fit["factor_coding"]["A"]["half_range"]) == Decimal("1.30")
+    assert len(fit["design_points"]) == 12
+    assert min(point["coded"][0] for point in fit["design_points"]) == pytest.approx(
+        -1.414213562373095
+    )
+    assert max(point["coded"][0] for point in fit["design_points"]) == 1.0
+    b = [point["coded"][1] for point in fit["design_points"]]
+    assert (min(b), max(b)) == pytest.approx((-1.414213562373095, 1.414213562373095))
+
+
+@pytest.mark.parametrize("study", ["grid"], indirect=True)
+def test_authored_model_changes_grid_coding_suggestions_only(study):
+    path = study.root + "/analysis-plan"
+    before = study.client.get(path).json()
+    assert before["effects_model_suggestion"]["model"] == "main_effects"
+    assert [factor["coding"] for factor in before["effects_factor_coding_suggestions"]] == [
+        "categories",
+        "categories",
+    ]
+
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {"document": {"schema_version": 1, "effects_model": "two_factor_interactions"}},
+    )
+
+    revised = study.client.get(path).json()
+    assert revised["effects_model_suggestion"]["model"] == "main_effects"
+    assert [factor["coding"] for factor in revised["effects_factor_coding_suggestions"]] == [
+        "number",
+        "number",
+    ]

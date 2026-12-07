@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from app.services import study_effects
-from app.services.study_effects import Refusal, Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.study_effects_matrix import Refusal
 from tests.test_study_effects_reference import _assert_check, _fit, _fixture
 
 
@@ -55,6 +56,7 @@ def test_quadratic_matches_the_reference(name, classification, fitted_ols, recor
     (fit,) = fitted_ols
     columns = ["intercept", *(_term_name(term.factors) for term in result.terms)]
     estimates, errors = zip(*(fit.estimate(row) for row in np.eye(len(columns))), strict=True)
+    axial = 1.414213562373095 if name in ("E", "E2", "E3") else 1.0
     differences = {}
 
     def compare(quantity, actual, reference, *, rel=1e-9, abs_tol=1e-12):
@@ -64,9 +66,12 @@ def test_quadratic_matches_the_reference(name, classification, fitted_ols, recor
         )
         differences[quantity] = max(differences.get(quantity, 0), difference)
 
-    for column, estimate, error in zip(columns, estimates, errors, strict=True):
-        compare("coefficient", estimate, expected["coefficients"][column])
-        compare("SE", error, expected["coefficient_se"][column])
+    for column, term, estimate, error in zip(
+        columns, ((), *(term.factors for term in result.terms)), estimates, errors, strict=True
+    ):
+        scale = axial ** len(term)
+        compare("coefficient", estimate, expected["coefficients"][column] / scale)
+        compare("SE", error, expected["coefficient_se"][column] / scale)
     assert (len(result.units), result.residual_df) == (expected["n"], expected["df"])
     compare("RSS", result.residual_sum_of_squares, expected["rss"])
     compare("residual SD", result.residual_sd, expected["s"])
@@ -97,16 +102,52 @@ def test_quadratic_matches_the_reference(name, classification, fitted_ols, recor
     ):
         assert surface.levels == list(levels)
         for actual, value in zip(analysis.eigenvalues, ref["eigenvalues"], strict=True):
-            compare("eigenvalue", actual, value)
+            compare("eigenvalue", actual, value / axial**2)
         assert surface.stationary_point is not None
         for coordinate, coded in zip(surface.stationary_point, ref["stationary"], strict=True):
-            compare("stationary coded", coordinate.coded, coded, abs_tol=1e-7)
+            compare("stationary coded", coordinate.coded, coded * axial, abs_tol=1e-7)
             planned = list(map(Decimal, factor_defs[coordinate.factor]["levels"]))
             low, high = min(planned), max(planned)
             natural = float((high + low + Decimal(str(coded)) * (high - low)) / 2)
             compare("stationary natural", float(coordinate.natural), natural)
             assert coordinate.in_range == (-1 <= coded <= 1)
     record_property("max_relative_difference", json.dumps(differences))
+
+
+def test_rotatable_composite_defaults_to_the_factorial_step_quadratic(fitted_ols):
+    result = _fit(_fixture("E")["inputs"], numeric=True)
+
+    assert result.model == "full_quadratic"
+    assert result.residual_df == 7
+    (fit,) = fitted_ols
+    assert fit.beta == pytest.approx(
+        [4.7006, 0.9641285527528702, -0.008780330085890704, 0.065, -0.4012375, -0.3214875],
+        abs=1e-12,
+    )
+    points = {tuple(point.levels): point.coded for point in result.design_points}
+    assert points["3.25", "2.15"] == [1.0, 1.0]
+    assert points["3.78847763108502350", "0.35"] == pytest.approx([1.414213562373095, 0.0])
+    cells = {cell.levels: cell.estimate for cell in result.interaction_means["A", "B"]}
+    assert [
+        cells[point]
+        for point in (
+            ("1.95", "0.35"),
+            ("3.25", "2.15"),
+            ("3.25", "0.35"),
+            ("3.78847763108502350", "2.15"),
+        )
+    ] == pytest.approx([4.7006, 4.998223222666992, 5.263491052752872, 5.02326472664263])
+
+
+def test_the_default_quadratic_drops_back_when_responses_leave_no_error_df():
+    inputs = _fixture("E")["inputs"]
+    for row in inputs["units"][6:]:
+        row["response"] = None
+
+    result = _fit(inputs, numeric=True)
+    assert (result.model, result.residual_df) == ("two_factor_interactions", 2)
+    refused = _fit(inputs, numeric=True, model="full_quadratic", kind=Refusal)
+    assert refused.reason == "no_residual_degrees_of_freedom"
 
 
 def test_missing_corner_correlates_the_square_and_interaction(fitted_ols, record_property):

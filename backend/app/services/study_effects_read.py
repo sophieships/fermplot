@@ -11,7 +11,6 @@ from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
 from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, ordered_study_levels
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
@@ -36,13 +35,14 @@ from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import current_value
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
-    Refusal,
     Scale,
     StudyEffectsDesign,
+    StudyUnit,
     fit_effects_design,
 )
 from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
 from app.services.study_effects_design import CellBudgetExceeded
+from app.services.study_effects_matrix import Refusal
 from app.services.study_effects_payload import fit_payload
 from app.services.study_effects_prepared_design import (
     ActiveFactor,
@@ -95,7 +95,6 @@ def _digest(
     response: PreparedResponse,
     scale: Scale,
     plan: EffectsPlan,
-    primary_objective: JsonValue,
     controls: Mapping[str, str],
 ) -> str:
     return canonical_digest(
@@ -103,15 +102,20 @@ def _digest(
             "model_version": STUDY_MODEL_VERSION,
             "analysis_plan_revision": plan.revision,
             "convention_version": plan.convention_version,
-            "primary_response_objective": primary_objective,
             "response_objective": response.objective,
             "control_levels": dict(controls),
             "scale": scale.value,
+            "design_shape": {
+                "response_surface": design.shape.response_surface,
+                "definitive_screening": design.shape.definitive_screening,
+            },
             "factors": [
                 {
                     "id": factor.id,
                     "version": factor.version,
                     "unit": design.factor_units.get(factor.name),
+                    "numeric": factor.name in design.numeric_factors,
+                    "factorial_levels": design.shape.factorial_levels.get(factor.name),
                 }
                 for factor in factors
             ],
@@ -151,10 +155,8 @@ def _design_facts(
     design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     selection: StudyEffectsDesign | None,
-    primary_objective: ResponseObjective | None,
 ) -> dict[FactName, JsonValue]:
     facts: dict[FactName, JsonValue] = {
-        "primary_response_objective": primary_objective,
         "factor_kinds": {factor.name: factor.kind for factor in factors},
         "run_cohort_membership": {
             "home_runs": study.totals.home_runs,
@@ -258,7 +260,6 @@ def _response_effects(
                     response,
                     scale,
                     plan,
-                    design_facts["primary_response_objective"],
                     controls,
                 )
                 if units is not None and plan is not None
@@ -314,6 +315,7 @@ def _response_effects(
     )
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result, units))
+    effective["effects_model_terms"] = (result.model, model_origin)
     fit = fit_payload(
         result,
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
@@ -330,8 +332,8 @@ def study_effects(
     scales: Mapping[UUID, EffectsScale],
     plan: EffectsPlan | None,
     *,
+    planned_units: Sequence[StudyUnit] | None = None,
     unit_symbols: Mapping[UUID, str] | None = None,
-    primary_objective: ResponseObjective | None = None,
     consumed_runs: set[UUID] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
 ) -> StudyEffectsRead:
@@ -349,13 +351,11 @@ def study_effects(
         if plan is not None
         else {}
     )
-    design = prepare_effects_design(study.rows, factors, unit_symbols or {}, model, codings)
-    selection = (
-        select_effects_model(design, factors, model, primary_objective)
-        if plan is not None
-        else None
+    design = prepare_effects_design(
+        study.rows, factors, unit_symbols or {}, model, codings, planned_units=planned_units
     )
-    facts = _design_facts(study, design, factors, selection, primary_objective)
+    selection = select_effects_model(design, factors, model) if plan is not None else None
+    facts = _design_facts(study, design, factors, selection)
     controls = {
         factor.name: control_levels[factor.id]
         for factor in factors
