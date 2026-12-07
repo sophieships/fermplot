@@ -197,7 +197,7 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         frozenset({"effects_read", "response_results"}),
         "effects_test_level_and_power",
         1,
-        "The initial convention uses a 5% test level for the resolution threshold and"
+        "The initial convention uses a 5% test level for the detection threshold and"
         " 80% power at that level for the detectable effect.",
         _EFFECTS_MODEL_TEST,
         schema_paths=(
@@ -211,13 +211,13 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
     ),
     "effects_unresolved_is_not_no_difference": ChoiceEntry(
         "guarantee",
-        "An unresolved effect is reported as unresolved",
+        "Report effects that fail the detection test as not detected",
         _FIXED,
         frozenset({"display", "board_figure"}),
         enforced_by=(
             (
                 "frontend/src/features/experiments/__tests__/study-results-effects.test.tsx"
-                "::describes an unresolved effect without claiming equivalence"
+                "::reports an effect as not detected without claiming equivalence"
             ),
             (
                 "tests/test_author_demo_boards.py"

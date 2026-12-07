@@ -9970,7 +9970,7 @@
       },
       "EffectsEffect": {
         "additionalProperties": false,
-        "description": "One level's margin against the reference level's, with its resolution and power.",
+        "description": "A contrast with the reference level, with its detection threshold and detectable effect.",
         "properties": {
           "detectable_effect": {
             "title": "Detectable Effect",

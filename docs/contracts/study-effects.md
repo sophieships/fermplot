@@ -134,7 +134,7 @@ units counts no more than a cell with one. In a balanced design the margin is th
 marginal mean; in an unbalanced design it is not.
 
 **Effects.** For the block and each factor, each level's margin against the reference
-level's, with its pointwise interval, resolution threshold, detectable effect and call.
+level's, with its pointwise interval, detection threshold, detectable effect and call.
 Interactions report their nested test, including in a 2 × 2 design.
 
 The block is additive, so its effect is one number for the whole design. With two blocks
@@ -181,15 +181,15 @@ residual degrees of freedom (`insufficient_residual_df`), a zero residual sum of
 a defined residual (`exact_fit_without_one_unit`), then no unit with a defined residual
 (`no_defined_residuals`).
 
-## Resolution and power
+## Detection and power
 
 Each fit reports its pinned `test_level` and `power`. Its
 `comparison_family` is `each_effect_alone`. Each interval uses the two-sided Student's
 `t` critical value at the test level and the fit's residual degrees of freedom. The
-`resolution_threshold` is that critical value times the effect's standard error. An
-effect is **resolved** when the absolute estimate on the analysis scale exceeds that
-threshold. Otherwise it is **not resolved by this design**. A term is resolved when
-its `p` is below the test level.
+detection threshold (`resolution_threshold`) is that critical value times the effect's
+standard error. The test calls an effect **Detected** when the absolute estimate on the
+analysis scale exceeds that threshold. Otherwise the call is **Not detected**. The test
+calls a term **Detected** when its `p` is below the test level.
 
 The `detectable_effect` is `δ` times the effect's standard error, where `δ` is the
 noncentrality for which the two tails of the noncentral `t` outside the critical
@@ -200,10 +200,9 @@ deviation, so the detectable effect is itself an estimate.
 
 Cell means and margins are back-transformed: the exponential of a mean of logarithms, a
 geometric mean, not an arithmetic one. Effects are ratios, the exponential of the
-difference, and their intervals are the exponentials of its bounds. The resolution
-threshold and detectable effect are also exponentiated. A ratio below the reciprocal of
-the reported threshold is resolved as readily as a ratio above it. The residual figures
-are in natural-log units.
+difference, and their intervals are the exponentials of its bounds. The read also
+exponentiates the detection threshold and detectable effect. The test detects a ratio
+above the threshold or below its reciprocal. The residual figures are in natural-log units.
 
 ## A residual of zero
 
@@ -212,7 +211,7 @@ such errors is not a test statistic. So a sum of squares whose root mean square 
 most 10⁻¹² of the responses' root mean square is zero, and an estimate that small is zero:
 the residual, a term's sum of squares, an effect.
 
-When the residual sum of squares is zero every interval has zero width. The resolution
+When the residual sum of squares is zero every interval has zero width. The detection
 threshold and detectable effect are zero, or one on the log scale. A term with a non-zero sum of
 squares then has `F` infinite and `p` zero, a term with a zero sum of squares has `F` zero
 and `p` one, and no unit has a standardised residual. The experiment read reports every term's
@@ -352,7 +351,7 @@ unit with that id, as the results matrix names the run.
 
 **The tab.** The experiment's Effects tab shows each response's scale and the runs outside
 the model. It lists each term with `F`, degrees of freedom, `p`, and the call, and each
-effect with its interval, resolution threshold, detectable effect, call, and factor coding.
+effect with its interval, detection threshold, detectable effect, call, and factor coding.
 For a full quadratic, it shows the square terms and the canonical analysis when available.
 It also shows cell means with intervals and fitted unit counts, the residual standard
 deviation, the units left out, the outlier test, and the three fit checks with their warnings.
@@ -385,7 +384,7 @@ Box, Hunter and Hunter's penicillin yield, one factor in blocks) and checks an u
 blocked two-factor design against an independent fit in another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
 experiment's numbers in #2107 from its regenerated measurements, through the experiment read's unit
 rule. `docs/evidence/2026-11-16-study-effects-calibration.md` measures how often the 95%
-intervals cover a known truth and how often a term with no true effect is called resolved,
+intervals cover a known truth and how often the test detects a term with no true effect,
 on regenerated campaigns of the pilot's design with and without its planted effects;
 `python -m scripts.study_calibration` from `backend/` repeats it.
 
