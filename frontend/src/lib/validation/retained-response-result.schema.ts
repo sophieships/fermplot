@@ -222,6 +222,13 @@ const RetainedBalanceResultSchema = z
     volume_correction: EvidenceRecordSchema.nullable(),
     operation_mode: z.string().nullable(),
     sample_share_warnings: z.array(z.object({ time_hours: z.number(), share: z.number() })),
+    sample_order_assumption: z
+      .strictObject({
+        coincident_sample_times: CountSchema,
+        rule_id: z.string(),
+        rule_version: CountSchema,
+      })
+      .nullable(),
     volume_warning: z.string().nullable(),
     fit: RetainedRateFitSchema.nullable(),
     interval_covers: z.literal('scatter_about_fit').nullable(),

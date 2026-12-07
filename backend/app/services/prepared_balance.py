@@ -148,13 +148,18 @@ def balance_projection(
         or consumed_spec.spec.calculation.method != pointer.method
         or pins.spec_version_id != consumed_spec.id
         or any(item.plan_digest != pointer.plan_digest for item in pins.inputs.values())
-        or pins.inputs.keys() != result.accounting.keys()
-        or not set(result.unread_inputs) <= pins.inputs.keys()
+        or not result.accounting.keys() <= pins.inputs.keys()
+        or not set(result.unread_inputs) <= result.accounting.keys()
+        or (
+            result.outcome in {"value", "bounded"}
+            and result.accounting.keys() != pins.inputs.keys()
+        )
         or pins.selected_count != sum(item.selected_count for item in pins.inputs.values())
     ):
         raise ValueError("Retained balance correspondence is invalid")
-    for key, pin in pins.inputs.items():
-        counted = BalanceInputAccounting(**result.accounting[key])
+    for key, buckets in result.accounting.items():
+        pin = pins.inputs[key]
+        counted = BalanceInputAccounting(**buckets)
         groups = result.repeat_groups.get(key, ())
         resolved = pin.selected_count - sum(pin.resolver_exclusions.values())
         expected = 0 if key in result.unread_inputs else resolved

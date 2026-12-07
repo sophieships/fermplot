@@ -29394,6 +29394,16 @@
             "title": "Run Id",
             "type": "string"
           },
+          "sample_order_assumption": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedSampleOrderAssumption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sample_share_warnings": {
             "default": [],
             "items": {
@@ -29602,6 +29612,7 @@
           "volume_correction",
           "operation_mode",
           "sample_share_warnings",
+          "sample_order_assumption",
           "volume_warning",
           "fit",
           "interval_covers",
@@ -30540,6 +30551,33 @@
           "value"
         ],
         "title": "RetainedRepeatReading",
+        "type": "object"
+      },
+      "RetainedSampleOrderAssumption": {
+        "additionalProperties": false,
+        "description": "The default sample order rule used for coincident readings.",
+        "properties": {
+          "coincident_sample_times": {
+            "minimum": 0.0,
+            "title": "Coincident Sample Times",
+            "type": "integer"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "rule_version": {
+            "minimum": 0.0,
+            "title": "Rule Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "coincident_sample_times",
+          "rule_id",
+          "rule_version"
+        ],
+        "title": "RetainedSampleOrderAssumption",
         "type": "object"
       },
       "RetainedSampleShare": {

@@ -31,6 +31,14 @@ class BalanceBuckets(TypedDict):
     pooled_readings: Count
 
 
+class RetainedSampleOrderAssumption(TypedDict):
+    """The default sample order rule used for coincident readings."""
+
+    coincident_sample_times: Count
+    rule_id: str
+    rule_version: Count
+
+
 class RepeatReading(TypedDict):
     """An original assay observation that participated in a repeat calculation."""
 

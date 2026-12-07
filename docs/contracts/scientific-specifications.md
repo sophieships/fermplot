@@ -441,9 +441,11 @@ mass closure and `mol/mol` for element closure. `value` is a point value. A
 `display_value` when the rounded endpoints agree. The matrix shows the endpoints.
 Summaries, numeric filters and KPIs use current point values.
 
-The stored result retains the evaluator's evidence. The matrix checks the input
+The stored result retains the evaluator's evidence, including the observation buckets
+for run-fact channels and any sample order assumption. The matrix checks the recorded
 buckets against the manifest's selected counts after resolver exclusions.
-Inputs skipped by the evaluator are identified in `unread_inputs` and have empty buckets.
+Inputs listed in `unread_inputs` have empty buckets. A refusal before input admission
+can omit buckets for inputs it never read.
 
 Balance history reads the named inputs from manifest schema 2. Readers check the
 result against the pinned run, specification and implementation. Freshness also

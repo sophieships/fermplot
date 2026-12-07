@@ -15,6 +15,7 @@ from app.schemas.balance_result_evidence import (
     RetainedElementClosure,
     RetainedGasTotals,
     RetainedMassClosure,
+    RetainedSampleOrderAssumption,
     RetainedVolumeCorrection,
     WithdrawalSourceName,
 )
@@ -148,6 +149,10 @@ class RetainedBalanceResult(ClosedStrict, ResponseModel):
         None
     )
     sample_share_warnings: tuple[RetainedSampleShare, ...] = ()
+    sample_order_assumption: Annotated[
+        RetainedSampleOrderAssumption | None,
+        NotAChoice("Records the applied sample order default."),
+    ] = None
     volume_warning: Annotated[str | None, NotAChoice("Reports a volume advisory.")] = None
     fit: RetainedRateFit | None = None
     interval_covers: Annotated[

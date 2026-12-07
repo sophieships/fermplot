@@ -164,6 +164,7 @@ export function balanceResult(overrides: Partial<BalanceResult> = {}): BalanceRe
     volume_correction: null,
     operation_mode: null,
     sample_share_warnings: [],
+    sample_order_assumption: null,
     volume_warning: null,
     fit: null,
     interval_covers: null,
