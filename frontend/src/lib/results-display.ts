@@ -35,7 +35,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   ambiguous: 'Ambiguous',
 };
 
-const REASON_LABELS: Partial<Record<ReasonCode, string>> = {
+const REASON_LABELS: Record<ReasonCode, string> = {
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -62,12 +62,37 @@ const REASON_LABELS: Partial<Record<ReasonCode, string>> = {
   untimed_observation: 'the selected observation has no time',
   tied_winning_time: 'two observations tie at the winning time',
   tied_winning_candidate: 'two observations tie as the selected candidate',
+  no_volume_channel: 'no working volume was recorded',
+  no_online_bracket: 'no online readings bracket the selected time',
+  bracket_too_wide: 'the readings bracketing the selected time are too far apart',
+  insufficient_observations: 'too few observations passed the selection',
+  no_shared_interval: 'the inputs do not cover a shared time interval',
+  inoculation_event_missing: 'no inoculation event was recorded',
+  opening_amount_missing: 'the opening amount is missing',
+  non_positive_consumption: 'the amount consumed must be positive',
+  non_positive_amount: 'the amount must be positive',
+  non_positive_volume: 'the volume must be positive',
+  repeated_time: 'more than one observation has the same time',
+  decreasing_counter: 'a cumulative counter decreased',
+  gassed_level: 'the volume reading includes sparged gas',
+  no_offline_bracket: 'no offline readings bracket the selected time',
+  out_of_range: 'a value is outside the supported range',
+  gas_basis_unresolved: 'the reported gas basis could not be resolved',
+  non_positive_outlet_inert: 'the outlet inert gas fraction must be positive',
+  non_positive_input: 'the input amount must be positive',
+  too_little_consumed_to_judge: 'too little was consumed to assess closure',
+  end_mass_not_independent: 'the final mass needs an independent measurement',
+  delivered_twice: 'the same delivery is recorded twice',
+  bottle_reversal: 'the feed bottle mass increased',
+  partial_coverage: 'the inputs cover only part of the selected interval',
+  calibration_missing: 'a required calibration is missing',
+  residual_below_quantification_limit: 'the residual is below the quantification limit',
+  output_unit_missing: 'the required output unit is missing from the catalog',
+  repeats_disagree: 'the repeated readings disagree',
 };
 
 export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
-  return Object.hasOwn(REASON_LABELS, reason)
-    ? (REASON_LABELS[reason] ?? unknownReason)
-    : unknownReason;
+  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
 }
 
 type ResponseValueChange = components['schemas']['ResponseValueChange'];
