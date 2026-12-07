@@ -1,5 +1,6 @@
 """Independent reference cases for adjusted Effects comparisons."""
 
+import math
 from dataclasses import replace
 
 import pytest
@@ -426,3 +427,38 @@ def test_central_composite_dunnett_critical_value_matches_the_exact_integral():
     ]
     assert len(critical) == 4
     assert critical == pytest.approx([2.86837] * 4, abs=0.004)
+
+
+def test_an_ill_conditioned_full_rank_family_keeps_the_integrated_critical_value():
+    gap = 3e-5
+    points = [
+        (-1, -gap),
+        (-1, gap),
+        (1, -gap),
+        (1, gap),
+        (0, -1),
+        (0, 1),
+        (0, gap - 1),
+        (0, 1 - gap),
+    ]
+    units = [
+        _unit(f"{index}-{repeat}", {"X": str(x), "Y": f"{y:.9f}"}, 5 + math.sin(index + 3 * repeat))
+        for index, (x, y) in enumerate(points)
+        for repeat in range(2)
+    ]
+    fit = fit_study_effects(
+        units,
+        ("X", "Y"),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.80,
+        model="full_quadratic",
+        declared_numeric={"X", "Y"},
+        comparisons=ComparisonPlan(controls={"X": "0"}),
+    )
+    assert isinstance(fit, StudyEffects)
+
+    critical = [
+        (e.high - e.estimate) / e.standard_error for e in fit.effects if e.adjustment == "dunnett"
+    ]
+    assert critical == pytest.approx([2.22817728] * 2, abs=1e-5)
