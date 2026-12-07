@@ -1,10 +1,26 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import type { components } from '@/lib/api/generated/openapi';
+import { balanceDisplay } from '@/lib/results-display';
 import { PreparedStudySchema } from '@/lib/validation/prepared-study.schema';
 import { MatrixTable } from '../components/results-matrix';
 import { emptyMatrixSelection } from '../hooks/use-study-results';
 import { balanceResult, cell, ids, run, study, withBalance } from './study-results-fixtures';
+
+it.each([
+  [0.50001, 0.50004, '0.50001 to 0.50004'],
+  [12345.6, 23456.7, '12350 to 23460'],
+])('formats the balance range %s to %s as %s', (lower, upper, text) => {
+  const display = balanceDisplay(
+    balanceResult({
+      outcome: 'bounded',
+      value: null,
+      reason: 'residual_below_quantification_limit',
+      bounds: { lower, upper, assays: [] },
+    })
+  );
+  expect(display.text).toBe(text);
+});
 
 it('reads point values, ranges and partial coverage alongside a frozen scalar result', () => {
   const balance = balanceResult();

@@ -1,5 +1,5 @@
 import type { components } from '@/lib/api/generated/openapi';
-import { formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { formatMeasurement, formatMeasurementBounds, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
@@ -184,8 +184,7 @@ export function balanceDisplay(result: DisplayedBalance): CellDisplay {
   }
   const explanation = reason === null ? null : reasonLabel(reason);
   if (outcome === 'bounded' && bounds !== null) {
-    const lower = bounds.lower?.toPrecision(4);
-    const upper = bounds.upper?.toPrecision(4);
+    const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =
       lower && upper
         ? `${lower} to ${upper}`

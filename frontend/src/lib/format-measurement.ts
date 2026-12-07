@@ -2,6 +2,7 @@ import type { Censoring } from '@/lib/api/endpoints/samples';
 
 // Rule 3 of `lib/chart-rules.ts`: at most four significant figures, no trailing zeros.
 const SIGNIFICANT_FIGURES = 4;
+const ROUND_TRIP_FIGURES = 17;
 
 // Outside this band a plain decimal is a screenful of zeros, so exponent notation is used.
 const DECIMAL_MIN = 1e-3;
@@ -22,19 +23,36 @@ function trimExponent(exponent: string): string {
   return `e${sign}${digits}`;
 }
 
-export function formatMeasurementValue(value: number | null | undefined): string {
+export function formatMeasurementValue(
+  value: number | null | undefined,
+  precision?: number
+): string {
   if (value == null || !Number.isFinite(value)) return NO_VALUE;
   if (value === 0) return '0';
 
   const magnitude = Math.abs(value);
+  const figures = precision ?? SIGNIFICANT_FIGURES;
   if (magnitude < DECIMAL_MIN || magnitude >= DECIMAL_MAX) {
-    const [mantissa, exponent] = value.toExponential(SIGNIFICANT_FIGURES - 1).split('e');
+    const [mantissa, exponent] = value.toExponential(figures - 1).split('e');
     return `${trimMantissa(mantissa)}${trimExponent(exponent)}`;
   }
 
-  // `String` of the rounded number drops the zeros `toPrecision` pads with, and inside the
-  // decimal band it never uses exponent notation.
-  return String(Number(value.toPrecision(SIGNIFICANT_FIGURES)));
+  const rounded = value.toPrecision(figures);
+  return precision !== undefined && !rounded.includes('e') ? rounded : String(Number(rounded));
+}
+
+export function formatMeasurementBounds(lower: number | null, upper: number | null) {
+  let precision = SIGNIFICANT_FIGURES;
+  const formatted = () =>
+    [lower, upper].map((bound) =>
+      bound === null ? null : formatMeasurementValue(bound, precision)
+    );
+  let labels = formatted();
+  while (lower !== upper && labels[0] === labels[1] && precision < ROUND_TRIP_FIGURES) {
+    precision += 1;
+    labels = formatted();
+  }
+  return labels;
 }
 
 /** A censored result reads as its bound behind the sign, `< 10.04`. */
