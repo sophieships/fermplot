@@ -16,7 +16,6 @@ import { countLabel, pluralize } from '@/lib/count-label';
 import { blockLabel } from '@/lib/results-display';
 import type { FactorUnitLabels } from '../lib/factor-unit-label';
 import {
-  conditionIdentity,
   conditionText,
   pointDescription,
   summaryPlotModel,
@@ -74,9 +73,7 @@ export function ResultsSummaryPlot({
                 ]
               }
             </span>
-            <span className="break-words" title={level.identity}>
-              {level.label}
-            </span>
+            <span className="break-words">{level.label}</span>
           </li>
         ))}
         <li className="flex items-center gap-1.5">
@@ -94,9 +91,9 @@ export function ResultsSummaryPlot({
             <h5 className="break-words text-sm font-medium">
               {panel.title} · {blockLabel(panel.block)}
             </h5>
-            <p className="text-muted-foreground break-words text-xs" title={panel.identity}>
-              {panel.unitLabel}
-            </p>
+            {panel.unitLabel && (
+              <p className="text-muted-foreground break-words text-xs">{panel.unitLabel}</p>
+            )}
             <div
               role="img"
               aria-label={`${panel.points.length} run points, ${panel.means.length} level means. ${panel.missing ? 'Missing factor values in a separate strip.' : panel.numeric ? 'Numeric factor axis.' : 'Categorical factor columns.'} Exact values are available in Plot data below.`}
@@ -172,17 +169,11 @@ export function ResultsSummaryPlot({
                         </dl>
                       </details>
                     </th>
-                    <td
-                      className="max-w-64 break-words p-2"
-                      title={conditionIdentity(datum.point.primary)}
-                    >
+                    <td className="max-w-64 break-words p-2">
                       {conditionText(datum.point.primary, model.source, factorUnits)}
                     </td>
                     {options.second_factor_id && (
-                      <td
-                        className="max-w-64 break-words p-2"
-                        title={conditionIdentity(datum.point.secondary)}
-                      >
+                      <td className="max-w-64 break-words p-2">
                         {conditionText(datum.point.secondary, model.source, factorUnits)}
                       </td>
                     )}

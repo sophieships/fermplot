@@ -75,7 +75,10 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
       { key: 'run', label: 'Run', unit: null, numeric: false },
       ...(matrix.factor_columns ?? []).map((column) => ({
         key: column.factor_version_id,
-        label: column.factor_name,
+        label:
+          matrix.selection.condition_kind === 'recorded'
+            ? `${column.factor_name} (recorded)`
+            : column.factor_name,
         unit: null,
         numeric: column.kind === 'numeric',
       })),
@@ -99,7 +102,7 @@ export function matrixTable(payload: ResponseTablePayload): RenderTable {
           return {
             text: condition?.value_numeric ?? condition?.value_categorical ?? NO_VALUE,
             value: null,
-            detail: `${matrix.selection.condition_kind} · ${column.factor_version_id}`,
+            detail: null,
             status: null,
           };
         }),

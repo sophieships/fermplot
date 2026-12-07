@@ -143,9 +143,9 @@ def _run_condition(
     for level in levels:
         if level.value_numeric is not None:
             symbol = symbols.get(level.unit_id) if level.unit_id is not None else None
-            unit = "dimensionless" if level.dimensionless else symbol or "Unit label unavailable"
+            unit = "" if level.dimensionless else f" {symbol or 'Unit label unavailable'}"
             keys.append(decimal_identity(level.value_numeric))
-            labels.append(f"{level.factor_name}: {level.value_numeric} {unit}")
+            labels.append(f"{level.factor_name}: {level.value_numeric}{unit}")
             order.append(float(level.value_numeric))
         else:
             assert level.value_categorical is not None

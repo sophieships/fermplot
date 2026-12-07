@@ -212,6 +212,7 @@ factor uses its planned value when present and its recorded value otherwise. A c
 each plotted run's key in `selection.run_condition_keys`, with `null` for a plotted run without
 conditions.
 A capture without `run_condition_keys` keeps the study context rule.
+Numeric factor labels omit the unit for dimensionless values.
 Board and report charts use Compare's condition colors and replicate dashes,
 group their legend by condition, and give extra series of a run the next unused dash of
 its color on that chart. Conditionless time series use palette slots in captured series

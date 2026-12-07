@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
@@ -26,6 +26,7 @@ vi.mock('@/providers/auth-provider', () => ({
 
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import type { components } from '@/lib/api/generated/openapi';
+import { CohortStrip } from '../components/cohort-strip';
 import { useRunConditions } from '../hooks/use-run-conditions';
 
 const STUDY = 'study-1';
@@ -127,6 +128,55 @@ describe('useRunConditions', () => {
     expect(result.current.get('run-12')?.label).toBe('Methanol setpoint: 5 g/L');
     expect(result.current.get('run-5')?.key).toBe(result.current.get('run-1')?.key);
     expect(experimentDesignAPI.conditions).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders numeric condition labels with a unit only where the factor has one', async () => {
+    study(2, () => '3');
+    const shift = assignment(2, '5');
+    vi.mocked(experimentDesignAPI.conditions).mockResolvedValueOnce({
+      data: {
+        assignments: [
+          assignment(1, '3'),
+          {
+            ...shift,
+            factor_id: 'shift',
+            factor_version: {
+              ...shift.factor_version,
+              id: 'shift-v1',
+              name: 'Temperature shift day',
+              unit_id: null,
+              dimensionless: true,
+            },
+          },
+        ],
+        total: 2,
+        limit: 200,
+        offset: 0,
+      },
+      etag: ETAG,
+    });
+    const { result } = compared([1, 2]);
+    await waitFor(() => expect(result.current.size).toBe(2));
+    const ids = ['run-1', 'run-2'];
+    const styles = assignRunStyles(ids, assignRunColorSlots(new Map(), ids), result.current);
+    render(
+      <CohortStrip
+        runs={ids.map((id) => ({ id, name: id, ...styles.get(id)! }))}
+        cap={12}
+        viewMode="grid"
+        slotColor={() => 'black'}
+        highlightRunId={null}
+        pinnedRunId={null}
+        onHover={vi.fn()}
+        onFocus={vi.fn()}
+        onTogglePin={vi.fn()}
+        onRemove={vi.fn()}
+        onAddRuns={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('Methanol setpoint: 3 g/L')).toBeVisible();
+    expect(screen.getByText('Temperature shift day: 5')).toBeVisible();
   });
 
   it('matches the captured chart colors when factor names sort differently by case', async () => {

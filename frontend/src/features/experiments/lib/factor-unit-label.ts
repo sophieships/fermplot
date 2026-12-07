@@ -4,7 +4,7 @@ export type FactorUnitLabels = Readonly<Record<string, string>>;
 export function factorUnitLabel(
   factor: { unit_id: string | null; dimensionless: boolean },
   units: FactorUnitLabels
-): string {
-  if (factor.dimensionless) return 'dimensionless';
+): string | undefined {
+  if (factor.dimensionless) return undefined;
   return (factor.unit_id && units[factor.unit_id]) || 'Unit label unavailable';
 }

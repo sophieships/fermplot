@@ -137,7 +137,6 @@ function FactorGroup({ group, unit }: { group: FactorValueSummary; unit: string 
         </span>
         <span className="text-muted-foreground text-xs font-normal">
           {blockLabel(group.block_label)}
-          {group.dimensionless && ' · dimensionless'}
         </span>
       </h5>
       <Statistics statistics={group.statistics} unit={unit} />

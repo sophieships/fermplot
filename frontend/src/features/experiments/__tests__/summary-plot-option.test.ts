@@ -173,9 +173,9 @@ describe('Summary plot projection', () => {
     });
     const model = summaryPlotModel({ ...response, plot: { points } }, runs, options, theme);
     expect(model.levels.map((level) => level.label)).toEqual([
-      'Shift: 5 dimensionless',
-      'Shift: 30 dimensionless',
-      'Shift: 37 dimensionless',
+      'Shift: 5',
+      'Shift: 30',
+      'Shift: 37',
       'No recorded value for second factor',
     ]);
   });
@@ -282,7 +282,6 @@ describe('Summary plot projection', () => {
     const units = { [ids.unit]: '°C', [uuid(905)]: 'mM' };
     const model = summaryPlotModel(response, runs, options, theme, units);
     expect(model.panels[0].unitLabel).toBe('°C');
-    expect(model.panels[0].identity).toContain(ids.unit);
     expect(model.levels.some((level) => level.label === 'IPTG: 0.25 mM')).toBe(true);
     expect(conditionText(response.plot.points[0].primary, 'planned', units)).toBe('Feed: 2 °C');
     const description = pointDescription(model.panels[0].points[0], response, options, units).join(
@@ -295,7 +294,7 @@ describe('Summary plot projection', () => {
     expect(conditionText(primary('2'), 'planned')).toBe('Feed: 2 Unit label unavailable');
     expect(
       conditionText({ ...primary('2'), dimensionless: true, unit_id: null }, 'planned', units)
-    ).toBe('Feed: 2 dimensionless');
+    ).toBe('Feed: 2');
     expect(conditionText(secondary('on'), 'planned', units)).toBe('Shift: on');
   });
 
