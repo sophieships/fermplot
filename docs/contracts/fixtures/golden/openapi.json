@@ -64310,26 +64310,6 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "properties": {
-                        "detail": {
-                          "properties": {
-                            "code": {
-                              "const": "metric_in_use",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "code"
-                          ],
-                          "type": "object"
-                        }
-                      },
-                      "required": [
-                        "detail"
-                      ],
-                      "type": "object"
-                    },
-                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -64344,8 +64324,7 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "command_busy",
-                                      "metric_in_use"
+                                      "command_busy"
                                     ]
                                   }
                                 }
@@ -64359,7 +64338,7 @@
                 }
               }
             },
-            "description": "Metric in use",
+            "description": "The request conflicts with the current state, or was busy",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",

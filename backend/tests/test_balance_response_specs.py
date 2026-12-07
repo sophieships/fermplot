@@ -29,6 +29,9 @@ from tests.response_fixtures import (
     _versions,
     publish_next_response,
 )
+from tests.response_fixtures import (
+    _spec as scalar_spec,
+)
 from tests.response_fixtures import responses as responses
 from tests.response_fixtures import retained_study as retained_study
 from tests.test_response_refresh import _refresh
@@ -162,20 +165,31 @@ def test_closure_refuses_a_species_without_a_formula(balance_study):
     assert issue["message"] == "species unknown_material has no formula"
 
 
-def test_metric_delete_conflicts_while_a_balance_version_pins_it(balance_study, api_client):
+def test_metric_deactivation_preserves_balance_and_scalar_definitions(balance_study, api_client):
     client, _, actor, experiment, _, metrics = balance_study
     written = _write(
         client, experiment, _spec("net_formation:v1", concentration=metrics["product"])
     )
     assert written.status_code == 200, written.text
+    scalar = scalar_spec({**metrics, "metric_id": metrics["substrate"]})
+    written = _write(client, experiment, scalar, label="Scalar", position=2, is_primary=False)
+    assert written.status_code == 200, written.text
+    before = _versions(client, experiment)
     admin = api_client(
         principal=actor.model_copy(
             update={"id": WORKSPACE_ADMIN_USER_ID, "platform_roles": ["admin"]}
         )
     )
-    refused = admin.delete("/api/metrics/test_product")
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "metric_in_use"
+    for code in ("test_substrate", "test_product"):
+        path = f"/api/metrics/{code}"
+        deactivated = admin.delete(path)
+        assert deactivated.status_code == 204, deactivated.text
+        assert deactivated.content == b""
+        metric = client.get(path)
+        assert metric.status_code == 200, metric.text
+        assert metric.json()["is_active"] is False
+    api_client(principal=actor, client=client)
+    assert _versions(client, experiment) == before
 
 
 def test_refresh_refuses_a_stored_balance_version(balance_study):

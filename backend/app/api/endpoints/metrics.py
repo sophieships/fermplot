@@ -19,7 +19,7 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
-from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
+from app.api.refusals import TEXT, coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -29,7 +29,6 @@ from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
-    ExperimentResponseSpecMetric,
     MeasurementType,
     MetricHierarchy,
     Species,
@@ -499,10 +498,7 @@ def update_metric(
 @router.delete(
     "/metrics/{code}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses={
-        **METRIC_MISSING,
-        **refusal_responses(409, "Metric in use", coded_refusal("metric_in_use")),
-    },
+    responses=METRIC_MISSING,
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -519,17 +515,6 @@ def delete_metric(
         metric = get_metric_or_404(code, db)
         if not metric.is_active:
             return
-        db.execute(
-            select(MeasurementType.id).where(MeasurementType.id == metric.id).with_for_update()
-        )
-        if db.scalar(
-            select(
-                select(ExperimentResponseSpecMetric)
-                .where(ExperimentResponseSpecMetric.metric_id == metric.id)
-                .exists()
-            )
-        ):
-            raise Refusal(RefusalKind.CONFLICT, "metric_in_use")
         before = metric_snapshot(db, metric)
         metric.is_active = False
         _record_metric_change(
