@@ -9,7 +9,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload as upload_endpoint
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.grammar import canonical_json
+from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import (
     AssayResult,
     MeasurementType,
@@ -151,12 +153,16 @@ def _prepared(lab, spec, plan):
     )
     assert authored.status_code == 200, authored.text
     version = _versions(lab.client, lab.experiment)["Yield"]["active_spec"]["id"]
+    return _prepare_version(lab, UUID(version), plan)
+
+
+def _prepare_version(lab, version, plan):
     fixture = lab.fixture
     return prepare_retained_balance(
         fixture.engine,
         fixture.actor,
         lab.run,
-        UUID(version),
+        version,
         ScalarReservation(uuid4(), uuid4(), 8 * 1024**2),
         SyntheticAttemptGuard(),
         catalogue_plan=plan,
@@ -363,6 +369,45 @@ def test_typed_samples_at_one_time_each_contribute_a_withdrawal(lab):
     assert {row["sample_code"] for row in pooled["readings"]} == {"S10-A", "S10-B"}
     with Session(lab.fixture.engine) as db:
         assert load_run_facts(db, lab.run).withdrawals.withdrawals == ((10.0, 0.05), (10.0, 0.05))
+
+
+def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
+    def publish_convention(version, threshold):
+        document = {
+            "schema_version": 1,
+            "confidence_level": 0.95,
+            "power": 0.80,
+            "repeat_relative_difference": threshold,
+        }
+        with Session(lab.fixture.engine) as db, db.begin():
+            db.add(
+                AnalysisConventionVersion(
+                    version=version,
+                    document=document,
+                    document_digest=canonical_digest(document, ARTIFACT_V1),
+                    reason="Review assay spread",
+                    actor_name="Reviewer",
+                )
+            )
+
+    _upload(
+        lab,
+        "repeats.csv",
+        _ASSAY + "S10,10,glucose,5.0,g/L,HPLC,I1\nS10,10,glucose,6.5,g/L,HPLC,I2\n",
+    )
+    plan = _activate(lab)
+    spec = _yield_spec(lab)
+    publish_convention(3, 0.5)
+    assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
+    plan_url = f"/api/experiments/{lab.experiment}/analysis-plan"
+    assert lab.client.get(plan_url).json()["current"] is None
+    version = _prepared(lab, spec, plan).context.spec_version_id
+    publish_convention(4, 0.10)
+    prepared = _prepare_version(lab, version, plan)
+    assert prepared.context.convention_version == 3
+    assert prepared.context.convention.repeat_relative_difference == 0.5
+    assert prepared.context.inputs["consumed_concentration"].repeat_disagreements == ()
+    assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
 
 
 def test_duplicate_relative_broth_weight_withholds_until_curated(lab):

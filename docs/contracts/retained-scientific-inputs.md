@@ -276,9 +276,10 @@ injections within aliquots, aliquot means within samples, and sample means at th
 time. A sample keeps its own withdrawal. At each level the relative spread is the range
 divided by the absolute mean. A nonzero range at a zero mean exceeds the threshold. An
 approval limit withholds above that value and lists the readings. When the limit is unset,
-the pinned organization conventions version 2 supplies `repeat_relative_difference`
-of 0.10. Above it, the resolver records the same evidence as an advisory and keeps the
-mean. The hierarchy, spread statistic, and advisory threshold are fermPlot conventions.
+the experiment's pinned conventions supply `repeat_relative_difference`. Preview uses
+the current organization conventions for an experiment without a pin. Above the threshold,
+the resolver records the same evidence as an advisory and keeps the mean. The hierarchy,
+spread statistic, and advisory threshold are fermPlot conventions.
 [FDA, *Investigating Out-of-Specification Test Results for Pharmaceutical Production*,
 sections IV.C.1 and V.B.2](https://www.fda.gov/media/158416/download),
 [fermPlot decision #72](https://github.com/sophieships/fermplot/issues/72).

@@ -51,7 +51,10 @@ from app.schemas.retained_inputs import (
 from app.schemas.scientific_specs import SpecOutput
 from app.schemas.series import CollectionOrigin
 from app.services import retained_records
+from app.services.analysis_conventions import current_analysis_convention
+from app.services.analysis_plans import current_analysis_plan
 from app.services.clock_alignment import alignment_evidence, source_alignment
+from app.services.experiments import visible_experiment
 from app.services.retained_assays import AssayInputs
 from app.services.retained_balance_observations import _collect, _repeats
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES, load_catalogue, retained_units
@@ -114,7 +117,9 @@ class PreparedBalanceManifest:
     acquisitions: tuple[ScientificManifestAcquisition, ...]
 
 
-def _pinned_spec(db: Session, workspace_id: UUID, version_id: UUID) -> ScientificSpecV2:
+def _pinned_spec(
+    db: Session, workspace_id: UUID, version_id: UUID
+) -> tuple[ScientificSpecV2, UUID]:
     version = db.scalar(
         select(ExperimentResponseSpecVersion).where(
             ExperimentResponseSpecVersion.id == version_id,
@@ -131,7 +136,7 @@ def _pinned_spec(db: Session, workspace_id: UUID, version_id: UUID) -> Scientifi
     pinned = dict(db.execute(pins).tuples().all())
     if pinned != {key: given.metric_id for key, given in spec_inputs(spec).items()}:
         raise RetainedStorageError("retained_balance_metric_pins")
-    return spec
+    return spec, version.experiment_id
 
 
 def _basis(
@@ -166,6 +171,7 @@ def _stream(
     storage_root: Path,
     checkpoint: Callable[[], None],
     *,
+    experiment_id: UUID,
     writer: _ChunkWriter | None = None,
     version_id: UUID | None = None,
 ) -> tuple[BalanceResponsePreview, tuple[RetainedSourceReference, ...], tuple[RetainedFile, ...]]:
@@ -179,9 +185,13 @@ def _stream(
     approvals = {entry.metric_id: entry for entry in plan.metrics}
     metric_facts = {entry["id"]: entry for entry in report["definitions"]["measurement_types"]}
     fingerprints = unit_evidence_fingerprints(db)
-    convention = db.scalars(
-        select(AnalysisConventionVersion).where(AnalysisConventionVersion.version == 2)
-    ).one()
+    experiment = visible_experiment(db, workspace_id, experiment_id)
+    pin = current_analysis_plan(db, experiment)
+    convention = (
+        db.get_one(AnalysisConventionVersion, pin.convention_version_id)
+        if pin
+        else current_analysis_convention(db)
+    )
     context = BalanceSnapshotContext(
         workspace_id=workspace_id,
         run_id=run_id,
@@ -379,13 +389,21 @@ def preview_balance(
     run_id: UUID,
     spec: ScientificSpecV2,
     *,
+    experiment_id: UUID,
     catalogue_plan: UUID,
     storage_root: Path,
     checkpoint: Callable[[], None],
 ) -> BalanceResponsePreview:
     """Resolve an unsaved spec without storing any evidence or evaluating a balance."""
     preview, _, _ = _stream(
-        db, workspace_id, run_id, spec, catalogue_plan, storage_root, checkpoint
+        db,
+        workspace_id,
+        run_id,
+        spec,
+        catalogue_plan,
+        storage_root,
+        checkpoint,
+        experiment_id=experiment_id,
     )
     return preview
 
@@ -415,7 +433,7 @@ def prepare_retained_balance(
 
     writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
     with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
-        spec = _pinned_spec(db, workspace_id, spec_version_id)
+        spec, experiment_id = _pinned_spec(db, workspace_id, spec_version_id)
         preview, sources, proofs = _stream(
             db,
             workspace_id,
@@ -424,6 +442,7 @@ def prepare_retained_balance(
             catalogue_plan,
             storage_root,
             checkpoint,
+            experiment_id=experiment_id,
             writer=writer,
             version_id=spec_version_id,
         )

@@ -166,6 +166,7 @@ def _balance_preview(
                 workspace_id,
                 body.run_id,
                 body.spec,
+                experiment_id=experiment_id,
                 catalogue_plan=plan.registration.id,
                 storage_root=resolve_upload_storage_dir(),
                 checkpoint=checkpoint,
