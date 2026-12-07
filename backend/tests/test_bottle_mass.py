@@ -56,9 +56,7 @@ def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, s
         metrics = {
             metric.code: metric
             for metric in db.scalars(
-                select(MeasurementType).where(
-                    MeasurementType.code.in_(("vessel_volume", concentration, code))
-                )
+                select(MeasurementType).where(MeasurementType.code.in_((concentration, code)))
             )
         }
     spec = ScientificSpecV2.model_validate(
@@ -67,7 +65,6 @@ def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, s
             "inputs": {
                 role: {"metric_id": str(metrics[metric].id), "source_kind": "measurements"}
                 for role, metric in (
-                    ("volume", "vessel_volume"),
                     ("concentration", concentration),
                     ("delivered", code),
                 )
@@ -96,6 +93,7 @@ def test_a_falling_bottle_under_base_weight_is_stored(ingest_env, client):
     }
 
 
+@pytest.mark.core
 def test_a_falling_bottle_under_base_bottle_mass_is_stored_and_no_balance_reads_it(
     ingest_env, client
 ):
