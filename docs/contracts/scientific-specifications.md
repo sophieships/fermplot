@@ -452,12 +452,13 @@ aliquot, and injection. `pooled_groups` counts the times with a pooled value and
 readings. If a pooled value supplies the opening, its opening evidence references the
 first reading ID in lexical order and the pool gives the full list.
 
-At each level, spread is (maximum − minimum) / mean of the values at that level.
-Identical readings have zero spread. Different readings with a zero mean have
-undefined spread and exceed any finite threshold. A spread above a supplied
-acceptance limit gives `repeats_disagree` with the input, time, level, and readings.
-Without a supplied limit, a spread above 10% reports the same evidence as an advisory
-and the mean remains available.
+At each level, spread is (maximum − minimum) divided by the absolute value of the
+mean at that level. Identical readings have zero spread. A nonzero range at a zero
+mean has no finite relative spread, so it is treated as above the threshold. A spread
+above a supplied acceptance limit gives `repeats_disagree` with the input, time,
+level, and readings. Without a supplied limit, a spread above 10% reports the same
+evidence as an advisory and the mean remains available. A spread equal to the
+threshold is accepted.
 
 FDA describes when a test method may average replicate injections or repeat
 preparations of one sample and calls for withholding a result when replicate

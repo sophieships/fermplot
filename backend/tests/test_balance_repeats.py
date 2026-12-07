@@ -95,6 +95,38 @@ def test_repeat_spread_warns_or_withholds_with_readings(limit):
         assert disagreement.withheld
 
 
+@pytest.mark.parametrize("limit", [None, 0.1])
+def test_repeat_spread_at_exactly_ten_percent_is_accepted(limit):
+    result = _formation([_reading(0.95), _reading(1.05, "2")], limit=limit)
+
+    assert result.value == pytest.approx(-15.300)
+    assert result.repeat_disagreements == {}
+
+
+def test_negative_repeat_mean_uses_its_magnitude_for_spread():
+    result = _formation([_reading(-1), _reading(-3, "2")], limit=0.1)
+
+    assert result.reason == "repeats_disagree"
+    assert result.value is None
+    (disagreement,) = result.repeat_disagreements["concentration"]
+    assert disagreement.relative_spread == 1
+
+
+@pytest.mark.parametrize("limit", [None, 0.1])
+def test_distinct_readings_with_zero_mean_warn_or_withhold(limit):
+    result = _formation([_reading(-1), _reading(1, "2")], limit=limit)
+
+    (disagreement,) = result.repeat_disagreements["concentration"]
+    assert disagreement.relative_spread is None
+    if limit is None:
+        assert not disagreement.withheld
+        assert result.value == pytest.approx(-15.400)
+    else:
+        assert disagreement.withheld
+        assert result.reason == "repeats_disagree"
+        assert result.value is None
+
+
 def test_aliquots_get_equal_weight_even_with_different_injection_counts():
     result = _formation([_reading(5), _reading(5.2, "2"), _reading(5.6, aliquot="B")])
 

@@ -97,7 +97,7 @@ def reduce_assay_repeats(
         readings = tuple(reading for part in parts for reading in part.readings)
         width = max(values) - min(values)
         if width:
-            spread = width / pooled if pooled else None
+            spread = width / abs(pooled) if pooled else None
             disagreement = RepeatDisagreement(
                 time, level, readings, spread, threshold, limit is not None
             )
