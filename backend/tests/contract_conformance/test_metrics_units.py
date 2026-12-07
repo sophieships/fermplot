@@ -76,6 +76,20 @@ MISSING_OPERATIONS = [
 ]
 
 
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ({"quantity_kind": ["concentration", "optical_density"], "species": "biomass"}, 200),
+        ({"quantity_kind": ["concentration", "unknown"]}, 422),
+    ],
+)
+def test_metric_list_filter_contract(query, expected, series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "GET /api/metrics")
+    case = operation.Case(query=query, headers=authorized_headers(catalogue_admin))
+    response = check_case(case, authed_client(series_study, catalogue_admin))
+    assert response.status_code == expected
+
+
 @pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
 def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
     parameters = {

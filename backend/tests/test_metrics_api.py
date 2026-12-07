@@ -142,6 +142,14 @@ class TestMetricsEndpointsWithMocks:
         monkeypatch.setenv("AUDIT_STRICT", "false")
         self.request = http_request
 
+    def test_list_metrics_refuses_unknown_quantity_kind(self, api_client, principal_factory):
+        client = api_client(db=MagicMock(), principal=principal_factory())
+        response = client.get(
+            "/api/metrics", params={"quantity_kind": ["concentration", "unknown"]}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"][0]["loc"] == ["query", "quantity_kind", 1]
+
     @pytest.mark.parametrize(
         "payload",
         [

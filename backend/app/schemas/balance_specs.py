@@ -10,6 +10,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber, ResponseModel
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
+from app.schemas.run_volumes import VolumeSourceName
 from app.schemas.scientific_specs import (
     AllWindow,
     AmountMethodName,
@@ -51,7 +52,7 @@ BalanceWindow = Annotated[
     AllWindow | IntervalWindow | PhaseWindow | EventSpanWindow, Field(discriminator="kind")
 ]
 
-_REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
+REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"concentration"}),
     "yield:v1": frozenset({"formed_concentration", "consumed_concentration"}),
     "growth_rate_on_amounts:v1": frozenset({"concentration"}),
@@ -60,7 +61,7 @@ _REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "closure:v1": frozenset(),
     "mass_closure:v1": frozenset(),
 }
-_OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
+OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
     "yield:v1": frozenset(
         {"sampled_volume", "formed_optical_density", "formed_delivered", "consumed_delivered"}
@@ -83,6 +84,21 @@ CONCENTRATION_ROLES = SPECIES_ROLES.keys() | {"biomass"}
 OPTICAL_DENSITY_ROLES: Mapping[BalanceRole, BalanceRole] = {
     "formed_optical_density": "formed_concentration",
 }
+
+
+def mass_closure_roles(
+    volume_source: VolumeSourceName, density_declared: bool
+) -> frozenset[BalanceRole]:
+    """Return the required inputs for the closure's volume and density declarations."""
+    roles: set[BalanceRole] = {
+        "vessel_mass" if volume_source == "weight_over_density" else "volume"
+    }
+    if volume_source in ("weight_over_density", "measured"):
+        if not density_declared:
+            roles.add("density")
+    elif density_declared:
+        raise ValueError("density requires an independent volume source")
+    return frozenset(roles)
 
 
 class BalanceSelection(SpecSelection):
@@ -154,7 +170,7 @@ class ClosureDensityValue(Closed):
 class MassClosureParameters(BalanceParameters):
     """The independent mass basis and density declaration for a mass closure."""
 
-    volume_source: Literal["measured", "weight_over_density", "controller", "reconstructed"]
+    volume_source: VolumeSourceName
     volume_reading: Literal["ungassed_volume", "gassed_level"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
@@ -239,7 +255,7 @@ class ScientificSpecV2(Closed, ResponseModel):
     @model_validator(mode="after")
     def _roles_fit_the_method(self) -> ScientificSpecV2:
         method = self.calculation.method
-        required = _REQUIRED_ROLES[method]
+        required = REQUIRED_ROLES[method]
         if isinstance(self.calculation, MassClosureCalculation):
             required = self._mass_roles(self.calculation.parameters)
         elif self.solutions:
@@ -252,7 +268,7 @@ class ScientificSpecV2(Closed, ResponseModel):
         missing = sorted(required - self.inputs.keys() - substituted)
         if missing:
             raise ValueError(f"{method} needs the roles {', '.join(missing)}")
-        unread = sorted(self.inputs.keys() - required - _OPTIONAL_ROLES[method])
+        unread = sorted(self.inputs.keys() - required - OPTIONAL_ROLES[method])
         if unread:
             raise ValueError(f"{method} does not read the roles {', '.join(unread)}")
         if method not in ("closure:v1", "mass_closure:v1") and (
@@ -273,15 +289,7 @@ class ScientificSpecV2(Closed, ResponseModel):
         for role, gas in EXCHANGE_SPECIES.items():
             if role in self.inputs and (gas in self.absent_gases or self.gas is not None):
                 raise ValueError(f"{role} is given along with a gas form or declared absent")
-        roles: set[BalanceRole] = {
-            "vessel_mass" if parameters.volume_source == "weight_over_density" else "volume"
-        }
-        if parameters.volume_source in ("weight_over_density", "measured"):
-            if parameters.density is None:
-                roles.add("density")
-        elif parameters.density is not None:
-            raise ValueError("density requires an independent volume source")
-        return frozenset(roles)
+        return mass_closure_roles(parameters.volume_source, parameters.density is not None)
 
 
 def entry_key(index: int, role: EntryRole) -> str:

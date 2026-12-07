@@ -63,6 +63,11 @@ ResponseSpec = Annotated[
 RESPONSE_SPEC = TypeAdapter(ResponseSpec)
 
 
+def run_supplies(role: str, method: object) -> bool:
+    """Identify inputs that stored response definitions take from the run."""
+    return role == "volume"
+
+
 def _objective_decimal(value: str | None) -> str | None:
     return stored_decimal(value, "Objective values")
 
@@ -92,18 +97,24 @@ class ResponseUpsert(BaseModel):
     @field_validator("spec", mode="before")
     @classmethod
     def _volume_comes_from_the_run(cls, value: object) -> object:
-        if isinstance(value, dict) and value.get("schema_version") == 2:
-            inputs = value.get("inputs")
-            if isinstance(inputs, dict) and "volume" in inputs:
+        if not isinstance(value, dict) or value.get("schema_version") != 2:
+            return value
+        inputs = value.get("inputs")
+        if not isinstance(inputs, dict):
+            return value
+        calculation = value.get("calculation")
+        method = calculation.get("method") if isinstance(calculation, dict) else None
+        for role, given in inputs.items():
+            if run_supplies(role, method):
                 raise ValidationError.from_exception_data(
                     cls.__name__,
                     [
                         {
-                            "loc": ("inputs", "volume"),
+                            "loc": ("inputs", role),
                             "type": PydanticCustomError(
                                 "volume_from_run", "The run supplies volume"
                             ),
-                            "input": inputs["volume"],
+                            "input": given,
                         }
                     ],
                 )

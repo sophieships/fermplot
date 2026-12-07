@@ -34,6 +34,7 @@ from app.api.endpoints import (
     audit,
     auth,
     auth_recovery,
+    balance_methods,
     boards,
     browser_errors,
     capabilities,
@@ -371,6 +372,7 @@ app.include_router(report_publications.router, prefix="/api", tags=["reports"])
 app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(analysis_choices.router, prefix="/api", tags=["analysis-choices"])
+app.include_router(balance_methods.router, prefix="/api", tags=["balance-methods"])
 app.include_router(analysis_conventions.router, prefix="/api", tags=["analysis-conventions"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])

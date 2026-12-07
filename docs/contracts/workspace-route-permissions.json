@@ -56,6 +56,7 @@
   "GET /api/units/{unit_id}": "authenticated",
   "PUT /api/units/{unit_id}": "platform_admin",
   "GET /api/analysis-choices": "authenticated",
+  "GET /api/balance-methods": "authenticated",
   "GET /api/analysis-conventions": "authenticated",
   "GET /api/analysis-conventions/{version}": "authenticated",
   "GET /api/event-kinds": "authenticated",

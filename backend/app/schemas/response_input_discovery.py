@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 
 from app.core.listing import OffsetPaging
 from app.core.measurement_category import MeasurementCategoryType
+from app.core.quantity_kinds import QuantityKind
 from app.core.run_event_limits import EVENT_TYPE_MAX
 from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
@@ -146,12 +147,14 @@ class ResponseRateChoice(ClosedStrict):
 
 
 class SelectedMetric(ClosedStrict):
-    """A selected global metric's current label and state, without approval inference."""
+    """A selected global metric's label, classification and state."""
 
     id: UUID
     code: str
     display_name: str
     measurement_category: MeasurementCategoryType | None
+    quantity_kind: QuantityKind | None = Field(default=None, exclude_if=lambda value: value is None)
+    species: str | None = Field(default=None, exclude_if=lambda value: value is None)
     default_unit_id: UUID | None
     rate_choices: list[ResponseRateChoice] | None = Field(
         default=None, exclude_if=lambda v: v is None

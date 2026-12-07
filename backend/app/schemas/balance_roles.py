@@ -9,8 +9,9 @@ from uuid import UUID
 
 from app.core.composition import Formula
 from app.core.gas_references import MOLAR_FLOW_ROOT
-from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.core.quantity_kinds import GAS_FLOW_KINDS, QuantityKind
 from app.schemas.balance_specs import (
+    OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
     BalanceRole,
     ClosureCalculation,
@@ -22,7 +23,7 @@ from app.schemas.balance_specs import (
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
 from app.schemas.species import UsedByCells
 
-_ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
+ROLE_QUANTITY_KINDS: Mapping[BalanceRole, QuantityKind] = {
     "volume": "volume",
     "sampled_volume": "cumulative_volume_withdrawn",
     "concentration": "concentration",
@@ -40,12 +41,13 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "species": "concentration",
     "biomass": "concentration",
 }
-_ENTRY_QUANTITY_KINDS: Mapping[EntryRole, str] = {
+ENTRY_QUANTITY_KINDS: Mapping[EntryRole, QuantityKind] = {
     "concentration": "concentration",
     "optical_density": "optical_density",
     "delivered": "cumulative_amount_delivered",
     "removed": "cumulative_amount_removed",
 }
+SOLUTION_QUANTITY_KIND: QuantityKind = "cumulative_mass_delivered"
 
 
 class MetricIdentity(NamedTuple):
@@ -108,14 +110,14 @@ def balance_role_problems(
     problems: dict[str, str] = {
         role: problem
         for role, identity in found.items()
-        if (problem := _kind_problem(identity, _ROLE_QUANTITY_KINDS[role])) is not None
+        if (problem := _kind_problem(identity, ROLE_QUANTITY_KINDS[role])) is not None
     }
     if isinstance(spec.calculation, MassClosureCalculation):
         for role, gas in EXCHANGE_SPECIES.items():
             if role in found and role not in problems and found[role].species != gas:
                 problems[role] = f"needs an exchange metric for {gas}"
         for name, given in spec.solutions.items():
-            if problem := _kind_problem(identities[given.metric_id], "cumulative_mass_delivered"):
+            if problem := _kind_problem(identities[given.metric_id], SOLUTION_QUANTITY_KIND):
                 problems[f"solutions.{name}"] = problem
         return problems | _gas_problems(spec, identities, species)
     fitting = found.keys() - problems.keys()
@@ -128,20 +130,20 @@ def balance_role_problems(
         formed = found["formed_concentration"].species
         if found["consumed_concentration"].species == formed:
             problems["consumed_concentration"] = f"is species {formed}, the species formed"
-    if "formed_optical_density" in fitting:
-        formed = found["formed_optical_density"].species
-        for paired in ("formed_concentration", "formed_delivered"):
+    for optical_density, concentration in OPTICAL_DENSITY_ROLES.items():
+        if optical_density not in fitting:
+            continue
+        formed = found[optical_density].species
+        for paired in (concentration, SPECIES_ROLES[concentration]):
             if paired in fitting and (expected := found[paired].species) != formed:
-                problems["formed_optical_density"] = (
-                    f"is species {formed}, but {paired} is {expected}"
-                )
+                problems[optical_density] = f"is species {formed}, but {paired} is {expected}"
                 break
         else:
             if (
                 "consumed_concentration" in fitting
                 and found["consumed_concentration"].species == formed
             ):
-                problems["formed_optical_density"] = f"is species {formed}, the species consumed"
+                problems[optical_density] = f"is species {formed}, the species consumed"
     for role in fitting - problems.keys():
         if found[role].molar and (problem := _formula_problem(found[role].species, species)):
             problems[role] = f"is held in a molar unit, and {problem}"
@@ -168,7 +170,7 @@ def _entry_problems(
         kinds = {
             entry_key(index, role): problem
             for role, identity in found.items()
-            if (problem := _kind_problem(identity, _ENTRY_QUANTITY_KINDS[role])) is not None
+            if (problem := _kind_problem(identity, ENTRY_QUANTITY_KINDS[role])) is not None
         }
         if kinds:
             problems |= kinds

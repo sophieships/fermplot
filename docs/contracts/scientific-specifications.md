@@ -380,6 +380,10 @@ read, fails validation. The method fixes the result unit, so the spec has no `ou
 Only `closure:v1` also reads a species list ("Closures" below).
 
 Stored definitions refuse `inputs.volume` with `422` and item code `volume_from_run`.
+`GET /api/balance-methods` lists the authorable methods, their output units and bases,
+and their required and optional metric roles. Role options give the quantity kind, any
+fixed or paired species, and the role an optical density input can replace. The route
+also lists the kinds for element closure entries and mass closure solutions.
 The method supplies the output symbol and any basis to the definition and its results.
 Net formation pins the catalog unit for g. A balance rate pins the catalog row for its
 symbol when available and can be stored without that row. A dimensionless balance has
@@ -393,6 +397,11 @@ no catalog unit.
 | `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `closure:v1` | None | `sampled_volume` | mol/mol |
+| `mass_closure:v1` | `vessel_mass`, plus `density` if no density is declared | `sampled_volume`, `mass_removed`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
+
+The mass closure options for stored definitions list `weight_over_density`. Its
+`volume_sources` entry lists the scale input in `roles` and the input needed without
+a density declaration in `density_role`.
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
 (`schemas/balance_roles.py`) checks the catalog facts its caller passes in. Each role's metric

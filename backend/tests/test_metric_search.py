@@ -113,3 +113,64 @@ def test_metric_search_text_is_literal(guarded_database, api_client, principal_f
     assert [row["code"] for row in found["\\"]["metrics"]] == ["qvb_backslash"]
     assert [row["code"] for row in found["5%"]["metrics"]] == ["qvb_percent"]
     assert [row["code"] for row in found["x_y"]["metrics"]] == ["qvb_underscore"]
+
+
+@pytest.mark.integration
+def test_metric_list_filters_by_any_quantity_kind_and_exact_species(
+    development_db, api_client, principal_factory
+):
+    for code, kind, species in (
+        ("options_concentration", "concentration", "ethanol"),
+        ("options_delivered", "cumulative_amount_delivered", "ethanol"),
+        ("options_glucose", "concentration", "glucose"),
+        ("options_removed", "cumulative_amount_removed", "ethanol"),
+        ("options_unclassified", None, None),
+    ):
+        development_db.add(
+            MeasurementType(code=code, name="Option filter", quantity_kind=kind, species=species)
+        )
+    development_db.flush()
+    client = api_client(db=development_db, principal=principal_factory())
+    kinds = [
+        ("quantity_kind", "concentration"),
+        ("quantity_kind", "cumulative_amount_delivered"),
+    ]
+    search = [("search", "Option filter")]
+    by_kind = client.get("/api/metrics", params=search + kinds)
+    by_species = client.get("/api/metrics", params=search + [("species", "ethanol")])
+    combined = client.get(
+        "/api/metrics", params=search + kinds + [("species", "ethanol"), ("limit", "1")]
+    )
+    for reply, total, codes in (
+        (by_kind, 3, ["options_concentration", "options_delivered", "options_glucose"]),
+        (by_species, 3, ["options_concentration", "options_delivered", "options_removed"]),
+        (combined, 2, ["options_concentration"]),
+    ):
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["total"] == total
+        assert [row["code"] for row in reply.json()["metrics"]] == codes
+
+
+@pytest.mark.integration
+def test_selected_metrics_include_quantity_kind_and_species(
+    development_db, api_client, principal_factory
+):
+    metric = MeasurementType(
+        id=uuid4(),
+        code="options_saved_metric",
+        name="Saved ethanol concentration",
+        quantity_kind="concentration",
+        species="ethanol",
+        is_active=False,
+    )
+    unclassified = MeasurementType(id=uuid4(), code="options_saved_plain", name="Unclassified")
+    development_db.add_all([metric, unclassified])
+    development_db.flush()
+    client = api_client(scientific_db=development_db, principal=principal_factory())
+    response = client.get(
+        "/api/metric-types/selected", params={"ids": [str(metric.id), str(unclassified.id)]}
+    )
+    assert response.status_code == 200, response.text
+    first, second = response.json()["metrics"]
+    assert (first["quantity_kind"], first["species"]) == ("concentration", "ethanol")
+    assert (second.get("quantity_kind"), second.get("species")) == (None, None)
