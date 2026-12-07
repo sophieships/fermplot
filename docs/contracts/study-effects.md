@@ -563,8 +563,8 @@ is null when the plan is missing, a replicate group forms no unit, or planned un
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
 Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its
-candidates. Version 16 adds the candidates, support, and block spread to the stored
-read. Version 15 captures retain their original contents.
+candidates. Version 17 adds the candidates, support, and block spread to the stored
+read. Version 15 and 16 captures retain their original contents.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
