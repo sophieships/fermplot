@@ -17,10 +17,10 @@ def _normalize(matrix: np.ndarray) -> np.ndarray:
     return np.divide(centered, norms, out=np.zeros_like(centered), where=np.ptp(matrix, axis=0) > 0)
 
 
-def _numeric_contrast(values: Sequence[str]) -> np.ndarray:
-    numbers = list(map(Fraction, values))
-    twice_center = min(numbers) + max(numbers)
-    centered = [2 * number - twice_center for number in numbers]
+def _numeric_contrast(levels: Sequence[str], fitted_levels: Sequence[str]) -> np.ndarray:
+    numbers = {level: Fraction(level) for level in levels}
+    twice_center = min(numbers.values()) + max(numbers.values())
+    centered = [2 * numbers[level] - twice_center for level in fitted_levels]
     denominator = math.lcm(*(value.denominator for value in centered))
     return np.array([[int(value * denominator)] for value in centered], dtype=object)
 
@@ -41,7 +41,7 @@ def omitted_interactions(
     for index, values in enumerate(levels):
         if index in codes:
             at_rows = [str(cell[index]) for cell in cells]
-            exact.append(_numeric_contrast(at_rows))
+            exact.append(_numeric_contrast(values, at_rows))
             contrasts.append(np.array([[codes[index][level]] for level in at_rows]))
             labels.append((None,))
         else:

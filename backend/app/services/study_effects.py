@@ -7,7 +7,6 @@ from bisect import bisect_left
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from functools import cached_property
 from itertools import combinations, product
 from typing import Literal
 
@@ -46,7 +45,7 @@ from app.services.study_effects_ols import (
 )
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 10
+STUDY_MODEL_VERSION = 11
 
 
 class Scale(StrEnum):
@@ -322,15 +321,14 @@ class StudyEffectsDesign:
             RefusalReason.RANK_DEFICIENT,
         )
 
-    @cached_property
-    def aliases(self) -> tuple[EffectsOmittedInteraction, ...]:
-        """Report omitted terms and their design aliases for main-effects fits."""
+    def aliases(self, cells: Sequence[tuple[Level, ...]]) -> tuple[EffectsOmittedInteraction, ...]:
+        """Report aliases on the fitted cells of a main-effects model."""
         if self.model != "main_effects":
             return ()
         return omitted_interactions(
             self.design.factors,
             self.design.levels,
-            [cell[self.design.offset :] for cell in self.cells],
+            [cell[self.design.offset :] for cell in cells],
             ROUNDING,
             codes={index - self.design.offset: codes for index, codes in self.design.codes.items()},
         )
@@ -421,6 +419,9 @@ def fit_effects_design(
     x = _model_matrix(design, cells) if left_out else selection.matrix
     if isinstance(x, Refusal):
         return x
+    screening = selection.screening
+    if left_out and not screening and design is not selection.full_design:
+        screening = isinstance(_model_matrix(selection.full_design, cells), Refusal)
     categorical = design.categorical
     pairs = [
         pair
@@ -466,7 +467,7 @@ def fit_effects_design(
         comparison_family="each_effect_alone",
         test_level=test_level,
         power=power,
-        screening=selection.screening,
+        screening=screening,
         factors=design.factors,
         factor_coding=design.coding,
         design_points=tuple(
@@ -483,7 +484,7 @@ def fit_effects_design(
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
         terms=term_tests(design, fit),
-        omitted_interactions=selection.aliases,
+        omitted_interactions=selection.aliases(cells),
         cells=cell_means,
         interaction_means=interaction_means,
         margins=tuple(margins),
