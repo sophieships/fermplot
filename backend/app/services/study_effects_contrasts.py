@@ -8,7 +8,7 @@ from itertools import combinations
 
 import numpy as np
 from scipy.optimize import brentq
-from scipy.stats import multivariate_t, studentized_range, t
+from scipy.stats import chi2, multivariate_t, norm, qmc, studentized_range, t
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
@@ -74,6 +74,15 @@ def _tukey_critical(count: int, df: int, test_level: float) -> float:
     return float(studentized_range.ppf(1 - test_level, count, df)) / math.sqrt(2)
 
 
+def _simulated_critical(loadings: np.ndarray, df: int, target: float, one_sided: bool) -> float:
+    draws = qmc.Sobol(d=loadings.shape[1] + 1, scramble=True, seed=0).random_base2(m=18)
+    normal = norm.ppf(draws[:, :-1]) @ loadings.T
+    scale = np.sqrt(chi2.ppf(draws[:, -1], df) / df)
+    statistic = normal / scale[:, None]
+    largest = statistic.max(axis=1) if one_sided else np.abs(statistic).max(axis=1)
+    return float(np.quantile(largest, target))
+
+
 @lru_cache(maxsize=256)
 def _dunnett_critical(
     correlation: tuple[tuple[float, ...], ...], df: int, alpha: float, *, one_sided: bool
@@ -84,6 +93,12 @@ def _dunnett_critical(
     if np.allclose(np.abs(shape), 1, rtol=0, atol=1e-12):
         tails = 1 if one_sided and np.all(shape > 0) else 2
         return float(t.isf(alpha / tails, df))
+    eigenvalues, vectors = np.linalg.eigh(shape)
+    kept = eigenvalues > 1e-9 * eigenvalues.max()
+    if not kept.all():
+        return _simulated_critical(
+            vectors[:, kept] * np.sqrt(eigenvalues[kept]), df, target, one_sided
+        )
 
     def difference(critical: float) -> float:
         return (
