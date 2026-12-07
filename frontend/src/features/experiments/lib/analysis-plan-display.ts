@@ -4,6 +4,22 @@ import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
 import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
+type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
+export type PlanResponse = components['schemas']['AnalysisPlanResponseOption'];
+
+export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
+
+export function planResponseLabel(response?: PlanResponse) {
+  if (!response) return 'Response';
+  return response.retired ? `${response.label} (retired)` : response.label;
+}
+
+export function responseLimitLabel({ lower, upper }: ResponseLimit, unit?: string | null) {
+  const suffix = unit ? ` ${unit}` : '';
+  if (lower == null) return `Upper ${upper}${suffix}`;
+  if (upper == null) return `Lower ${lower}${suffix}`;
+  return `${lower} to ${upper}${suffix}`;
+}
 
 export function equivalenceTargetKey(target: EquivalenceTarget) {
   return JSON.stringify([
@@ -73,6 +89,7 @@ const fieldLabels: Record<string, string> = {
   '/document/equivalence_targets': 'Equivalence targets',
   '/document/factor_codings': 'Factor coding',
   '/document/primary_question': 'Primary question',
+  '/document/response_limits': 'Response limits',
   '/document/schema_version': 'Schema version',
 };
 
@@ -107,19 +124,34 @@ const historyTargets = z.array(
   })
 );
 
+const historyLimits = z.array(
+  z.object({ response_id: z.string(), lower: z.number().optional(), upper: z.number().optional() })
+);
+
 export function planChangeLabel(
   { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
   factorNames: ReadonlyMap<string, string>,
-  responseNames: ReadonlyMap<string, string>
+  responses: ReadonlyMap<string, PlanResponse>
 ) {
   function label(value: unknown) {
+    if (path === '/document/response_limits') {
+      const parsed = historyLimits.safeParse(value);
+      if (parsed.success) {
+        return parsed.data
+          .map((item) => {
+            const response = responses.get(item.response_id);
+            return `${planResponseLabel(response)} (${responseLimitLabel(item, response?.unit_symbol)})`;
+          })
+          .join(', ');
+      }
+    }
     if (path === '/document/equivalence_targets') {
       const parsed = historyTargets.safeParse(value);
       if (parsed.success) {
         return parsed.data
           .map(
             (item) =>
-              `${responseNames.get(item.response_id) ?? item.response_id} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
+              `${planResponseLabel(responses.get(item.response_id))} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
           )
           .join(', ');
       }

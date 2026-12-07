@@ -52,6 +52,9 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
 
     default = study.effects()
     assert default["fit"]["best_levels"] == {"Dose": "6"}
+    limits = [{"response_id": default["response_id"], "upper": 7}]
+    study.write("PUT", "/analysis-plan", {"document": {**document, "response_limits": limits}})
+    with_limits = study.effects()
     if not has_control:
         lead, *others = default["fit"]["effects"]
         assert (lead["level"], lead["reference"], lead["priority"], lead["adjustment"]) == (
@@ -67,12 +70,26 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
             "10",
         }
         assert len(others) == 2
+        assert [
+            (effect["level"], effect["reference"], effect["adjustment"])
+            for effect in with_limits["fit"]["effects"]
+        ] == [
+            ("6", "10", "tukey_kramer"),
+            ("6", "2", "tukey_kramer"),
+            ("10", "2", "tukey_kramer"),
+        ]
         return
 
     study.write(
         "PUT",
         "/analysis-plan",
-        {"document": {**document, "primary_question": "difference_from_control"}},
+        {
+            "document": {
+                **document,
+                "response_limits": limits,
+                "primary_question": "difference_from_control",
+            }
+        },
     )
     control_first = study.effects()
     assert control_first["inputs_digest"] != default["inputs_digest"]
@@ -94,6 +111,7 @@ def test_optimization_comparisons_follow_the_saved_primary_question(study, has_c
         ("6", "2", "dunnett", "secondary", None),
         ("10", "2", "dunnett", None, None),
     ]
+    assert comparisons(with_limits) == comparisons(default)
     assert comparisons(control_first) == [
         ("6", "2", "dunnett", "primary", None),
         ("6", "10", "tukey_kramer", "secondary", True),

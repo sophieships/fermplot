@@ -1137,13 +1137,6 @@
             "title": "Equivalence Factors",
             "type": "array"
           },
-          "equivalence_responses": {
-            "items": {
-              "$ref": "#/components/schemas/EquivalenceResponseOption"
-            },
-            "title": "Equivalence Responses",
-            "type": "array"
-          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -1159,6 +1152,13 @@
           "offset": {
             "title": "Offset",
             "type": "integer"
+          },
+          "response_options": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseOption"
+            },
+            "title": "Response Options",
+            "type": "array"
           },
           "revisions": {
             "items": {
@@ -1179,13 +1179,98 @@
           "effects_model_suggestion",
           "effects_factor_coding_suggestions",
           "equivalence_factors",
-          "equivalence_responses",
+          "response_options",
           "revisions",
           "total",
           "limit",
           "offset"
         ],
         "title": "AnalysisPlanRead",
+        "type": "object"
+      },
+      "AnalysisPlanResponseLimit": {
+        "additionalProperties": false,
+        "description": "Declared lower and upper limits in the response's original units.",
+        "properties": {
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          }
+        },
+        "required": [
+          "response_id"
+        ],
+        "title": "AnalysisPlanResponseLimit",
+        "type": "object"
+      },
+      "AnalysisPlanResponseOption": {
+        "additionalProperties": false,
+        "description": "Response metadata for limits and equivalence targets in an analysis plan.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "retired": {
+            "title": "Retired",
+            "type": "boolean"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "scale",
+          "retired",
+          "unit_symbol"
+        ],
+        "title": "AnalysisPlanResponseOption",
         "type": "object"
       },
       "AnalysisPlanResultEvidence": {
@@ -1443,6 +1528,13 @@
               }
             ]
           },
+          "response_limits": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseLimit"
+            },
+            "title": "Response Limits",
+            "type": "array"
+          },
           "schema_version": {
             "maximum": 1.0,
             "minimum": 1.0,
@@ -1493,6 +1585,13 @@
                 "type": "null"
               }
             ]
+          },
+          "response_limits": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseLimit"
+            },
+            "title": "Response Limits",
+            "type": "array"
           },
           "schema_version": {
             "maximum": 1.0,
@@ -12358,36 +12457,6 @@
           "levels"
         ],
         "title": "EquivalenceFactorOption",
-        "type": "object"
-      },
-      "EquivalenceResponseOption": {
-        "additionalProperties": false,
-        "description": "A response and the scale its target margins must use.",
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "scale": {
-            "enum": [
-              "raw",
-              "log"
-            ],
-            "title": "Scale",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "scale"
-        ],
-        "title": "EquivalenceResponseOption",
         "type": "object"
       },
       "EvaporationFromRate": {
@@ -55292,7 +55361,9 @@
                                       "analysis_plan_correction_evidence_required",
                                       "analysis_plan_duplicate_factor_coding",
                                       "analysis_plan_equivalence_target_invalid",
-                                      "analysis_plan_number_coding_invalid"
+                                      "analysis_plan_number_coding_invalid",
+                                      "analysis_plan_response_limit_invalid",
+                                      "analysis_plan_retired_response_declaration"
                                     ]
                                   }
                                 }
@@ -55404,6 +55475,66 @@
                             "factor_id",
                             "level",
                             "reference_level",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_response_limit_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_retired_response_declaration",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "response_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "response_id",
+                            "path",
                             "message"
                           ],
                           "type": "object"

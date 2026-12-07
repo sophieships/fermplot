@@ -46,7 +46,6 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedUnit,
 )
-from app.services.experiment_responses import latest_spec_version, latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
@@ -55,6 +54,7 @@ from app.services.response_dependencies import (
     published_results,
     stale_reasons,
 )
+from app.services.response_spec_versions import latest_spec_version, latest_spec_versions
 from app.services.scientific_catalog import read_catalog_epoch
 
 HISTORY_BYTES = 5 * 1024**2

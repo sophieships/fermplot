@@ -68,7 +68,6 @@ from app.services.command_receipts import CommandOutcome, CommandRequest
 from app.services.experiment_responses import (
     check_response_visibility,
     edit_responses,
-    latest_spec_versions,
 )
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
@@ -78,6 +77,7 @@ from app.services.response_jobs import (
     admit_refresh,
     check_recompute_visibility,
 )
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.study_effects_queries import read_study_effects
 from app.services.study_summary import read_study_summary
 

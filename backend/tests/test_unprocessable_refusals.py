@@ -94,3 +94,26 @@ def test_gas_catalog_refusals_require_context_in_the_422(path, method, detail):
     _validate_422(path, method, detail)
     with pytest.raises(FailureGroup, match="violates schema"):
         _validate_422(path, method, {"code": detail["code"]})
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        {
+            "code": "analysis_plan_response_limit_invalid",
+            "response_id": "response",
+            "message": "Enter at least one bound.",
+        },
+        {
+            "code": "analysis_plan_retired_response_declaration",
+            "response_id": "response",
+            "path": "/document/response_limits/0",
+            "message": "The response is retired.",
+        },
+    ],
+)
+def test_plan_declaration_refusals_require_context_in_the_422(detail):
+    path = "/api/experiments/{experiment_id}/analysis-plan"
+    _validate_422(path, "PUT", detail)
+    with pytest.raises(FailureGroup, match="violates schema"):
+        _validate_422(path, "PUT", {"code": detail["code"]})

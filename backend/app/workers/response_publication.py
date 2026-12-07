@@ -41,7 +41,6 @@ from app.schemas.prepared_study import FreshnessReason
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.experiment_responses import latest_spec_version
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
@@ -49,6 +48,7 @@ from app.services.response_dependencies import (
     stale_reasons,
 )
 from app.services.response_input_digests import ResponseInputDigests
+from app.services.response_spec_versions import latest_spec_version
 from app.services.result_values import same_value
 from app.services.retained_publication import PublishedScalarExecution
 from app.workers import job_queue

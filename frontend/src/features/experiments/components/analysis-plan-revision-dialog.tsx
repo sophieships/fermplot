@@ -28,6 +28,7 @@ import {
 } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 import { AnalysisPlanEquivalenceEditor } from './analysis-plan-equivalence-editor';
+import { AnalysisPlanLimitsEditor } from './analysis-plan-limits-editor';
 
 const RevisionForm = z
   .object({
@@ -45,7 +46,7 @@ const RevisionForm = z
 
 type RevisionTarget = Pick<
   components['schemas']['AnalysisPlanRead'],
-  'equivalence_factors' | 'equivalence_responses'
+  'equivalence_factors' | 'response_options'
 > & {
   etag: string;
   document: AnalysisPlanRevise['document'];
@@ -56,12 +57,14 @@ type RevisionTarget = Pick<
 type RevisionDraft = RevisionTarget &
   Omit<z.input<typeof RevisionForm>, 'primaryQuestion' | 'effectsModel'> & {
     equivalenceTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][];
+    responseLimits: components['schemas']['AnalysisPlanResponseLimit'][];
     primaryQuestion: string;
     effectsModel: string;
     factorCodings: Record<string, components['schemas']['FactorCoding']>;
   };
 
 const emptyTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][] = [];
+const emptyLimits: components['schemas']['AnalysisPlanResponseLimit'][] = [];
 
 export function AnalysisPlanRevisionDialog({
   experimentId,
@@ -89,6 +92,7 @@ export function AnalysisPlanRevisionDialog({
     savedCodings.length === Object.keys(draft.factorCodings).length &&
     savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
     draft.equivalenceTargets === (draft.document.equivalence_targets ?? emptyTargets) &&
+    draft.responseLimits === (draft.document.response_limits ?? emptyLimits) &&
     !draft.adoptVersion;
   const canSave = !blocked && !unchanged;
 
@@ -98,6 +102,7 @@ export function AnalysisPlanRevisionDialog({
       setDraft({
         ...target,
         equivalenceTargets: target.document.equivalence_targets ?? emptyTargets,
+        responseLimits: target.document.response_limits ?? emptyLimits,
         primaryQuestion: target.document.primary_question ?? '',
         effectsModel: target.document.effects_model ?? '',
         factorCodings: Object.fromEntries(
@@ -144,6 +149,7 @@ export function AnalysisPlanRevisionDialog({
           equivalence_targets: draft.equivalenceTargets.length
             ? draft.equivalenceTargets
             : undefined,
+          response_limits: draft.responseLimits.length ? draft.responseLimits : undefined,
         },
         ...(adoptVersion && { convention_version: draft.availableVersion }),
         ...(reason && { reason }),
@@ -226,6 +232,11 @@ export function AnalysisPlanRevisionDialog({
                 options={draft}
                 targets={draft.equivalenceTargets}
                 onChange={(equivalenceTargets) => setDraft({ ...draft, equivalenceTargets })}
+              />
+              <AnalysisPlanLimitsEditor
+                responses={draft.response_options}
+                limits={draft.responseLimits}
+                onChange={(responseLimits) => setDraft({ ...draft, responseLimits })}
               />
               {draft.availableVersion !== null && (
                 <label className="flex items-center gap-2 text-sm">

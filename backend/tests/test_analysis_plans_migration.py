@@ -5,9 +5,11 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, text
 
+from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _alembic, prepared_target
 from tests.planning_fixtures import _design_edit, _design_seed
 from tests.planning_fixtures import planning as planning
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 
@@ -19,6 +21,8 @@ def test_factor_coding_migration_replays_without_rewriting_existing_plans(
     client, _, _ = planning
     experiment, (factor, _), _ = _design_seed(client)
     path = f"/api/experiments/{experiment}/analysis-plan"
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     before = client.get(path).json()["current"]
     for operation, revision in (("downgrade", "run_gas_sources_20261206"), ("upgrade", "head")):
         result = _alembic(guarded_database, operation, revision)
@@ -132,8 +136,39 @@ def test_equivalence_storage_replays_without_changing_existing_plans(planning, g
     client, _, _ = planning
     experiment, _, _ = _design_seed(client)
     path = f"/api/experiments/{experiment}/analysis-plan"
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     before = client.get(path).json()["current"]
-    for operation, revision in (("downgrade", "-1"), ("upgrade", "head")):
+    for operation, revision in (("downgrade", "titer_bases_20261206"), ("upgrade", "head")):
         result = _alembic(guarded_database, operation, revision)
         assert result.returncode == 0, result.stdout + result.stderr
     assert client.get(path).json()["current"] == before
+
+
+def test_response_limit_migration_preserves_plans_and_refuses_to_drop_authored_limits(
+    study, guarded_database
+):
+    path = study.root + "/analysis-plan"
+    before = study.client.get(path).json()
+    parent = "balance_manifests_20261207"
+    for action, revision in (("downgrade", parent), ("upgrade", "head")):
+        result = _alembic(guarded_database, action, revision)
+        assert result.returncode == 0, result.stderr
+    assert study.client.get(path).json()["current"] == before["current"]
+
+    [response] = before["response_options"]
+    study.write(
+        "PUT",
+        "/analysis-plan",
+        {
+            "document": {
+                "schema_version": 1,
+                "response_limits": [{"response_id": response["id"], "upper": 5}],
+            }
+        },
+    )
+    refused = _alembic(guarded_database, "downgrade", parent)
+    assert refused.returncode != 0
+    assert "Authored analysis plan response limits require a backup" in refused.stderr
+    [limit] = study.client.get(path).json()["current"]["document"]["response_limits"]
+    assert limit["upper"] == 5

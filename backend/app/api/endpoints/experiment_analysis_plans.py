@@ -74,6 +74,13 @@ def get_analysis_plan(
                 reference_level=TEXT,
                 message=TEXT,
             ),
+            coded_refusal("analysis_plan_response_limit_invalid", response_id=TEXT, message=TEXT),
+            coded_refusal(
+                "analysis_plan_retired_response_declaration",
+                response_id=TEXT,
+                path=TEXT,
+                message=TEXT,
+            ),
             coded_refusal(
                 "analysis_convention_version_not_current", current_convention_version=INTEGER
             ),

@@ -1,23 +1,25 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { components } from '@/lib/api/generated/openapi';
-import { equivalenceMargin, equivalenceTargetKey } from '../lib/analysis-plan-display';
+import {
+  equivalenceMargin,
+  equivalenceTargetKey,
+  planBound,
+  planResponseLabel,
+} from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 
 type Target = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type Options = Pick<
   components['schemas']['AnalysisPlanRead'],
-  'equivalence_factors' | 'equivalence_responses'
+  'equivalence_factors' | 'response_options'
 >;
 
-const bound = z.string().trim().min(1).transform(Number).pipe(z.number());
-
 export function AnalysisPlanEquivalenceEditor({
-  options: { equivalence_factors: factors, equivalence_responses: responses },
+  options: { equivalence_factors: factors, response_options: responses },
   targets,
   onChange,
 }: {
@@ -26,17 +28,18 @@ export function AnalysisPlanEquivalenceEditor({
   onChange: (targets: Target[]) => void;
 }) {
   const id = useId();
-  const [responseId, setResponse] = useState(responses[0]?.id ?? '');
+  const activeResponses = responses.filter((item) => !item.retired);
+  const [responseId, setResponse] = useState(activeResponses[0]?.id ?? '');
   const [factorId, setFactor] = useState(factors[0]?.id ?? '');
   const [level, setLevel] = useState('');
   const [reference, setReference] = useState('');
   const [low, setLow] = useState('');
   const [high, setHigh] = useState('');
-  const response = responses.find(({ id }) => id === responseId);
+  const response = activeResponses.find(({ id }) => id === responseId);
   const factor = factors.find(({ id }) => id === factorId);
   const ratio = response?.scale === 'log';
-  const lower = bound.safeParse(low).data;
-  const upper = bound.safeParse(high).data;
+  const lower = planBound.safeParse(low).data;
+  const upper = planBound.safeParse(high).data;
   const target =
     response &&
     factor &&
@@ -56,7 +59,7 @@ export function AnalysisPlanEquivalenceEditor({
       : null;
   const duplicate =
     target && targets.some((item) => equivalenceTargetKey(item) === equivalenceTargetKey(target));
-  if (!targets.length && (!responses.length || !factors.length)) return null;
+  if (!targets.length && (!activeResponses.length || !factors.length)) return null;
 
   return (
     <section aria-labelledby={id} className="space-y-2 border-t pt-4">
@@ -66,9 +69,11 @@ export function AnalysisPlanEquivalenceEditor({
       {targets.length > 0 && (
         <ul className="divide-y rounded-md border">
           {targets.map((item, index) => {
-            const responseLabel = responses.find(({ id }) => id === item.response_id)?.label;
+            const responseLabel = planResponseLabel(
+              responses.find(({ id }) => id === item.response_id)
+            );
             const factorLabel = factors.find(({ id }) => id === item.factor_id)?.name;
-            const label = `${responseLabel ?? item.response_id} · ${factorLabel ?? item.factor_id} ${item.level} vs ${item.reference_level}`;
+            const label = `${responseLabel} · ${factorLabel ?? item.factor_id} ${item.level} vs ${item.reference_level}`;
             return (
               <li
                 key={equivalenceTargetKey(item)}
@@ -91,7 +96,7 @@ export function AnalysisPlanEquivalenceEditor({
           })}
         </ul>
       )}
-      {responses.length > 0 && factors.length > 0 && (
+      {activeResponses.length > 0 && factors.length > 0 && (
         <>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="space-y-1 text-sm">
@@ -105,7 +110,7 @@ export function AnalysisPlanEquivalenceEditor({
                   setHigh('');
                 }}
               >
-                {responses.map((item) => (
+                {activeResponses.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label}
                   </option>

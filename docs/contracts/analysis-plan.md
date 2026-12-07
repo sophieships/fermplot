@@ -13,7 +13,7 @@ convention version. A move pins each experiment whose membership changes. A dupl
 starts its own analysis plan at revision 1 with the source's current document, if any,
 and the current convention version. It copies codings for the factors it duplicates and
 uses their new factor IDs. The source keeps its history and pin.
-Duplicates do not copy response-scoped targets because they start without response definitions.
+Duplicates start without response definitions or response-scoped declarations.
 
 An authored revision can be the first use. In that case the same command writes the
 initial pin and the authored revision, both linked to the experiment change. A migration
@@ -34,8 +34,9 @@ convention versions and experiment-wide fields.
 `GET /api/experiments/{experiment_id}/analysis-plan` returns the current revision or null,
 the current organization convention version, missing declarations, `effects_model_suggestion`,
 and `effects_factor_coding_suggestions`.
-It also lists active responses with their scales and factors with at least two planned
-non-center levels for declaring equivalence targets.
+It also lists response labels, scales, output unit symbols from the latest response
+specifications, and retirement status in `response_options`,
+and factors with at least two planned non-center levels for declaring equivalence targets.
 Its `revisions` page
 uses `limit` and `offset` and is ordered by decreasing revision. Each revision carries the
 changed fields as JSON Pointers with before and after values, its labels, evidence, reason,
@@ -95,11 +96,29 @@ response had results at declaration. Later revisions that carry the same declara
 forward preserve that timing. Changes to the pin or experiment-wide declarations still
 use the experiment-wide evidence rule.
 
+`response_limits` declares finite `lower` and `upper` bounds in the response's
+original units. A declaration requires at least one bound. When both are given,
+`lower` must be less than `upper`. Bounds for a log-scale response must be positive.
+Each response in the experiment and workspace can occur once. The canonical
+document orders declarations by response ID and omits an empty list. Immutable
+child rows bind each declaration to the revision and the response's scope and scale.
+Changes limited to response declarations record after-results evidence only for
+responses whose targets or limits were added, changed, or removed. An authored limit
+records whether its response had results at declaration. Carrying the same limit
+forward preserves that timing.
+
+New or changed response limits and equivalence targets require an active response.
+After retirement, a declaration from the current revision can be carried forward
+unchanged or removed. Adding or changing a declaration for a retired response returns
+`analysis_plan_retired_response_declaration` with its response ID and the path to the
+entry in canonical document order. The editor labels carried declarations as retired.
+
 Before applying a revision that changes the Effects model, factor coding, convention
-pin, or an equivalence target, the command retains the old Effects outcome for each
-affected active response with published results. Factor coding affects all responses
-that use the experiment's design. A target affects only its response. The history
-entry links each response to its [Effects capture](study-planning.md#effects-captures).
+pin, equivalence target, or response limit, the command retains the old Effects outcome
+for each affected active response with published results. Factor coding affects all
+responses that use the experiment's design. A response declaration affects only its
+response. The history entry links each response to its
+[Effects capture](study-planning.md#effects-captures).
 Those links commit with the new revision.
 
 New experiment-wide fields can be optional document keys. Unset keys stay out of

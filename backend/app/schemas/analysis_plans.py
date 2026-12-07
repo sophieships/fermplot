@@ -43,6 +43,17 @@ class AnalysisPlanEquivalenceTarget(ClosedStrict):
         return self.response_id, self.factor_id, self.level, self.reference_level
 
 
+@choice_bearing("AnalysisPlanV1.response_limits")
+class AnalysisPlanResponseLimit(ClosedStrict):
+    """Declared lower and upper limits in the response's original units."""
+
+    response_id: Annotated[UUID, NotAChoice("Identifies the response whose limits are set.")] = (
+        Field(strict=False)
+    )
+    lower: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    upper: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 @choice_bearing()
 class AnalysisPlanV1(ClosedStrict):
     """Experiment-wide analysis declarations in their canonical document form."""
@@ -61,6 +72,17 @@ class AnalysisPlanV1(ClosedStrict):
     equivalence_targets: list[AnalysisPlanEquivalenceTarget] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    response_limits: list[AnalysisPlanResponseLimit] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+    @field_validator("response_limits")
+    @classmethod
+    def sort_response_limits(
+        cls, value: list[AnalysisPlanResponseLimit]
+    ) -> list[AnalysisPlanResponseLimit]:
+        """Canonicalize the order of response limits."""
+        return sorted(value, key=lambda item: item.response_id)
 
     @field_validator("equivalence_targets")
     @classmethod
@@ -155,12 +177,14 @@ class EquivalenceFactorOption(ClosedStrict):
 
 
 @choice_bearing()
-class EquivalenceResponseOption(ClosedStrict):
-    """A response and the scale its target margins must use."""
+class AnalysisPlanResponseOption(ClosedStrict):
+    """Response metadata for limits and equivalence targets in an analysis plan."""
 
-    id: Annotated[UUID, NotAChoice("Identifies a response available for target authoring.")]
-    label: Annotated[str, NotAChoice("Labels a response available for target authoring.")]
+    id: Annotated[UUID, NotAChoice("Identifies the response used in plan declarations.")]
+    label: Annotated[str, NotAChoice("Labels the response used in plan declarations.")]
     scale: Annotated[Literal["raw", "log"], NotAChoice("Echoes the response's declared scale.")]
+    retired: Annotated[bool, NotAChoice("Reports whether the response was retired.")]
+    unit_symbol: Annotated[str | None, NotAChoice("Shows the current response's output unit.")]
 
 
 class AnalysisPlanRead(OffsetPage):
@@ -172,7 +196,7 @@ class AnalysisPlanRead(OffsetPage):
     effects_model_suggestion: EffectsModelSuggestion | None
     effects_factor_coding_suggestions: list[EffectsFactorCodingSuggestion]
     equivalence_factors: list[EquivalenceFactorOption]
-    equivalence_responses: list[EquivalenceResponseOption]
+    response_options: list[AnalysisPlanResponseOption]
     revisions: list[AnalysisPlanRevisionRead]
 
     paging_after = "revisions"

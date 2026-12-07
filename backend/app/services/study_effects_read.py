@@ -67,6 +67,7 @@ class EffectsPlan:
     factor_codings: Mapping[UUID, tuple[FactorCoding, PersonOrigin]] = field(default_factory=dict)
     equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
     primary_question: PrimaryQuestion | None = None
+    limited_responses: frozenset[UUID] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,7 +314,12 @@ def _response_effects(
         power=plan.convention.power,
         max_cells=max_cells,
         declared_numeric=numeric,
-        comparisons=ComparisonPlan(controls, response.objective, plan.primary_question),
+        comparisons=ComparisonPlan(
+            controls,
+            response.objective,
+            plan.primary_question,
+            has_response_limits=response.id in plan.limited_responses,
+        ),
         equivalence=[
             EquivalenceContrast(target, factor_names.get(target.factor_id), after_results)
             for target, after_results in plan.equivalence_targets

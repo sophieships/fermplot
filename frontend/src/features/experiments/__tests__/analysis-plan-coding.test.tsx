@@ -106,9 +106,9 @@ it('adds a ratio target to the selected response and removes it in the next revi
         ...plan,
         current: revision === 2 ? current : initial,
         equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
-        equivalence_responses: [
-          { id: 'raw', label: 'Activity', scale: 'raw' },
-          { id: 'ratio', label: 'Titer', scale: 'log' },
+        response_options: [
+          { id: 'raw', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
+          { id: 'ratio', label: 'Titer', scale: 'log', retired: false, unit_symbol: 'g/L' },
         ],
       }),
     write: () => {
@@ -122,13 +122,14 @@ it('adds a ratio target to the selected response and removes it in the next revi
   });
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
-  await user.selectOptions(dialog.getByLabelText('Response'), 'ratio');
-  await user.selectOptions(dialog.getByLabelText('Level', { exact: true }), 'High');
-  await user.selectOptions(dialog.getByLabelText('Reference level'), 'Low');
-  await user.type(dialog.getByLabelText('Lower ratio'), '0.8');
-  await user.type(dialog.getByLabelText('Upper ratio'), '1.25');
-  await user.click(dialog.getByRole('button', { name: 'Add target' }));
-  expect(dialog.getByText('Titer · Dose High vs Low · 0.8 to 1.25×')).toBeVisible();
+  const editor = within(dialog.getByRole('region', { name: 'Equivalence targets' }));
+  await user.selectOptions(editor.getByLabelText('Response'), 'ratio');
+  await user.selectOptions(editor.getByLabelText('Level', { exact: true }), 'High');
+  await user.selectOptions(editor.getByLabelText('Reference level'), 'Low');
+  await user.type(editor.getByLabelText('Lower ratio'), '0.8');
+  await user.type(editor.getByLabelText('Upper ratio'), '1.25');
+  await user.click(editor.getByRole('button', { name: 'Add target' }));
+  expect(editor.getByText('Titer · Dose High vs Low · 0.8 to 1.25×')).toBeVisible();
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
@@ -153,4 +154,116 @@ it('adds a ratio target to the selected response and removes it in the next revi
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+});
+
+it('sets a one-sided response limit and removes it in the next revision', async () => {
+  const current = {
+    ...initial,
+    revision: 2,
+    document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
+    changed_fields: [
+      {
+        path: '/document/response_limits',
+        before: null,
+        after: [{ response_id: 'titer', upper: 5.25 }],
+      },
+    ],
+  };
+  let revision = 1;
+  const { writes } = setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        current: revision === 2 ? current : initial,
+        revisions: revision === 2 ? [current] : [initial],
+        response_options: [
+          { id: 'raw', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
+          { id: 'titer', label: 'Titer', scale: 'log', retired: false, unit_symbol: 'g/L' },
+        ],
+      }),
+    write: () => {
+      revision += 1;
+      return revisionReceipt();
+    },
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
+  const editor = within(dialog.getByRole('region', { name: 'Response limits' }));
+  await user.selectOptions(editor.getByLabelText('Response'), 'titer');
+  const upper = editor.getByLabelText('Upper (g/L)');
+  const setLimits = editor.getByRole('button', { name: 'Set limits' });
+  expect(setLimits).toBeDisabled();
+  await user.type(upper, '0');
+  expect(editor.getByRole('alert')).toHaveTextContent('Bounds must be positive');
+  expect(setLimits).toBeDisabled();
+  await user.clear(upper);
+  await user.type(upper, '5.25');
+  await user.click(setLimits);
+  expect(editor.getByText('Titer · Upper 5.25 g/L')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  expect(
+    await screen.findByText('Response limits: Not set → Titer (Upper 5.25 g/L)')
+  ).toBeVisible();
+  expect(screen.getByText('Titer · Upper 5.25 g/L')).toBeVisible();
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
+  });
+
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  await user.click(screen.getByRole('button', { name: 'Remove limits for Titer' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+});
+
+it('labels retired responses in both editors and lets their declarations be removed', async () => {
+  const factorId = 'dddddddd-1111-4222-8333-444444444444';
+  const target = {
+    response_id: 'retired-id',
+    factor_id: factorId,
+    level: 'High',
+    reference_level: 'Low',
+    low: -1,
+    high: 1,
+  };
+  const { writes } = setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        current: {
+          ...initial,
+          document: {
+            schema_version: 1,
+            equivalence_targets: [target],
+            response_limits: [{ response_id: 'retired-id', upper: 5 }],
+          },
+        },
+        equivalence_factors: [{ id: factorId, name: 'Dose', levels: ['Low', 'High'] }],
+        response_options: [
+          { id: 'retired-id', label: 'Titer', scale: 'raw', retired: true, unit_symbol: 'g/L' },
+          { id: 'active-id', label: 'Activity', scale: 'raw', retired: false, unit_symbol: null },
+        ],
+      }),
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
+  expect(dialog.getByText('Titer (retired) · Upper 5 g/L')).toBeVisible();
+  expect(dialog.getByText('Titer (retired) · Dose High vs Low · -1 to 1')).toBeVisible();
+  for (const menu of dialog.getAllByRole('combobox', { name: 'Response' })) {
+    expect(within(menu).getAllByRole('option')).toHaveLength(1);
+    expect(menu).toHaveDisplayValue('Activity');
+  }
+  await user.click(dialog.getByRole('button', { name: 'Remove limits for Titer (retired)' }));
+  await user.click(dialog.getByRole('button', { name: /Remove target Titer \(retired\)/ }));
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({ document: { schema_version: 1 } });
 });

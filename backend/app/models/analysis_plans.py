@@ -101,6 +101,7 @@ class ExperimentAnalysisPlanRevision(Base):
     equivalence_targets: Mapped[list[ExperimentAnalysisPlanEquivalenceTarget]] = relationship(
         viewonly=True
     )
+    response_limits: Mapped[list[ExperimentAnalysisPlanResponseLimit]] = relationship(viewonly=True)
 
 
 class ExperimentAnalysisPlanFactorCoding(Base):
@@ -201,4 +202,50 @@ class ExperimentAnalysisPlanEquivalenceTarget(Base):
     high: Mapped[float | None] = mapped_column(Double)
     ratio_low: Mapped[float | None] = mapped_column(Double)
     ratio_high: Mapped[float | None] = mapped_column(Double)
+    after_results: Mapped[bool]
+
+
+class ExperimentAnalysisPlanResponseLimit(Base):
+    """Immutable response limits and declaration timing within one plan revision."""
+
+    __tablename__ = "experiment_analysis_plan_response_limits"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["plan_revision_id", "experiment_id", "workspace_id"],
+            [
+                "experiment_analysis_plan_revisions.id",
+                "experiment_analysis_plan_revisions.experiment_id",
+                "experiment_analysis_plan_revisions.workspace_id",
+            ],
+            ondelete="CASCADE",
+            deferrable=True,
+            initially="DEFERRED",
+            name="fk_analysis_plan_limit_revision",
+        ),
+        ForeignKeyConstraint(
+            ["response_id", "experiment_id", "workspace_id", "analysis_scale"],
+            [
+                "experiment_response_definitions.id",
+                "experiment_response_definitions.experiment_id",
+                "experiment_response_definitions.workspace_id",
+                "experiment_response_definitions.analysis_scale",
+            ],
+            name="fk_analysis_plan_limit_response",
+        ),
+        CheckConstraint(
+            "(lower IS NOT NULL OR upper IS NOT NULL) AND "
+            "(lower > '-Infinity' AND lower < 'Infinity') AND "
+            "(upper > '-Infinity' AND upper < 'Infinity') AND lower < upper AND "
+            "(analysis_scale <> 'log' OR (lower > 0 AND upper > 0))",
+            name="chk_analysis_plan_limit_bounds",
+        ),
+    )
+
+    plan_revision_id: Mapped[UUID] = mapped_column(primary_key=True)
+    response_id: Mapped[UUID] = mapped_column(primary_key=True)
+    experiment_id: Mapped[UUID]
+    workspace_id: Mapped[UUID]
+    analysis_scale: Mapped[str] = mapped_column(Text)
+    lower: Mapped[float | None] = mapped_column(Double)
+    upper: Mapped[float | None] = mapped_column(Double)
     after_results: Mapped[bool]

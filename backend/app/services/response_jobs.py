@@ -38,7 +38,6 @@ from app.services.command_receipts import (
     CommandResult,
     ExperimentResultReference,
 )
-from app.services.experiment_responses import latest_spec_version
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many
 from app.services.pilot_catalogue_plans import (
@@ -59,6 +58,7 @@ from app.services.response_dependencies import (
     published_results,
     system_result_is_stale,
 )
+from app.services.response_spec_versions import latest_spec_version
 from app.services.scientific_admission import (
     AdmissionRefused,
     assert_queue_capacity,

@@ -44,6 +44,8 @@ def _legacy_matrix(matrix, run_ids):
 
 @pytest.fixture
 def frozen_evidence(study, guarded_database):
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     artifact, head = _artifact(study, _table_spec(study))
     pins = [_pin("table", artifact, head)]
     _place(study, pins)

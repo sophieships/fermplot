@@ -1,7 +1,6 @@
 """First-use convention pins and authored analysis plan revisions."""
 
 from collections.abc import Callable
-from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -11,23 +10,20 @@ from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.analysis_plans import (
     ExperimentAnalysisPlanEquivalenceTarget,
     ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanResponseLimit,
     ExperimentAnalysisPlanRevision,
 )
 from app.models.domain import (
-    ConditionAssignment,
-    DesignRole,
     Experiment,
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
-    FactorDefinition,
-    FactorKind,
     SampleRole,
 )
 from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
@@ -36,6 +32,7 @@ from app.schemas.analysis_plans import (
     AnalysisPlanFactorCoding,
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
+    AnalysisPlanResponseLimit,
     AnalysisPlanResultEvidence,
     AnalysisPlanRevise,
     AnalysisPlanRevisionRead,
@@ -44,11 +41,13 @@ from app.schemas.analysis_plans import (
     EffectsModelSuggestion,
 )
 from app.services.analysis_conventions import current_analysis_convention
+from app.services.analysis_plan_codings import validate_factor_codings
 from app.services.analysis_plan_equivalence import (
     equivalence_options,
-    planned_conditions,
     validate_equivalence_targets,
 )
+from app.services.analysis_plan_limits import validate_response_limits
+from app.services.analysis_plan_responses import response_options, validate_response_declarations
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
     assert_delegated_draft,
@@ -59,7 +58,8 @@ from app.services.experiments import (
 )
 
 _EMPTY_ANALYSIS_PLAN = AnalysisPlanV1(schema_version=1)
-_CHILD_FIELDS = {"factor_codings", "equivalence_targets"}
+_RESPONSE_FIELDS = {"equivalence_targets", "response_limits"}
+_CHILD_FIELDS = {"factor_codings", *_RESPONSE_FIELDS}
 
 
 def _analysis_plan_rows(
@@ -95,6 +95,10 @@ def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV
                 AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True)
                 for item in row.equivalence_targets
             ],
+            "response_limits": [
+                AnalysisPlanResponseLimit.model_validate(item, from_attributes=True)
+                for item in row.response_limits
+            ],
         }
     )
 
@@ -105,6 +109,7 @@ def _stage_revision(
     document: AnalysisPlanV1,
     targets: list[ExperimentAnalysisPlanEquivalenceTarget] | None = None,
     effects_pins: tuple[ExperimentAnalysisPlanEffectsPin, ...] = (),
+    limits: tuple[ExperimentAnalysisPlanResponseLimit, ...] = (),
 ) -> None:
     codings = [
         ExperimentAnalysisPlanFactorCoding(
@@ -116,78 +121,11 @@ def _stage_revision(
         )
         for item in document.factor_codings
     ]
-    if codings or targets or effects_pins:
+    if codings or targets or effects_pins or limits:
         # Inserting the parent seals its child rows against further writes.
-        db.add_all([*codings, *(targets or []), *effects_pins])
+        db.add_all([*codings, *(targets or []), *effects_pins, *limits])
         db.flush()
     db.add(row)
-
-
-def _number_levels(
-    db: Session, experiment: Experiment, ids: set[UUID]
-) -> tuple[dict[UUID, set[Decimal]], set[UUID]]:
-    levels: dict[UUID, set[Decimal]] = {factor_id: set() for factor_id in ids}
-    invalid = set()
-    query = planned_conditions(experiment.workspace_id, experiment.id)
-    for item, unit in db.execute(query.where(ConditionAssignment.factor_id.in_(ids))):
-        try:
-            value = Decimal(
-                item.value_numeric
-                if item.value_numeric is not None
-                else item.value_categorical or ""
-            )
-        except InvalidOperation:
-            invalid.add(item.factor_id)
-            continue
-        if not value.is_finite():
-            invalid.add(item.factor_id)
-        elif unit.design_role != DesignRole.CENTER_POINT:
-            levels[item.factor_id].add(value)
-    return levels, invalid
-
-
-def _validate_factor_codings(db: Session, experiment: Experiment, document: AnalysisPlanV1) -> None:
-    codings = document.factor_codings
-    if not codings:
-        return
-    ids = {item.factor_id for item in codings}
-    factors = {
-        row.id: row
-        for row in db.scalars(
-            select(FactorDefinition).where(
-                FactorDefinition.id.in_(ids),
-                FactorDefinition.workspace_id == experiment.workspace_id,
-                FactorDefinition.experiment_id == experiment.id,
-            )
-        )
-    }
-    if ids - factors.keys():
-        raise NotVisible()
-    if len(ids) != len(codings):
-        raise Refusal(
-            RefusalKind.INVALID,
-            "analysis_plan_duplicate_factor_coding",
-            message="Set each factor's coding once.",
-        )
-    numbers = [factors[item.factor_id] for item in codings if item.coding == "number"]
-    if not numbers:
-        return
-    levels, invalid = _number_levels(db, experiment, {factor.id for factor in numbers})
-    for factor in numbers:
-        if factor.kind != FactorKind.NUMERIC:
-            reason = "the factor must be declared numeric"
-        elif factor.id in invalid:
-            reason = "all planned levels must be finite decimals"
-        elif len(levels[factor.id]) < 2:
-            reason = "the design needs at least two distinct non-centre levels"
-        else:
-            continue
-        raise Refusal(
-            RefusalKind.INVALID,
-            "analysis_plan_number_coding_invalid",
-            factor_id=str(factor.id),
-            message=f"{factor.name}: {reason}.",
-        )
 
 
 def ensure_analysis_plan(
@@ -269,10 +207,17 @@ def revise_analysis_plan(
             current_convention_version=latest_convention.version,
         )
 
-    _validate_factor_codings(db, experiment, body.document)
-    responses = validate_equivalence_targets(
-        db, experiment.workspace_id, experiment.id, body.document
+    validate_factor_codings(db, experiment, body.document)
+    before = analysis_plan_document(current) if current else _EMPTY_ANALYSIS_PLAN
+    target_values = body.document.equivalence_targets
+    limits = body.document.response_limits
+    ids = {item.response_id for item in (*target_values, *limits)}
+    responses = response_options(db, experiment.workspace_id, experiment.id, ids=ids) if ids else {}
+    validate_response_declarations(body.document, before, responses)
+    validate_equivalence_targets(
+        db, experiment.workspace_id, experiment.id, body.document, responses
     )
+    validate_response_limits(limits, responses)
     digest = canonical_digest(body.document.model_dump(mode="json"), ARTIFACT_V1)
     pinned_id = current.convention_version_id if current else latest_convention.id
     new_convention_id = latest_convention.id if body.convention_version is not None else pinned_id
@@ -300,19 +245,23 @@ def revise_analysis_plan(
         latest_convention.version if body.convention_version is not None else pinned_version
     )
     evidence = _results_evidence(db, experiment)
-    before = analysis_plan_document(current)
     previous_targets = {
         AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
         for item in current.equivalence_targets
     }
-    target_values = body.document.equivalence_targets
+    previous_limits = {
+        AnalysisPlanResponseLimit.model_validate(item, from_attributes=True): item.after_results
+        for item in current.response_limits
+    }
     document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
     changed_responses = {
-        item.response_id for item in set(before.equivalence_targets) ^ set(target_values)
+        item.response_id
+        for item in (set(before.equivalence_targets) ^ set(target_values))
+        | (previous_limits.keys() ^ set(limits))
     }
     if new_version == pinned_version and before.model_dump(
-        mode="json", exclude={"equivalence_targets"}
-    ) == body.document.model_dump(mode="json", exclude={"equivalence_targets"}):
+        mode="json", exclude=_RESPONSE_FIELDS
+    ) == body.document.model_dump(mode="json", exclude=_RESPONSE_FIELDS):
         evidence = {key: value for key, value in evidence.items() if UUID(key) in changed_responses}
     affected = {UUID(key) for key in evidence}
     if (
@@ -362,6 +311,17 @@ def revise_analysis_plan(
                 capture_id=capture_id,
             )
             for response_id, capture_id in captures.items()
+        ),
+        limits=tuple(
+            ExperimentAnalysisPlanResponseLimit(
+                **item.model_dump(),
+                plan_revision_id=revised.id,
+                workspace_id=experiment.workspace_id,
+                experiment_id=experiment.id,
+                analysis_scale=responses[item.response_id].scale,
+                after_results=previous_limits.get(item, str(item.response_id) in evidence),
+            )
+            for item in limits
         ),
     )
     return publish_experiment_change(
@@ -486,6 +446,8 @@ def read_analysis_plan(
             selectinload(previous.factor_codings),
             selectinload(row.equivalence_targets),
             selectinload(previous.equivalence_targets),
+            selectinload(row.response_limits),
+            selectinload(previous.response_limits),
         )
         .join(AnalysisConventionVersion, AnalysisConventionVersion.id == row.convention_version_id)
         .outerjoin(
@@ -502,15 +464,14 @@ def read_analysis_plan(
     current = revisions[0] if not offset and revisions else None
     if offset and total:
         current = _revision_read(*db.execute(query.limit(1)).one())
-    factors, responses = equivalence_options(db, workspace_id, experiment_id)
     return AnalysisPlanRead(
         current=current,
         current_convention_version=current_analysis_convention(db).version,
         missing_declarations=_missing_declarations(db, workspace_id, experiment_id, current),
         effects_model_suggestion=effects_model_suggestion,
         effects_factor_coding_suggestions=effects_factor_coding_suggestions,
-        equivalence_factors=factors,
-        equivalence_responses=responses,
+        equivalence_factors=equivalence_options(db, workspace_id, experiment_id),
+        response_options=list(response_options(db, workspace_id, experiment_id).values()),
         revisions=revisions,
         total=total,
         limit=limit,

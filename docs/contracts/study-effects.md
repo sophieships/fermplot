@@ -197,9 +197,9 @@ The comparison family follows the question for each factor, as specified by
   that factor, and the level must be in the fitted model's design.
 - Maximizing or minimizing with neither a declared control nor response limits gives
   Hsu's comparison with the best.
-- Maximizing or minimizing with response limits gives all-pairs comparisons over
-  every level before applying the limits. The analysis plan has no response limits
-  yet, so no response takes this family today.
+- Maximizing or minimizing without a declared control and with
+  [limits in the analysis plan](analysis-plan.md#labels-and-declarations) gives
+  Tukey–Kramer all-pairs comparisons over every level.
 - Other questions give Tukey–Kramer all-pairs comparisons.
 
 A family with one contrast uses a pointwise interval.

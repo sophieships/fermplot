@@ -13,14 +13,13 @@ from app.models.domain import (
     ConditionAssignment,
     DesignRole,
     ExperimentDesignUnit,
-    ExperimentResponseDefinition,
     FactorDefinition,
     FactorKind,
 )
 from app.schemas.analysis_plans import (
+    AnalysisPlanResponseOption,
     AnalysisPlanV1,
     EquivalenceFactorOption,
-    EquivalenceResponseOption,
 )
 from app.services.study_effects import StudyUnit, effects_coding_defaults
 
@@ -77,10 +76,9 @@ def _catalog(
 ) -> tuple[
     Sequence[FactorDefinition],
     dict[UUID, EquivalenceFactorOption],
-    dict[UUID, EquivalenceResponseOption],
     list[StudyUnit],
 ]:
-    factor, response = FactorDefinition, ExperimentResponseDefinition
+    factor = FactorDefinition
     factors = db.scalars(
         select(factor)
         .where(
@@ -89,15 +87,6 @@ def _catalog(
             factor.retired_at.is_(None),
         )
         .order_by(factor.position, factor.id)
-    ).all()
-    responses = db.scalars(
-        select(response)
-        .where(
-            response.workspace_id == workspace_id,
-            response.experiment_id == experiment_id,
-            response.retired_at.is_(None),
-        )
-        .order_by(response.position, response.id)
     ).all()
     names = {item.id: item.name for item in factors}
     units = planned_study_units(db, workspace_id, experiment_id, names)
@@ -114,23 +103,17 @@ def _catalog(
         )
         for identity, name in names.items()
     }
-    responses = {
-        item.id: EquivalenceResponseOption(id=item.id, label=item.label, scale=item.analysis_scale)
-        for item in responses
-    }
-    return factors, options, responses, units
+    return factors, options, units
 
 
 def equivalence_options(
     db: Session,
     workspace_id: UUID,
     experiment_id: UUID,
-) -> tuple[list[EquivalenceFactorOption], list[EquivalenceResponseOption]]:
-    """List planned levels and active responses for authoring."""
-    _, factors, responses, _ = _catalog(db, workspace_id, experiment_id)
-    return [factor for factor in factors.values() if len(factor.levels) >= 2], list(
-        responses.values()
-    )
+) -> list[EquivalenceFactorOption]:
+    """List factors with sufficient planned levels for authoring."""
+    _, factors, _ = _catalog(db, workspace_id, experiment_id)
+    return [factor for factor in factors.values() if len(factor.levels) >= 2]
 
 
 def validate_equivalence_targets(
@@ -138,11 +121,15 @@ def validate_equivalence_targets(
     workspace_id: UUID,
     experiment_id: UUID,
     document: AnalysisPlanV1,
-) -> dict[UUID, EquivalenceResponseOption]:
-    """Refuse targets outside the experiment, its planned contrasts, or the response scale."""
-    if not document.equivalence_targets:
-        return {}
-    rows, factors, responses, units = _catalog(db, workspace_id, experiment_id)
+    responses: Mapping[UUID, AnalysisPlanResponseOption],
+) -> None:
+    """Check active response targets against planned contrasts and the response scale."""
+    targets = [
+        item for item in document.equivalence_targets if not responses[item.response_id].retired
+    ]
+    if not targets:
+        return
+    rows, factors, units = _catalog(db, workspace_id, experiment_id)
     names = [factor.name for factor in factors.values()]
     _, default_numeric = effects_coding_defaults(
         units,
@@ -152,8 +139,8 @@ def validate_equivalence_targets(
     )
     codings = {item.factor_id: item.coding for item in document.factor_codings}
     seen = set()
-    for target in document.equivalence_targets:
-        if target.response_id not in responses or target.factor_id not in factors:
+    for target in targets:
+        if target.factor_id not in factors:
             raise NotVisible()
         response = responses[target.response_id]
         factor = factors[target.factor_id]
@@ -199,4 +186,3 @@ def validate_equivalence_targets(
                 f"{reason}."
             ),
         )
-    return responses

@@ -13,6 +13,8 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_effects_capture_migration_round_trip_preserves_a_v2_completion(study, guarded_database):
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     study.refresh(study.run_ids)
     milestone = _complete(study, acknowledge_incomplete=True, reason="Reference has no result")
     assert milestone["effects_captures"]
