@@ -7,6 +7,12 @@ import type { components } from '@/lib/api/generated/openapi';
 import { BALANCE_ROLE_LABELS, type BalanceRole, isBalanceRole } from '@/lib/balance-role-labels';
 import { sortedJson } from '@/lib/sorted-json';
 import {
+  buildClosureSpec,
+  type ClosureCatalog,
+  type ClosureDraft,
+  closureDraft,
+} from './closure-drafts';
+import {
   buildResponseInput,
   type ResponseInputDraft,
   responseInputDraft,
@@ -20,6 +26,7 @@ export type BalanceDraft = WindowDraft & {
   maxBracketGapHours: string;
   includeSuspect: boolean;
   inputs: Partial<Record<BalanceRole, ResponseInputDraft>>;
+  closure: ClosureDraft | null;
 };
 
 export function balanceDraft(spec?: ScientificSpecV2Output): BalanceDraft {
@@ -31,6 +38,7 @@ export function balanceDraft(spec?: ScientificSpecV2Output): BalanceDraft {
     maxBracketGapHours: spec ? String(spec.calculation.parameters.max_bracket_gap_hours) : '',
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
     inputs,
+    closure: spec?.calculation.method === 'closure:v1' ? closureDraft(spec) : null,
     ...windowDraft(spec?.selection.window),
   };
 }
@@ -41,12 +49,18 @@ export function changeBalanceMethod(
 ): BalanceDraft {
   const inputs: BalanceDraft['inputs'] = {};
   for (const { role } of option.roles) if (draft.inputs[role]) inputs[role] = draft.inputs[role];
-  return { ...draft, method: option.method, inputs };
+  return {
+    ...draft,
+    method: option.method,
+    inputs,
+    closure: option.method === 'closure:v1' ? (draft.closure ?? closureDraft()) : null,
+  };
 }
 
 export function buildBalanceSpec(
   draft: BalanceDraft,
-  options: readonly BalanceMethodOption[]
+  options: readonly BalanceMethodOption[],
+  closureCatalog?: ClosureCatalog
 ): { ok: true; spec: ScientificSpecV2Input } | { ok: false; errors: string[] } {
   const option = options.find(({ method }) => method === draft.method);
   if (!option) return { ok: false, errors: ['Choose an available balance method.'] };
@@ -72,6 +86,8 @@ export function buildBalanceSpec(
   for (const { role, required } of option.roles)
     if (required && !supplied.has(role))
       errors.push(`${BALANCE_ROLE_LABELS[role]}: choose a metric.`);
+  const closure =
+    draft.closure && buildClosureSpec(draft.closure, gap ?? 0, errors, closureCatalog);
   if (errors.length || gap === null) return { ok: false, errors };
   return {
     ok: true,
@@ -83,10 +99,12 @@ export function buildBalanceSpec(
         quality: draft.includeSuspect ? ['good', 'suspect'] : ['good'],
         missing_policy: 'no_result_with_reason',
       },
-      calculation: {
-        method: option.method as AmountMethod,
-        parameters: { max_bracket_gap_hours: gap },
-      },
+      ...(closure ?? {
+        calculation: {
+          method: option.method as AmountMethod,
+          parameters: { max_bracket_gap_hours: gap },
+        },
+      }),
     },
   };
 }

@@ -16,6 +16,7 @@ import {
   buildBalanceSpec,
   sameBalanceSpec,
 } from './balance-drafts';
+import type { ClosureCatalog } from './closure-drafts';
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,
@@ -143,11 +144,12 @@ function changedSpec(
   draft: ResponseDraft,
   metrics: readonly MetricChoice[],
   balanceMethods: readonly BalanceMethodOption[],
+  closureCatalog: ClosureCatalog | undefined,
   errors: string[]
 ): ScientificSpecV1 | ScientificSpecV2Input | undefined {
   const original = draft.original?.active_spec.spec;
   if (draft.balance) {
-    const built = buildBalanceSpec(draft.balance, balanceMethods);
+    const built = buildBalanceSpec(draft.balance, balanceMethods, closureCatalog);
     if (!built.ok) {
       errors.push(...built.errors);
       return;
@@ -194,7 +196,8 @@ export function prepareResponses(
   drafts: ResponseDraft[],
   untouchedActive: readonly ResponseDefinition[],
   metrics: readonly MetricChoice[] = [],
-  balanceMethods: readonly BalanceMethodOption[] = []
+  balanceMethods: readonly BalanceMethodOption[] = [],
+  closureCatalog?: ClosureCatalog
 ): PreparedBatch<ResponseBatch> {
   const rows: Record<string, unknown>[] = [];
   const labels: string[] = [];
@@ -235,7 +238,7 @@ export function prepareResponses(
       errors.push(`${label}: only a range objective carries bounds.`);
     }
     const specErrors: string[] = [];
-    const spec = changedSpec(draft, metrics, balanceMethods, specErrors);
+    const spec = changedSpec(draft, metrics, balanceMethods, closureCatalog, specErrors);
     errors.push(...specErrors.map((message) => `${label}: ${message}`));
     const values: Record<string, unknown> = {
       label: draft.label.trim(),

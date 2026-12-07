@@ -21,6 +21,7 @@ export const PageSearchSchema = z.object({ page: SearchValueSchema });
 export const MetricLibrarySearchSchema = z.object({
   metric: SearchValueSchema,
   tab: SearchValueSchema,
+  species: SearchValueSchema,
 });
 
 const MetricSearchSchema = z.object({

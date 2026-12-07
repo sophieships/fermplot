@@ -1,4 +1,3 @@
-import { BALANCE_ROLE_LABELS, isBalanceRole } from '@/lib/balance-role-labels';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement } from '@/lib/format-measurement';
 import type { CellDisplay } from '@/lib/results-display';
@@ -8,10 +7,12 @@ export function BalancePreviewFacts({
   result,
   display,
   unit,
+  roleLabel,
 }: {
   result: BalancePreviewResult;
   display: CellDisplay | null;
   unit: string;
+  roleLabel: (role: string) => string;
 }) {
   const start = result.actual_start_hours;
   const end = result.actual_end_hours;
@@ -54,7 +55,7 @@ export function BalancePreviewFacts({
         )}
         {repeats.map(([role, rows]) => (
           <div key={role} className="col-span-2 grid grid-cols-subgrid">
-            <dt>{isBalanceRole(role) ? BALANCE_ROLE_LABELS[role] : role}</dt>
+            <dt>{roleLabel(role)}</dt>
             <dd>{countLabel(rows.length, 'repeat disagreement')}</dd>
           </div>
         ))}

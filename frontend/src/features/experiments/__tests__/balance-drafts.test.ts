@@ -9,6 +9,7 @@ import {
   opticalDensity,
   storedBalanceSpec,
 } from './balance-response-fixtures';
+import { carbonRemoved, closureOptions, storedClosureSpec } from './closure-response-fixtures';
 import { ids } from './study-results-fixtures';
 
 const explicitInput = {
@@ -79,5 +80,24 @@ it.each(storedSpecs)('round-trips the stored $calculation.method specification',
   expect(built.ok).toBe(true);
   if (!built.ok) throw new Error(built.errors.join(' '));
   expect(sortedJson(built.spec)).toEqual(sortedJson(stored));
+  expect(sameBalanceSpec(stored, built.spec)).toBe(true);
+});
+
+it.each([
+  storedClosureSpec,
+  {
+    schema_version: 2,
+    inputs: {},
+    calculation: storedClosureSpec.calculation,
+    selection: storedClosureSpec.selection,
+    absent_gases: ['oxygen'],
+    species: [
+      { sort: 'flow_only', inputs: { removed: { ...explicitInput, metric_id: carbonRemoved.id } } },
+      { inputs: { concentration: explicitInput } },
+    ],
+  } satisfies ScientificSpecV2Output,
+])('round-trips the closure entry order and gas declarations', (stored) => {
+  const built = buildBalanceSpec(balanceDraft(stored), closureOptions.methods);
+  if (!built.ok) throw new Error(built.errors.join(' '));
   expect(sameBalanceSpec(stored, built.spec)).toBe(true);
 });

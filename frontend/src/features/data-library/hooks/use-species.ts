@@ -8,18 +8,17 @@ import { useCurrentUser } from '@/providers/auth-provider';
 
 export const SPECIES_PAGE_SIZE = 50;
 
-export function useSpecies() {
+export function useSpecies(initialSpecies = '') {
   const { scopeKey } = useCurrentUser();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSpecies);
   const [offset, setOffset] = useState(0);
+  const filter =
+    search && search === initialSpecies ? { name: search } : { search: search || undefined };
 
   const query = useQuery({
-    queryKey: ['species', scopeKey, { search: search || undefined, offset }],
+    queryKey: ['species', scopeKey, { ...filter, offset }],
     queryFn: ({ signal }) =>
-      speciesAPI.list(
-        { search: search || undefined, limit: SPECIES_PAGE_SIZE, offset },
-        { signal }
-      ),
+      speciesAPI.list({ ...filter, limit: SPECIES_PAGE_SIZE, offset }, { signal }),
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === scopeKey ? previous : undefined,
   });

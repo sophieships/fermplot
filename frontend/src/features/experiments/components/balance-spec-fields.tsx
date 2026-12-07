@@ -6,7 +6,9 @@ import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { BalanceRole } from '@/lib/balance-role-labels';
 import type { BalanceDraft } from '../lib/balance-drafts';
+import type { ClosureCatalog } from '../lib/closure-drafts';
 import { BalanceRoleField } from './balance-role-field';
+import { ClosureSpecFields } from './closure-spec-fields';
 import { ResponseWindowFields } from './response-window-fields';
 
 export function BalanceSpecFields({
@@ -14,6 +16,7 @@ export function BalanceSpecFields({
   id,
   methodField,
   option,
+  closureCatalog,
   draft,
   disabled,
   previewOutcome,
@@ -24,10 +27,11 @@ export function BalanceSpecFields({
   id: string;
   methodField: ReactNode;
   option: BalanceMethodOption;
+  closureCatalog?: ClosureCatalog;
   draft: BalanceDraft;
   disabled: boolean;
   previewOutcome: { role: BalanceRole; text: string } | null;
-  roleErrors: readonly { role: BalanceRole; message: string }[];
+  roleErrors: readonly { role: string; message: string }[];
   onChange: (draft: BalanceDraft) => void;
 }) {
   const metrics = useSelectedMetrics(
@@ -107,6 +111,17 @@ export function BalanceSpecFields({
           />
         );
       })}
+      {draft.closure && closureCatalog && (
+        <ClosureSpecFields
+          experimentId={experimentId}
+          id={id}
+          draft={draft.closure}
+          catalog={closureCatalog}
+          disabled={disabled}
+          roleErrors={roleErrors}
+          onChange={(closure) => onChange({ ...draft, closure })}
+        />
+      )}
     </div>
   );
 }

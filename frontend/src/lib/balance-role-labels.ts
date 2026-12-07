@@ -1,6 +1,7 @@
-import type { BalanceRoleOption } from '@/lib/api/endpoints/balance-methods';
+import type { BalanceRoleOption, EntryRoleOption } from '@/lib/api/endpoints/balance-methods';
 
 export type BalanceRole = BalanceRoleOption['role'];
+export type EntryRole = EntryRoleOption['role'];
 
 export const BALANCE_ROLE_LABELS: Record<BalanceRole, string> = {
   volume: 'Volume',
@@ -23,4 +24,27 @@ export const BALANCE_ROLE_LABELS: Record<BalanceRole, string> = {
 
 export function isBalanceRole(key: string): key is BalanceRole {
   return Object.hasOwn(BALANCE_ROLE_LABELS, key);
+}
+
+export const ENTRY_ROLE_LABELS: Record<EntryRole, string> = {
+  concentration: BALANCE_ROLE_LABELS.concentration,
+  optical_density: 'Optical density',
+  delivered: BALANCE_ROLE_LABELS.delivered,
+  removed: 'Removed',
+};
+
+export function closureEntryKey(key: string) {
+  const match = /^species\.(\d+)(?:\.(\w+))?$/.exec(key);
+  if (!match) return;
+  const [, index, role] = match;
+  if (role && !Object.hasOwn(ENTRY_ROLE_LABELS, role)) return;
+  return { index: Number(index), role: role as EntryRole | undefined };
+}
+
+export function balanceRoleLabel(key: string, speciesNames: readonly (string | undefined)[] = []) {
+  if (isBalanceRole(key)) return BALANCE_ROLE_LABELS[key];
+  const entry = closureEntryKey(key);
+  if (!entry) return key;
+  const name = speciesNames[entry.index] ?? `Entry ${entry.index + 1}`;
+  return entry.role ? `${name} · ${ENTRY_ROLE_LABELS[entry.role]}` : name;
 }

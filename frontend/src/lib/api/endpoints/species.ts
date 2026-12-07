@@ -6,6 +6,7 @@ export type Species = components['schemas']['SpeciesRead'];
 
 interface SpeciesListParams {
   search?: string;
+  name?: string;
   limit?: number;
   offset?: number;
 }
