@@ -97,12 +97,7 @@ export function CompletionEvidence({
       unit_label: units.get(row.unit_id)?.label ?? row.unit_id,
       factor_name: version?.name,
       factor_version: version?.version,
-      unit_symbol:
-        version?.dimensionless === true
-          ? 'dimensionless'
-          : version?.unit_id
-            ? catalogue.get(version.unit_id)?.symbol
-            : undefined,
+      unit_symbol: version?.unit_id ? catalogue.get(version.unit_id)?.symbol : undefined,
     };
   });
   return (

@@ -189,11 +189,9 @@ function ColumnHeading({
   onSort,
   primary = false,
   unitLabel,
-  identity,
 }: {
   label: string;
   unitLabel?: string;
-  identity?: string;
   primary?: boolean;
   target: MatrixSort;
   selection: MatrixSelection;
@@ -216,7 +214,7 @@ function ColumnHeading({
         sorted ? (selection.sort?.direction === 'asc' ? 'ascending' : 'descending') : 'none'
       }
     >
-      <span className="block truncate" title={identity ?? label}>
+      <span className="block truncate" title={label}>
         {label}
         {unitLabel && ` (${unitLabel})`}
         {primary && ' (primary)'}
@@ -662,7 +660,6 @@ export function MatrixTable({
                 unitLabel={
                   column.kind === 'numeric' ? factorUnitLabel(column, factorUnits) : undefined
                 }
-                identity={`Version ${column.factor_version_id}${column.unit_id ? ` · unit ${column.unit_id}` : ''}`}
                 target={{
                   kind: 'factor',
                   factor_version_id: column.factor_version_id,

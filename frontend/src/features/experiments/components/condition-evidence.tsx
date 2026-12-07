@@ -14,8 +14,10 @@ export function ConditionEvidence({
   return (
     <div className="space-y-1">
       <p className="font-mono">
-        {assignment.value_numeric ?? assignment.value_categorical}{' '}
-        {assignment.value_numeric !== null && factorUnitLabel(assignment.factor_version, units)}
+        {assignment.value_numeric ?? assignment.value_categorical}
+        {assignment.value_numeric !== null &&
+          !assignment.factor_version.dimensionless &&
+          ` ${factorUnitLabel(assignment.factor_version, units)}`}
       </p>
       <p className="text-muted-foreground text-xs">
         Definition v{assignment.factor_version.version}

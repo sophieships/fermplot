@@ -92,8 +92,8 @@ def test_historical_chart_captures_conditions_and_can_be_published(series_study,
     assert report.status_code == 200, report.text
     (item,) = report.json()["manifest"]["items"]
     assert [series["run_condition"]["label"] for series in item["payload"]["series"]] == [
-        "pH: 7 dimensionless",
-        "pH: 8 dimensionless",
+        "pH: 7",
+        "pH: 8",
     ]
 
 
@@ -207,8 +207,8 @@ def test_chart_captures_text_for_assigned_runs_and_omits_it_for_other_runs(serie
     _, captured = _artifact(study, _timeseries_spec(study))
     conditions = [series.get("run_condition") for series in captured["payload"]["series"]]
     assert [condition and condition["label"] for condition in conditions] == [
-        "Temperature: 25 dimensionless · pH: 0.001 dimensionless",
-        "Temperature: 30 dimensionless · pH: 0.0000005 dimensionless",
+        "Temperature: 25 · pH: 0.001",
+        "Temperature: 30 · pH: 0.0000005",
         None,
         None,
     ]

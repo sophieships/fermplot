@@ -233,8 +233,9 @@ export function factorColumnLabel(
   column: PreparedFactorColumn,
   columns: readonly PreparedFactorColumn[]
 ): string {
-  return columns.filter((entry) => entry.factor_name === column.factor_name).length > 1
-    ? `${column.factor_name} · ${column.factor_version_id}`
+  const sameName = columns.filter((entry) => entry.factor_name === column.factor_name);
+  return sameName.length > 1
+    ? `${column.factor_name} ${sameName.findIndex((entry) => entry.factor_version_id === column.factor_version_id) + 1}`
     : column.factor_name;
 }
 

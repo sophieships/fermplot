@@ -23,6 +23,7 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI, templatesAPI } from '@/lib/api/endpoints/boards';
 import { APIError } from '@/lib/api/errors';
+import { ResponseTablePayloadSchema } from '@/lib/validation/artifacts.schema';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import BoardEditorView from '../board-editor-view';
 import { useBoardCommand } from '../hooks/use-board-command';
@@ -113,7 +114,7 @@ describe('board editor states', () => {
     await open();
 
     const condition = await screen.findByRole('group', {
-      name: 'Temperature: 25 dimensionless · pH: 8 dimensionless',
+      name: 'Temperature: 25 · pH: 8',
     });
     expect(within(condition).getByRole('button', { name: 'Artifact run 0' })).toBeInTheDocument();
     expect(
@@ -121,6 +122,38 @@ describe('board editor states', () => {
         name: 'Artifact run 2',
       })
     ).toBeInTheDocument();
+  });
+
+  it('renders only the planned factor value on a board', async () => {
+    const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
+    const { matrix } = payload;
+    const [row] = matrix.rows;
+    const column = {
+      factor_id: matrix.experiment_id,
+      factor_version_id: boardIds.chartVersion,
+      factor_name: 'Methanol setpoint',
+      kind: 'numeric' as const,
+      unit_id: row.cells[0].evidence!.output_unit!.id,
+      dimensionless: false,
+    };
+    matrix.factor_columns = [column];
+    matrix.selection.condition_kind = 'planned';
+    row.unit!.conditions = [
+      {
+        ...column,
+        id: row.id,
+        kind: 'planned',
+        value_numeric: '3',
+        value_categorical: null,
+        provenance: null,
+        reason: null,
+      },
+    ];
+    get.mockResolvedValue(versionedBoard(boardDetail([chartItem({ kind: payload.kind })])));
+    vi.mocked(artifactsAPI.materialization).mockResolvedValue(chartMaterialization({ payload }));
+    await open();
+
+    expect(await screen.findByRole('cell', { name: '3' })).toHaveTextContent(/^3$/);
   });
 
   it('holds a skeleton while the board is in flight', async () => {

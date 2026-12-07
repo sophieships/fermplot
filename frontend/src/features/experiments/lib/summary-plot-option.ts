@@ -79,16 +79,9 @@ export function conditionText(
   return `${condition.factor_name}: ${condition.value_numeric ?? condition.value_categorical}${unit ? ` ${unit}` : ''}`;
 }
 
-export function conditionIdentity(condition: SummaryPlotCondition | null): string {
-  return condition
-    ? `Version ${condition.factor_version_id}${condition.unit_id ? ` · unit ${condition.unit_id}` : ''}`
-    : '';
-}
-
 export interface SummaryPlotLevel {
   key: string;
   label: string;
-  identity: string;
   color: string;
   symbol: (typeof SYMBOLS)[number];
 }
@@ -104,8 +97,7 @@ export interface SummaryPlotDatum {
 export interface SummaryPlotPanel {
   key: string;
   title: string;
-  identity: string;
-  unitLabel: string;
+  unitLabel: string | undefined;
   block: string | null;
   numeric: boolean;
   missing: boolean;
@@ -137,7 +129,6 @@ export function summaryPlotModel(
       label: options.second_factor_id
         ? `${conditionText(condition, source, units)}${condition ? '' : ' for second factor'}`
         : 'Eligible run',
-      identity: conditionIdentity(condition),
       color: key === MISSING ? theme.mutedForeground : theme.series[index % theme.series.length],
       symbol: SYMBOLS[index % SYMBOLS.length],
     }));
@@ -191,7 +182,6 @@ export function summaryPlotModel(
       panels.push({
         key: JSON.stringify([key, block.block_label]),
         title: condition ? condition.factor_name : `No ${source} ${primaryName} value`,
-        identity: conditionIdentity(condition),
         unitLabel: condition
           ? condition.value_numeric === null
             ? 'Categorical'

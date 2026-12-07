@@ -1032,7 +1032,6 @@ describe('typed table controls', () => {
       />
     );
     expect(screen.getByRole('columnheader', { name: 'Feed (mM)' })).toBeInTheDocument();
-    expect(screen.getByTitle(`Version ${factorVersion} · unit ${ids.unit}`)).toBeInTheDocument();
     view.rerender(<MatrixTable study={projection} selection={emptyMatrixSelection(50)} />);
     expect(
       screen.getByRole('columnheader', { name: 'Feed (Unit label unavailable)' })
@@ -1043,7 +1042,7 @@ describe('typed table controls', () => {
         selection={emptyMatrixSelection(50)}
       />
     );
-    expect(screen.getByRole('columnheader', { name: 'Feed (dimensionless)' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Feed' })).toHaveTextContent(/^Feed$/);
   });
 
   it('distinguishes same-name factor versions in headers and sort names while retaining their unit', async () => {
@@ -1063,10 +1062,12 @@ describe('typed table controls', () => {
         onSort={onSort}
       />
     );
-    for (const version of versions) {
-      const label = `Feed · ${version}`;
+    for (const [label, version] of [
+      ['Feed 1', factorVersion],
+      ['Feed 2', ids.factorVersion],
+    ]) {
       const heading = screen.getByRole('columnheader', {
-        name: new RegExp(`Feed · ${version}`),
+        name: `${label} (mM) Sort`,
       });
       expect(heading).toHaveTextContent(`${label} (mM)`);
       fireEvent.click(within(heading).getByRole('button', { name: `Sort by ${label} ascending` }));
