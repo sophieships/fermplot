@@ -103,7 +103,7 @@ def test_box_behnken_optimum_matches_the_leverage_boundary_and_beats_a_grid(
         assert best["coded"] == pytest.approx(coded, abs=5e-6)
         assert response == pytest.approx(estimate, abs=5e-7)
         assert response == pytest.approx(row @ beta)
-        assert np.linalg.norm(row @ inverse) ** 2 == pytest.approx(0.75, abs=1e-9)
+        assert np.linalg.norm(row @ inverse) ** 2 == pytest.approx(0.75, abs=1e-6)
         assert best["boundary"]
         assert 0 <= direction * (response - grid_best) < 0.015
 

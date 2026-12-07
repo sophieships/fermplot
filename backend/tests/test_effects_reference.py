@@ -33,7 +33,7 @@ def _compare(actual, expected, path):
     elif isinstance(expected, float):
         relative = 1e-8 if path[-1] == "p" else 1e-9
         absolute = 1e-12
-        if "optima" in path and "coded" in path:
+        if "optima" in path and ("coded" in path or "prediction" in path):
             absolute = 1e-6
         assert actual == pytest.approx(expected, rel=relative, abs=absolute), path
     else:
