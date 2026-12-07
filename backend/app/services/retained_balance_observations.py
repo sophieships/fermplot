@@ -56,15 +56,16 @@ def balance_input(
     approval = cast(PilotMetricApproval, info.plan.consumed_approval)
     advisory = context.convention.repeat_relative_difference
     assert advisory is not None
+    reason = info.reason or info.acquisition_reason
     acquisition = ResolvedAcquisition(info.acquisition.id) if info.acquisition else None
     return BalanceEvaluationInput(
         run_id=context.run_id,
-        acquisition=acquisition or Unresolved(cast(ReasonCode, info.acquisition_reason)),
+        acquisition=Unresolved(reason) if reason else cast(ResolvedAcquisition, acquisition),
         values_unit_id=Unresolved(info.output_unit_reason)
         if info.output_unit_reason
         else info.basis_unit_id,
         window_instance=resolved_window_instance(info.window),
-        observations=observations,
+        observations=() if reason else observations,
         repeat_limit=approval.repeat_limit,
         repeat_advisory_threshold=advisory,
     )

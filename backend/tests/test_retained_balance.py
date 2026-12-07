@@ -29,6 +29,7 @@ from app.services.retained_reservation import ScalarReservation
 from app.services.run_balance_inputs import load_run_facts
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_catalog import metric_identity
+from app.services.scientific_methods import Unresolved
 from tests.balance_response_fixtures import balance_spec
 from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
@@ -417,7 +418,7 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
         "Time (h),Vessel Weight (g)\n0,2000\n5,1980\n5,1990\n10,1900\n",
         file_kind="timeseries",
     )
-    _activate(lab)
+    plan = _activate(lab)
     spec = balance_spec(
         "mass_closure:v1",
         vessel_mass=lab.metrics["vessel_weight"][0],
@@ -428,6 +429,14 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
     spec["calculation"]["parameters"].update(volume_source="weight_over_density", tare_g=0)
     before = _preview(lab, spec)["vessel_mass"]
     assert (before["reason"], before["repeated_time_hours"]) == ("repeated_time", 5.0)
+    prepared = _prepared(lab, spec, plan)
+    _retain_graph(lab, prepared)
+    context, inputs = _replay(lab, prepared)
+    assert context.inputs["vessel_mass"].repeated_time_hours == 5.0
+    withheld = inputs["vessel_mass"].acquisition
+    assert isinstance(withheld, Unresolved)
+    assert withheld.reason == "repeated_time"
+    assert tuple(inputs["vessel_mass"].observations) == ()
     curated = lab.client.post(
         "/api/curation/measurements/mark-invalid",
         headers=keyed({}),
@@ -442,3 +451,27 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
     after = _preview(lab, spec)["vessel_mass"]
     assert after["reason"] is None
     assert after["selected_count"] == 4
+
+
+def test_replay_keeps_an_unaligned_clock_withheld(lab):
+    _upload(lab, "substrate.csv", _ASSAY + "S10,10,glucose,5,g/L,HPLC,I1\n")
+    _upload(
+        lab,
+        "withdrawals.csv",
+        "Time (h),Sampled Volume (L)\n0,0\n10,0.05\n",
+        file_kind="timeseries",
+    )
+    spec = _yield_spec(lab)
+    spec["inputs"]["sampled_volume"] = {
+        "metric_id": str(lab.metrics["sampled_volume"][0]),
+        "source_kind": "measurements",
+    }
+    prepared = _prepared(lab, spec, _activate(lab))
+    _retain_graph(lab, prepared)
+
+    context, inputs = _replay(lab, prepared)
+    assert context.inputs["sampled_volume"].reason == "native_time_frame_incompatible"
+    withheld = inputs["sampled_volume"].acquisition
+    assert isinstance(withheld, Unresolved)
+    assert withheld.reason == "native_time_frame_incompatible"
+    assert tuple(inputs["sampled_volume"].observations) == ()
