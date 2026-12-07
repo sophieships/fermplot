@@ -3,14 +3,124 @@
 import math
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
 from app.services.study_effects import Scale, StudyEffects, fit_study_effects
 from app.services.study_effects_contrasts import ComparisonPlan
+from app.services.study_effects_critical_values import ComparisonCriticals
 from app.services.study_effects_design import CellBudgetExceeded
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
+
+
+@pytest.mark.parametrize(("df", "one_sided", "two_sided"), [(12, 2.11, 2.50), (40, 1.97, 2.29)])
+def test_dunnett_1955_tables_1a_and_2a_at_half_correlation(df, one_sided, two_sided):
+    shape = np.array([[1.0, 0.5], [0.5, 1.0]])
+    batch = ComparisonCriticals(df, 0.05)
+    for sidedness, expected in [(True, one_sided), (False, two_sided)]:
+        family = batch.admit(shape, one_sided=sidedness)
+        assert family is not None
+        assert round(batch.critical(family), 2) == expected
+
+
+def test_unbalanced_dunnett_matches_high_precision_multivariate_t():
+    units = [
+        _unit(f"{level}-{i}", {"A": level}, mean + i / 3)
+        for level, mean, count in zip(
+            "abcdefgh", range(1, 9), (6, 2, 3, 4, 5, 8, 9, 11), strict=True
+        )
+        for i in range(count)
+    ]
+    result = fit_study_effects(
+        units,
+        ("A",),
+        Scale.RAW,
+        test_level=0.05,
+        power=0.8,
+        comparisons=ComparisonPlan(controls={"A": "a"}),
+    )
+
+    assert isinstance(result, StudyEffects)
+    criticals = [(row.high - row.estimate) / row.standard_error for row in result.effects]
+    # Reference uses the one-way variances 1/n and averages four seeded CDFs at 10⁶ points each.
+    assert criticals == pytest.approx([2.74316981] * 7, abs=1e-4)
+
+
+def test_large_signed_product_family_matches_an_independent_integral():
+    loadings = np.repeat([-0.85, 0.85], [249, 250])
+    shape = np.outer(loadings, loadings)
+    np.fill_diagonal(shape, 1)
+    batch = ComparisonCriticals(1, 0.05)
+    family = batch.admit(shape, one_sided=True)
+
+    assert family is not None
+    assert batch.critical(family) == pytest.approx(34.6476075237, abs=1e-7)
+
+
+@pytest.mark.parametrize(
+    ("counts", "expected", "tolerance"),
+    [
+        (
+            [(1, 3), (3, 2), (1, 6), (4, 2), (1, 2), (3, 5)],
+            {
+                0: 2.32073368,
+                1: 2.34620125,
+                2: 2.37718167,
+                3: 2.36156460,
+                4: 2.28030316,
+                5: 2.39747578,
+            },
+            8e-4,
+        ),
+        (
+            [
+                (1, 3),
+                (3, 2),
+                (1, 6),
+                (4, 2),
+                (1, 2),
+                (3, 5),
+                (5, 2),
+                (2, 6),
+                (11, 1),
+                (2, 7),
+                (4, 1),
+                (1, 8),
+            ],
+            {0: 2.45559802, 1: 2.49489835, 6: 2.54028504, 11: 2.56618138},
+            0.004,
+        ),
+    ],
+    ids=["integrated", "shared-simulation"],
+)
+def test_hsu_families_match_multivariate_t_for_unbalanced_blocks(counts, expected, tolerance):
+    basis = np.eye(len(counts) + 1)
+    design = np.array(
+        [
+            basis[level] + block * basis[-1]
+            for level, block_counts in enumerate(counts)
+            for block, count in enumerate(block_counts)
+            for _ in range(count)
+        ]
+    )
+    means = basis[:-1].copy()
+    means[:, -1] = 0.5
+    rows = np.linalg.cholesky(means @ np.linalg.solve(design.T @ design, means.T))
+
+    shapes = []
+    for i, row in enumerate(rows):
+        contrasts = np.delete(rows - row, i, axis=0)
+        standardized = contrasts / np.linalg.norm(contrasts, axis=1, keepdims=True)
+        shapes.append(standardized @ standardized.T)
+    batch = ComparisonCriticals(len(design) - len(basis), 0.05)
+    families = batch.admit_hsu(shapes, rows)
+
+    # Reference roots average four seeded multivariate t CDFs at 10⁶ points each.
+    assert families is not None
+    criticals = batch.hsu_criticals(families)
+    assert {i: criticals[i] for i in expected} == pytest.approx(expected, abs=tolerance)
 
 
 @pytest.mark.parametrize(

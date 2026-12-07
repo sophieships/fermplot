@@ -334,6 +334,7 @@ const refusal = z.strictObject({
     'no_residual_degrees_of_freedom',
     'rank_deficient',
     'interaction_not_estimable',
+    'comparison_family_too_large',
   ]),
   unit_id: label,
   unit_name: label,

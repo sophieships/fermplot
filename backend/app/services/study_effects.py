@@ -53,7 +53,7 @@ from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_screening import fit_screening, screening_basis
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 18
+STUDY_MODEL_VERSION = 19
 
 
 class Scale(StrEnum):
@@ -429,20 +429,17 @@ def fit_effects_design(
             raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
     fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
-    margins, effects, best_levels = fitted_margins(
+    comparisons_result = fitted_margins(
         design, fit, power, cells, comparisons, max_contrasts=max_contrasts
     )
+    if isinstance(comparisons_result, Refusal):
+        return comparisons_result
+    margins, effects, best_levels = comparisons_result
     fits = [
         UnitFit(unit.unit_id, response, count, fit.standardized(index))
         for index, (unit, response, count) in enumerate(used)
     ]
-    cell_means = fitted_cell_means(design, fit, cells, categorical)
-    interaction_means = {
-        (design.factors[a - design.offset], design.factors[b - design.offset]): fitted_cell_means(
-            design, fit, cells, (a, b)
-        )
-        for a, b in pairs
-    }
+    cell_means, interaction_means = fitted_cell_means(design, fit, cells, pairs)
     fit_checks, warnings = study_fit_checks(
         fit,
         design,

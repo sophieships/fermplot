@@ -3,12 +3,10 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from itertools import combinations
 
 import numpy as np
-from scipy.optimize import brentq
-from scipy.stats import chi2, multivariate_t, norm, qmc, studentized_range, t
+from scipy.stats import t
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, PrimaryQuestion
@@ -19,7 +17,14 @@ from app.schemas.study_effects import (
     EffectsEquivalence,
     EffectsEquivalenceResult,
 )
+from app.services.study_effects_critical_values import (
+    ComparisonBudget,
+    ComparisonCriticals,
+    CriticalFamily,
+    HsuFamilies,
+)
 from app.services.study_effects_design import CellBudgetExceeded, EffectsDesign, Level
+from app.services.study_effects_matrix import Refusal, RefusalReason
 from app.services.study_effects_ols import EffectsOLS
 
 
@@ -68,81 +73,15 @@ class ComparisonPlan:
     objective: ResponseObjective | None = None
     primary_question: PrimaryQuestion | None = None
     has_response_limits: bool = False
+    budget: ComparisonBudget | None = None
 
 
-@lru_cache(maxsize=256)
-def _tukey_critical(count: int, df: int, test_level: float) -> float:
-    return float(studentized_range.ppf(1 - test_level, count, df)) / math.sqrt(2)
-
-
-@lru_cache(maxsize=8)
-def _simulation_draws(rank: int, df: int) -> tuple[np.ndarray, np.ndarray]:
-    draws = qmc.Sobol(d=rank + 1, scramble=True, seed=0).random_base2(m=18)
-    return norm.ppf(draws[:, :-1]), np.sqrt(chi2.ppf(draws[:, -1], df) / df)
-
-
-def _simulated_critical(loadings: np.ndarray, df: int, target: float, one_sided: bool) -> float:
-    normal, scale = _simulation_draws(loadings.shape[1], df)
-    largest = np.concatenate(
-        [
-            (block if one_sided else np.abs(block)).max(axis=1)
-            for block in (
-                normal[start : start + 2**14] @ loadings.T for start in range(0, len(normal), 2**14)
-            )
-        ]
-    )
-    return float(np.quantile(largest / scale, target))
-
-
-@lru_cache(maxsize=256)
-def _dunnett_critical(
-    correlation: tuple[tuple[float, ...], ...], df: int, alpha: float, *, one_sided: bool
-) -> float:
-    size = len(correlation)
-    target = 1 - alpha
-    shape = np.asarray(correlation)
-    if np.allclose(np.abs(shape), 1, rtol=0, atol=1e-12):
-        tails = 1 if one_sided and np.all(shape > 0) else 2
-        return float(t.isf(alpha / tails, df))
-    eigenvalues, vectors = np.linalg.eigh(shape)
-    kept = eigenvalues > 1e-12 * eigenvalues.max()
-    if not kept.all():
-        return _simulated_critical(
-            vectors[:, kept] * np.sqrt(eigenvalues[kept]), df, target, one_sided
-        )
-
-    def difference(critical: float) -> float:
-        return (
-            float(
-                multivariate_t.cdf(
-                    np.full(size, critical),
-                    shape=shape,
-                    df=df,
-                    allow_singular=True,
-                    lower_limit=None if one_sided else np.full(size, -critical),
-                    maxpts=50_000,
-                    random_state=0,
-                )
-            )
-            - target
-        )
-
-    lower = float(t.ppf(target / 2, df)) if one_sided else 0.0
-    tails = 1 if one_sided else 2
-    return brentq(difference, lower, float(t.isf(alpha / (tails * size), df)), xtol=1e-6)
-
-
-def _control_critical(
-    fit: EffectsOLS, rows: np.ndarray, control: int, *, one_sided: bool = False
-) -> float:
+def _control_correlation(fit: EffectsOLS, rows: np.ndarray, control: int) -> np.ndarray:
     contrasts = np.delete(rows - rows[control], control, axis=0) @ fit.r_inv
     norms = np.linalg.norm(contrasts, axis=1)
     nonzero = norms > 0
-    if not nonzero.any():
-        return 0.0
     standardized = contrasts[nonzero] / norms[nonzero, None]
-    correlation = tuple(map(tuple, np.round(standardized @ standardized.T, 14)))
-    return _dunnett_critical(correlation, fit.df, fit.test_level, one_sided=one_sided)
+    return standardized @ standardized.T
 
 
 def _compare_with_best(
@@ -151,14 +90,12 @@ def _compare_with_best(
     levels: Sequence[Level],
     rows: np.ndarray,
     best: int | None,
+    criticals: Sequence[float],
     *,
     minimize: bool,
 ) -> list[Effect]:
     direction = -1 if minimize else 1
     indices = range(len(levels))
-    criticals = [
-        _control_critical(fit, rows, i, one_sided=True) if fit.sd else 0.0 for i in indices
-    ]
     contrasts = [
         {j: fit.estimate(direction * (rows[i] - rows[j])) for j in indices if j != i}
         for i in indices
@@ -203,6 +140,18 @@ def _compare_with_best(
     return effects
 
 
+@dataclass(frozen=True, slots=True)
+class _MarginComparisons:
+    factor: str | None
+    levels: tuple[Level, ...]
+    rows: np.ndarray
+    best: int | None
+    best_pair: tuple[int, int] | None
+    control: int | None
+    use_mcb: bool
+    family: CriticalFamily | HsuFamilies | None
+
+
 def fitted_margins(
     design: EffectsDesign,
     fit: EffectsOLS,
@@ -211,13 +160,15 @@ def fitted_margins(
     plan: ComparisonPlan,
     *,
     max_contrasts: int | None,
-) -> tuple[list[LevelMean], list[Effect], dict[str, str]]:
+) -> tuple[list[LevelMean], list[Effect], dict[str, str]] | Refusal:
     """Return pointwise margins and adjusted contrasts between fitted margins."""
     margins, effects = [], []
     best_levels: dict[str, str] = {}
     multipliers: dict[float, float] = {}
     control_first = plan.primary_question == "difference_from_control"
     optimizing = plan.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+    criticals = ComparisonCriticals(fit.df, fit.test_level, plan.budget)
+    comparisons = []
 
     def compare(
         factor: str | None,
@@ -247,7 +198,6 @@ def fitted_margins(
     for variable, levels in enumerate(design.variables):
         factor = design.factor(variable)
         rows = np.array([design.row({variable: level}) for level in levels])
-        points = list(zip(levels, rows, strict=True))
         indices = range(len(levels))
         best = None
         best_pair = None
@@ -286,13 +236,41 @@ def fitted_margins(
                 )
             if max_contrasts < 0:
                 raise CellBudgetExceeded
+        family: CriticalFamily | HsuFamilies | None = None
+        if factor is not None and fit.sd > 0 and len(levels) > 2:
+            if use_mcb:
+                family = criticals.admit_hsu(
+                    (_control_correlation(fit, rows, index) for index in indices),
+                    rows @ fit.r_inv,
+                )
+                if family is None:
+                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
+            elif control is not None:
+                family = criticals.admit(_control_correlation(fit, rows, control), one_sided=False)
+                if family is None:
+                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
+            if not use_mcb and (control is None or separate_lead):
+                if not criticals.admit_tukey(len(levels)):
+                    return Refusal(RefusalReason.COMPARISON_FAMILY_TOO_LARGE, factors=(factor,))
+        comparisons.append(
+            _MarginComparisons(
+                factor, tuple(levels), rows, best, best_pair, control, use_mcb, family
+            )
+        )
+
+    criticals.charge_response()
+    for comparison in comparisons:
+        factor, levels, rows = comparison.factor, comparison.levels, comparison.rows
+        best, best_pair, control = comparison.best, comparison.best_pair, comparison.control
+        separate_lead = best_pair is not None and control not in best_pair
+        points = list(zip(levels, rows, strict=True))
         margins.extend(LevelMean(factor, level, *fit.interval(row)) for level, row in points)
         if factor is None:
             effects.extend(
                 compare(None, point, points[0], "pointwise", fit.critical) for point in points[1:]
             )
             continue
-        if use_mcb:
+        if comparison.use_mcb:
             effects.extend(
                 _compare_with_best(
                     fit,
@@ -300,6 +278,9 @@ def fitted_margins(
                     levels,
                     rows,
                     best,
+                    criticals.hsu_criticals(comparison.family)
+                    if isinstance(comparison.family, HsuFamilies)
+                    else [0.0] * len(levels),
                     minimize=plan.objective is ResponseObjective.MINIMIZE,
                 )
             )
@@ -309,10 +290,14 @@ def fitted_margins(
         all_pairs_adjustment: EffectAdjustment = "tukey_kramer" if adjusted else "pointwise"
         tukey = fit.critical
         if adjusted and (control is None or separate_lead):
-            tukey = _tukey_critical(len(levels), fit.df, fit.test_level)
+            tukey = criticals.tukey_critical(len(levels))
         if control is not None:
             control_adjustment: EffectAdjustment = "dunnett" if adjusted else "pointwise"
-            critical = _control_critical(fit, rows, control) if adjusted else fit.critical
+            critical = fit.critical
+            if adjusted:
+                family = comparison.family
+                assert isinstance(family, tuple)
+                critical = criticals.critical(family)
             controls = [
                 compare(factor, point, points[control], control_adjustment, critical)
                 for i, point in enumerate(points)
@@ -342,7 +327,7 @@ def fitted_margins(
                 controls[0] = replace(controls[0], priority="primary")
             effects.extend(controls)
         else:
-            for reference, level in combinations(indices, 2):
+            for reference, level in combinations(range(len(levels)), 2):
                 if reference == best:
                     level, reference = reference, level
                 effect = compare(

@@ -272,13 +272,21 @@ Each fit reports its pinned `test_level` and `power`. Its `comparison_family` is
 standard error and the fit's residual degrees of freedom.
 
 - **Dunnett-adjusted.** The critical value is the two-sided maximum absolute `t` quantile
-  for the contrasts with the control. The calculation uses the contrast correlations
-  from the fit and a seeded multivariate `t` integration. [Dunnett (1955), *Journal of
-  the American Statistical Association* 50:1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
-  The correlation matrix is singular when its smallest eigenvalue is at most 10⁻¹² of
-  its largest, as for the five levels of each factor in a two-factor central composite.
-  The critical value is then the quantile of the maximum statistic over 2¹⁸ scrambled
-  Sobol draws (seed 0) on the eigen-directions above that bound.
+  for the contrasts with the control. When the fitted off-diagonal correlations are products
+  of signed loadings to within 10⁻¹⁰, and every loading has magnitude below 1 − 10⁻¹²,
+  fixed quadrature integrates over the shared normal variate and the residual chi scale.
+  This includes common-control comparisons in a one-way fit of independent group means
+  with equal or unequal group sizes.
+  [Dunnett (1955), “A multiple comparison procedure for comparing several treatments
+  with a control,” *Journal of the American Statistical Association*
+  50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+  Collinear contrasts use a univariate `t` quantile. The remaining families use seeded
+  multivariate `t` integration through seven contrasts when full rank. For more than
+  seven contrasts, simulation is faster. The fallback treats a correlation matrix
+  as singular when its smallest eigenvalue is at most 10⁻¹² of its largest, as for the
+  five levels of each factor in a two-factor central composite.
+  For singular or wider families, the critical value is the quantile of the maximum
+  statistic over 2¹⁸ scrambled Sobol draws (seed 0) on the eigen-directions above that bound.
   [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
 - **Tukey–Kramer-adjusted.** The critical value is the studentized range quantile for
   the number of levels, divided by `√2`. Each pair uses its own model standard error.
@@ -304,8 +312,23 @@ calculation for a new experiment.
 Hsu's constrained interval for level `i` estimates `μᵢ − maxⱼ≠ᵢ μⱼ` on a maximizing
 response. Let `Δᵢⱼ` be the fitted difference and `SEᵢⱼ` its standard error. The critical
 value `cᵢ` is the one-sided Dunnett quantile with `i` as control, from the fit's residual
-degrees of freedom and contrast correlation matrix. It uses the same seeded integration
-as Dunnett, and the same simulation when the matrix is singular. The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
+degrees of freedom and contrast correlation matrix. Collinear and product-form families
+use the same univariate or quadrature calculation as the two-sided case.
+[Dunnett (1955), *Journal of the American Statistical Association*
+50(272):1096–1121.](https://doi.org/10.1080/01621459.1955.10501294)
+Through eight levels, remaining controls use the one-sided form of the same seeded
+integration or singular-matrix simulation as Dunnett, when those families fit within the
+response's own 3,600 units. Otherwise, and above eight levels, the remaining controls use
+one shared simulation per factor. The choice depends only on the response, never on
+what other responses in the read have used. Draw the standardized level means on the
+eigen-directions of their correlation matrix above 10⁻¹² of the largest eigenvalue.
+Use 2¹⁸ scrambled Sobol draws (seed 0), with the same residual chi scale for all controls
+within a draw. For each control, the quantile is over the maximum of the standardized
+contrasts with that control. The simulation processes draws in chunks and retains only
+the upper order statistics needed for each quantile. The simulation has Monte Carlo
+error, with an absolute tolerance of 0.004 on critical values in the unbalanced blocked
+reference checks. [Edwards and Berry (1987), *Biometrics* 43:913–928.](https://doi.org/10.2307/2531545)
+The upper endpoint `Uᵢ` is `max(0, minⱼ≠ᵢ(Δᵢⱼ + cᵢ SEᵢⱼ))`. Let `G`
 hold the levels with positive upper endpoints. The lower endpoint is
 `min(0, minⱼ∈G, j≠ᵢ(Δᵢⱼ − cⱼ SEᵢⱼ))`, with zero when that minimum has no terms.
 Exact ties at the best in a zero-residual fit stay in `G`.
@@ -332,6 +355,28 @@ chapter 4 (Chapman & Hall, 1996)](https://doi.org/10.1201/b15074) describes thei
 construction and interpretation. [Edwards and Hsu (1983), *Journal of the American
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
+
+A response's families may cost 3,600 comparison units, counting families it shares
+with earlier responses. The read admits responses in response order and charges each
+distinct family once, up to 10,800 units in all. A family is a set of loadings or a
+matrix digest, a Tukey–Kramer level count, or a shared Hsu simulation, each with its
+residual degrees of freedom, test level, and sidedness. A response whose families exceed
+its own limit or what the read has left returns `comparison_family_too_large` before
+computing comparison critical values. Its families use none of the budget, so later
+responses can still use it. A response that a full read refuses for want of read budget
+can therefore be fitted in a read that requests fewer responses. Cache hits carry the
+same charge as cold calculations. The read retains the values it has used for reuse
+across its responses.
+
+Product-form charges scale with the number of distinct loadings times the number of
+normal quadrature panels, doubled for two-sided comparisons and again below five
+residual degrees of freedom. The charge is four plus that work divided by six, rounded
+up. Each collinear or empty family costs one unit. A full-rank seeded integration costs
+`250 + 28d` and a single simulation costs `256 + d × rank`, where `d` is the number of
+nonzero contrasts. A shared Hsu simulation costs `256 + k²` for `k` levels, in addition
+to any product-form controls. A Tukey–Kramer range quantile costs 400 units.
+The charges reflect measured cold calculation times, including the fixed draw count for
+simulation and the extra normal panels for steep loadings.
 
 ## The log scale
 
@@ -526,6 +571,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | `empty_cell` | No fitted unit is present at a block or categorical factor level, or at a pair of categorical factor levels required by the full model. For a block the factors are empty and the level is the block label |
 | `no_residual_degrees_of_freedom` | units used do not exceed the model's columns and the fit does not qualify for [exploratory screening](#saturated-two-level-designs) |
 | `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
+| `comparison_family_too_large` | the response's Dunnett and Hsu families exceed its comparison budget |
 
 A call with no factor, a factor named twice, a repeated unit id, a unit without exactly
 one level per factor, a nonnumeric value or a nontext level raises `ValueError`.

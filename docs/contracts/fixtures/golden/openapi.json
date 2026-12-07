@@ -13036,7 +13036,8 @@
                   "empty_cell",
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
-                  "interaction_not_estimable"
+                  "interaction_not_estimable",
+                  "comparison_family_too_large"
                 ],
                 "type": "string"
               },
@@ -13163,7 +13164,8 @@
               "empty_cell",
               "no_residual_degrees_of_freedom",
               "rank_deficient",
-              "interaction_not_estimable"
+              "interaction_not_estimable",
+              "comparison_family_too_large"
             ],
             "title": "Reason",
             "type": "string"

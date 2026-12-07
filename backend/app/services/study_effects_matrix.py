@@ -22,6 +22,7 @@ class RefusalReason(StrEnum):
     NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
     RANK_DEFICIENT = "rank_deficient"
     INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
+    COMPARISON_FAMILY_TOO_LARGE = "comparison_family_too_large"
 
 
 @dataclass(frozen=True, slots=True)

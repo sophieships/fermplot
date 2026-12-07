@@ -76,7 +76,7 @@ Margins and cell means average each square over the numeric levels.
 
 Units are put in order of their ids before anything is computed, and the fit is a
 Householder QR decomposition in binary64, so the same units in any order give the same
-result to the bit on one platform. `STUDY_MODEL_VERSION` is 18.
+result to the bit on one platform. `STUDY_MODEL_VERSION` is 19.
 Changes to authored codings enter the Effects inputs digest through the analysis
 plan revision.
 
