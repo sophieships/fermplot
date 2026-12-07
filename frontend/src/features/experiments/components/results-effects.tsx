@@ -20,6 +20,7 @@ import { blockLabel, freshnessDetail } from '@/lib/results-display';
 import { processStatusMeta } from '@/lib/status';
 import { formatPValue, percent, termLabel, WITHHELD_TEXT } from '../lib/effects-display';
 import { OmittedInteractions } from './results-effects-aliases';
+import { EffectsCandidates } from './results-effects-candidate';
 import { CanonicalAnalysis } from './results-effects-canonical';
 import { EquivalenceResults } from './results-effects-equivalence';
 import { FitChecksDetail } from './results-effects-fit-checks';
@@ -377,7 +378,8 @@ function ResponseOutcome({ response }: { response: ResponseEffects }) {
               {percent(1 - fit.test_level)}
             </h4>
             <TermsTable fit={fit} label={response.label} />
-            <FitChecksDetail fit={fit} />
+            <FitChecksDetail fit={fit} unit={unit} />
+            <EffectsCandidates fit={fit} response={response} />
             {fit.canonical_analysis && (
               <CanonicalAnalysis analysis={fit.canonical_analysis} coding={fit.factor_coding} />
             )}

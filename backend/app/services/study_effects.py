@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from itertools import combinations
 
@@ -49,6 +49,7 @@ from app.services.study_effects_matrix import (
     model_matrix,
 )
 from app.services.study_effects_ols import ROUNDING, EffectsOLS, TermTest, term_tests
+from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_screening import fit_screening, screening_basis
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
@@ -152,6 +153,7 @@ class StudyEffects:
     fit_checks: EffectsFitChecks
     canonical_analysis: EffectsCanonicalAnalysis | None
     warnings: list[FitWarning]
+    predictor: EffectsPredictor = field(repr=False, compare=False)
 
 
 def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
@@ -506,4 +508,13 @@ def fit_effects_design(
             else None
         ),
         warnings=warnings,
+        predictor=EffectsPredictor(
+            design,
+            fit,
+            [
+                point
+                for unit, point in zip(selection.units, selection.planned, strict=True)
+                if unit.unit_id not in missing
+            ],
+        ),
     )

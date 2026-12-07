@@ -32,6 +32,42 @@ const coding = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('categorical') }),
   z.strictObject({ kind: z.literal('numeric'), center: text, half_range: text, unit: label }),
 ]);
+const bounds = z.tuple([number, number]);
+const candidatePrediction = z.strictObject({
+  estimate: number,
+  confidence: bounds,
+  prediction: bounds,
+  one_sided: bounds,
+  support: z.strictObject({
+    status: z.enum(['tested', 'untested', 'outside_range', 'hidden_extrapolation']),
+    leverage: number,
+    max_leverage: number,
+    factors: labels.optional(),
+    message: text.optional(),
+  }),
+  runs: z.literal(1),
+  block: z.null(),
+});
+const candidate = z.strictObject({
+  coded: z.record(text, z.union([text, number])),
+  natural: z.record(text, text),
+  prediction: candidatePrediction,
+  limits: z.array(
+    z.strictObject({
+      response_id: UuidSchema,
+      label: text,
+      unit: label,
+      lower: number.nullable(),
+      upper: number.nullable(),
+      verdict: z.enum(['pass', 'fail', 'unknown']),
+      bounds: bounds.nullable(),
+      prediction: candidatePrediction.nullable(),
+      reason: label,
+    })
+  ),
+  on_leverage_boundary: z.boolean(),
+  on_box_face: z.boolean(),
+});
 
 const fit = z.strictObject({
   model_version: integer,
@@ -176,7 +212,22 @@ const fit = z.strictObject({
       ),
     })
     .nullable(),
-  warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved'])),
+  warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved', 'blocks_differ'])),
+  supported_region: z
+    .strictObject({
+      tested_ranges: z.record(text, bounds),
+      tested_combinations: z.array(z.record(text, text)),
+      max_leverage: number,
+    })
+    .optional(),
+  candidates: z.array(candidate).optional(),
+  blocks_differ: z
+    .strictObject({
+      difference: number.nullable(),
+      ratio: number.nullable(),
+      residual_sd_multiple: number.nullable(),
+    })
+    .optional(),
 });
 
 const screeningFit = fit

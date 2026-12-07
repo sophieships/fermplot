@@ -10661,6 +10661,302 @@
         "title": "EffectsAlias",
         "type": "object"
       },
+      "EffectsBlockSpread": {
+        "additionalProperties": false,
+        "description": "The largest block margin difference or ratio and its residual SD multiple.",
+        "properties": {
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio"
+          },
+          "residual_sd_multiple": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Sd Multiple"
+          }
+        },
+        "required": [
+          "difference",
+          "ratio",
+          "residual_sd_multiple"
+        ],
+        "title": "EffectsBlockSpread",
+        "type": "object"
+      },
+      "EffectsCandidate": {
+        "additionalProperties": false,
+        "description": "A searched setting and its prediction and limits for confirmation.",
+        "properties": {
+          "coded": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "title": "Coded",
+            "type": "object"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsCandidateLimit"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "natural": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Natural",
+            "type": "object"
+          },
+          "on_box_face": {
+            "title": "On Box Face",
+            "type": "boolean"
+          },
+          "on_leverage_boundary": {
+            "title": "On Leverage Boundary",
+            "type": "boolean"
+          },
+          "prediction": {
+            "$ref": "#/components/schemas/EffectsCandidatePrediction"
+          }
+        },
+        "required": [
+          "coded",
+          "natural",
+          "prediction",
+          "limits",
+          "on_leverage_boundary",
+          "on_box_face"
+        ],
+        "title": "EffectsCandidate",
+        "type": "object"
+      },
+      "EffectsCandidateLimit": {
+        "additionalProperties": false,
+        "description": "The plan limit and the prediction bounds used to judge it, when available.",
+        "properties": {
+          "bounds": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bounds"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsCandidatePrediction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          },
+          "verdict": {
+            "enum": [
+              "pass",
+              "fail",
+              "unknown"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response_id",
+          "label",
+          "unit",
+          "lower",
+          "upper",
+          "verdict",
+          "bounds",
+          "prediction",
+          "reason"
+        ],
+        "title": "EffectsCandidateLimit",
+        "type": "object"
+      },
+      "EffectsCandidatePrediction": {
+        "additionalProperties": false,
+        "description": "Block-averaged prediction and bounds on the reported response scale.",
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "null"
+          },
+          "confidence": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Confidence",
+            "type": "array"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "one_sided": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "One Sided",
+            "type": "array"
+          },
+          "prediction": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Prediction",
+            "type": "array"
+          },
+          "runs": {
+            "const": 1,
+            "title": "Runs",
+            "type": "integer"
+          },
+          "support": {
+            "$ref": "#/components/schemas/EffectsPredictionSupport"
+          }
+        },
+        "required": [
+          "estimate",
+          "confidence",
+          "prediction",
+          "one_sided",
+          "support",
+          "runs",
+          "block"
+        ],
+        "title": "EffectsCandidatePrediction",
+        "type": "object"
+      },
       "EffectsCanonicalAnalysis": {
         "additionalProperties": false,
         "description": "Shared curvature and stationary points of a fitted quadratic.",
@@ -11131,6 +11427,23 @@
             "title": "Best Levels",
             "type": "object"
           },
+          "blocks_differ": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsBlockSpread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
           "canonical_analysis": {
             "anyOf": [
               {
@@ -11303,6 +11616,16 @@
             "title": "Screening",
             "type": "boolean"
           },
+          "supported_region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsSupportedRegion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "terms": {
             "items": {
               "$ref": "#/components/schemas/EffectsTerm"
@@ -11325,7 +11648,8 @@
             "items": {
               "enum": [
                 "lack_of_fit_resolved",
-                "curvature_resolved"
+                "curvature_resolved",
+                "blocks_differ"
               ],
               "type": "string"
             },
@@ -11828,6 +12152,56 @@
         "title": "EffectsOutlierUnavailable",
         "type": "object"
       },
+      "EffectsPredictionSupport": {
+        "additionalProperties": false,
+        "description": "Classify the setting against the fitted units of the predicted response.",
+        "properties": {
+          "factors": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "leverage": {
+            "title": "Leverage",
+            "type": "number"
+          },
+          "max_leverage": {
+            "title": "Max Leverage",
+            "type": "number"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "status": {
+            "enum": [
+              "tested",
+              "untested",
+              "outside_range",
+              "hidden_extrapolation"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "leverage",
+          "max_leverage"
+        ],
+        "title": "EffectsPredictionSupport",
+        "type": "object"
+      },
       "EffectsRefusal": {
         "additionalProperties": false,
         "description": "Why there is no number, with the unit, replicate group or term and levels that decided it.",
@@ -12257,6 +12631,50 @@
           "stationary_point"
         ],
         "title": "EffectsStationarySurface",
+        "type": "object"
+      },
+      "EffectsSupportedRegion": {
+        "additionalProperties": false,
+        "description": "Tested coded numeric ranges and categorical combinations for one response.",
+        "properties": {
+          "max_leverage": {
+            "title": "Max Leverage",
+            "type": "number"
+          },
+          "tested_combinations": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Tested Combinations",
+            "type": "array"
+          },
+          "tested_ranges": {
+            "additionalProperties": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Tested Ranges",
+            "type": "object"
+          }
+        },
+        "required": [
+          "tested_ranges",
+          "tested_combinations",
+          "max_leverage"
+        ],
+        "title": "EffectsSupportedRegion",
         "type": "object"
       },
       "EffectsTerm": {

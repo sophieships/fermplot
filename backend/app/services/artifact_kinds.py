@@ -70,13 +70,12 @@ from app.schemas.prepared_study import (
     PreparedStudy,
 )
 from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
-from app.schemas.study_effects import StudyEffectsRead
+from app.schemas.study_effects import EffectsFit, StudyEffectsRead
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
 from app.services.effects_captures import capture_effects
-from app.services.prepared_study import prepare_study
 from app.services.scientific_queries import build_prepared_study_and_cohort
 from app.services.study_effects_queries import read_study_effects
 from app.services.study_summary import summarize_study, summary_exclusion
@@ -488,10 +487,9 @@ def _prepare_effects(
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
     selection = PreparedSelection(response_ids=[spec.response_id])
-    study = prepare_study(db, workspace_id, spec.experiment_id, selection)
     consumed: set[UUID] = set()
-    effects = read_study_effects(
-        db, workspace_id, spec.experiment_id, selection, prepared=study, consumed_runs=consumed
+    effects, study = read_study_effects(
+        db, workspace_id, spec.experiment_id, selection, consumed_runs=consumed
     )
     (response,) = effects.responses
     if response.outcome == "withheld":
@@ -510,7 +508,18 @@ def _prepare_effects(
         model_version=effects.model_version,
         inputs_digest=response.inputs_digest,
     )
-    pinned = [(row, cell) for row in study.rows if row.id in consumed for cell in row.cells]
+    response_ids = {response.response_id}
+    if isinstance(response.fit, EffectsFit):
+        response_ids.update(
+            limit.response_id for candidate in response.fit.candidates for limit in candidate.limits
+        )
+    pinned = [
+        (row, cell)
+        for row in study.rows
+        if row.id in consumed
+        for cell in row.cells
+        if cell.response_id in response_ids
+    ]
     cells = _frozen_cells(pinned)
     edges = [
         {
@@ -528,7 +537,12 @@ def _prepare_effects(
     return (
         payload.model_dump(mode="json"),
         edges,
-        _prepared_manifest(study, cells),
+        _prepared_manifest(
+            study.model_copy(update={"selection": selection})
+            if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
+            else study,
+            cells,
+        ),
         {"warnings": [], "cells": cells, "effects": effects},
     )
 

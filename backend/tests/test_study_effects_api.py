@@ -227,7 +227,13 @@ def test_the_fit_reports_the_choices_from_its_pinned_plan(study):
         for key, entry in register.items()
         if "effects_read" in entry["affects"]
         and entry["kind"] != "declaration"
-        and key != "effects_lenth_screening"
+        and key
+        not in {
+            "effects_lenth_screening",
+            "effects_prediction_interval",
+            "effects_optimum_search",
+            "effects_limit_verdict",
+        }
     }
     assert choices["analysis_scale"] == {
         "key": "analysis_scale",

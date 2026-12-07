@@ -14,7 +14,6 @@ from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import EffectsCaptureRead, ResponseEffects, StudyEffectsRead
 from app.services.analysis_plans import current_analysis_plan
 from app.services.pilot_catalogue_plans import active_plan
-from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import fence_catalog_epoch
 from app.services.study_effects_queries import read_study_effects
 
@@ -89,10 +88,7 @@ def capture_revision_effects(
     ).all()
     active_plan(db, lock=True)
     selection = PreparedSelection(response_ids=ids)
-    matrix = prepare_study(db, experiment.workspace_id, experiment.id, selection)
-    effects = read_study_effects(
-        db, experiment.workspace_id, experiment.id, selection, prepared=matrix
-    )
+    effects, matrix = read_study_effects(db, experiment.workspace_id, experiment.id, selection)
     assert matrix.catalogue_epoch is not None
     fence_catalog_epoch(db, int(matrix.catalogue_epoch))
     return capture_effects(db, experiment, effects, "plan_revision")

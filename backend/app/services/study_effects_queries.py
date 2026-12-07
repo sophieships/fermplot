@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
+from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, study_level_label
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.analysis_conventions import AnalysisConventionVersion
@@ -37,7 +38,7 @@ from app.schemas.analysis_plans import (
 from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedStudy
 from app.schemas.study_effects import StudyEffectsRead
 from app.services.analysis_plan_equivalence import planned_study_units
-from app.services.analysis_plans import current_analysis_plan
+from app.services.analysis_plans import analysis_plan_document, current_analysis_plan
 from app.services.cohort import resolve_cohort
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_design_runs, prepare_study, read_unit_conditions
@@ -243,8 +244,8 @@ def read_study_effects(
     *,
     prepared: PreparedStudy | None = None,
     consumed_runs: set[UUID] | None = None,
-) -> StudyEffectsRead:
-    """Read a complete study and fit its selected responses, every active one by default."""
+) -> tuple[StudyEffectsRead, PreparedStudy]:
+    """Fit the selected responses and return the prepared inputs used for the read."""
     response = ExperimentResponseDefinition
     first_spec = ExperimentResponseSpecVersion
     change = ExperimentChange
@@ -252,6 +253,7 @@ def read_study_effects(
         select(
             response.id,
             response.analysis_scale,
+            response.objective,
             change.actor_name,
             change.actor_principal_id,
             change.created_at,
@@ -272,7 +274,10 @@ def read_study_effects(
         .order_by(response.position, response.id)
     ).all()
     scales = {}
-    for identity, scale, actor, principal_id, time in active:
+    optimizers = set()
+    for identity, scale, objective, actor, principal_id, time in active:
+        if objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE):
+            optimizers.add(identity)
         origin = None
         if scale == Scale.LOG:
             assert actor is not None and principal_id is not None and time is not None, (
@@ -280,13 +285,6 @@ def read_study_effects(
             )
             origin = person_origin(actor, principal_id, time, "response")
         scales[identity] = EffectsScale(Scale(scale), origin)
-    if selection.response_ids is None:
-        selection = selection.model_copy(update={"response_ids": list(scales) or None})
-    study = (
-        prepared
-        if prepared is not None
-        else prepare_study(db, workspace_id, experiment_id, selection)
-    )
     experiment = visible_experiment(db, workspace_id, experiment_id)
     revision = current_analysis_plan(db, experiment)
     plan = None
@@ -296,7 +294,7 @@ def read_study_effects(
                 AnalysisConventionVersion.id == revision.convention_version_id
             )
         ).scalar_one()
-        document = AnalysisPlanV1.model_validate(revision.document)
+        document = analysis_plan_document(revision)
         model = document.effects_model
         plan = EffectsPlan(
             revision.revision,
@@ -320,8 +318,26 @@ def read_study_effects(
                 )
             ),
             primary_question=document.primary_question,
-            limited_responses=frozenset(item.response_id for item in revision.response_limits),
+            response_limits={
+                item.response_id: item
+                for item in document.response_limits
+                if item.response_id in scales
+            },
         )
+    requested = selection.response_ids
+    ids = requested or list(scales)
+    if plan is not None and optimizers.intersection(ids):
+        ids = list(dict.fromkeys([*ids, *plan.response_limits]))
+    study = (
+        prepared
+        if prepared is not None
+        else prepare_study(
+            db,
+            workspace_id,
+            experiment_id,
+            selection.model_copy(update={"response_ids": ids or None}),
+        )
+    )
     factors = _active_factors(db, workspace_id, experiment_id)
     return study_effects(
         study,
@@ -334,4 +350,5 @@ def read_study_effects(
         unit_symbols=_planned_unit_symbols(db, study.rows),
         consumed_runs=consumed_runs,
         control_levels=_control_levels(db, workspace_id, experiment_id),
-    )
+        response_ids=requested,
+    ), study

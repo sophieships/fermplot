@@ -17,6 +17,7 @@ from app.schemas.study_effects import (
     EffectsUnit,
 )
 from app.services.study_effects import StudyEffects, UnitFit
+from app.services.study_effects_candidates import block_spread_payload, supported_region
 from app.services.study_effects_cell_means import CellMean
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
 
@@ -70,6 +71,7 @@ def fit_payload(
         )
 
     exact = effects.residual_sum_of_squares == 0
+    spread = block_spread_payload(effects.predictor)
     return EffectsFit(
         model_version=effects.model_version,
         model=effects.model,
@@ -153,5 +155,7 @@ def fit_payload(
         outlier_test=_outlier_payload(effects.outlier_test, names),
         fit_checks=effects.fit_checks,
         canonical_analysis=effects.canonical_analysis,
-        warnings=effects.warnings,
+        warnings=effects.warnings if spread is None else [*effects.warnings, "blocks_differ"],
+        supported_region=supported_region(effects.predictor),
+        blocks_differ=spread,
     )
