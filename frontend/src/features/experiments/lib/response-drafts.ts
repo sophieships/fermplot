@@ -1,14 +1,21 @@
 import type {
-  ResponseDefinition,
-  ScalarResponseDefinition,
-} from '@/lib/api/endpoints/experiment-responses';
+  BalanceMethodOption,
+  ScientificSpecV2Input,
+} from '@/lib/api/endpoints/balance-methods';
+import type { ResponseBatch, ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import {
   type AnalysisScale,
-  type ResponseBatch,
-  ResponseBatchSchema,
   ResponseDecimalSchema,
   type ResponseObjective,
+  responseBatchSchema,
+  type ScientificSpecV1,
 } from '@/lib/validation/experiment-responses.schema';
+import {
+  type BalanceDraft,
+  balanceDraft,
+  buildBalanceSpec,
+  sameBalanceSpec,
+} from './balance-drafts';
 import type { PreparedBatch } from './design-drafts';
 import {
   buildSpec,
@@ -33,10 +40,11 @@ export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   within_range: 'Within range',
 };
 export const SCALE_LABELS: Record<AnalysisScale, string> = { raw: 'Raw', log: 'Log' };
+const ResponseBatchSchema = responseBatchSchema<ScientificSpecV2Input>();
 
 export type ResponseDraft = {
   key: string;
-  original?: ScalarResponseDefinition;
+  original?: ResponseDefinition;
   label: string;
   position: string;
   objective: ResponseObjective;
@@ -46,10 +54,12 @@ export type ResponseDraft = {
   isPrimary: boolean;
   analysisScale: AnalysisScale;
   spec: SpecDraft;
+  balance: BalanceDraft | null;
   retire: boolean;
 };
 
-export function responseDraft(definition?: ScalarResponseDefinition, position = 1): ResponseDraft {
+export function responseDraft(definition?: ResponseDefinition, position = 1): ResponseDraft {
+  const spec = definition?.active_spec.spec;
   return {
     key: definition?.id ?? crypto.randomUUID(),
     original: definition,
@@ -61,7 +71,8 @@ export function responseDraft(definition?: ScalarResponseDefinition, position = 
     rangeHigh: definition?.range_high ?? '',
     isPrimary: definition?.is_primary ?? false,
     analysisScale: definition?.analysis_scale ?? 'raw',
-    spec: specDraft(definition?.active_spec.spec),
+    spec: specDraft(spec?.schema_version === 1 ? spec : undefined),
+    balance: spec?.schema_version === 2 ? balanceDraft(spec) : null,
     retire: false,
   };
 }
@@ -128,6 +139,53 @@ export function moveDraft(
   return next.map((row, order) => ({ ...row, position: String(order + 1) }));
 }
 
+function changedSpec(
+  draft: ResponseDraft,
+  metrics: readonly MetricChoice[],
+  balanceMethods: readonly BalanceMethodOption[],
+  errors: string[]
+): ScientificSpecV1 | ScientificSpecV2Input | undefined {
+  const original = draft.original?.active_spec.spec;
+  if (draft.balance) {
+    const built = buildBalanceSpec(draft.balance, balanceMethods);
+    if (!built.ok) {
+      errors.push(...built.errors);
+      return;
+    }
+    if (original?.schema_version === 2 && sameBalanceSpec(original, built.spec)) return;
+    const window = built.spec.selection?.window;
+    if (window?.kind === 'event_span') {
+      for (const boundary of [window.start, window.end]) checkEventAuthoring(boundary, errors);
+    }
+    return built.spec;
+  }
+  const built = buildSpec(draft.spec);
+  if (!built.ok) {
+    errors.push(...built.errors);
+    return;
+  }
+  if (original?.schema_version === 1 && sameSpec(built.spec, original)) return;
+  const approvalError = rateAuthoringError(draft.spec, metrics);
+  if (approvalError) errors.push(approvalError);
+  if (built.spec.output.dimensionless) errors.push(DIMENSIONLESS_UNSUPPORTED);
+  const window = built.spec.selection.window;
+  if (window.kind === 'event') checkEventAuthoring(window.event, errors);
+  return built.spec;
+}
+
+function checkEventAuthoring(
+  event: Extract<ScientificSpecV1['selection']['window'], { kind: 'event' }>['event'],
+  errors: string[]
+) {
+  if (event.policy === 'unique_event_type:v1')
+    errors.push('Choose an event kind to change this specification.');
+  if (
+    event.policy === 'explicit_per_run:v1' &&
+    event.bindings.some((binding) => !binding.event_kind)
+  )
+    errors.push('Replace event bindings that have no recorded kind.');
+}
+
 /**
  * The atomic batch: changed definition fields only, explicit null to clear a target or range,
  * and a spec only when its effective content differs so a context-only edit keeps the version.
@@ -135,7 +193,8 @@ export function moveDraft(
 export function prepareResponses(
   drafts: ResponseDraft[],
   untouchedActive: readonly ResponseDefinition[],
-  metrics: readonly MetricChoice[] = []
+  metrics: readonly MetricChoice[] = [],
+  balanceMethods: readonly BalanceMethodOption[] = []
 ): PreparedBatch<ResponseBatch> {
   const rows: Record<string, unknown>[] = [];
   const labels: string[] = [];
@@ -175,25 +234,9 @@ export function prepareResponses(
     } else if (low !== null || high !== null) {
       errors.push(`${label}: only a range objective carries bounds.`);
     }
-    const built = buildSpec(draft.spec);
-    if (!built.ok) errors.push(...built.errors.map((message) => `${label}: ${message}`));
-    const specChanged =
-      built.ok && (!draft.original || !sameSpec(built.spec, draft.original.active_spec.spec));
-    if (specChanged) {
-      const approvalError = rateAuthoringError(draft.spec, metrics);
-      if (approvalError) errors.push(`${label}: ${approvalError}`);
-      if (built.spec.output.dimensionless) errors.push(`${label}: ${DIMENSIONLESS_UNSUPPORTED}`);
-      const window = built.spec.selection.window;
-      if (window.kind === 'event') {
-        if (window.event.policy === 'unique_event_type:v1')
-          errors.push(`${label}: choose an event kind to change this specification.`);
-        if (
-          window.event.policy === 'explicit_per_run:v1' &&
-          window.event.bindings.some((binding) => !binding.event_kind)
-        )
-          errors.push(`${label}: replace event bindings that have no recorded kind.`);
-      }
-    }
+    const specErrors: string[] = [];
+    const spec = changedSpec(draft, metrics, balanceMethods, specErrors);
+    errors.push(...specErrors.map((message) => `${label}: ${message}`));
     const values: Record<string, unknown> = {
       label: draft.label.trim(),
       position,
@@ -219,14 +262,14 @@ export function prepareResponses(
         if (values[field] !== (typeof oldValue === 'string' ? oldValue.trim() : oldValue))
           changes[field] = values[field];
       }
-      if (specChanged) changes.spec = built.spec;
+      if (spec) changes.spec = spec;
       if (!Object.keys(changes).length) return;
       rows.push({ id: previous.id, ...changes });
     } else {
       rows.push({
         ...values,
         analysis_scale: draft.analysisScale,
-        spec: built.ok ? built.spec : undefined,
+        spec,
       });
     }
     labels.push(label);

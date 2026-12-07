@@ -2,17 +2,17 @@
 
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
+import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
-import { METHOD_LABELS } from '@/lib/response-method-labels';
 import { MethodNameSchema, RateFitSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
+  changeScalarMethod,
   type MetricChoice,
   rateChoiceMatches,
   rateFitLabel,
   type SpecDraft,
 } from '../lib/response-spec-drafts';
-import { eventToleranceHours } from '../lib/response-window-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 import { ResponseMethodSelect } from './response-method-select';
 import { ResponseMetricFields } from './response-metric-fields';
@@ -26,6 +26,7 @@ export function ResponseSpecFields({
   units,
   disabled,
   onChange,
+  balances,
 }: {
   experimentId: string;
   id: string;
@@ -34,6 +35,10 @@ export function ResponseSpecFields({
   units: readonly DesignCatalogUnit[];
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
+  balances?: {
+    methods: readonly BalanceMethodOption[];
+    onSelect: (option: BalanceMethodOption) => void;
+  };
 }) {
   const set = <K extends keyof SpecDraft>(field: K, value: SpecDraft[K]) =>
     onChange({ ...draft, [field]: value });
@@ -72,28 +77,9 @@ export function ResponseSpecFields({
       ? 'Dimensionless'
       : (units.find((unit) => unit.id === unitId)?.symbol ?? `Unit ${unitId}`);
   const setMethod = (value: string) => {
-    const method = MethodNameSchema.parse(value);
-    onChange({
-      ...draft,
-      method,
-      ...(method === 'event_value:v1' && !draft.toleranceHours
-        ? {
-            defaultTolerance: true,
-            toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
-          }
-        : {}),
-      titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
-      rateFit:
-        method === 'rate:v1' ? (rateChoices[0]?.approval.fit ?? draft.rateFit) : draft.rateFit,
-      inputBasisChoice: '',
-      outputChoice: method === 'rate:v1' || draft.method === 'rate:v1' ? '' : draft.outputChoice,
-      windowKind:
-        method === 'event_value:v1'
-          ? 'event'
-          : draft.windowKind === 'event'
-            ? 'all'
-            : draft.windowKind,
-    });
+    const balance = balances?.methods.find(({ method }) => method === value);
+    if (balance) balances?.onSelect(balance);
+    else onChange(changeScalarMethod(draft, MethodNameSchema.parse(value), metric));
   };
   return (
     <div className="space-y-4">
@@ -101,9 +87,8 @@ export function ResponseSpecFields({
         <ResponseMethodSelect
           id={id}
           value={draft.method}
-          options={MethodNameSchema.options
-            .filter((method) => method !== 'rate:v1' || rateChoices.length > 0 || isRate)
-            .map((method) => ({ value: method, label: METHOD_LABELS[method] }))}
+          rateAvailable={rateChoices.length > 0}
+          balanceMethods={balances?.methods}
           disabled={disabled}
           onChange={setMethod}
         />

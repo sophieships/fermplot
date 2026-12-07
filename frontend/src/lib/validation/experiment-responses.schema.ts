@@ -208,40 +208,49 @@ export const ResponseDecimalSchema = ConditionDecimalSchema;
 export const AnalysisScaleSchema = z.enum(['raw', 'log']);
 
 const RetirementSchema = z.object({ id: UuidSchema, retire: z.literal(true) }).strict();
-// Omitted keeps the stored value, explicit null clears a target or range; the required
-// fields may be omitted on an edit but never sent as null.
-const ResponseUpsertSchema = z
-  .object({
-    id: UuidSchema.optional(),
-    label: z.string().trim().min(1).max(120).optional(),
-    position: z.number().int().min(1).max(2147483647).optional(),
-    objective: ResponseObjectiveSchema.optional(),
-    target_value: ResponseDecimalSchema.nullable().optional(),
-    range_low: ResponseDecimalSchema.nullable().optional(),
-    range_high: ResponseDecimalSchema.nullable().optional(),
-    is_primary: z.boolean().optional(),
-    analysis_scale: AnalysisScaleSchema.optional(),
-    spec: ScientificSpecV1Schema.optional(),
-  })
-  .strict()
-  .superRefine((value, context) => {
-    if (!value.id)
-      for (const field of ['label', 'position', 'spec'] as const)
-        if (value[field] === undefined)
-          context.addIssue({
-            code: 'custom',
-            path: [field],
-            message: 'Required for a new response.',
-          });
-  });
-export const ResponseBatchSchema = z
-  .object({
-    responses: z
-      .array(z.union([RetirementSchema, ResponseUpsertSchema]))
-      .min(1)
-      .max(12),
-  })
-  .strict();
+export function responseBatchSchema<TBalanceSpec extends { schema_version: 2 }>() {
+  const BalanceSpecSchema = z.custom<TBalanceSpec>(
+    (value) =>
+      typeof value === 'object' &&
+      value !== null &&
+      'schema_version' in value &&
+      value.schema_version === 2
+  );
+  // Omitted keeps the stored value, explicit null clears a target or range; the required
+  // fields may be omitted on an edit but never sent as null.
+  const ResponseUpsertSchema = z
+    .object({
+      id: UuidSchema.optional(),
+      label: z.string().trim().min(1).max(120).optional(),
+      position: z.number().int().min(1).max(2147483647).optional(),
+      objective: ResponseObjectiveSchema.optional(),
+      target_value: ResponseDecimalSchema.nullable().optional(),
+      range_low: ResponseDecimalSchema.nullable().optional(),
+      range_high: ResponseDecimalSchema.nullable().optional(),
+      is_primary: z.boolean().optional(),
+      analysis_scale: AnalysisScaleSchema.optional(),
+      spec: z.union([ScientificSpecV1Schema, BalanceSpecSchema]).optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (!value.id)
+        for (const field of ['label', 'position', 'spec'] as const)
+          if (value[field] === undefined)
+            context.addIssue({
+              code: 'custom',
+              path: [field],
+              message: 'Required for a new response.',
+            });
+    });
+  return z
+    .object({
+      responses: z
+        .array(z.union([RetirementSchema, ResponseUpsertSchema]))
+        .min(1)
+        .max(12),
+    })
+    .strict();
+}
 
 export type MethodName = z.infer<typeof MethodNameSchema>;
 export type SourceKind = z.infer<typeof SourceKindSchema>;
@@ -249,7 +258,6 @@ export type EventSelection = z.infer<typeof EventSelectionSchema>;
 export type ScientificSpecV1 = z.infer<typeof ScientificSpecV1Schema>;
 export type ResponseObjective = z.infer<typeof ResponseObjectiveSchema>;
 export type AnalysisScale = z.infer<typeof AnalysisScaleSchema>;
-export type ResponseBatch = z.infer<typeof ResponseBatchSchema>;
 
 export const ResponseJobStateSchema = z.enum([
   'queued',

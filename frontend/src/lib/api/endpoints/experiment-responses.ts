@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   type RecomputeRequest,
   RecomputeRequestSchema,
-  type ResponseBatch,
+  type responseBatchSchema,
 } from '@/lib/validation/experiment-responses.schema';
 import { RevisionSchema } from '@/lib/validation/experiments.schema';
 import {
@@ -16,6 +16,9 @@ import { openapiConditional, openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
+export type ResponseBatch = z.infer<
+  ReturnType<typeof responseBatchSchema<Schemas['ScientificSpecV2-Input']>>
+>;
 export type ResponseDefinition = Schemas['ResponseDefinitionRead'];
 export type ScalarResponseDefinition = ResponseDefinition & {
   active_spec: Schemas['SpecVersionV1Read'];

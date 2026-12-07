@@ -3,26 +3,22 @@
 import { useCallback, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
+import { useBalanceMethods } from '@/hooks/use-balance-methods';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
+import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import {
   experimentResponsesAPI,
+  type ResponseBatch,
   type ResponseDefinition,
   type ResponsePage,
-  type ScalarResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { METHOD_LABELS } from '@/lib/response-method-labels';
-import {
-  AnalysisScaleSchema,
-  type EventSelector,
-  type ResponseBatch,
-  ResponseObjectiveSchema,
-  ScientificSpecV1Schema,
-} from '@/lib/validation/experiment-responses.schema';
+import type { EventSelector } from '@/lib/validation/experiment-responses.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useDesignCatalog } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
@@ -37,6 +33,7 @@ import {
   type ResponseDraft,
   responseDraft,
 } from '../lib/response-drafts';
+import { supportsResponseEditing } from '../lib/response-editability';
 import type { MetricChoice } from '../lib/response-spec-drafts';
 import {
   DesignCommandFeedback,
@@ -84,31 +81,19 @@ function objectiveSummary(row: ResponseDefinition): string {
   return label;
 }
 
-function supportsResponseEditing(row: ResponseDefinition): row is ScalarResponseDefinition {
-  if (
-    'inputs' in row.active_spec ||
-    !ResponseObjectiveSchema.safeParse(row.objective).success ||
-    !AnalysisScaleSchema.safeParse(row.analysis_scale).success
-  )
-    return false;
-  const parsed = ScientificSpecV1Schema.safeParse(row.active_spec.spec);
-  return (
-    parsed.success ||
-    parsed.error.issues.every((issue) => issue.path.join('.') === 'calculation.parameters.fit')
-  );
-}
-
 function ResponseTable({
   experimentId,
   responses,
   metrics,
   units,
+  balanceMethods,
   onEdit,
 }: {
   experimentId: string;
   responses: readonly ResponseDefinition[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
+  balanceMethods: readonly BalanceMethodOption[];
   onEdit?: (response: ResponseDefinition) => void;
 }) {
   const metricName = (id: string) => {
@@ -184,7 +169,9 @@ function ResponseTable({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={Boolean(row.retired_at) || !supportsResponseEditing(row)}
+                    disabled={
+                      Boolean(row.retired_at) || !supportsResponseEditing(row, balanceMethods)
+                    }
                     aria-label={`Edit response ${row.label}`}
                     onClick={() => onEdit(row)}
                   >
@@ -214,6 +201,8 @@ function ResponsesPanel({
   const query = useResponseDefinitions(experiment.id, offset, includeRetired, active);
   const activeQuery = useResponseDefinitions(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
+  const balances = useBalanceMethods(active);
+  const balanceMethods = balances.data ?? [];
   const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
   const metrics = useSelectedMetrics(
     [...(query.data?.data.responses ?? []), ...(activeQuery.data?.data.responses ?? [])]
@@ -256,9 +245,7 @@ function ResponsesPanel({
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
   const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
-  const scalarRows = activeRows.filter((row) => !('inputs' in row.active_spec));
-  const editableRows = scalarRows.filter(supportsResponseEditing);
-  const canEditActive = editableRows.length === scalarRows.length;
+  const editableRows = activeRows.filter((row) => supportsResponseEditing(row, balanceMethods));
   const locked = editing || Boolean(command.pending);
   function begin(rows: ResponseDraft[]) {
     if (!snapshot) return;
@@ -272,7 +259,7 @@ function ResponsesPanel({
     const untouched = activeRows.filter(
       (row) => !drafts.some((draft) => draft.original?.id === row.id)
     );
-    const prepared = prepareResponses(drafts, untouched, metricChoices);
+    const prepared = prepareResponses(drafts, untouched, metricChoices, balanceMethods);
     if (!prepared.ok) {
       command.localErrors(prepared.errors);
       return;
@@ -319,6 +306,9 @@ function ResponsesPanel({
           onRetry={reload}
         />
       )}
+      {Boolean(balances.error) && (
+        <LoadError error={balances.error} onRetry={() => void balances.refetch()} />
+      )}
       {!snapshot ? (
         !query.error && (
           <p role="status" className="text-muted-foreground text-sm">
@@ -352,7 +342,7 @@ function ResponsesPanel({
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!scalarRows.length || !catalogReady || !canEditActive}
+                    disabled={!editableRows.length || !catalogReady}
                     onClick={() => begin(editableRows.map((row) => responseDraft(row)))}
                   >
                     Edit all active
@@ -361,10 +351,7 @@ function ResponsesPanel({
                     size="sm"
                     variant="outline"
                     disabled={
-                      activeCount === undefined ||
-                      activeCount >= RESPONSE_CAPACITY ||
-                      !catalogReady ||
-                      !canEditActive
+                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
                     }
                     onClick={() =>
                       begin([
@@ -378,10 +365,7 @@ function ResponsesPanel({
                   <Button
                     size="sm"
                     disabled={
-                      activeCount === undefined ||
-                      activeCount >= RESPONSE_CAPACITY ||
-                      !catalogReady ||
-                      !canEditActive
+                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
                     }
                     onClick={() =>
                       begin([
@@ -402,11 +386,13 @@ function ResponsesPanel({
                 responses={snapshot.data.responses}
                 metrics={metricChoices}
                 units={catalog.data ?? []}
+                balanceMethods={balanceMethods}
                 onEdit={
                   readOnlyReason || command.pending || !catalogReady
                     ? undefined
                     : (row) => {
-                        if (supportsResponseEditing(row)) begin([responseDraft(row)]);
+                        if (supportsResponseEditing(row, balanceMethods))
+                          begin([responseDraft(row)]);
                       }
                 }
               />
@@ -441,6 +427,8 @@ function ResponsesPanel({
                 onChange={setDrafts}
                 onDenied={onDenied}
                 onReload={reload}
+                balanceMethods={balanceMethods}
+                roleDiagnostics={command.roleDiagnostics}
               />
               <DesignCommandFeedback command={command} subject="responses">
                 {command.latest && (
@@ -449,6 +437,7 @@ function ResponsesPanel({
                     responses={command.latest.data.responses}
                     metrics={metricChoices}
                     units={catalog.data ?? []}
+                    balanceMethods={balanceMethods}
                   />
                 )}
               </DesignCommandFeedback>

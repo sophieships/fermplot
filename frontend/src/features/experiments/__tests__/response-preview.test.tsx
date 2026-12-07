@@ -139,6 +139,7 @@ function draft(key: string, label: string): ResponseDraft {
     isPrimary: true,
     analysisScale: 'raw',
     spec: { ...spec },
+    balance: null,
     retire: false,
   };
 }
