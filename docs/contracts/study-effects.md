@@ -356,9 +356,11 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-A response's families may cost 3,600 comparison units, counting families it shares
-with earlier responses. The read admits responses in response order and charges each
-distinct family once, up to 10,800 units in all. A family is a set of loadings or a
+The read has one comparison budget of 3,600 units, which keeps its critical-value work
+well inside the 10-second limit of the scientific read transaction on slower hardware. A
+response's families may cost at most 3,600 units, counting families it shares with
+earlier responses. The read admits responses in response order and charges each distinct
+family once against the shared budget. A family is a set of loadings or a
 matrix digest, a Tukey–Kramer level count, or a shared Hsu simulation, each with its
 residual degrees of freedom, test level, and sidedness. A response whose families exceed
 its own limit or what the read has left returns `comparison_family_too_large` before
