@@ -12360,13 +12360,25 @@
             ],
             "title": "Scale",
             "type": "string"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
           }
         },
         "required": [
           "id",
           "label",
           "scale",
-          "retired"
+          "retired",
+          "unit_symbol"
         ],
         "title": "EquivalenceResponseOption",
         "type": "object"

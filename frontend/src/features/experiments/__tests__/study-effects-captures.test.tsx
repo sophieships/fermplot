@@ -233,7 +233,9 @@ it('links the revision history to the retained Effects response', async () => {
         ...plan,
         current: revision,
         revisions: [revision],
-        equivalence_responses: [{ id: responseId, label: 'Titer', scale: 'raw', retired: false }],
+        equivalence_responses: [
+          { id: responseId, label: 'Titer', scale: 'raw', retired: false, unit_symbol: 'g/L' },
+        ],
       }),
   });
   await renderStudy(

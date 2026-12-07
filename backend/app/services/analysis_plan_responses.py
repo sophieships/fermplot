@@ -3,32 +3,51 @@
 from collections.abc import Mapping
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.orm import Session
 
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import ExperimentResponseDefinition
+from app.models.domain import ExperimentResponseDefinition, Unit
 from app.schemas.analysis_plans import AnalysisPlanV1, EquivalenceResponseOption
+from app.services.response_spec_versions import latest_spec_versions
 
 
 def response_options(
     db: Session, workspace_id: UUID, experiment_id: UUID, *, ids: set[UUID] | None = None
 ) -> dict[UUID, EquivalenceResponseOption]:
-    """List scoped response labels, scales, and retirement status for plan declarations."""
+    """List scoped response labels, scales, retirement status, and units for plan reads."""
     response = ExperimentResponseDefinition
     query = select(response).where(
         response.workspace_id == workspace_id, response.experiment_id == experiment_id
     )
     if ids is not None:
         query = query.where(response.id.in_(ids))
+    rows = db.scalars(query.order_by(response.position, response.id)).all()
+    units = {}
+    if ids is None and rows:
+        latest = latest_spec_versions([item.id for item in rows]).subquery()
+        # The specification constraint permits an unregistered unit only for inverse-hour rates.
+        symbol = case(
+            (latest.c.output_unit_id.is_(None) & ~latest.c.output_dimensionless, "1/h"),
+            else_=Unit.symbol,
+        )
+        units = {
+            response_id: unit
+            for response_id, unit in db.execute(
+                select(latest.c.response_id, symbol).outerjoin(
+                    Unit, Unit.id == latest.c.output_unit_id
+                )
+            )
+        }
     return {
         item.id: EquivalenceResponseOption(
             id=item.id,
             label=item.label,
             scale=item.analysis_scale,
             retired=item.retired_at is not None,
+            unit_symbol=units.get(item.id),
         )
-        for item in db.scalars(query.order_by(response.position, response.id))
+        for item in rows
     }
 
 

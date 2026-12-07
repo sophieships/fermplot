@@ -55,7 +55,6 @@ from app.services import prepared_cells
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.experiment_responses import latest_spec_versions
 from app.services.experiments import visible_experiment
 from app.services.prepared_matrix_values import filter_rows, order_runs
 from app.services.response_dependencies import (
@@ -65,6 +64,7 @@ from app.services.response_dependencies import (
     prepared_refresh_plan,
 )
 from app.services.response_input_digests import ResponseInputDigests
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_catalog import read_catalog_epoch
 
 

@@ -84,7 +84,6 @@ from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.experiment_responses import latest_spec_versions
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
@@ -95,6 +94,7 @@ from app.services.response_dependencies import (
     stale_reasons,
 )
 from app.services.response_input_digests import ResponseInputDigests
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 # A freshness filter is computed, not indexed, so one request examines a bounded

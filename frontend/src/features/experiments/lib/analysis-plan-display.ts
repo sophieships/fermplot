@@ -5,18 +5,20 @@ import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
 type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
+export type PlanResponse = components['schemas']['EquivalenceResponseOption'];
 
 export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
 
-export function planResponseLabel(response?: components['schemas']['EquivalenceResponseOption']) {
+export function planResponseLabel(response?: PlanResponse) {
   if (!response) return 'Response';
   return response.retired ? `${response.label} (retired)` : response.label;
 }
 
-export function responseLimitLabel({ lower, upper }: ResponseLimit) {
-  if (lower == null) return `Upper ${upper}`;
-  if (upper == null) return `Lower ${lower}`;
-  return `${lower} to ${upper}`;
+export function responseLimitLabel({ lower, upper }: ResponseLimit, unit?: string | null) {
+  const suffix = unit ? ` ${unit}` : '';
+  if (lower == null) return `Upper ${upper}${suffix}`;
+  if (upper == null) return `Lower ${lower}${suffix}`;
+  return `${lower} to ${upper}${suffix}`;
 }
 
 export function equivalenceTargetKey(target: EquivalenceTarget) {
@@ -129,17 +131,17 @@ const historyLimits = z.array(
 export function planChangeLabel(
   { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
   factorNames: ReadonlyMap<string, string>,
-  responseNames: ReadonlyMap<string, string>
+  responses: ReadonlyMap<string, PlanResponse>
 ) {
   function label(value: unknown) {
     if (path === '/document/response_limits') {
       const parsed = historyLimits.safeParse(value);
       if (parsed.success) {
         return parsed.data
-          .map(
-            (item) =>
-              `${responseNames.get(item.response_id) ?? item.response_id} (${responseLimitLabel(item)})`
-          )
+          .map((item) => {
+            const response = responses.get(item.response_id);
+            return `${planResponseLabel(response)} (${responseLimitLabel(item, response?.unit_symbol)})`;
+          })
           .join(', ');
       }
     }
@@ -149,7 +151,7 @@ export function planChangeLabel(
         return parsed.data
           .map(
             (item) =>
-              `${responseNames.get(item.response_id) ?? item.response_id} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
+              `${planResponseLabel(responses.get(item.response_id))} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
           )
           .join(', ');
       }

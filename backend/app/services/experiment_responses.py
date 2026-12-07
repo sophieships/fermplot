@@ -1,11 +1,10 @@
 """Atomic response definition authoring with immutable spec versions."""
 
-from collections.abc import Collection
 from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.analysis_event_choices import event_value_tolerance_by_source
@@ -45,6 +44,7 @@ from app.services.experiment_design import (
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
 from app.services.response_spec_choices import specification_choices, version_choices
+from app.services.response_spec_versions import latest_spec_version
 from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
@@ -71,33 +71,6 @@ _NEW_DEFAULTS = {
 def canonical_spec_digest(spec: dict) -> str:
     """Return the SHA-256 of an effective spec's canonical JSON."""
     return canonical_digest(spec, ASCII_COMPACT_FINITE)
-
-
-def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpecVersion:
-    """Return the response's active (highest) spec version."""
-    return db.execute(
-        select(ExperimentResponseSpecVersion)
-        .where(ExperimentResponseSpecVersion.response_id == response_id)
-        .order_by(ExperimentResponseSpecVersion.version.desc())
-        .limit(1)
-    ).scalar_one()
-
-
-def latest_spec_versions(
-    response_ids: Collection[UUID] | None = None,
-) -> Select[tuple[ExperimentResponseSpecVersion]]:
-    """Select the active (highest) spec version of each named response, one row apiece."""
-    statement = (
-        select(ExperimentResponseSpecVersion)
-        .distinct(ExperimentResponseSpecVersion.response_id)
-        .order_by(
-            ExperimentResponseSpecVersion.response_id,
-            ExperimentResponseSpecVersion.version.desc(),
-        )
-    )
-    if response_ids is not None:
-        statement = statement.where(ExperimentResponseSpecVersion.response_id.in_(response_ids))
-    return statement
 
 
 def check_response_visibility(

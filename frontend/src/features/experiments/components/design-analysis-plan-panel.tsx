@@ -15,8 +15,11 @@ import {
   factorCodingLabels,
   factorCodingSuggestionLabel,
   firstUseLabel,
+  type PlanResponse,
   planChangeLabel,
+  planResponseLabel,
   primaryQuestionLabels,
+  responseLimitLabel,
 } from '../lib/analysis-plan-display';
 import { AnalysisPlanRevisionDialog } from './analysis-plan-revision-dialog';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
@@ -25,12 +28,12 @@ function RevisionEntry({
   revision,
   experimentId,
   factorNames,
-  responseNames,
+  responses,
 }: {
   revision: AnalysisPlanRevision;
   experimentId: string;
   factorNames: ReadonlyMap<string, string>;
-  responseNames: ReadonlyMap<string, string>;
+  responses: ReadonlyMap<string, PlanResponse>;
 }) {
   const results = Object.values(revision.results_evidence);
   const earliest = results.reduce<string | null>((first, { first_result_at }) => {
@@ -65,14 +68,14 @@ function RevisionEntry({
               path === '/document/equivalence_targets' || path === '/document/response_limits'
           ) &&
             ` · ${Object.keys(revision.results_evidence)
-              .map((id) => responseNames.get(id) ?? id)
+              .map((id) => planResponseLabel(responses.get(id)))
               .join(', ')}`}
         </p>
       )}
       {revision.changed_fields.length > 0 && (
         <ul className="space-y-1">
           {revision.changed_fields.map((field) => (
-            <li key={field.path}>{planChangeLabel(field, factorNames, responseNames)}</li>
+            <li key={field.path}>{planChangeLabel(field, factorNames, responses)}</li>
           ))}
         </ul>
       )}
@@ -84,7 +87,7 @@ function RevisionEntry({
           search={{ tab: 'results', effectsCapture: captureId }}
           className="text-primary block underline underline-offset-4"
         >
-          {responseNames.get(responseId) ?? 'Response'} Effects before revision {revision.revision}
+          {planResponseLabel(responses.get(responseId))} Effects before revision {revision.revision}
         </Link>
       ))}
       {revision.correction_evidence && <p>Correction evidence: {revision.correction_evidence}</p>}
@@ -114,7 +117,8 @@ export function DesignAnalysisPlanPanel({
     ) ?? []),
     ...(plan?.equivalence_factors.map(({ id, name }) => [id, name] as const) ?? []),
   ]);
-  const responseNames = new Map(plan?.equivalence_responses.map(({ id, label }) => [id, label]));
+  const responses = new Map(plan?.equivalence_responses.map((item) => [item.id, item]));
+  const limits = current?.document.response_limits ?? [];
   const availableVersion =
     plan && current && plan.current_convention_version > current.convention_version
       ? plan.current_convention_version
@@ -203,6 +207,25 @@ export function DesignAnalysisPlanPanel({
               );
             })}
           </dl>
+          {limits.length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-sm font-medium">Response limits</h4>
+              <ul className="divide-y rounded-md border bg-card">
+                {limits.map((item) => {
+                  const response = responses.get(item.response_id);
+                  return (
+                    <li
+                      key={item.response_id}
+                      className="px-3 py-2 text-sm [overflow-wrap:anywhere]"
+                    >
+                      {planResponseLabel(response)} ·{' '}
+                      {responseLimitLabel(item, response?.unit_symbol)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <div className="space-y-2" aria-busy={query.isFetching}>
             <h4 className="text-sm font-medium">History</h4>
             <ol className="divide-y rounded-md border bg-card">
@@ -212,7 +235,7 @@ export function DesignAnalysisPlanPanel({
                   revision={revision}
                   experimentId={experimentId}
                   factorNames={factorNames}
-                  responseNames={responseNames}
+                  responses={responses}
                 />
               ))}
             </ol>

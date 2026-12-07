@@ -184,6 +184,7 @@ class EquivalenceResponseOption(ClosedStrict):
     label: Annotated[str, NotAChoice("Labels a response available for target authoring.")]
     scale: Annotated[Literal["raw", "log"], NotAChoice("Echoes the response's declared scale.")]
     retired: Annotated[bool, NotAChoice("Reports whether the response was retired.")]
+    unit_symbol: Annotated[str | None, NotAChoice("Shows the current response's output unit.")]
 
 
 class AnalysisPlanRead(OffsetPage):

@@ -50,9 +50,9 @@ from app.schemas.auth import Principal
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.experiment_responses import latest_spec_version
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan
+from app.services.response_spec_versions import latest_spec_version
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
     prepare_retained_scalar,

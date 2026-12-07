@@ -62,14 +62,15 @@ export function AnalysisPlanLimitsEditor({
       {limits.length > 0 && (
         <ul className="divide-y rounded-md border">
           {limits.map((item) => {
-            const label = planResponseLabel(responses.find(({ id }) => id === item.response_id));
+            const declared = responses.find(({ id }) => id === item.response_id);
+            const label = planResponseLabel(declared);
             return (
               <li
                 key={item.response_id}
                 className="flex items-center justify-between gap-2 p-2 text-sm"
               >
                 <span className="[overflow-wrap:anywhere]">
-                  {label} · {responseLimitLabel(item)}
+                  {label} · {responseLimitLabel(item, declared?.unit_symbol)}
                 </span>
                 <Button
                   type="button"
@@ -110,7 +111,10 @@ export function AnalysisPlanLimitsEditor({
           <div className="grid gap-2 sm:grid-cols-2">
             {(['lower', 'upper'] as const).map((bound) => (
               <label key={bound} className="space-y-1 text-sm">
-                <span>{bound === 'lower' ? 'Lower' : 'Upper'}</span>
+                <span>
+                  {bound === 'lower' ? 'Lower' : 'Upper'}
+                  {response.unit_symbol ? ` (${response.unit_symbol})` : ''}
+                </span>
                 <Input
                   inputMode="decimal"
                   value={inputs[bound]}

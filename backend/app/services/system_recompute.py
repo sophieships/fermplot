@@ -36,7 +36,6 @@ from app.schemas.experiment_responses import SystemRefreshRequest
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_execution, scientific_methods
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
-from app.services.experiment_responses import latest_spec_versions
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
     changed_plan_rows,
@@ -55,6 +54,7 @@ from app.services.response_dependencies import (
 )
 from app.services.response_input_digests import ResponseInputDigests
 from app.services.response_jobs import system_job_eligible
+from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.system_commands import execute_system_command

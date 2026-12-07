@@ -214,6 +214,7 @@ def test_retired_response_declarations_can_only_be_carried_forward_or_removed(st
         "label": "Other response",
         "scale": "raw",
         "retired": True,
+        "unit_symbol": "g/L",
     }
     same = save(plan["current"]["document"])
     assert same.status_code == 200, same.text
