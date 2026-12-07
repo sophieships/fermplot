@@ -34,6 +34,31 @@ _RESPONSE: frozenset[ChoiceLevel] = frozenset({"response"})
 _RESULTS: frozenset[ChoiceEffect] = frozenset({"response_results"})
 _COMPARE: frozenset[ChoiceEffect] = frozenset({"summary", "display"})
 _SPEC = "ScientificSpecV1"
+_BALANCE = "ScientificSpecV2"
+_BALANCE_INPUTS = tuple(
+    f"{_BALANCE}.{path}"
+    for path in (
+        "inputs",
+        "species.inputs",
+        "solutions",
+        "gas[composition].lines.flow",
+        "gas[composition].lines.oxygen[SpecInput]",
+        "gas[composition].lines.carbon_dioxide[SpecInput]",
+        "gas[composition].lines.inert[SpecInput]",
+        "gas[composition].lines.water",
+        "gas[composition].outlet.oxygen",
+        "gas[composition].outlet.carbon_dioxide",
+        "gas[composition].outlet.flow.flow",
+        "gas[composition].outlet.inert.fraction",
+        "gas[composition].outlet.water",
+        *(
+            f"gas[rates].{role}.{field}"
+            for role in ("oxygen_uptake", "carbon_dioxide_release")
+            for field in ("rate", "divided_by[SpecInput]")
+        ),
+        *(f"gas[totals].{role}.total" for role in ("oxygen_uptake", "carbon_dioxide_release")),
+    )
+)
 _AUTHORING = "ResponseBatch.responses[ResponseUpsert]"
 
 RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
@@ -55,7 +80,7 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
         enforced_by=(
             "tests/test_response_jobs_publication.py::test_one_response_version_reports_the_missing_phase_without_fallback",
         ),
-        schema_paths=(f"{_SPEC}.selection.missing_policy",),
+        schema_paths=(f"{_SPEC}.selection.missing_policy", f"{_BALANCE}.selection.missing_policy"),
     ),
     "primary_response": ChoiceEntry.default(
         "Primary response designation",
@@ -100,6 +125,15 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.input.acquisition_selection[unique_eligible_acquisition:v1].policy",
             f"{_SPEC}.input.acquisition_selection[explicit_per_run:v1].policy",
             f"{_SPEC}.input.acquisition_selection[explicit_per_run:v1].bindings.acquisition_id",
+            *(
+                f"{path}.acquisition_selection{field}"
+                for path in _BALANCE_INPUTS
+                for field in (
+                    "[unique_eligible_acquisition:v1].policy",
+                    "[explicit_per_run:v1].policy",
+                    "[explicit_per_run:v1].bindings.acquisition_id",
+                )
+            ),
         ),
     ),
     "response_input": ChoiceEntry(
@@ -113,6 +147,11 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.input.assay_method",
             f"{_SPEC}.input.titer_basis",
             f"{_SPEC}.input.density_kg_per_l",
+            *(
+                f"{path}.{field}"
+                for path in _BALANCE_INPUTS
+                for field in ("metric_id", "source_kind", "assay_method")
+            ),
         ),
     ),
     "response_method": ChoiceEntry(
@@ -127,6 +166,18 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
             f"{_SPEC}.calculation[min:v1].method",
             f"{_SPEC}.calculation[rate:v1].method",
             f"{_SPEC}.calculation[sample_mean:v1].method",
+            *(
+                f"{_BALANCE}.calculation[{method}:v1].method"
+                for method in (
+                    "net_formation",
+                    "yield",
+                    "growth_rate_on_amounts",
+                    "specific_rate",
+                    "mean_specific_rate",
+                    "closure",
+                    "mass_closure",
+                )
+            ),
         ),
     ),
     "response_objective": ChoiceEntry.default(
@@ -162,7 +213,7 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
         1,
         "Responses use good readings by default. You can also admit suspect readings.",
         _MINIMAL_SPEC_TEST,
-        schema_paths=(f"{_SPEC}.selection.quality",),
+        schema_paths=(f"{_SPEC}.selection.quality", f"{_BALANCE}.selection.quality"),
     ),
     "response_window": ChoiceEntry.default(
         "Response time window",
@@ -172,38 +223,43 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
         1,
         "A response uses the whole run unless you select a time window.",
         _MINIMAL_SPEC_TEST,
-        schema_paths=(
-            f"{_SPEC}.selection.window[all].kind",
-            f"{_SPEC}.selection.window[interval].kind",
-            f"{_SPEC}.selection.window[interval].start_hours",
-            f"{_SPEC}.selection.window[interval].end_hours",
-            f"{_SPEC}.selection.window[phase].kind",
-            f"{_SPEC}.selection.window[phase].phase[unique_phase_type:v1].policy",
-            f"{_SPEC}.selection.window[phase].phase[unique_phase_type:v1].phase_type",
-            f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].policy",
-            f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].bindings.phase_id",
-            f"{_SPEC}.selection.window[event].kind",
-            f"{_SPEC}.selection.window[event].event[unique_event_type:v1].policy",
-            f"{_SPEC}.selection.window[event].event[unique_event_type:v1].event_type",
-            f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].policy",
-            f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].event_kind",
-            f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].policy",
-            f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_id",
-            f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_kind",
-            f"{_SPEC}.selection.window[event_span].kind",
-            *(
-                f"{_SPEC}.selection.window[event_span].{edge}{path}"
-                for edge in ("start", "end")
-                for path in (
-                    "[unique_event_kind:v1].policy",
-                    "[unique_event_kind:v1].event_kind",
-                    "[unique_event_type:v1].policy",
-                    "[unique_event_type:v1].event_type",
-                    "[explicit_per_run:v1].policy",
-                    "[explicit_per_run:v1].bindings.event_id",
-                    "[explicit_per_run:v1].bindings.event_kind",
-                )
-            ),
+        schema_paths=tuple(
+            path.replace(_SPEC, spec)
+            for spec in (_SPEC, _BALANCE)
+            for path in (
+                f"{_SPEC}.selection.window[all].kind",
+                f"{_SPEC}.selection.window[interval].kind",
+                f"{_SPEC}.selection.window[interval].start_hours",
+                f"{_SPEC}.selection.window[interval].end_hours",
+                f"{_SPEC}.selection.window[phase].kind",
+                f"{_SPEC}.selection.window[phase].phase[unique_phase_type:v1].policy",
+                f"{_SPEC}.selection.window[phase].phase[unique_phase_type:v1].phase_type",
+                f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].policy",
+                f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].bindings.phase_id",
+                f"{_SPEC}.selection.window[event].kind",
+                f"{_SPEC}.selection.window[event].event[unique_event_type:v1].policy",
+                f"{_SPEC}.selection.window[event].event[unique_event_type:v1].event_type",
+                f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].policy",
+                f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].event_kind",
+                f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].policy",
+                f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_id",
+                f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].bindings.event_kind",
+                f"{_SPEC}.selection.window[event_span].kind",
+                *(
+                    f"{_SPEC}.selection.window[event_span].{edge}{path}"
+                    for edge in ("start", "end")
+                    for path in (
+                        "[unique_event_kind:v1].policy",
+                        "[unique_event_kind:v1].event_kind",
+                        "[unique_event_type:v1].policy",
+                        "[unique_event_type:v1].event_type",
+                        "[explicit_per_run:v1].policy",
+                        "[explicit_per_run:v1].bindings.event_id",
+                        "[explicit_per_run:v1].bindings.event_kind",
+                    )
+                ),
+            )
+            if spec == _SPEC or "window[event]" not in path
         ),
     ),
     "result_method_and_version": ChoiceEntry(

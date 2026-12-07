@@ -3,7 +3,7 @@
 import json
 from typing import get_args
 
-from app.schemas.scientific_specs import MethodName
+from app.schemas.scientific_specs import ScalarMethodName
 from app.services.scientific_methods import Outcome
 from tests.scientific_regression.profile import BACKEND
 
@@ -175,7 +175,7 @@ def check_profile(profile, actual_cases):
         for response in actual["responses"].values():
             categories.update(executed_categories(response))
     required = (
-        set(get_args(MethodName))
+        set(get_args(ScalarMethodName))
         | {outcome.value for outcome in Outcome}
         | {"all", "interval", "phase", "event", "good", "good+suspect"}
     )

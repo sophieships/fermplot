@@ -12,7 +12,17 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber, ResponseModel
 from app.schemas.run_facts import CatalogCode
 
-MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
+ScalarMethodName = Literal[
+    "min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"
+]
+AmountMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
+SpecificRateMethodName = Literal["specific_rate:v1", "mean_specific_rate:v1"]
+ClosureMethodName = Literal["closure:v1"]
+MassClosureMethodName = Literal["mass_closure:v1"]
+BalanceMethod = Literal[
+    AmountMethodName, SpecificRateMethodName, ClosureMethodName, MassClosureMethodName
+]
+MethodName = Literal[ScalarMethodName, BalanceMethod]
 SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
 TiterBasis = Literal["concentration", "cell_content", "mass_fraction", "active_titer"]

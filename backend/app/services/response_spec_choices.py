@@ -18,6 +18,39 @@ from app.schemas.analysis_choice_records import (
     GuaranteeOrigin,
     PersonOrigin,
 )
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
+
+
+def _balance_choices(spec: dict) -> dict[ChoiceKey, tuple[JsonValue, bool]]:
+    inputs = {
+        key: given.model_dump(mode="json")
+        for key, given in spec_inputs(ScientificSpecV2.model_validate(spec)).items()
+    }
+    acquisitions = {key: given.pop("acquisition_selection") for key, given in inputs.items()}
+    calculation, selection = spec["calculation"], spec["selection"]
+    parameters = dict(calculation["parameters"])
+    direction = parameters.pop("direction", None)
+    values: dict[ChoiceKey, tuple[JsonValue, bool]] = {
+        "response_input": (inputs, False),
+        "response_method": (calculation["method"], False),
+        "response_acquisition": (
+            acquisitions,
+            all(
+                given["policy"] == "unique_eligible_acquisition:v1"
+                for given in acquisitions.values()
+            ),
+        ),
+        "response_qualities": (selection["quality"], selection["quality"] == ["good"]),
+        "response_window": (selection["window"], selection["window"]["kind"] == "all"),
+        "balance_parameters": (
+            parameters
+            | {key: spec[key] for key in ("species", "absent_gases", "gas") if key in spec},
+            False,
+        ),
+    }
+    if direction is not None:
+        values["specific_rate_direction"] = (direction, False)
+    return values
 
 
 def specification_choices(
@@ -28,6 +61,14 @@ def specification_choices(
     metric_code: str | None = None,
 ) -> list[ChoiceRecord]:
     """Stamp changed choices and preserve origins of unchanged choices."""
+    if spec["schema_version"] == 2:
+        prior = {choice.key: choice for choice in previous}
+        return [
+            prior[key]
+            if key in prior and prior[key].value == value
+            else choice_record(key, value, None if default else authored)
+            for key, (value, default) in _balance_choices(spec).items()
+        ]
     inputs, selection = spec["input"], spec["selection"]
     acquisition, window = inputs["acquisition_selection"], selection["window"]
     method, parameters = spec["calculation"]["method"], spec["calculation"]["parameters"]

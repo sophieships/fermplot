@@ -458,6 +458,9 @@ from app.models.reports import (
 from app.models.reports import (
     ReportPublicationItem as ReportPublicationItem,
 )
+from app.models.response_spec_metrics import (
+    ExperimentResponseSpecMetric as ExperimentResponseSpecMetric,
+)
 from app.models.responses import (
     INITIATING_AUTHORITY_CHECK as INITIATING_AUTHORITY_CHECK,
 )

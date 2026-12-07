@@ -3,12 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { responseSaveReceipt as receipt } from '@/__tests__/fixtures/response';
+import {
+  responseSaveReceipt as receipt,
+  yieldResponseDefinition,
+} from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import {
   experimentResponsesAPI,
-  type ResponseDefinition,
+  type ScalarResponseDefinition as ResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
@@ -225,6 +228,21 @@ describe('Responses section', () => {
     expect(row).toHaveTextContent('Version 2');
     expect(row).toHaveTextContent('Primary');
     expect(screen.queryByText('1 / 12 active')).not.toBeInTheDocument();
+  });
+
+  it('lists a stored balance definition and keeps it out of the scalar editor', async () => {
+    const snapshot = page();
+    vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+      ...snapshot,
+      data: {
+        ...snapshot.data,
+        responses: [yieldResponseDefinition(metric, unit)],
+      },
+    });
+    await render();
+    const row = await screen.findByRole('row', { name: /Yield/ });
+    expect(row).toHaveTextContent('Yield of Titer, Metric unavailable, every observation, in g/g');
+    expect(screen.getByRole('button', { name: 'Edit response Yield' })).toBeDisabled();
   });
 
   it('sends only a changed label when the original has padded spec and decimal strings', async () => {

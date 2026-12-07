@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import type { ScalarResponseDefinition as ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,

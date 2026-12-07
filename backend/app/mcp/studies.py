@@ -178,6 +178,8 @@ def register_study_tools(server: MCPServer, drafts: Drafts) -> None:
                 description="`responses`: new responses with label, position and a "
                 "scientific spec (and optional objective, target or range and is_primary), "
                 "patches by id naming only the fields to change, or {id, retire: true}. "
+                "Use schema_version 2 to store a balance definition. "
+                "Balance definitions are unavailable for refresh. "
                 "Once the batch applies, exactly one active response has is_primary true, so "
                 "the first batch names one."
             ),

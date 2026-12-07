@@ -215,7 +215,7 @@ def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
     assert response.model_dump(mode="json")["active_spec"]["spec"] == stored
     app.openapi_schema = None
     schemas = app.openapi()["components"]["schemas"]
-    assert schemas["SpecVersionRead"]["properties"]["spec"]["$ref"] == (
+    assert schemas["SpecVersionV1Read"]["properties"]["spec"]["$ref"] == (
         "#/components/schemas/ScientificSpecV1-Output"
     )
     assert schemas["ResponseDefinitionRead"]["properties"]["objective"]["$ref"].endswith(

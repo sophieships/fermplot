@@ -8,8 +8,9 @@ import type {
   Outcome,
   PreparedCell,
   PreparedSampleRole,
-  ReasonCode,
 } from '@/lib/validation/prepared-study.schema';
+
+type ReasonCode = components['schemas']['ReasonCode'];
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -34,7 +35,7 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   ambiguous: 'Ambiguous',
 };
 
-const REASON_LABELS: Record<ReasonCode, string> = {
+const REASON_LABELS: Partial<Record<ReasonCode, string>> = {
   output_unit_incompatible: 'the observations cannot convert to the requested output unit',
   acquisition_none_eligible: 'no acquisition matched this definition',
   acquisition_ambiguous: 'more than one acquisition matched this definition',
@@ -64,7 +65,9 @@ const REASON_LABELS: Record<ReasonCode, string> = {
 };
 
 export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
-  return Object.hasOwn(REASON_LABELS, reason) ? REASON_LABELS[reason] : unknownReason;
+  return Object.hasOwn(REASON_LABELS, reason)
+    ? (REASON_LABELS[reason] ?? unknownReason)
+    : unknownReason;
 }
 
 type ResponseValueChange = components['schemas']['ResponseValueChange'];

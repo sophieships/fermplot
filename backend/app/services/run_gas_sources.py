@@ -12,7 +12,6 @@ from app.models.domain import (
     MeasurementType,
     RunGasSource,
     TargetType,
-    Unit,
 )
 from app.schemas.balance_roles import MetricIdentity, gas_input_problems
 from app.schemas.gas_specs import CompositionGas, gas_inputs
@@ -22,6 +21,7 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.scientific_catalog import metric_identity
 from app.services.scientific_gas import unused_gas_inputs
 
 GAS_SOURCE_INVALID = "gas_source_invalid"
@@ -62,14 +62,7 @@ def gas_identities(
     db: Session, gas: CompositionGas, metrics: dict[UUID, MeasurementType]
 ) -> dict[UUID, MetricIdentity]:
     """Check the catalog roles that the run read and closure composition share."""
-    identities = {}
-    for metric in metrics.values():
-        unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
-        identities[metric.id] = MetricIdentity(
-            metric.quantity_kind,
-            metric.species,
-            canonical_symbol=None if unit is None else unit.symbol,
-        )
+    identities = {metric.id: metric_identity(db, metric) for metric in metrics.values()}
     if problems := gas_input_problems(gas, identities):
         field, problem = next(iter(problems.items()))
         raise invalid_source(field, problem)

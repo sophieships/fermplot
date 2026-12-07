@@ -1,4 +1,7 @@
-import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
+import type {
+  ResponseDefinition,
+  ScalarResponseDefinition,
+} from '@/lib/api/endpoints/experiment-responses';
 import {
   type AnalysisScale,
   type ResponseBatch,
@@ -33,7 +36,7 @@ export const SCALE_LABELS: Record<AnalysisScale, string> = { raw: 'Raw', log: 'L
 
 export type ResponseDraft = {
   key: string;
-  original?: ResponseDefinition;
+  original?: ScalarResponseDefinition;
   label: string;
   position: string;
   objective: ResponseObjective;
@@ -46,7 +49,7 @@ export type ResponseDraft = {
   retire: boolean;
 };
 
-export function responseDraft(definition?: ResponseDefinition, position = 1): ResponseDraft {
+export function responseDraft(definition?: ScalarResponseDefinition, position = 1): ResponseDraft {
   return {
     key: definition?.id ?? crypto.randomUUID(),
     original: definition,

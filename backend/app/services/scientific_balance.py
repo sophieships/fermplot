@@ -17,12 +17,12 @@ from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
-    BalanceMethod,
     BalanceParameters,
     BalanceRole,
     ScientificSpecV2,
     SpecificRateCalculation,
 )
+from app.schemas.scientific_specs import BalanceMethod
 from app.services import scientific_balance_admission
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
 from app.services.reactor_record import ReactorRecord, Series

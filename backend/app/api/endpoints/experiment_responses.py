@@ -35,6 +35,7 @@ from app.db.database import get_db, get_scientific_db
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ExperimentResponseDefinition,
+    ExperimentResponseSpecMetric,
     ExperimentResponseSpecVersion,
     Job,
     ResponseJob,
@@ -43,6 +44,7 @@ from app.schemas.analysis_choice_records import CHOICE_RECORDS
 from app.schemas.auth import Principal
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.experiment_responses import (
+    RESPONSE_SPEC,
     JobCommandReceiptRead,
     JobCommandResultRead,
     RecomputeRequest,
@@ -53,7 +55,9 @@ from app.schemas.experiment_responses import (
     ResponseJobRead,
     ResponseJobResultRead,
     ResponseListResponse,
-    SpecVersionRead,
+    ResponseSpecMetricRead,
+    SpecVersionV1Read,
+    SpecVersionV2Read,
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
@@ -80,7 +84,7 @@ from app.services.study_summary import read_study_summary
 router = APIRouter(
     route_class=batch_validation_route(
         "response_validation_failed",
-        union_members=frozenset({"ResponseUpsert", "RetireDesignItem"}),
+        union_members=frozenset({"ResponseUpsert", "RetireDesignItem", "v1", "v2"}),
     )
 )
 
@@ -133,9 +137,28 @@ def _job_visibility(
 
 
 def _response_read(
-    row: ExperimentResponseDefinition, version: ExperimentResponseSpecVersion
+    row: ExperimentResponseDefinition,
+    version: ExperimentResponseSpecVersion,
+    inputs: list[ResponseSpecMetricRead] | None = None,
 ) -> ResponseDefinitionRead:
     decimal = lambda value: None if value is None else format(value, "f")  # noqa: E731
+    spec = RESPONSE_SPEC.validate_json(json.dumps(version.spec))
+    fields = dict(
+        id=version.id,
+        version=version.version,
+        spec=spec,
+        choices=(
+            CHOICE_RECORDS.validate_json(json.dumps(version.choices))
+            if version.choices is not None
+            else None
+        ),
+        spec_digest=version.spec_digest,
+        method=version.method,
+        metric_id=version.metric_id,
+        output_unit_id=version.output_unit_id,
+        output_dimensionless=version.output_dimensionless,
+        created_at=version.created_at,
+    )
     return ResponseDefinitionRead(
         id=row.id,
         label=row.label,
@@ -147,21 +170,16 @@ def _response_read(
         is_primary=row.is_primary,
         analysis_scale=row.analysis_scale,
         retired_at=row.retired_at,
-        active_spec=SpecVersionRead(
-            id=version.id,
-            version=version.version,
-            spec=ScientificSpecV1.model_validate_json(json.dumps(version.spec)),
-            choices=(
-                CHOICE_RECORDS.validate_json(json.dumps(version.choices))
-                if version.choices is not None
-                else None
-            ),
-            spec_digest=version.spec_digest,
-            method=version.method,
-            metric_id=version.metric_id,
-            output_unit_id=version.output_unit_id,
-            output_dimensionless=version.output_dimensionless,
-            created_at=version.created_at,
+        active_spec=(
+            SpecVersionV1Read.model_validate(fields)
+            if isinstance(spec, ScientificSpecV1)
+            else SpecVersionV2Read.model_validate(
+                dict(
+                    fields,
+                    inputs=inputs or [],
+                    output_basis="g/g" if version.output_dimensionless else None,
+                )
+            )
         ),
     )
 
@@ -202,8 +220,22 @@ def get_responses(
         version.response_id: version
         for version in db.scalars(latest_spec_versions([row.id for row in rows]))
     }
+    inputs: dict[UUID, list[ResponseSpecMetricRead]] = {}
+    balance_ids = [
+        version.id for version in versions.values() if version.spec["schema_version"] == 2
+    ]
+    if balance_ids:
+        metric = ExperimentResponseSpecMetric
+        for pin in db.scalars(
+            select(metric).where(metric.spec_version_id.in_(balance_ids)).order_by(metric.input_key)
+        ):
+            inputs.setdefault(pin.spec_version_id, []).append(
+                ResponseSpecMetricRead(input_key=pin.input_key, metric_id=pin.metric_id)
+            )
     return ResponseListResponse(
-        responses=[_response_read(row, versions[row.id]) for row in rows],
+        responses=[
+            _response_read(row, versions[row.id], inputs.get(versions[row.id].id)) for row in rows
+        ],
         total=total,
         limit=limit,
         offset=offset,

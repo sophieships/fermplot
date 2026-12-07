@@ -22,6 +22,7 @@ export function ResponseDefinitionDetails({
   units: readonly DesignCatalogUnit[];
 }) {
   const [open, setOpen] = useState(false);
+  if ('inputs' in response.active_spec) return null;
   const spec = response.active_spec.spec;
   const draft = specDraft(spec);
   const rate = spec.calculation.method === 'rate:v1' ? spec.calculation.parameters : null;

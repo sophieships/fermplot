@@ -17,6 +17,9 @@ import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
 export type ResponseDefinition = Schemas['ResponseDefinitionRead'];
+export type ScalarResponseDefinition = ResponseDefinition & {
+  active_spec: Schemas['SpecVersionV1Read'];
+};
 export type ResponsePage = Schemas['ResponseListResponse'];
 export type ResponseJob = Schemas['ResponseJobRead'];
 export type ResponseJobState = ResponseJob['state'];

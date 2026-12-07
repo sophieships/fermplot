@@ -98,11 +98,16 @@ The item codes are `target_value_objective_mismatch`, `range_required`, `range_o
 and `range_objective_mismatch`.
 
 A response keeps a stable identity. Its numerical content is an immutable
-`experiment_response_spec_versions` row. The row holds the effective `ScientificSpecV1`,
-its digest, the method, the metric, the output identity, and `choices` for the
-specification. An edit to the specification creates the next version and records the
-changed choices with their origins. The response read exposes those records with
-the active version.
+`experiment_response_spec_versions` row. The row holds the effective specification,
+its digest, the method, the output identity, and the specification's `choices`.
+The PUT selects `ScientificSpecV1` or `ScientificSpecV2` by `schema_version`, with
+version 1 as the default. Version 1 pins a single metric. Version 2 pins the input
+list in `experiment_response_spec_metrics`, including nested closure inputs. Each
+reference shares its version's workspace and prevents deletion of its catalog metric.
+Version 2 authoring checks input quantity kinds, species and closure formulas. A
+refusal names the input in the batch error. An edit to the specification creates the
+next version and records changed choices with their origins. The response read exposes
+those records with the active version.
 
 The response editor offers every observation, a time interval, a process phase or a window
 between events. The region between the selected start and end events includes both endpoints.
@@ -139,7 +144,8 @@ refuses with `response_scale_immutable` ([experiment effects](study-effects.md#t
 A scientist asks fermPlot to calculate selected responses for selected runs again.
 `POST /api/experiments/{experiment_id}/responses/recompute` takes unique, ordered
 `run_ids` (1 to 512) and active `spec_version_ids` (1 to 12), so at most 6,144 pairs. A
-body outside those bounds gives `422 response_validation_failed`.
+body outside those bounds gives `422 response_validation_failed`. Recompute and refresh
+of a version 2 definition give `409 method_not_runnable`.
 
 For a new command, send an [idempotency key](conventions.md#idempotency-keys-2026-11-22)
 in `Idempotency-Key` and the experiment's exact ETag in `If-Match`.

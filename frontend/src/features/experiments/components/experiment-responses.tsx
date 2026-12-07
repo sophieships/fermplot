@@ -10,6 +10,7 @@ import {
   experimentResponsesAPI,
   type ResponseDefinition,
   type ResponsePage,
+  type ScalarResponseDefinition,
 } from '@/lib/api/endpoints/experiment-responses';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
@@ -83,8 +84,9 @@ function objectiveSummary(row: ResponseDefinition): string {
   return label;
 }
 
-function supportsResponseEditing(row: ResponseDefinition): boolean {
+function supportsResponseEditing(row: ResponseDefinition): row is ScalarResponseDefinition {
   if (
+    'inputs' in row.active_spec ||
     !ResponseObjectiveSchema.safeParse(row.objective).success ||
     !AnalysisScaleSchema.safeParse(row.analysis_scale).success
   )
@@ -115,10 +117,10 @@ function ResponseTable({
       ? `${metric.display_name}${metric.is_active === false ? ' (inactive)' : ''}`
       : 'Metric unavailable';
   };
-  const unitLabel = (spec: ResponseDefinition['active_spec']['spec']) =>
-    spec.output.dimensionless
-      ? 'dimensionless'
-      : (units.find((unit) => unit.id === spec.output.unit_id)?.symbol ?? 'unit unavailable');
+  const unitLabel = (version: ResponseDefinition['active_spec']) =>
+    version.output_dimensionless
+      ? (('output_basis' in version ? version.output_basis : null) ?? 'dimensionless')
+      : (units.find((unit) => unit.id === version.output_unit_id)?.symbol ?? 'unit unavailable');
   return (
     <div
       className="overflow-x-auto rounded-md border bg-card"
@@ -159,8 +161,11 @@ function ResponseTable({
                 {Object.hasOwn(METHOD_LABELS, row.active_spec.method)
                   ? METHOD_LABELS[row.active_spec.method]
                   : 'Unknown method'}{' '}
-                of {metricName(row.active_spec.metric_id)}, {windowSummary(row.active_spec.spec)},
-                in {unitLabel(row.active_spec.spec)}
+                of{' '}
+                {'inputs' in row.active_spec
+                  ? row.active_spec.inputs.map((input) => metricName(input.metric_id)).join(', ')
+                  : metricName(row.active_spec.metric_id)}
+                , {windowSummary(row.active_spec.spec)}, in {unitLabel(row.active_spec)}
                 <span className="text-muted-foreground ml-2 text-xs">
                   Version {row.active_spec.version}
                 </span>
@@ -209,7 +214,11 @@ function ResponsesPanel({
   const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
   const metrics = useSelectedMetrics(
     [...(query.data?.data.responses ?? []), ...(activeQuery.data?.data.responses ?? [])]
-      .map((row) => row.active_spec.metric_id)
+      .flatMap(({ active_spec }) =>
+        'inputs' in active_spec
+          ? active_spec.inputs.map((input) => input.metric_id)
+          : [active_spec.metric_id]
+      )
       .concat(drafts?.map((row) => row.spec.metricId) ?? []),
     active
   );
@@ -244,7 +253,8 @@ function ResponsesPanel({
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
   const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
-  const canEditActive = activeRows.every(supportsResponseEditing);
+  const editableRows = activeRows.filter(supportsResponseEditing);
+  const canEditActive = editableRows.length === activeRows.length;
   const locked = editing || Boolean(command.pending);
   function begin(rows: ResponseDraft[]) {
     if (!snapshot) return;
@@ -339,7 +349,7 @@ function ResponsesPanel({
                     variant="outline"
                     size="sm"
                     disabled={!activeRows.length || !catalogReady || !canEditActive}
-                    onClick={() => begin(activeRows.map((row) => responseDraft(row)))}
+                    onClick={() => begin(editableRows.map((row) => responseDraft(row)))}
                   >
                     Edit all active
                   </Button>
@@ -354,7 +364,7 @@ function ResponsesPanel({
                     }
                     onClick={() =>
                       begin([
-                        ...activeRows.map((row) => responseDraft(row)),
+                        ...editableRows.map((row) => responseDraft(row)),
                         harvestTiterDraft((activeRows.at(-1)?.position ?? 0) + 1),
                       ])
                     }
@@ -371,7 +381,7 @@ function ResponsesPanel({
                     }
                     onClick={() =>
                       begin([
-                        ...activeRows.map((row) => responseDraft(row)),
+                        ...editableRows.map((row) => responseDraft(row)),
                         responseDraft(undefined, (activeRows.at(-1)?.position ?? 0) + 1),
                       ])
                     }
@@ -391,7 +401,9 @@ function ResponsesPanel({
                 onEdit={
                   readOnlyReason || command.pending || !catalogReady
                     ? undefined
-                    : (row) => begin([responseDraft(row)])
+                    : (row) => {
+                        if (supportsResponseEditing(row)) begin([responseDraft(row)]);
+                      }
                 }
               />
             ) : (

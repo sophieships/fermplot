@@ -106,7 +106,7 @@ def prepared_cell(
             or scalar.implementation_digest != pointer.implementation_digest
             or (scalar.outcome == Outcome.VALUE) != (scalar.value is not None)
             or (scalar.outcome == Outcome.VALUE) != (scalar.reason is None)
-            or (scalar.reason is not None and REASON_OUTCOME[scalar.reason] != scalar.outcome)
+            or (scalar.reason is not None and REASON_OUTCOME.get(scalar.reason) != scalar.outcome)
             or consumed_spec is None
             or consumed_spec.response_id != response.id
             or consumed_spec.spec.calculation.method != pointer.method

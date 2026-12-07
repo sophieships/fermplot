@@ -7,24 +7,25 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from app.schemas.common import Closed, FiniteNumber
+from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.common import Closed, FiniteNumber, ResponseModel
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
 from app.schemas.scientific_specs import (
     AllWindow,
+    AmountMethodName,
+    BalanceMethod,
+    ClosureMethodName,
     EventSpanWindow,
     IntervalWindow,
+    MassClosureMethodName,
     PhaseWindow,
+    SpecificRateMethodName,
     SpecInput,
     SpecSelection,
 )
 
-AmountMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
-SpecificRateMethodName = Literal["specific_rate:v1", "mean_specific_rate:v1"]
 BalanceMethodName = AmountMethodName | SpecificRateMethodName
 SpecificRateDirection = Literal["formation", "consumption"]
-ClosureMethodName = Literal["closure:v1"]
-MassClosureMethodName = Literal["mass_closure:v1"]
-BalanceMethod = BalanceMethodName | ClosureMethodName | MassClosureMethodName
 EntryRole = Literal["concentration", "optical_density", "delivered", "removed"]
 Gas = Literal["oxygen", "carbon_dioxide"]
 BalanceRole = Literal[
@@ -154,9 +155,15 @@ class MassClosureParameters(BalanceParameters):
     """The independent mass basis and density declaration for a mass closure."""
 
     volume_source: Literal["measured", "weight_over_density", "controller", "reconstructed"]
-    volume_reading: Literal["ungassed_volume", "gassed_level"] | None = None
-    tare_g: Annotated[FiniteNumber, Field(ge=0)] | None = None
-    density: ClosureDensityConstant | ClosureDensityValue | None = None
+    volume_reading: Literal["ungassed_volume", "gassed_level"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    tare_g: Annotated[FiniteNumber, Field(ge=0)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    density: ClosureDensityConstant | ClosureDensityValue | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def _volume_declaration(self) -> MassClosureParameters:
@@ -197,7 +204,8 @@ class SpeciesEntry(Closed):
         return self
 
 
-class ScientificSpecV2(Closed):
+@choice_bearing()
+class ScientificSpecV2(Closed, ResponseModel):
     """A quantity of an open reactor read from several inputs: one per role, and the species.
 
     Only ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.
@@ -207,7 +215,7 @@ class ScientificSpecV2(Closed):
     optional field arrives.
     """
 
-    schema_version: Literal[2]
+    schema_version: Annotated[Literal[2], NotAChoice("Identifies the specification format.")]
     inputs: dict[BalanceRole, SpecInput]
     species: tuple[SpeciesEntry, ...] = Field(default=(), exclude_if=lambda v: not v)
     solutions: dict[Annotated[str, Field(min_length=1, pattern=r"^[^.]+$")], SpecInput] = Field(

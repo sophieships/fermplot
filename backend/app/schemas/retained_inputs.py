@@ -20,7 +20,7 @@ from app.schemas.catalogue_readiness import (
 )
 from app.schemas.common import Closed, ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import (
-    MethodName,
+    ScalarMethodName,
     ScientificSpecV1,
     TiterBasis,
     TiterPartner,
@@ -377,7 +377,7 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
     """The scalar evaluator outcome stored in existing AnalysisResult history."""
 
     run_id: UUID
-    method: MethodName
+    method: ScalarMethodName
     outcome: Outcome
     accounting: RetainedAccounting
     value: FiniteFloat | None = None
