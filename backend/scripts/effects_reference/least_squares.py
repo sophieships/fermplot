@@ -108,9 +108,7 @@ def compute(inputs, model):
     y = design.y
     names, terms = list(design.terms), list(design.terms.values())
     x = monomial_columns(design.natural, terms)
-    status = design.admission(x, np.linalg.matrix_rank) | {
-        "region_kind": predictions.region_kind(design, model),
-    }
+    status = design.admission(x, np.linalg.matrix_rank)
     if "refusal" in status:
         return status
 
@@ -169,8 +167,8 @@ def compute(inputs, model):
         result["unused_ss"] = rss
     if "probes" in inputs:
 
-        def predict(points, one_sided=False):
-            rows = design.prediction_rows(points, natural=True)
+        def predict(points, *, block, runs):
+            rows = design.prediction_rows(points, natural=True, block=block)
             return predictions.intervals(
                 design,
                 rows,
@@ -178,17 +176,18 @@ def compute(inputs, model):
                 lambda r: s * np.linalg.norm(r @ inverse, axis=-1),
                 s,
                 df,
-                one_sided,
+                runs=runs,
+                block=block,
             )
 
+        coded_inverse = mapping @ inverse
         result |= predictions.evaluate(
             inputs,
             model,
             design,
             predict,
-            values=lambda points: (
-                design.prediction_rows(points, natural=True).mean(axis=0) @ natural_beta
-            ),
+            coded_inverse @ coded_inverse.T,
+            values=lambda points: design.prediction_rows(points, natural=True) @ natural_beta,
         )
     if "equivalence_margins" in inputs:
         result["equivalence"] = equivalence.contrast(

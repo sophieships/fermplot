@@ -77,9 +77,7 @@ def compute(inputs, model):
     terms = list(design.terms.values())
     names = list(design.terms)
     x = monomial_columns(design.coded, terms)
-    status = design.admission(x, np.linalg.matrix_rank) | {
-        "region_kind": predictions.region_kind(design, model),
-    }
+    status = design.admission(x, np.linalg.matrix_rank)
     if "refusal" in status:
         return status
     covariance_factor = np.linalg.inv(x.T @ x)
@@ -147,8 +145,8 @@ def compute(inputs, model):
         result["unused_ss"] = np.sum((unused.T @ centered) ** 2) / len(y)
     if "probes" in inputs:
 
-        def predict(points, one_sided=False):
-            rows = design.prediction_rows(points)
+        def predict(points, *, block, runs):
+            rows = design.prediction_rows(points, block=block)
             return predictions.intervals(
                 design,
                 rows,
@@ -156,11 +154,12 @@ def compute(inputs, model):
                 lambda r: np.sqrt(np.sum((r @ covariance) * r, axis=-1)),
                 s,
                 df,
-                one_sided,
+                runs=runs,
+                block=block,
             )
 
         result |= predictions.evaluate(
-            inputs, model, design, predict, coefficients=result["coefficients"]
+            inputs, model, design, predict, covariance_factor, coefficients=result["coefficients"]
         )
     if "equivalence_margins" in inputs:
         result["equivalence"] = equivalence.pooled(

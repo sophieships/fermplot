@@ -164,7 +164,7 @@ def _surfaces():
             e_truth | {"block": 0.83},
             58153,
             "octagon",
-            [[1, 0], [1, 1]],
+            [[1, 0], [1, 1], {"coded": [0, 0], "block": "late"}],
             {"blocks": ["early"] * 7 + ["late"] * 7},
         ),
         ("E3", octagon, e_truth, 58141, "octagon", [[1, 0], [0.7, 0], [1, 1]], {"missing": (4,)}),
@@ -183,7 +183,12 @@ def _surfaces():
             },
             58169,
             "cuboctahedron",
-            [[1, 1, 1], [1, 1, 0]],
+            [
+                [1, 1, 1],
+                [1, 1, 0],
+                [1, 0.784, 1],
+                {"coded": [23 / 26, 23 / 36, 23 / 24], "runs": 3},
+            ],
             {},
         ),
         ("K", cube, maximum, 58219, "cube", [[1, 1, 1]], {"scale": "log"}),
@@ -204,15 +209,15 @@ def _surfaces():
             extra["limits"] = [
                 {"name": label, "kind": kind, "bounds": bounds, "coded": [0, 0]}
                 for label, kind, bounds in (
-                    ("minimum_pass", "minimum", [4.4]),
-                    ("minimum_fail", "minimum", [5.0]),
-                    ("minimum_unknown", "minimum", [4.7]),
-                    ("maximum_pass", "maximum", [5.8]),
-                    ("maximum_fail", "maximum", [5.2]),
-                    ("maximum_unknown", "maximum", [5.5]),
-                    ("range_pass", "range", [4.3, 5.8]),
-                    ("range_fail", "range", [4.95, 5.8]),
-                    ("range_unknown", "range", [4.7, 5.8]),
+                    ("minimum_4.9", "minimum", [4.9]),
+                    ("minimum_5.3", "minimum", [5.3]),
+                    ("minimum_5.0", "minimum", [5.0]),
+                    ("maximum_5.3", "maximum", [5.3]),
+                    ("maximum_4.9", "maximum", [4.9]),
+                    ("maximum_5.2", "maximum", [5.2]),
+                    ("range_4.9_to_5.3", "range", [4.9, 5.3]),
+                    ("range_5.3_to_5.8", "range", [5.3, 5.8]),
+                    ("range_5.0_to_5.3", "range", [5.0, 5.3]),
                 )
             ]
         yield name, (inputs | extra, planted)
@@ -383,6 +388,14 @@ def datasets(test_level=0.05, power=0.80):
             models=BASIC_MODELS,
         ),
         "I": _data(a, A1_TRUTH, 47123, 0.073, models=BASIC_MODELS, missing=(6,)),
+        "Lost-corner": _data(
+            np.tile(square, (2, 1)),
+            {"intercept": 5.71, "A": 0.43, "B": -0.27},
+            47361,
+            0.073,
+            models={"main": BASIC_MODELS["main"]},
+            missing=(3, 7),
+        ),
         "J": _data(j, J_TRUTH, 47293, 0.079, models=BASIC_MODELS, blocks=j_blocks),
         "J-confounded": _data(
             j,
@@ -477,7 +490,11 @@ def datasets(test_level=0.05, power=0.80):
         )
 
     inputs, truth = data["C12"]
+    data["C12"] = (inputs | {"probes": [[1] * 6, [0] * 6]}, truth)
     data["C12-level-power"] = (inputs | {"test_level": 0.10, "power": 0.90}, truth)
+
+    inputs, truth = data["Lost-corner"]
+    data["Lost-corner"] = (inputs | {"probes": [[1, 1]]}, truth)
 
     inputs, truth = data["Q1-center"]
     data["Q1-center"] = (

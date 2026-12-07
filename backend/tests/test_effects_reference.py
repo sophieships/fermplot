@@ -12,8 +12,8 @@ import pytest
 from scripts.effects_reference import closed_form, least_squares
 from scripts.effects_reference.datasets import _data, datasets
 from scripts.effects_reference.designs import plackett_burman
-from scripts.effects_reference.hull import Region, point_contains
 from scripts.effects_reference.power import f_multipliers, t_multipliers
+from scripts.effects_reference.predictions import limit_verdict
 from tests import independent_check
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ def _compare(actual, expected, path):
         relative = 1e-8 if path[-1] == "p" else 1e-9
         absolute = 1e-12
         if "optima" in path and "coded" in path:
-            absolute = 1e-6 if {"natural", "independent"}.intersection(path) else 1e-7
+            absolute = 1e-6
         assert actual == pytest.approx(expected, rel=relative, abs=absolute), path
     else:
         assert actual == expected, path
@@ -250,29 +250,58 @@ def test_three_level_numeric_labels_choose_nine_as_the_reference():
     assert least_squares.compute(exact, exact["models"]["main"])["screening"] is True
 
 
-def test_prediction_intervals_use_each_block_and_limits_use_the_worst():
+def test_block_averaged_predictions_and_limits():
     inputs, _ = DATASETS["E2"]
     result = least_squares.compute(inputs, inputs["models"]["quadratic"])
     cell = result["cells"][0]
-    early, late = (cell["prediction_by_block"][label] for label in ("early", "late"))
     assert cell["mean_label"] == "average block"
-    assert cell["estimate"] == pytest.approx(5.080166666666667)
-    assert np.mean(late) - np.mean(early) == pytest.approx(0.8165714285714284)
+    assert cell["estimate"] == pytest.approx(5.080167, abs=5e-7)
+    assert cell["support"]["leverage"] == pytest.approx(1 / 6)
+    assert cell["confidence"] == pytest.approx([5.020842, 5.139492], abs=5e-7)
+    assert cell["one_sided"] == pytest.approx([4.954408, 5.205925], abs=5e-7)
+    assert cell["prediction"] == pytest.approx([4.923208, 5.237126], abs=5e-7)
+    late = result["probes"][-1]
+    assert late["mean_label"] == "late"
+    assert late["estimate"] == pytest.approx(5.488452, abs=5e-7)
+    assert late["support"]["leverage"] == pytest.approx(0.2381, abs=5e-5)
     assert {name: value["verdict"] for name, value in result["limits"].items()} == {
-        "minimum_pass": "pass",
-        "minimum_fail": "fail",
-        "minimum_unknown": "unknown",
-        "maximum_pass": "pass",
-        "maximum_fail": "fail",
-        "maximum_unknown": "unknown",
-        "range_pass": "pass",
-        "range_fail": "fail",
-        "range_unknown": "unknown",
+        "minimum_4.9": "pass",
+        "minimum_5.3": "fail",
+        "minimum_5.0": "unknown",
+        "maximum_5.3": "pass",
+        "maximum_4.9": "fail",
+        "maximum_5.2": "unknown",
+        "range_4.9_to_5.3": "pass",
+        "range_5.3_to_5.8": "fail",
+        "range_5.0_to_5.3": "unknown",
     }
-    limit = result["limits"]["minimum_fail"]
-    assert limit["verdict_by_block"] == {"early": "fail", "late": "pass"}
-    lower, upper = limit["bounds_by_block"]["early"]
-    assert early[0] < lower < upper < early[1]
+    assert result["limits"]["maximum_5.2"]["bounds"] == pytest.approx(
+        [4.954408, 5.205925], abs=5e-7
+    )
+    assert result["limits"]["range_4.9_to_5.3"]["bounds"] == pytest.approx(
+        [4.923208, 5.237126], abs=5e-7
+    )
+
+
+@pytest.mark.parametrize(
+    "kind, limits, bounds, expected",
+    [
+        ("maximum", [2], [1.1, 2.1], "unknown"),
+        ("maximum", [2], [1.3, 1.9], "pass"),
+        ("maximum", [2], [2.05, 3.05], "fail"),
+        ("maximum", [2], [1.2, 2], "unknown"),
+        ("maximum", [2], [2, 2.4], "fail"),
+        ("minimum", [2], [2, 2.4], "unknown"),
+        ("minimum", [2], [1.2, 2], "fail"),
+        ("range", [1, 2], [1, 1.8], "unknown"),
+        ("range", [1, 2], [1.2, 2], "unknown"),
+        ("range", [1, 2], [0.4, 1], "fail"),
+        ("range", [1, 2], [2, 2.4], "fail"),
+    ],
+)
+def test_limit_verdict_uses_strict_pass_and_inclusive_failure(kind, limits, bounds, expected):
+    field = "prediction" if kind == "range" else "one_sided"
+    assert limit_verdict({field: bounds}, kind, limits)["verdict"] == expected
 
 
 def test_prediction_weights_unequal_blocks_equally():
@@ -285,52 +314,12 @@ def test_prediction_weights_unequal_blocks_equally():
     assert result["cells"][0]["estimate"] == pytest.approx(5.075453125, abs=1e-10)
 
 
-@pytest.mark.parametrize(
-    "name, normal, probe",
-    [
-        ("E", [1, np.sqrt(2) - 1], [(1 + 1 / np.sqrt(2)) / 2, 1 / (2 * np.sqrt(2))]),
-        ("F", [1, 1, 1], [2 / 3] * 3),
-    ],
-)
-def test_euclidean_point_distance_agrees_with_facets_on_slanted_faces(name, normal, probe):
-    inputs, _ = DATASETS[name]
-    model = inputs["models"]["quadratic"]
-    unit_normal = np.array(normal) / np.linalg.norm(normal)
-    selected = {
-        **inputs,
-        "probes": [(probe + unit_normal * distance).tolist() for distance in (0.75e-9, 1.25e-9)],
-    }
-    for compute in (closed_form.compute, least_squares.compute):
-        assert [query["extrapolation"] for query in compute(selected, model)["probes"]] == [
-            False,
-            True,
-        ]
-
-
-def test_quadratic_hull_uses_fitted_points_of_the_requested_strain():
-    inputs, _ = DATASETS["H3"]
-    model = inputs["models"]["quadratic"]
-    selected = {
-        **inputs,
-        "units": [
-            {**unit, "response": None} if unit["id"] == "run-04" else unit
-            for unit in inputs["units"]
-        ],
-    }
-    for compute in (closed_form.compute, least_squares.compute):
-        result = compute(selected, model)
-        assert [point["extrapolation"] for point in result["probes"]] == [True, False]
-        a, b = result["optima"].values()
-        assert a["coded"][0] < 0 < b["coded"][0]
-
-
-def test_low_order_model_uses_box_and_has_equal_variance_at_an_unrun_corner():
+def test_low_order_model_has_equal_variance_at_an_unrun_corner():
     inputs, _ = DATASETS["B4"]
     selected = {**inputs, "probes": [[1, 1, 1, 1], [1, 1, 1, -1]]}
     result = least_squares.compute(selected, inputs["models"]["main"])
     fitted, unrun = result["probes"]
-    assert result["region_kind"] == "box"
-    assert not unrun["extrapolation"]
+    assert unrun["support"]["status"] == "untested"
     assert fitted["confidence"][1] - fitted["confidence"][0] == pytest.approx(
         unrun["confidence"][1] - unrun["confidence"][0]
     )
@@ -387,15 +376,6 @@ def test_equivalence_verdict_can_differ_from_the_two_sided_effect_test():
     assert result["equivalence"]["verdict"] == "not shown equivalent"
 
 
-def test_point_projection_rejects_a_point_admitted_by_incorrect_facets():
-    points = np.array([[-1, -1], [-1, 1], [1, -1], [1, 1]])
-    region = Region(points, "cube")
-    region.offsets += 0.5
-    query = np.array([1.25, 0.0])
-    assert region.contains(query)[0]
-    assert not point_contains(region.points, query)
-
-
 @pytest.mark.parametrize(
     ("name", "df", "se", "p"),
     [
@@ -419,14 +399,11 @@ def test_tost_with_centers_uses_the_model_standard_error(name, df, se, p):
         assert equ["p"] == pytest.approx(p, rel=1e-8)
 
 
-def test_three_block_fixture_predicts_in_every_block_and_keeps_curvature():
+def test_three_block_fixture_predicts_the_average_and_keeps_curvature():
     inputs, _ = DATASETS["J-three-blocks"]
     result = least_squares.compute(inputs, inputs["models"]["two_factor"])
-    row = result["cells"][0]
-    intervals = row["prediction_by_block"]
-    assert set(intervals) == {"early", "late", "middle"}
-    assert row["estimate"] == pytest.approx(np.mean(list(intervals.values())))
-    assert np.mean(intervals["late"]) > np.mean(intervals["early"]) + 0.4
+    assert result["cells"][0]["estimate"] == pytest.approx(6.7115)
+    assert result["cells"][0]["support"]["leverage"] == pytest.approx(1 / 18)
     assert result["curvature"]["p"] < 0.01
 
 

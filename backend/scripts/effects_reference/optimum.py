@@ -1,12 +1,9 @@
-"""Exact and grid-refined extrema of a quadratic over a fitted design hull."""
+"""Grid-seeded constrained extrema of a fitted quadratic."""
 
 from itertools import combinations
 
 import numpy as np
-from scipy.linalg import eigh, null_space
 from scipy.optimize import minimize
-
-from .hull import TOLERANCE
 
 
 def polynomial(design, coefficients, context):
@@ -52,8 +49,7 @@ def _stationary(linear, quadratic):
         return np.linalg.solve(2 * quadratic, -linear)
 
 
-def _pick(region, points, linear, quadratic, maximize):
-    points = points[region.contains(points)]
+def _pick(points, linear, quadratic, maximize):
     values = (points * (linear + points @ quadratic)).sum(axis=1)
     best = values.max() if maximize else values.min()
     ties = abs(values - best) <= 32 * np.finfo(float).eps * max(1, abs(best))
@@ -64,117 +60,60 @@ def _pick(region, points, linear, quadratic, maximize):
     return np.array(min(tuple(point) for point in tied))
 
 
-def exact(region, linear, quadratic, *, maximize):
-    """Enumerate stationary points on the hull interior and every simplex face."""
-    if len(linear) > 5:
-        return {"refusal": "optimum_too_many_factors"}
-    candidates = list(region.points)
-    interior = (
-        _stationary(
-            region.basis.T @ (linear + 2 * quadratic @ region.origin),
-            region.basis.T @ quadratic @ region.basis,
-        )
-        if region.basis.size
-        else None
+def search(region, point_at, fitted, linear, quadratic, *, maximize):
+    """Search a feasible grid and polish from the grid and design starts with SLSQP."""
+    width = len(linear)
+    density = min(81, int(80_000 ** (1 / width)))
+    axes = [np.linspace(lo, hi, density) for lo, hi in zip(region.lower, region.upper, strict=True)]
+    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, width)
+    sign = -1 if maximize else 1
+
+    def leverage(points):
+        return region.leverage(point_at(np.atleast_2d(points)))
+
+    def feasible(points):
+        return points[region.contains(points, leverage(points))]
+
+    def objective(point):
+        return sign * point @ (linear + quadratic @ point)
+
+    def gradient(point):
+        return sign * (linear + 2 * quadratic @ point)
+
+    grid = feasible(grid)
+    values = sign * (grid * (linear + grid @ quadratic)).sum(axis=1)
+    grid_starts = grid[np.argsort(values, kind="stable")[:6]]
+    center = (region.lower + region.upper) / 2
+    starts = np.vstack([grid_starts, fitted, center])
+    stationary = _stationary(linear, quadratic)
+    stationary_supported = (
+        stationary is not None and region.contains(stationary, leverage(stationary))[0]
     )
-    if interior is not None:
-        point = region.origin + region.basis @ interior
-        if region.contains(point)[0]:
-            candidates.append(point)
-    faces = {
-        tuple(face)
-        for simplex in region.simplices
-        for size in range(2, len(simplex) + 1)
-        for face in combinations(sorted(simplex), size)
-    }
-    for face in sorted(faces):
-        base, *rest = region.points[list(face)]
-        edges = (np.array(rest) - base).T
-        weights = _stationary(
-            edges.T @ (linear + 2 * quadratic @ base), edges.T @ quadratic @ edges
-        )
-        if weights is not None and weights.min() >= -TOLERANCE and weights.sum() <= 1 + TOLERANCE:
-            candidates.append(base + edges @ weights)
+    if stationary_supported:
+        starts = np.vstack([starts, stationary])
+    constraint = {"type": "ineq", "fun": lambda point: region.max_leverage - leverage(point)[0]}
+    bounds = list(zip(region.lower, region.upper, strict=True))
+    solutions = [
+        minimize(
+            objective,
+            point,
+            jac=gradient,
+            bounds=bounds,
+            constraints=constraint,
+            method="SLSQP",
+            options={"ftol": 1e-14},
+        ).x
+        for point in np.unique(starts, axis=0)
+    ]
+    candidates = feasible(np.vstack([starts, solutions]))
+    eigenvalues = np.linalg.eigvalsh(quadratic)
+    best = (
+        stationary
+        if stationary_supported and (sign * eigenvalues > 0).all()
+        else _pick(candidates, linear, quadratic, maximize)
+    )
     return {
-        "coded": _pick(region, np.array(candidates), linear, quadratic, maximize).tolist(),
-        "stationary": None
-        if (stationary := _stationary(linear, quadratic)) is None
-        else stationary.tolist(),
-        "eigenvalues": np.linalg.eigvalsh(quadratic).tolist(),
-    }
-
-
-def _polish(point, normals, offsets, linear, quadratic):
-    active = abs(normals @ point - offsets) <= TOLERANCE
-    face = normals[active]
-    base = point + np.linalg.lstsq(face, offsets[active] - face @ point, rcond=None)[0]
-    tangent = null_space(face)
-    if tangent.size:
-        step = _stationary(
-            tangent.T @ (linear + 2 * quadratic @ base), tangent.T @ quadratic @ tangent
-        )
-        if step is not None:
-            candidate = base + tangent @ step
-            if (normals @ candidate <= offsets + TOLERANCE).all():
-                return candidate
-    return base
-
-
-def refined(region, linear, quadratic, *, maximize):
-    """Filter a dense coded grid by the hull, then refine with constrained optimization."""
-    if len(linear) > 5:
-        return {"refusal": "optimum_too_many_factors"}
-    projected = region.coordinates
-    rank = projected.shape[1]
-    candidates = region.points
-    if rank:
-        density = min(81, int(80_000 ** (1 / rank)))
-        axes = [
-            np.linspace(lo, hi, density)
-            for lo, hi in zip(projected.min(0), projected.max(0), strict=True)
-        ]
-        grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape((-1, rank))
-        grid = grid[(grid @ region.normals.T <= region.offsets + TOLERANCE).all(axis=1)]
-        b = region.basis.T @ (linear + 2 * quadratic @ region.origin)
-        matrix = region.basis.T @ quadratic @ region.basis
-        sign = -1 if maximize else 1
-
-        def objective(x):
-            return sign * x @ (b + matrix @ x)
-
-        def gradient(x):
-            return sign * (b + 2 * matrix @ x)
-
-        values = sign * (grid * (b + grid @ matrix)).sum(axis=1)
-        starts = np.vstack([grid[np.argsort(values, kind="stable")[:6]], projected])
-        constraint = {
-            "type": "ineq",
-            "fun": lambda x: region.offsets - region.normals @ x,
-            "jac": lambda x: -region.normals,
-        }
-        solutions = [
-            minimize(
-                objective,
-                x,
-                jac=gradient,
-                constraints=constraint,
-                method="SLSQP",
-                options={"ftol": 1e-14},
-            )
-            for x in starts
-        ]
-        local = [
-            _polish(fit.x, region.normals, region.offsets, b, matrix)
-            for fit in solutions
-            if fit.success
-        ]
-        candidates = np.vstack([candidates, region.origin + np.array(local) @ region.basis.T])
-    eigenvalues, vectors = eigh(quadratic)
-    stationary = None
-    if np.linalg.matrix_rank(quadratic) == len(linear):
-        stationary = (-0.5 * vectors @ ((vectors.T @ linear) / eigenvalues)).tolist()
-    return {
-        "coded": _pick(region, candidates, linear, quadratic, maximize).tolist(),
-        "stationary": stationary,
+        "coded": best.tolist(),
+        "stationary": stationary.tolist() if stationary is not None else None,
         "eigenvalues": eigenvalues.tolist(),
     }
