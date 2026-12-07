@@ -257,7 +257,7 @@ function ResponsePanel({
   options: SummaryOptions;
   factorUnits: FactorUnitLabels;
 }) {
-  const unit = response.output_unit?.symbol ?? null;
+  const unit = response.output_unit?.symbol ?? response.balance_unit ?? null;
   const objective = response.response;
   return (
     <section

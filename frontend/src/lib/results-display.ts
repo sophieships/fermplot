@@ -10,7 +10,8 @@ import type {
   PreparedSampleRole,
 } from '@/lib/validation/prepared-study.schema';
 
-type ReasonCode = components['schemas']['ReasonCode'];
+type BalanceResult = components['schemas']['RetainedBalanceResult'];
+type ReasonCode = NonNullable<BalanceResult['reason']>;
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -89,6 +90,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   residual_below_quantification_limit: 'the residual is below the quantification limit',
   output_unit_missing: 'the required output unit is missing from the catalog',
   repeats_disagree: 'the repeated readings disagree',
+  solution_deliveries_disjoint: 'the solution deliveries do not share an interval',
 };
 
 export function reasonLabel(reason: ReasonCode, unknownReason = 'Unknown reason'): string {
@@ -150,6 +152,7 @@ export const EXCLUSION_LABELS = {
   missing: 'No value',
   incompatible: 'Incompatible',
   ambiguous: 'Ambiguous',
+  bounded: 'Bounded results',
 };
 
 type ExclusionReason = keyof typeof EXCLUSION_LABELS;
@@ -164,10 +167,37 @@ export const SAMPLE_ROLE_LABELS: Record<PreparedSampleRole, string> = {
 const UNBLOCKED_LABEL = 'No block declared';
 
 export type CellDisplay = {
-  outcome: Outcome | null;
+  outcome: Outcome | 'bounded' | null;
   text: string;
   detail: string | null;
 };
+
+export function balanceDisplay(result: BalanceResult): CellDisplay {
+  const { outcome, value, unit, basis, bounds, reason, missing_terms } = result;
+  const symbol = basis ?? unit;
+  if (outcome === 'value') {
+    return { outcome, text: formatMeasurement(value, symbol), detail: null };
+  }
+  const explanation = reason === null ? null : reasonLabel(reason);
+  if (outcome === 'bounded' && bounds !== null) {
+    const lower = bounds.lower?.toPrecision(4);
+    const upper = bounds.upper?.toPrecision(4);
+    const text =
+      lower && upper
+        ? `${lower} to ${upper}`
+        : lower
+          ? `≥ ${lower}`
+          : upper
+            ? `≤ ${upper}`
+            : 'Unbounded';
+    return { outcome, text, detail: [symbol, explanation].filter(Boolean).join(' · ') };
+  }
+  return {
+    outcome,
+    text: outcome === 'bounded' ? 'Bounded' : OUTCOME_LABELS[outcome],
+    detail: missing_terms.length ? `Missing terms: ${missing_terms.join(', ')}` : explanation,
+  };
+}
 
 /**
  * Reads only what the evaluator retained: a value exists solely for a `value` outcome, and the
@@ -203,10 +233,10 @@ export function scalarDisplay(
 export function cellDisplay(cell: {
   freshness: PreparedCell['freshness'];
   unavailable_reason?: PreparedCell['unavailable_reason'];
-  scalar: Pick<
-    components['schemas']['RetainedScalarResult'],
-    'outcome' | 'reason' | 'value'
-  > | null;
+  scalar:
+    | Pick<components['schemas']['RetainedScalarResult'], 'outcome' | 'reason' | 'value'>
+    | BalanceResult
+    | null;
   evidence: {
     output_unit: { symbol: string } | null;
     output: { dimensionless: boolean };
@@ -223,6 +253,7 @@ export function cellDisplay(cell: {
     };
   if (cell.scalar === null)
     return { outcome: null, text: NO_VALUE, detail: 'no computation has been published' };
+  if ('schema_version' in cell.scalar) return balanceDisplay(cell.scalar);
   return scalarDisplay(cell.scalar, {
     symbol: cell.evidence?.output_unit?.symbol ?? null,
     dimensionless: Boolean(cell.evidence?.output.dimensionless),

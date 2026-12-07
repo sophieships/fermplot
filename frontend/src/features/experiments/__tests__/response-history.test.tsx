@@ -47,7 +47,7 @@ async function renderHistory(entry: ResponseHistoryEntry) {
   );
 }
 
-async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
+async function executionLabelFor(overrides: Partial<ReturnType<typeof historyEntry>>) {
   await renderHistory(historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides }));
   return (await screen.findByText(/^13\.5 frozen g\/L · /, { selector: 'li > p' })).textContent;
 }

@@ -66,4 +66,5 @@ def reduce_specific_rate(
         opening_amount=terms.opening,
         volume_correction=terms.closing_balance.volume_correction,
         volume_warning=terms.closing_balance.volume_warning,
+        sample_share_warnings=terms.closing_balance.sample_share_warnings,
     )

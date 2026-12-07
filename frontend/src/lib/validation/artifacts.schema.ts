@@ -2,17 +2,14 @@ import { z } from 'zod';
 import {
   CountSchema,
   DatetimeSchema,
+  DigestSchema,
   QualitySchema,
   RunDataRevisionSchema,
   UuidSchema,
 } from './common.schema';
 import { EffectsEvidenceSchema } from './effects-evidence.schema';
 import { RevisionSchema } from './experiments.schema';
-import {
-  DigestSchema,
-  PreparedSampleRoleSchema,
-  PreparedStudySchema,
-} from './prepared-study.schema';
+import { PreparedSampleRoleSchema, PreparedStudySchema } from './prepared-study.schema';
 import { SeriesQuerySchema, TableQuerySchema } from './scientific-queries.schema';
 import {
   EventOccurrenceSchema,

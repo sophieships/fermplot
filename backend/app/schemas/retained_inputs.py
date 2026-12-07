@@ -18,6 +18,7 @@ from app.schemas.catalogue_readiness import (
     RateApproval,
     RateUnitPin,
 )
+from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.scientific_specs import (
     ScalarMethodName,
@@ -319,11 +320,16 @@ class RetainedAccounting(_RetainedModel):
 class RetainedRateFitV1(_RetainedModel):
     """Fit evidence as retained by evaluator version 1, before slope uncertainty."""
 
-    n: int = Field(ge=0)
-    r_squared: FiniteFloat | None = Field(ge=0, le=1)
-    r_squared_reason: Literal["constant_response", "fit_unavailable"] | None
-    actual_start_hours: FiniteFloat | None
-    actual_end_hours: FiniteFloat | None
+    n: Annotated[int, NotAChoice("Counts included observations.")] = Field(ge=0)
+    r_squared: Annotated[FiniteFloat | None, NotAChoice("Reports fit determination.")] = Field(
+        ge=0, le=1
+    )
+    r_squared_reason: Annotated[
+        Literal["constant_response", "fit_unavailable"] | None,
+        NotAChoice("Explains an undefined determination."),
+    ]
+    actual_start_hours: Annotated[FiniteFloat | None, NotAChoice("Reports the first fit time.")]
+    actual_end_hours: Annotated[FiniteFloat | None, NotAChoice("Reports the last fit time.")]
 
     @model_validator(mode="after")
     def _consistent_fit(self) -> Self:
@@ -347,10 +353,19 @@ class RetainedRateFit(RetainedRateFitV1):
     The 95% interval is not retained: ``schemas/rate_interval.py`` derives it on read.
     """
 
-    standard_error: FiniteFloat | None = Field(ge=0)
-    degrees_of_freedom: int | None = Field(ge=1)
-    residual_autocorrelation: FiniteFloat | None = Field(ge=-1, le=1)
-    standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None
+    standard_error: Annotated[FiniteFloat | None, NotAChoice("Reports fitted slope error.")] = (
+        Field(ge=0)
+    )
+    degrees_of_freedom: Annotated[int | None, NotAChoice("Derived from fit cardinality.")] = Field(
+        ge=1
+    )
+    residual_autocorrelation: Annotated[
+        FiniteFloat | None, NotAChoice("Reports the computed residual autocorrelation.")
+    ] = Field(ge=-1, le=1)
+    standard_error_reason: Annotated[
+        Literal["autocorrelated_residuals", "fit_unavailable"] | None,
+        NotAChoice("Explains a withheld standard error."),
+    ]
 
     @model_validator(mode="after")
     def _consistent_uncertainty(self) -> Self:

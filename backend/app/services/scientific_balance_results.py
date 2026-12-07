@@ -12,11 +12,17 @@ from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import BalanceMethod
 from app.services.balance_repeats import RepeatDisagreement, RepeatGroup
-from app.services.reactor_balance_results import RebuiltVolumeCorrection
+from app.services.reactor_balance_results import RebuiltVolumeCorrection, SampleShareWarning
 from app.services.reactor_elements import ElementClosure
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_mass import MassClosure
-from app.services.reactor_record import ReactorRecord, SampleOrderAssumption, WithdrawalSource
+from app.services.reactor_record import (
+    RateDeliveryEvidence,
+    ReactorRecord,
+    SampleOrderAssumption,
+    VolumeSource,
+    WithdrawalSource,
+)
 from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.scientific_methods import (
     EVALUATOR_VERSION,
@@ -128,6 +134,7 @@ class BalanceReduction:
     volume_correction: RebuiltVolumeCorrection | None = None
     volume_warning: str | None = None
     bounds: CensoredBounds | None = None
+    sample_share_warnings: tuple[SampleShareWarning, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +186,10 @@ class BalanceResult:
     inoculation_event_count: int | None = None
     bounds: CensoredBounds | None = None
     display_value: float | None = None
+    volume_source: VolumeSource | None = None
     withdrawal_source: WithdrawalSource | None = None
+    deliveries: Mapping[str, tuple[RateDeliveryEvidence, ...]] = MappingProxyType({})
+    sample_share_warnings: tuple[SampleShareWarning, ...] = ()
     ignored_delivered_species: tuple[str, ...] = ()
     operation_mode: str | None = None
     sources: tuple[str, ...] = ()
@@ -191,10 +201,15 @@ class BalanceResult:
 
 
 def account_for_record(result: BalanceResult, record: ReactorRecord) -> BalanceResult:
-    """Attach the run's withdrawal source and the delivered species outside the spec."""
+    """Attach the admitted sources of volume, withdrawals and deliveries."""
     return replace(
         result,
+        volume_source=record.volume.source if record.volume is not None else None,
         withdrawal_source=record.withdrawal_source,
+        deliveries={
+            **dict.fromkeys(record.delivered_g, ()),
+            **{key: delivery.evidence for key, delivery in record.solution_deliveries.items()},
+        },
         ignored_delivered_species=record.ignored_delivered_species,
         sample_order_assumption=record.sample_order_assumption,
     )

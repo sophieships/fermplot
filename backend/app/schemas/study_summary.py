@@ -28,6 +28,7 @@ from app.schemas.prepared_study import (
     PreparedTotals,
     SampleRole,
 )
+from app.schemas.retained_balance_results import BalanceBasis, BalanceUnit
 from app.schemas.retained_inputs import RetainedUnit
 
 CohortExclusion = Literal["reference", "archived", "unplanned", "blank", "unclassified"]
@@ -40,6 +41,7 @@ ExclusionReason = Literal[
     "missing",
     "incompatible",
     "ambiguous",
+    "bounded",
 ]
 
 
@@ -185,6 +187,9 @@ class ResponseSummary(ClosedStrict):
 
     response: PreparedResponse
     output_unit: RetainedUnit | None
+    balance_unit: BalanceUnit | BalanceBasis | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     candidate_count: int = Field(ge=0)
     eligible_count: int = Field(ge=0)
     exclusions: dict[ExclusionReason, Annotated[int, Field(ge=0)]]

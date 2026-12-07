@@ -5499,7 +5499,8 @@
                 "method_not_runnable",
                 "missing",
                 "incompatible",
-                "ambiguous"
+                "ambiguous",
+                "bounded"
               ]
             },
             "title": "Exclusions",
@@ -7496,7 +7497,8 @@
                 "method_not_runnable",
                 "missing",
                 "incompatible",
-                "ambiguous"
+                "ambiguous",
+                "bounded"
               ]
             },
             "title": "Exclusions",
@@ -15235,9 +15237,14 @@
                 "$ref": "#/components/schemas/ReasonCode"
               },
               {
+                "const": "solution_deliveries_disjoint",
+                "type": "string"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Outcome Reason"
           },
           "unavailable_reason": {
             "anyOf": [
@@ -21231,6 +21238,28 @@
         "title": "PointAddress",
         "type": "object"
       },
+      "PooledCounts": {
+        "additionalProperties": false,
+        "description": "Counts of pooled instants and underlying readings for an input.",
+        "properties": {
+          "groups": {
+            "minimum": 0.0,
+            "title": "Groups",
+            "type": "integer"
+          },
+          "readings": {
+            "minimum": 0.0,
+            "title": "Readings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "groups",
+          "readings"
+        ],
+        "title": "PooledCounts",
+        "type": "object"
+      },
       "PreparedAcquisition": {
         "additionalProperties": false,
         "description": "Frozen labels of the acquisition actually consumed by the scalar.",
@@ -21513,9 +21542,13 @@
                 "$ref": "#/components/schemas/RetainedScalarResult"
               },
               {
+                "$ref": "#/components/schemas/RetainedBalanceResult"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Scalar"
           },
           "spec_version_id": {
             "anyOf": [
@@ -25296,6 +25329,43 @@
         "title": "RelativeOrigin",
         "type": "object"
       },
+      "RepeatAdvisory": {
+        "additionalProperties": false,
+        "description": "A repeat group whose spread was advisory and whose mean was kept.",
+        "properties": {
+          "level": {
+            "enum": [
+              "injections",
+              "aliquots",
+              "samples"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "relative_spread": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Spread"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time_hours",
+          "level",
+          "relative_spread"
+        ],
+        "title": "RepeatAdvisory",
+        "type": "object"
+      },
       "ReplayOutcome": {
         "description": "Whether a reprocess replayed a curation action on its data source.",
         "enum": [
@@ -26219,6 +26289,105 @@
         "title": "ResponseFieldChange",
         "type": "object"
       },
+      "ResponseHistoryBalanceScience": {
+        "additionalProperties": false,
+        "description": "A retained balance with its per-input resolution and analysis conventions.",
+        "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChoiceRecord"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
+          "convention_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Convention Digest",
+            "type": "string"
+          },
+          "convention_version": {
+            "title": "Convention Version",
+            "type": "integer"
+          },
+          "input_evidence": {
+            "$ref": "#/components/schemas/ResponseInputEvidence"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BalanceInputSnapshot"
+            },
+            "title": "Inputs",
+            "type": "object"
+          },
+          "run_origin_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declared",
+                  "derived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Origin Kind"
+          },
+          "run_origin_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Origin Ts Utc"
+          },
+          "scalar": {
+            "$ref": "#/components/schemas/RetainedBalanceResult"
+          },
+          "selected_count": {
+            "maximum": 25000000.0,
+            "minimum": 0.0,
+            "title": "Selected Count",
+            "type": "integer"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ScientificSpecV2-Output"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/RetainedUnit"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "spec",
+          "input_evidence",
+          "scalar",
+          "units",
+          "inputs",
+          "convention_version",
+          "convention_digest",
+          "selected_count",
+          "run_origin_ts_utc",
+          "run_origin_kind"
+        ],
+        "title": "ResponseHistoryBalanceScience",
+        "type": "object"
+      },
       "ResponseHistoryDependencies": {
         "additionalProperties": false,
         "description": "Frozen data, catalogue, approval and implementation generations of one execution.",
@@ -26378,7 +26547,15 @@
             ]
           },
           "science": {
-            "$ref": "#/components/schemas/ResponseHistoryScience"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResponseHistoryScience"
+              },
+              {
+                "$ref": "#/components/schemas/ResponseHistoryBalanceScience"
+              }
+            ],
+            "title": "Science"
           },
           "spec_version_id": {
             "format": "uuid",
@@ -26445,7 +26622,7 @@
       },
       "ResponseHistoryPage": {
         "additionalProperties": false,
-        "description": "A bounded page of complete immutable scalar evidence for one response and run.",
+        "description": "A bounded page of immutable result evidence for one response and run.",
         "properties": {
           "entries": {
             "items": {
@@ -27462,6 +27639,30 @@
         "additionalProperties": false,
         "description": "Whole-cohort and block summaries with a paged eligible run display.",
         "properties": {
+          "balance_unit": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Unit"
+          },
           "blocks": {
             "items": {
               "$ref": "#/components/schemas/BlockSummary"
@@ -27497,7 +27698,8 @@
                 "method_not_runnable",
                 "missing",
                 "incompatible",
-                "ambiguous"
+                "ambiguous",
+                "bounded"
               ]
             },
             "title": "Exclusions",
@@ -28327,6 +28529,370 @@
         "title": "RetainedBalanceAccounting",
         "type": "object"
       },
+      "RetainedBalanceBounds": {
+        "additionalProperties": false,
+        "description": "Censoring endpoints and the evidence behind the range.",
+        "properties": {
+          "assays": {
+            "items": {
+              "$ref": "#/components/schemas/RetainedCensoredAssay"
+            },
+            "title": "Assays",
+            "type": "array"
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          }
+        },
+        "required": [
+          "lower",
+          "upper",
+          "assays"
+        ],
+        "title": "RetainedBalanceBounds",
+        "type": "object"
+      },
+      "RetainedBalanceResult": {
+        "additionalProperties": false,
+        "description": "The balance outcome and the evidence displayed with it.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "g/g",
+                  "mol/mol"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedBalanceBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "complete",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage"
+          },
+          "delivered_g": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Delivered G",
+            "type": "object"
+          },
+          "deliveries": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RetainedRateDelivery"
+              },
+              "type": "array"
+            },
+            "title": "Deliveries",
+            "type": "object"
+          },
+          "display_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Value"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedRateFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ignored_delivered_species": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored Delivered Species",
+            "type": "array"
+          },
+          "implementation_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Implementation Digest",
+            "type": "string"
+          },
+          "interval_covers": {
+            "anyOf": [
+              {
+                "const": "scatter_about_fit",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Covers"
+          },
+          "interval_withheld": {
+            "anyOf": [
+              {
+                "const": "not_propagated_through_balance",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Withheld"
+          },
+          "method": {
+            "enum": [
+              "net_formation:v1",
+              "yield:v1",
+              "growth_rate_on_amounts:v1",
+              "specific_rate:v1",
+              "mean_specific_rate:v1",
+              "closure:v1",
+              "mass_closure:v1"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "missing_terms": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Terms",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "value",
+              "missing",
+              "incompatible",
+              "ambiguous",
+              "bounded"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "pooled": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PooledCounts"
+            },
+            "title": "Pooled",
+            "type": "object"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReasonCode"
+              },
+              {
+                "const": "solution_deliveries_disjoint",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repeat_advisories": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RepeatAdvisory"
+              },
+              "type": "array"
+            },
+            "title": "Repeat Advisories",
+            "type": "object"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sample_share_warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RetainedSampleShare"
+            },
+            "title": "Sample Share Warnings",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": 2,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "1",
+              "g",
+              "1/h",
+              "g/(g·h)"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "volume_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "measured",
+                  "weight_over_density",
+                  "controller",
+                  "reconstructed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Source"
+          },
+          "volume_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Warning"
+          },
+          "withdrawal_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "channel",
+                  "samples",
+                  "not_supplied"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withdrawal Source"
+          }
+        },
+        "required": [
+          "schema_version",
+          "run_id",
+          "method",
+          "implementation_digest",
+          "outcome",
+          "value",
+          "reason",
+          "unit",
+          "basis",
+          "bounds",
+          "display_value",
+          "volume_source",
+          "withdrawal_source",
+          "deliveries",
+          "delivered_g",
+          "ignored_delivered_species",
+          "pooled",
+          "repeat_advisories",
+          "sample_share_warnings",
+          "volume_warning",
+          "fit",
+          "interval_covers",
+          "interval_withheld",
+          "coverage",
+          "missing_terms"
+        ],
+        "title": "RetainedBalanceResult",
+        "type": "object"
+      },
+      "RetainedCensoredAssay": {
+        "additionalProperties": false,
+        "description": "The retained reporting limit and origin behind a range endpoint.",
+        "properties": {
+          "assay_origin": {
+            "title": "Assay Origin",
+            "type": "string"
+          },
+          "reporting_limit_g_per_l": {
+            "title": "Reporting Limit G Per L",
+            "type": "number"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "assay_origin",
+          "time_hours",
+          "reporting_limit_g_per_l"
+        ],
+        "title": "RetainedCensoredAssay",
+        "type": "object"
+      },
       "RetainedPlanIdentity": {
         "additionalProperties": false,
         "description": "Trusted operator approval identity, never a client-supplied authority grant.\n\nVersion 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.",
@@ -28397,6 +28963,43 @@
           "approval"
         ],
         "title": "RetainedRateContext",
+        "type": "object"
+      },
+      "RetainedRateDelivery": {
+        "additionalProperties": false,
+        "description": "A solution rate's declared basis and the volume it used.",
+        "properties": {
+          "initial_volume_l": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Volume L"
+          },
+          "rate_basis": {
+            "enum": [
+              "vessel",
+              "current_volume",
+              "initial_volume"
+            ],
+            "title": "Rate Basis",
+            "type": "string"
+          },
+          "solution": {
+            "title": "Solution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "solution",
+          "rate_basis",
+          "initial_volume_l"
+        ],
+        "title": "RetainedRateDelivery",
         "type": "object"
       },
       "RetainedRateFit": {
@@ -28721,6 +29324,26 @@
           "value"
         ],
         "title": "RetainedRepeatReading",
+        "type": "object"
+      },
+      "RetainedSampleShare": {
+        "additionalProperties": false,
+        "description": "A recorded draw whose fraction of the working volume exceeds the advisory.",
+        "properties": {
+          "share": {
+            "title": "Share",
+            "type": "number"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time_hours",
+          "share"
+        ],
+        "title": "RetainedSampleShare",
         "type": "object"
       },
       "RetainedScalarResult": {

@@ -427,6 +427,34 @@ inputs arrive on the run's clock: deciding that they share one (same source, an 
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.
 
+### Stored balance results
+
+`RetainedBalanceResult` has `schema_version: 2` and lives in `AnalysisResult.scalar_outputs`.
+The matrix, saved response tables, JSON export, and history carry it in their existing
+`scalar` field. CSV exports carry the balance evidence in `balance_result` when the
+selection includes a balance result. Scalar results keep their existing format.
+
+The result records its run, method and implementation digest, outcome, reason, and
+output identity. The dimensionless unit `1` carries the basis `g/g` for yield or
+mass closure and `mol/mol` for element closure. `value` is a point value. A
+`bounded` result carries `bounds` with its endpoints and censored assays, and
+`display_value` when the rounded endpoints agree. The matrix shows the endpoints.
+Summaries, numeric filters and KPIs use current point values.
+
+The result keeps the volume and withdrawal sources, admitted deliveries, delivered
+species outside the selected inputs, and pooled group and reading counts by input.
+It keeps advisory repeat disagreements, large sample withdrawals when reported,
+and any volume warning. Growth retains the fit evidence and what its interval
+covers. Readers derive the interval from the retained standard error and degrees
+of freedom. Closure evidence records coverage and the names of missing terms.
+
+Balance history reads the named inputs from manifest schema 2. Readers check the
+result against the pinned run, specification and implementation. Freshness also
+uses the run revision, catalog epoch, plan registration and resolver implementation
+that produced the result.
+
+### Observation accounting
+
 Every input reports the evaluator's buckets in the evaluator's order. For each input
 read, the buckets add up to the observations it was given. Every role needs a native time.
 The caller can supply left-censored substrate assays for

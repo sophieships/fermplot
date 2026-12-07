@@ -11,6 +11,7 @@ import pytest
 
 from app.schemas.balance_specs import BalanceRole
 from app.schemas.rate_interval import rate_interval, slope_interval
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.reactor_balance import corrected_log_amounts
@@ -23,6 +24,7 @@ from app.services.reactor_record import (
     VolumeReading,
     WithdrawalSource,
 )
+from app.services.retained_balance_projection import retain_balance_result
 from app.services.scientific_balance_results import BalanceInputAccounting
 from app.services.scientific_methods import (
     Observation,
@@ -181,6 +183,13 @@ def test_the_growth_fit_and_interval_are_rate_v1s_on_the_corrected_series():
     )
     assert interval == rate_interval(RetainedScalarResult.from_result(rate))
     assert interval.interval_low < 0.2 < interval.interval_high
+    retained = retain_balance_result(result)
+    restored = RetainedBalanceResult.model_validate_json(retained.model_dump_json())
+    retained_interval = rate_interval(restored)
+    assert retained_interval is not None
+    low, high = retained_interval.interval_low, retained_interval.interval_high
+    assert low is not None and high is not None
+    assert low < 0.2 < high
 
 
 def test_net_formation_removes_the_feed_and_adds_back_the_samples():

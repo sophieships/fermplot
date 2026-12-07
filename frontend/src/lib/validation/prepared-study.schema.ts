@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  DigestSchema,
+  JsonValueSchema,
+  UuidSchema,
+} from './common.schema';
 import {
   ConditionDecimalSchema,
   ConditionKindSchema,
@@ -15,43 +21,17 @@ import {
   RetainedRateContextSchema,
   ScientificSpecV1Schema,
   SpecOutputSchema,
-  TiterBasisSchema,
 } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
+import {
+  BalanceMethodSchema,
+  BalanceReasonSchema,
+  OutcomeSchema,
+  RateIntervalSchema,
+  ReasonCodeSchema,
+  RetainedResponseResultSchema,
+} from './retained-response-result.schema';
 
-export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
-
-import { JsonValueSchema } from './common.schema';
-
-const OutcomeSchema = z.enum(['value', 'missing', 'incompatible', 'ambiguous']);
-const ReasonCodeSchema = z.enum([
-  'output_unit_incompatible',
-  'acquisition_none_eligible',
-  'acquisition_ambiguous',
-  'acquisition_binding_missing',
-  'phase_missing',
-  'phase_repeated',
-  'phase_open',
-  'phase_binding_missing',
-  'event_missing',
-  'harvest_continuous_run',
-  'titer_partner_missing',
-  'titer_partner_ambiguous',
-  'event_repeated',
-  'event_untimed',
-  'event_binding_missing',
-  'event_span_reversed',
-  'event_kind_mismatch',
-  'native_time_frame_incompatible',
-  'no_eligible_observations',
-  'no_candidate_within_tolerance',
-  'non_finite_value',
-  'insufficient_rate_observations',
-  'degenerate_rate_time',
-  'untimed_observation',
-  'tied_winning_time',
-  'tied_winning_candidate',
-]);
 const ResolverReasonSchema = z.enum([
   'acquisition_unresolved',
   'metric_identity_unresolved',
@@ -78,104 +58,6 @@ const ResolverReasonSchema = z.enum([
   'observation_origin_unresolved',
   'result_censored',
 ]);
-
-const RetainedAccountingSchema = z.object({
-  quality_excluded: CountSchema,
-  missing_value: CountSchema,
-  untimed: CountSchema,
-  outside_window: CountSchema,
-  non_finite: CountSchema,
-  included: CountSchema,
-  nonpositive: CountSchema.optional(),
-});
-
-const rateFitShape = {
-  n: CountSchema,
-  r_squared: z.number().finite().min(0).max(1).nullable(),
-  r_squared_reason: z.enum(['constant_response', 'fit_unavailable']).nullable(),
-  actual_start_hours: z.number().finite().nullable(),
-  actual_end_hours: z.number().finite().nullable(),
-};
-
-function consistentFit(fit: {
-  n: number;
-  r_squared: number | null;
-  r_squared_reason: string | null;
-  actual_start_hours: number | null;
-  actual_end_hours: number | null;
-}) {
-  return (
-    (fit.r_squared === null) === (fit.r_squared_reason !== null) &&
-    (fit.n === 0
-      ? fit.actual_start_hours === null && fit.actual_end_hours === null
-      : fit.actual_start_hours !== null &&
-        fit.actual_end_hours !== null &&
-        fit.actual_start_hours <= fit.actual_end_hours)
-  );
-}
-
-const FIT_MESSAGE = 'Fit evidence needs consistent R² and included bounds.';
-
-const RetainedRateFitV1Schema = z.object(rateFitShape).refine(consistentFit, FIT_MESSAGE);
-
-const RetainedRateFitSchema = z
-  .object({
-    ...rateFitShape,
-    standard_error: z.number().finite().min(0).nullable(),
-    degrees_of_freedom: z.number().int().min(1).nullable(),
-    residual_autocorrelation: z.number().min(-1).max(1).nullable(),
-    standard_error_reason: z.enum(['autocorrelated_residuals', 'fit_unavailable']).nullable(),
-  })
-  .refine(consistentFit, FIT_MESSAGE)
-  .refine(
-    (fit) => (fit.standard_error === null) === (fit.standard_error_reason !== null),
-    'A standard error needs a value or its withheld reason.'
-  );
-
-const RateIntervalSchema = z.object({
-  interval_low: z.number().finite().nullable(),
-  interval_high: z.number().finite().nullable(),
-});
-
-export const RetainedScalarResultSchema = z
-  .object({
-    run_id: UuidSchema,
-    method: MethodNameSchema,
-    outcome: OutcomeSchema,
-    accounting: RetainedAccountingSchema,
-    value: z.number().finite().nullable(),
-    reason: ReasonCodeSchema.nullable(),
-    origin_ids: z.array(z.string()).max(8),
-    tie_count: CountSchema.nullable(),
-    time_hours: z.number().finite().nullable(),
-    event_time_hours: z.number().finite().nullable(),
-    distance_hours: z.number().finite().nullable(),
-    evaluator_version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    implementation_digest: DigestSchema,
-    titer_basis: TiterBasisSchema.optional(),
-    titer_partners: z
-      .array(
-        z.object({
-          sample_id: UuidSchema.nullable(),
-          sample_code: z.string().nullable(),
-          assay_result_id: UuidSchema.nullable(),
-          value: z.number().finite().nullable(),
-          ambiguous: z.boolean(),
-        })
-      )
-      .max(8)
-      .optional(),
-    fit: z.union([RetainedRateFitSchema, RetainedRateFitV1Schema]).optional(),
-  })
-  .refine(
-    (scalar) =>
-      !scalar.fit || (scalar.method === 'rate:v1' && scalar.fit.n === scalar.accounting.included),
-    'Rate fit n must equal included observations.'
-  )
-  .refine(
-    (scalar) => !scalar.fit || 'standard_error' in scalar.fit === scalar.evaluator_version >= 2,
-    'Rate fit evidence must match its evaluator version.'
-  );
 
 export const RetainedUnitSchema = z.object({
   id: UuidSchema,
@@ -423,7 +305,7 @@ export const PreparedCellSchema = z.object({
   analysis_run_id: UuidSchema.nullable(),
   analysis_result_id: UuidSchema.nullable(),
   input_manifest_id: UuidSchema.nullable(),
-  method: MethodNameSchema.nullable(),
+  method: MethodNameSchema.or(BalanceMethodSchema).nullable(),
   implementation_digest: DigestSchema.nullable(),
   // Inserting defaults into a frozen cell changes the payload its retained hash names.
   resolver_implementation_digest: DigestSchema.nullable().optional(),
@@ -455,7 +337,7 @@ export const PreparedCellSchema = z.object({
   freshness: FreshnessSchema,
   freshness_reasons: z.array(FreshnessReasonSchema),
   unavailable_reason: z.enum(['retained_payload_unavailable', 'method_not_runnable']).nullable(),
-  scalar: RetainedScalarResultSchema.nullable(),
+  scalar: RetainedResponseResultSchema.nullable(),
   rate_interval: RateIntervalSchema.optional(),
   evidence: PreparedEvidenceSchema.nullable(),
   latest_job: PreparedJobSchema.nullable(),
@@ -522,7 +404,7 @@ const FilterCoverageSchema = z.object({
           freshness: FreshnessSchema,
           freshness_reasons: z.array(FreshnessReasonSchema),
           unavailable_reason: PreparedCellSchema.shape.unavailable_reason,
-          outcome_reason: ReasonCodeSchema.nullable(),
+          outcome_reason: BalanceReasonSchema.nullable(),
           failure_code: ResponseFailureCodeSchema.nullable(),
         }),
       ]),

@@ -66,6 +66,7 @@ def _net_formation(
         opening_amount=balance.opening_amount,
         volume_correction=balance.volume_correction,
         volume_warning=balance.volume_warning,
+        sample_share_warnings=balance.sample_share_warnings,
     )
 
 
@@ -90,6 +91,7 @@ def _yield(
         span.end_hours,
         volume_correction=span.volume_correction,
         volume_warning=span.volume_warning or result.consumed.volume_warning,
+        sample_share_warnings=span.sample_share_warnings,
     )
 
 
@@ -330,6 +332,7 @@ def evaluate_balance(
         opening_amount=reduced.opening_amount,
         volume_correction=reduced.volume_correction,
         volume_warning=reduced.volume_warning,
+        sample_share_warnings=reduced.sample_share_warnings,
         bounds=reduced.bounds,
         display_value=reduced.bounds.display_value if reduced.bounds is not None else None,
     )

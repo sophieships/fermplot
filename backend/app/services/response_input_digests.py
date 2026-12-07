@@ -47,6 +47,7 @@ class ResponseInputDigests:
 
     catalogue: str | None
     approval: str | None
+    balance_generation: tuple[int, UUID | None] | None = None
 
 
 def _row_content(row: CatalogueRow) -> dict[str, object]:

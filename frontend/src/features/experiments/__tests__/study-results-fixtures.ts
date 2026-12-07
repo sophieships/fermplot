@@ -11,6 +11,7 @@ import type {
   PreparedStudy,
   PreparedSummary,
 } from '@/lib/api/endpoints/study-results';
+import type { components } from '@/lib/api/generated/openapi';
 
 const uuid = (seed: string) => `${seed.padEnd(8, '0')}-1111-4222-8333-444444444444`;
 
@@ -100,6 +101,29 @@ const evidence = {
   resolver_exclusions: { observation_withheld: 1 },
 };
 
+export const scalarResult = (): components['schemas']['RetainedScalarResult'] => ({
+  run_id: ids.run,
+  method: 'max:v1',
+  outcome: 'value',
+  accounting: {
+    quality_excluded: 2,
+    missing_value: 1,
+    untimed: 0,
+    outside_window: 0,
+    non_finite: 0,
+    included: 4,
+  },
+  value: 13.5,
+  reason: null,
+  origin_ids: ['origin-4'],
+  tie_count: null,
+  time_hours: null,
+  event_time_hours: null,
+  distance_hours: null,
+  evaluator_version: 1,
+  implementation_digest: digest('c'),
+});
+
 export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
   return {
     response_id: ids.response,
@@ -118,28 +142,7 @@ export function cell(overrides: Partial<PreparedCell> = {}): PreparedCell {
     freshness: 'current',
     freshness_reasons: [],
     unavailable_reason: null,
-    scalar: {
-      run_id: ids.run,
-      method: 'max:v1',
-      outcome: 'value',
-      accounting: {
-        quality_excluded: 2,
-        missing_value: 1,
-        untimed: 0,
-        outside_window: 0,
-        non_finite: 0,
-        included: 4,
-      },
-      value: 13.5,
-      reason: null,
-      origin_ids: ['origin-4'],
-      tie_count: null,
-      time_hours: null,
-      event_time_hours: null,
-      distance_hours: null,
-      evaluator_version: 1,
-      implementation_digest: digest('c'),
-    },
+    scalar: scalarResult(),
     evidence,
     latest_job: null,
     ...overrides,
@@ -285,7 +288,11 @@ export function study(overrides: Partial<PreparedStudy> = {}): PreparedStudy {
   };
 }
 
-export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): ResponseHistoryEntry {
+type ScalarHistoryEntry = Omit<ResponseHistoryEntry, 'science'> & {
+  science: components['schemas']['ResponseHistoryScience'];
+};
+
+export function historyEntry(overrides: Partial<ScalarHistoryEntry> = {}): ScalarHistoryEntry {
   return {
     job_id: ids.job,
     spec_version_id: ids.specVersion,
@@ -297,7 +304,7 @@ export function historyEntry(overrides: Partial<ResponseHistoryEntry> = {}): Res
     science: {
       spec,
       input_evidence: { digest: digest('f'), observation_count: 8, provenance_count: 1 },
-      scalar: cell().scalar!,
+      scalar: scalarResult(),
       output_unit: outputUnit,
       units: [outputUnit],
       metric_id: ids.metric,

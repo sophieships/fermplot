@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import { ArtifactAttributionSchema, ArtifactKindNameSchema, CAPTION_MAX } from './artifacts.schema';
-import { CountSchema, DatetimeSchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  DigestSchema,
+  RunDataRevisionSchema,
+  UuidSchema,
+} from './common.schema';
 import { RevisionSchema } from './experiments.schema';
-import { DigestSchema, PreparedSampleRoleSchema } from './prepared-study.schema';
+import { PreparedSampleRoleSchema } from './prepared-study.schema';
 
 /**
  * An edition is frozen: the manifest read here is the exact document the edition renders, so every
