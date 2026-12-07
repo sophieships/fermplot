@@ -2,12 +2,13 @@
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import response_preview as preview_endpoint
 from app.api.endpoints import upload as upload_endpoint
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.grammar import canonical_json
@@ -24,21 +25,23 @@ from app.models.domain import (
 )
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.services.retained_balance import prepare_retained_balance
-from app.services.retained_reservation import ScalarReservation
+from app.services.retained_storage import RetainedStorageError
 from app.services.run_balance_inputs import load_run_facts
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_catalog import metric_identity
 from app.services.scientific_methods import Unresolved
-from tests.balance_response_fixtures import balance_spec
+from tests.balance_response_fixtures import (
+    _author_version,
+    _prepare_version,
+    _prepared,
+    balance_spec,
+)
 from tests.ingestion_job_fixtures import ingestion_job_loop
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
-from tests.response_fixtures import _experiment_with_runs, _put_responses, _versions
-from tests.retained_execution_fixtures import (
-    SyntheticAttemptGuard,
-    refresh_fixture_plan,
-)
+from tests.migration_fixtures import _alembic
+from tests.response_fixtures import _experiment_with_runs
+from tests.retained_execution_fixtures import refresh_fixture_plan
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.retained_replay import replay_retained_balance
 from tests.scientific_balance_fixtures import vessel_facts
@@ -147,33 +150,6 @@ def _preview(lab, spec):
     response = _post_preview(lab, spec)
     assert response.status_code == 200, response.text
     return response.json()["snapshot"]["inputs"]
-
-
-def _prepared(lab, spec, plan):
-    authored = _put_responses(
-        lab.client,
-        lab.experiment,
-        {
-            "responses": [{"label": "Yield", "position": 1, "is_primary": True, "spec": spec}],
-        },
-    )
-    assert authored.status_code == 200, authored.text
-    version = _versions(lab.client, lab.experiment)["Yield"]["active_spec"]["id"]
-    return _prepare_version(lab, UUID(version), plan)
-
-
-def _prepare_version(lab, version, plan):
-    fixture = lab.fixture
-    return prepare_retained_balance(
-        fixture.engine,
-        fixture.actor,
-        lab.run,
-        version,
-        ScalarReservation(uuid4(), uuid4(), 8 * 1024**2),
-        SyntheticAttemptGuard(),
-        catalogue_plan=plan,
-        storage_root=fixture.root,
-    )
 
 
 def _retain_graph(lab, prepared):
@@ -416,6 +392,21 @@ def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
     assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
 
 
+@pytest.mark.usefixtures("pre_balance_manifest_schema")
+def test_prepare_reports_a_pinned_convention_without_an_advisory(lab, guarded_database):
+    plan = _activate(lab)
+    version = _author_version(lab, _yield_spec(lab))
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+
+    with pytest.raises(RetainedStorageError, match="retained_balance_convention") as refused:
+        _prepare_version(lab, version, plan)
+    assert refused.value.__notes__ == ["Convention 1: repeat_relative_difference=None"]
+    preview = _post_preview(lab, _yield_spec(lab))
+    assert preview.status_code == 409, preview.text
+    assert preview.json()["detail"] == {"code": "preview_plan_changed"}
+
+
 def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
     source = _upload(
         lab,
@@ -505,3 +496,24 @@ def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
     with Session(lab.fixture.engine) as db, db.begin():
         finish_preparation(db, slots[0])
     assert _post_preview(lab, _yield_spec(lab)).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("storage_code", "status", "preview_code"),
+    [
+        ("retained_balance_metric_pins", 409, "preview_context_changed"),
+        ("retained_balance_basis_missing", 409, "preview_catalogue_changed"),
+        ("retained_source_limit", 413, "preview_payload_too_large"),
+    ],
+)
+def test_balance_preview_translates_storage_refusals(
+    lab, monkeypatch, storage_code, status, preview_code
+):
+    def refuse(*_args, **_kwargs):
+        raise RetainedStorageError(storage_code)
+
+    _activate(lab)
+    monkeypatch.setattr(preview_endpoint, "preview_balance", refuse)
+    result = _post_preview(lab, _yield_spec(lab))
+    assert result.status_code == status, result.text
+    assert result.json()["detail"] == {"code": preview_code}

@@ -42,9 +42,22 @@ from app.services.experiment_responses import canonical_spec_digest, event_windo
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
+from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 
 _POLICY = PREVIEW_POLICY
+_STORAGE_REFUSALS = {
+    "retained_observation_limit": "preview_input_limit",
+    "retained_snapshot_timeout": "preview_deadline_exceeded",
+    "retained_context_limit": "preview_payload_too_large",
+    "retained_record_limit": "preview_payload_too_large",
+    "retained_source_limit": "preview_payload_too_large",
+    "retained_catalogue_unapproved": "preview_catalogue_changed",
+    "retained_balance_basis_missing": "preview_catalogue_changed",
+    "retained_balance_metric_pins": "preview_context_changed",
+    "retained_balance_convention": "preview_plan_changed",
+    "retained_metric_unapproved": "preview_plan_changed",
+}
 _REFUSAL_KINDS = {
     "preview_deadline_exceeded": RefusalKind.DEADLINE_EXCEEDED,
     "preview_runtime_unavailable": RefusalKind.UNAVAILABLE,
@@ -321,6 +334,11 @@ def release_preview_payload(
     assert_command_credential_current(db, actor)
     interval = rate_interval(released.snapshot.result)
     return released.model_copy(update={"rate_interval": interval}), None
+
+
+def storage_refusal_code(error: RetainedStorageError) -> str:
+    """Return the public preview code for a retained storage refusal."""
+    return _STORAGE_REFUSALS.get(error.code, "preview_internal_error")
 
 
 def preview_refusal(code: str) -> Refusal:

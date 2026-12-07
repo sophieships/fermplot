@@ -45,6 +45,7 @@ from app.services.response_preview import (
     preview_outcome,
     preview_refusal,
     release_preview_payload,
+    storage_refusal_code,
 )
 from app.services.retained_balance import preview_balance
 from app.services.retained_storage import RetainedStorageError
@@ -183,13 +184,7 @@ def _balance_preview(
                 checkpoint=checkpoint,
             )
         except RetainedStorageError as exc:
-            mapped = {
-                "retained_observation_limit": "preview_input_limit",
-                "retained_context_limit": "preview_payload_too_large",
-                "retained_catalogue_unapproved": "preview_catalogue_changed",
-                "retained_metric_unapproved": "preview_plan_changed",
-            }
-            raise preview_refusal(mapped.get(exc.code, exc.code)) from exc
+            raise preview_refusal(storage_refusal_code(exc)) from exc
         db.rollback()
     _read(db, lambda: assert_live_workspace_authority(db, actor, "scientist"))
     return preview
