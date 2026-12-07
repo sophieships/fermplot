@@ -8,6 +8,8 @@ from pydantic import ValidationError
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.services.reactor_mass import MassClosure
+from app.services.reactor_record import OpeningContext
+from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import (
     Observation,
@@ -87,6 +89,7 @@ def _evaluate(readings=None, parameters=SCALE, absent=(), gas_form=False):
             for role, values in readings.items()
         },
         {metric_id: KINDS[role] for role, metric_id in ids.items()},
+        facts=RunFacts(OpeningContext(RUN)),
     )
 
 

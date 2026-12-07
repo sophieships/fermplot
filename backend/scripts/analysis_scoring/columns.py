@@ -7,9 +7,12 @@ from uuid import UUID
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import RateSpec
+from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.schemas.scientific_specs import SpecInput
+from app.services.reactor_record import OpeningContext, Series
+from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
-from scripts.analysis_scoring.corpus import Readings
+from scripts.analysis_scoring.corpus import CorpusRun, Readings
 
 DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
 BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
@@ -28,6 +31,19 @@ MMOL_PER_MOL = 1000.0
 MAX_BRACKET_GAP_HOURS = 0.5
 
 SERIES = UUID(int=0)
+
+
+def vessel_facts(run: CorpusRun) -> tuple[RunFacts, dict[UUID, Series]]:
+    """Build the run facts and working-volume channel for a generated run."""
+    volume = run.channels.get(VOLUME)
+    facts = RunFacts(
+        OpeningContext(SERIES),
+        volume=RunVolumeSourceDeclare(
+            source="measured", metric_id=SERIES, reading="ungassed_volume"
+        ),
+        operation_mode=run.truth.get("operation_mode"),
+    )
+    return facts, {} if volume is None else {SERIES: Series(volume.times_hours, volume.values)}
 
 
 def run_input(readings: Readings | None, scale: float = 1.0) -> RunEvaluationInput:

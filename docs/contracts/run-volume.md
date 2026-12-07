@@ -8,7 +8,8 @@ The balance reads the volume in the form the declaration names
 ## A declaration
 
 A run has at most one declaration. There is no default: a run that declares none has no
-working volume, and every balance over it is `no_volume_channel`.
+working volume. A species balance or element closure over it returns `no_volume_channel`.
+A [mass closure](reactor-closure.md#mass) uses the independent mass basis in its spec.
 
 | `source` | `metric_id` names a metric of kind | Also carries |
 | --- | --- | --- |
@@ -97,3 +98,10 @@ for a broth mass and g/L for a density: `MeasuredVolume`, `WeightOverDensity` (w
 `ReconstructedVolume`. A run with no declaration or no channel for its volume or
 broth mass has no volume. Weight over density also needs its declared density channel
 when the density is a series.
+
+`load_run_facts` reads the declaration and the volume readings’ pinned profile sample
+order. `apply_run_facts` binds the declaration to the admitted channels. With no agreed
+sample order, coincident readings use `reading_before_sample` and the record reports
+that assumption. For example, 2,060 and 2,163 g at a declared 1,030 g/L give 2.000 and
+2.100 L. Product at 1 and 4 g/L on those readings gives 6.400 g of net formation when
+withdrawals are unavailable.

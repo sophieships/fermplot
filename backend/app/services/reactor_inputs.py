@@ -25,6 +25,7 @@ from app.services.reactor_record import (
     Series,
     WithdrawalSource,
 )
+from app.services.reactor_refusals import RefusalReason
 from app.services.reactor_vessel import BalanceRefused, integrate_feed_rate
 from app.services.scientific_balance_results import CensoredAssay
 from app.services.scientific_methods import (
@@ -43,8 +44,6 @@ from app.services.solution_strengths import (
     Strengths,
 )
 from app.services.unit_conversion import conversion_root, normalize_value
-
-BOTTLE_REVERSAL = "bottle_reversal"
 
 _ML_PER_L = 1000.0
 _logger = logging.getLogger(__name__)
@@ -208,9 +207,12 @@ class BottleReversal(CodedError, ValueError):
     """A bottle gained at least the stated resolution between declared changes."""
 
     def __init__(self, solution: str, time_hours: float, size_g: float) -> None:
+        self.solution = solution
+        self.time_hours = time_hours
+        self.size_g = size_g
         super().__init__(
             f"Bottle scale for {solution!r} gained {size_g:g} g at {time_hours:g} h",
-            code=BOTTLE_REVERSAL,
+            code=RefusalReason.BOTTLE_REVERSAL,
             context={"solution": solution, "time_hours": time_hours, "size_g": size_g},
         )
 

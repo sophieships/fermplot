@@ -2,8 +2,11 @@
 
 from uuid import UUID
 
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_record import OpeningContext
+from app.schemas.run_volumes import RunVolumeSourceDeclare
+from app.services.reactor_record import OpeningContext, Series
+from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_methods import (
     Observation,
@@ -64,6 +67,7 @@ def balance_spec(method, roles, window=None, gap=GAP, *, direction=None):
                     ),
                 }
                 for role in roles
+                if role != "volume"
             },
             "selection": {"window": window or {"kind": "all"}},
             "calculation": {"method": method, "parameters": parameters},
@@ -71,11 +75,56 @@ def balance_spec(method, roles, window=None, gap=GAP, *, direction=None):
     )
 
 
+def vessel_facts(run, volume_id, points, **kwargs):
+    opening = kwargs.pop("opening", OpeningContext(run, 0))
+    return RunFacts(
+        opening,
+        volume=RunVolumeSourceDeclare(
+            source="measured", metric_id=volume_id, reading="ungassed_volume"
+        ),
+        **kwargs,
+    ), {volume_id: Series.from_points(points)}
+
+
+def evaluate_fixture(
+    spec,
+    inputs,
+    *,
+    opening=None,
+    formation_species="product",
+    withdrawals=None,
+    calibrations=None,
+    identities=None,
+):
+    supplied = {role: given for role, given in inputs.items() if role != "volume"}
+    volume = inputs.get("volume")
+    points = (
+        []
+        if volume is None
+        else [
+            (o.time_hours, o.value)
+            for o in volume.observations
+            if o.time_hours is not None and o.value is not None
+        ]
+    )
+    facts, channels = vessel_facts(
+        RUN,
+        UNIT,
+        points,
+        opening=opening or OpeningContext(RUN, 0),
+        **({"withdrawals": withdrawals} if withdrawals else {}),
+        calibrations=calibrations or {},
+    )
+    if identities is None:
+        identities = {UNIT: MetricIdentity("concentration", formation_species)}
+    return evaluate_balance(spec, supplied, identities, facts=facts, channels=channels)
+
+
 def evaluate_run(method, inputs, window=None, gap=GAP, *, inoculation=0, direction=None):
     runs = {
         role: x if isinstance(x, RunEvaluationInput) else run_input(x) for role, x in inputs.items()
     }
-    return evaluate_balance(
+    return evaluate_fixture(
         balance_spec(method, runs, window, gap, direction=direction),
         runs,
         opening=OpeningContext(RUN, inoculation),

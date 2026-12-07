@@ -62,7 +62,7 @@ class _Species:
         fraction = record.liquid_fractions.get(species)
         self.fraction = distinct(fraction, Channel.LIQUID_FRACTION, species)
         self.feed = distinct(record.delivered_g.get(species), Channel.DELIVERED, species)
-        self.rate_delivery = record.rate_deliveries.get(species)
+        self.solution_delivery = record.solution_deliveries.get(species)
         self.removed = distinct(record.removed_g.get(species), Channel.REMOVED, species)
 
     def in_broth(self, time: float) -> float:
@@ -77,10 +77,12 @@ class _Species:
 
     def delivered(self, start: float, end: float) -> tuple[float, float]:
         before, during = self._delivered(self.feed, start, end)
-        if self.rate_delivery is not None:
-            rate_before, rate_during = self._delivered(self.rate_delivery.grams, start, end)
-            before += rate_before
-            during += rate_during
+        if self.solution_delivery is not None:
+            solution_before, solution_during = self._delivered(
+                self.solution_delivery.grams, start, end
+            )
+            before += solution_before
+            during += solution_during
         return before, during
 
     def _delivered(
@@ -174,7 +176,9 @@ class _Species:
                 or (self.vessel.rebuilt is not None and correction is None)
                 else None
             ),
-            rate_delivery_evidence=self.rate_delivery.evidence if self.rate_delivery else (),
+            rate_delivery_evidence=self.solution_delivery.evidence
+            if self.solution_delivery
+            else (),
         )
 
 
@@ -220,8 +224,8 @@ def _first_supply(reader: _Species, inoculation: float) -> float | None:
     charges = reader.vessel.record.charges_g.get(reader.species, ())
     if any(grams > 0 for _, grams in charges):
         return None
-    rate = reader.rate_delivery
-    feeds = (reader.feed, rate.grams) if rate is not None else (reader.feed,)
+    solution = reader.solution_delivery
+    feeds = (reader.feed, solution.grams) if solution is not None else (reader.feed,)
     first = []
     for feed in feeds:
         if isinstance(feed, Series):

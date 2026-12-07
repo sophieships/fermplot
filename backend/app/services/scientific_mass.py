@@ -41,6 +41,7 @@ from app.services.reactor_record import (
     WorkingVolume,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_balance_admission import admit_inputs, one_run
 from app.services.scientific_balance_results import BalanceReason, BalanceResult, refused
 from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
@@ -87,6 +88,7 @@ def _reduce(
     series: Mapping[str, Series],
     bounds: tuple[float, float],
     identities: Mapping[UUID, MetricIdentity],
+    operation_mode: str | None,
 ) -> tuple[MassClosure | Refusal, GasTotals | Literal["gas"] | None]:
     """Return the mass ledger and any gas form evidence over the selected window."""
     volume, density = _volume(parameters, series)
@@ -118,7 +120,10 @@ def _reduce(
             CARBON_DIOXIDE: gas.net_carbon_dioxide_release_g,
         }
     record = ReactorRecord(
-        volume=volume, concentrations_g_per_l={}, sampled_volume_l=series.get("sampled_volume")
+        volume=volume,
+        concentrations_g_per_l={},
+        sampled_volume_l=series.get("sampled_volume"),
+        operation_mode=operation_mode,
     )
     closure = mass_closure(
         record,
@@ -157,6 +162,8 @@ def evaluate_mass_closure(
     spec: ScientificSpecV2,
     inputs: Mapping[str, RunEvaluationInput],
     identities: Mapping[UUID, MetricIdentity],
+    *,
+    facts: RunFacts,
 ) -> BalanceResult:
     """Evaluate one run's broth mass closure from the spec's roles, solutions and gas.
 
@@ -181,7 +188,9 @@ def evaluate_mass_closure(
         Outcome.MISSING,
         {},
         interval_withheld="not_propagated_through_balance",
+        operation_mode=facts.operation_mode,
     )
+    facts.check_run(empty.run_id)
     admitted = admit_inputs(
         empty,
         spec,
@@ -193,7 +202,12 @@ def evaluate_mass_closure(
     if isinstance(admitted, BalanceResult):
         return admitted
     closure, gas = _reduce(
-        spec, calculation.parameters, admitted.series, admitted.bounds, identities
+        spec,
+        calculation.parameters,
+        admitted.series,
+        admitted.bounds,
+        identities,
+        facts.operation_mode,
     )
     if isinstance(closure, GasFractionRefusal):
         return refused(admitted.result, closure, f"gas.{closure.path}")

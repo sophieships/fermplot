@@ -133,10 +133,13 @@ is not a finite number are the caller's defect.
 
 The closure counts five streams: start, end, delivered, withdrawn in samples and removed.
 A continuous liquid outflow (chemostat effluent, a perfusion harvest, a cell bleed) is a
-sixth stream, and it has no term. A record does not say whether a run has one, so the
-closure cannot refuse such a run. Its liquid terms read low. In the pH 5 chemostat of
-Hakkaart et al. (2020, doi 10.1002/bit.27210), the inventory ratio for carbon is 96.7 %
-with the effluent and 48.5 % without it.
+sixth stream. On a run declared `continuous` or `perfusion`, element and mass closure keep
+the terms they counted and return `partial_coverage` with `liquid_outflow` in `missing_terms`.
+Both methods report the declared `operation_mode`. They evaluate a run with no declaration
+and report `operation_mode: null`.
+
+In the pH 5 chemostat of Hakkaart et al. (2020), the inventory ratio for carbon is 96.7 %
+with the effluent and 48.5 % without it. [Hakkaart et al.](https://doi.org/10.1002/bit.27210)
 
 Mammalian cell culture is outside these closures and has no rule of its own: ingredients
 nobody assays count as used up with their share reported, and a missing gas term makes
@@ -230,7 +233,8 @@ resolved acquisition, and its unresolved context or invalid readings do not refu
 refusal of the gas form names `gas`.
 
 `evaluate_mass_closure` (`services/scientific_mass.py`) evaluates one run from the spec,
-its inputs keyed as `spec_inputs` keys them, and the metric facts of the role check;
+its inputs keyed as `spec_inputs` keys them, the metric facts of the role check, and the run
+facts that supply its operation mode;
 `evaluate_balance` refuses a mass closure as a caller defect. The balance result reports
 input accounting and keeps the mass ledger under `mass_closure`, including the signed
 unaccounted grams. A complete closure publishes

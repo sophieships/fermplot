@@ -8,6 +8,7 @@ from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2, entry_key
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
+from tests.scientific_balance_fixtures import vessel_facts
 
 RUN, ACQUISITION, VOLUME = (UUID(int=index) for index in range(1, 4))
 SIX_PLACES = 5e-7
@@ -160,7 +161,7 @@ def closure_spec(element, run, absent=(), gas=None):
     return ScientificSpecV2.model_validate(
         {
             "schema_version": 2,
-            "inputs": {"volume": metric_ref(VOLUME)},
+            "inputs": {},
             "species": species,
             "absent_gases": list(absent),
             "gas": gas,
@@ -173,19 +174,20 @@ def closure_spec(element, run, absent=(), gas=None):
 
 
 def run_inputs(run, gas_series=None):
-    return (
-        {"volume": run_input(LITRE)}
-        | {
-            entry_key(index, role): run_input(points)
-            for index, inputs in enumerate(run.values())
-            for role, points in inputs.items()
-        }
-        | {key: run_input(points) for key, points in (gas_series or {}).items()}
-    )
+    return {
+        entry_key(index, role): run_input(points)
+        for index, inputs in enumerate(run.values())
+        for role, points in inputs.items()
+    } | {key: run_input(points) for key, points in (gas_series or {}).items()}
+
+
+def evaluate_fixture(spec, inputs, identities, species, *, volume=LITRE, calibrations=None):
+    facts, channels = vessel_facts(RUN, VOLUME, volume, calibrations=calibrations or {})
+    return evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
 
 
 def close(element, run, absent=(), gas=(None, None)):
     form, series = gas
-    return evaluate_closure(
+    return evaluate_fixture(
         closure_spec(element, run, absent, form), run_inputs(run, series), IDENTITIES, SPECIES
     )

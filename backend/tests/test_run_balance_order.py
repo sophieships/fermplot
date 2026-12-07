@@ -9,7 +9,7 @@ from app.db.database import SessionLocal
 from app.models.domain import AssayResult, Measurement, MeasurementType, Sample
 from app.services.reactor_balance import species_balances
 from app.services.reactor_record import ReactorRecord, Series
-from app.services.run_balance_inputs import with_run_balance_inputs
+from app.services.run_balance_inputs import apply_run_facts, load_run_facts
 from tests.channel_rules_fixtures import apply, source_state, uploaded
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
 from tests.unit_resolution_support import keyed
@@ -100,13 +100,12 @@ def _balance(run_id, metric_id):
             )
             if time is not None and concentration is not None
         }
-        record = with_run_balance_inputs(
-            db,
-            run_id,
+        record = apply_run_facts(
             ReactorRecord(
                 volume=None,
                 concentrations_g_per_l={"glucose": Series(*zip(*assays.items(), strict=True))},
             ),
+            load_run_facts(db, run_id),
             {metric_id: Series(*zip(*volumes, strict=True))},
             assay_origins={},
             max_bracket_gap_hours=22,

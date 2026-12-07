@@ -7,10 +7,13 @@ import pytest
 
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
+from app.services.reactor_record import OpeningContext
+from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import ObservationAccounting, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
 
+FACTS = RunFacts(OpeningContext(closure.RUN))
 SCALE = UUID(int=900)
 IDENTITIES = closure.IDENTITIES | {SCALE: MetricIdentity("vessel_mass", None)}
 
@@ -46,7 +49,7 @@ def test_mole_fractions_with_a_dimensionless_identity_close_the_ledger():
     for fraction in ("gas.outlet.oxygen", "gas.outlet.carbon_dioxide"):
         inputs[fraction] = replace(inputs[fraction], values_unit_id=None, values_dimensionless=True)
 
-    result = evaluate_mass_closure(spec, inputs, IDENTITIES)
+    result = evaluate_mass_closure(spec, inputs, IDENTITIES, facts=FACTS)
 
     # 0.18 mol/h of CO2 leaves for 10 h, and the scale loses those 1.8 mol.
     assert (result.outcome, result.reason) == ("value", None)
@@ -71,7 +74,7 @@ def test_inert_and_water_readings_the_measured_outlet_flow_leaves_unread_cannot_
         outlet_water: MetricIdentity("outlet_gas_fraction", "water"),
     }
 
-    result = evaluate_mass_closure(spec, inputs, identities)
+    result = evaluate_mass_closure(spec, inputs, identities, facts=FACTS)
 
     # Dry fractions on a dry measured outlet flow read neither the inert gas nor water.
     assert (result.outcome, result.reason, result.role) == ("value", None, None)
@@ -85,7 +88,7 @@ def test_an_outlet_fraction_above_one_refuses_at_its_role():
     gas, points = closure.composition_gas()
     points["gas.outlet.carbon_dioxide"] = [(0, 0.18), (5, 1.18), (10, 0.18)]
 
-    result = evaluate_mass_closure(*_ledger(gas, points), IDENTITIES)
+    result = evaluate_mass_closure(*_ledger(gas, points), IDENTITIES, facts=FACTS)
 
     assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
         "incompatible",
@@ -104,7 +107,7 @@ def test_a_gas_gap_before_the_first_scale_reading_does_not_refuse():
     }
 
     result = evaluate_mass_closure(
-        *_ledger(gas, points, released_mol=0.9, hours=(5, 7.5, 10)), IDENTITIES
+        *_ledger(gas, points, released_mol=0.9, hours=(5, 7.5, 10)), IDENTITIES, facts=FACTS
     )
 
     # The 25 h gas segment ends where the scale starts; 0.18 mol/h over 5 to 10 h is 0.9 mol.

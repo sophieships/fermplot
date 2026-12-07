@@ -12,9 +12,7 @@ from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_volumes import MetricReference
 from app.services.reactor_elements import Basis
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_balance_results import BalanceReason
-from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import (
     ObservationAccounting,
     Outcome,
@@ -22,17 +20,18 @@ from app.services.scientific_methods import (
     ResolvedInterval,
     Unresolved,
 )
+from tests.scientific_balance_fixtures import evaluate_fixture as evaluate_balance_fixture
 from tests.scientific_closure_fixtures import (
     IDENTITIES,
     METRICS,
     NITROGEN,
     SIX_PLACES,
     SPECIES,
-    VOLUME,
 )
 from tests.scientific_closure_fixtures import (
     constant_series as _flat,
 )
+from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
 from tests.scientific_closure_fixtures import (
     run_input as _input,
 )
@@ -59,7 +58,7 @@ OPTICAL_IDENTITIES = IDENTITIES | {
 }
 
 
-def _closure_run(volume=2.0, *, optical_density=OD_POINTS, dry_weight=None, window=None):
+def _closure_run(*, optical_density=OD_POINTS, dry_weight=None, window=None):
     biomass = {"optical_density": OD_600}
     run = {"biomass": {"optical_density": optical_density}, "ammonium": NITROGEN["ammonium"]}
     ammonium = {role: METRICS["ammonium", role] for role in run["ammonium"]}
@@ -68,11 +67,10 @@ def _closure_run(volume=2.0, *, optical_density=OD_POINTS, dry_weight=None, wind
     spec = _closure(
         [_entry(**biomass), _entry(**ammonium)],
         element="nitrogen",
-        roles={"volume": VOLUME},
         gap=5,
         selection={} if window is None else {"window": window},
     )
-    inputs = _run_inputs(run) | {"volume": _input(_flat(volume))}
+    inputs = _run_inputs(run)
     if dry_weight is not None:
         inputs[DRY_KEY] = dry_weight
     return spec, inputs
@@ -82,7 +80,6 @@ def _closure_run(volume=2.0, *, optical_density=OD_POINTS, dry_weight=None, wind
 def yield_run():
     spec = _spec(
         roles={
-            "volume": VOLUME,
             "formed_optical_density": OD_600,
             "consumed_concentration": METRICS["glucose", "concentration"],
         },
@@ -103,8 +100,10 @@ def yield_run():
     ids=["14-g-per-liter", "28-g-in-two-liters"],
 )
 def test_closure_counts_calibrated_biomass_per_liter_of_broth(volume, end_mol):
-    spec, inputs = _closure_run(volume)
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=CALIBRATIONS)
+    spec, inputs = _closure_run()
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(volume), calibrations=CALIBRATIONS
+    )
 
     assert result.outcome is Outcome.VALUE
     assert result.closure is not None
@@ -120,7 +119,9 @@ def test_closure_counts_calibrated_biomass_per_liter_of_broth(volume, end_mol):
 
 def test_yield_uses_calibrated_formation_and_keeps_optical_density_offline(yield_run):
     spec, inputs = yield_run
-    result = evaluate_balance(spec, inputs, calibrations=CALIBRATIONS)
+    result = evaluate_balance_fixture(
+        spec, inputs, identities=OPTICAL_IDENTITIES, calibrations=CALIBRATIONS
+    )
 
     assert result.outcome is Outcome.VALUE
     assert result.value == pytest.approx(0.7)
@@ -146,7 +147,9 @@ def test_closure_requires_a_calibration_for_the_optical_density_metric(metric_id
             )
         }
     )
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=calibrations)
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(2.0), calibrations=calibrations
+    )
 
     assert (result.outcome, result.reason, result.role) == (
         Outcome.MISSING,
@@ -159,11 +162,12 @@ def test_closure_requires_a_calibration_for_the_optical_density_metric(metric_id
 
 def test_yield_requires_calibration_before_checking_input_context(yield_run):
     spec, inputs = yield_run
-    inputs["volume"] = replace(
-        inputs["volume"], acquisition=Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE)
+    inputs["consumed_concentration"] = replace(
+        inputs["consumed_concentration"],
+        acquisition=Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE),
     )
 
-    result = evaluate_balance(spec, inputs)
+    result = evaluate_balance_fixture(spec, inputs, identities=OPTICAL_IDENTITIES)
 
     assert (result.outcome, result.reason, result.role) == (
         Outcome.MISSING,
@@ -181,7 +185,9 @@ def test_dry_weight_wins_when_its_acquisition_resolves(calibrations):
         inputs[OD_KEY] = replace(
             inputs[OD_KEY], values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)
         )
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=calibrations)
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(2.0), calibrations=calibrations
+    )
 
     assert result.outcome is Outcome.VALUE
     assert result.closure is not None
@@ -198,7 +204,9 @@ def test_optical_density_stands_in_when_dry_weight_has_no_eligible_acquisition()
         key: replace(given, window_instance=phase) if key != DRY_KEY else given
         for key, given in inputs.items()
     }
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=CALIBRATIONS)
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(2.0), calibrations=CALIBRATIONS
+    )
 
     assert result.outcome is Outcome.VALUE
     assert result.closure is not None
@@ -209,7 +217,9 @@ def test_optical_density_stands_in_when_dry_weight_has_no_eligible_acquisition()
 
 def test_an_empty_dry_weight_acquisition_still_takes_precedence():
     spec, inputs = _closure_run(dry_weight=_input([]))
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=CALIBRATIONS)
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(2.0), calibrations=CALIBRATIONS
+    )
 
     assert (result.outcome, result.reason, result.role) == (
         Outcome.MISSING,
@@ -221,7 +231,9 @@ def test_an_empty_dry_weight_acquisition_still_takes_precedence():
 
 def test_a_closure_refusal_names_the_optical_density_input_it_read():
     spec, inputs = _closure_run(optical_density=[(10, 40.0)])
-    result = evaluate_closure(spec, inputs, OPTICAL_IDENTITIES, SPECIES, calibrations=CALIBRATIONS)
+    result = evaluate_closure_fixture(
+        spec, inputs, OPTICAL_IDENTITIES, SPECIES, volume=_flat(2.0), calibrations=CALIBRATIONS
+    )
 
     assert (result.outcome, result.reason, result.role) == (
         Outcome.MISSING,
@@ -234,7 +246,9 @@ def test_a_closure_refusal_names_the_optical_density_input_it_read():
 def test_a_yield_refusal_names_the_optical_density_input_it_read(yield_run):
     spec, inputs = yield_run
     inputs["formed_optical_density"] = _input([(10, 40.0)])
-    result = evaluate_balance(spec, inputs, calibrations=CALIBRATIONS)
+    result = evaluate_balance_fixture(
+        spec, inputs, identities=OPTICAL_IDENTITIES, calibrations=CALIBRATIONS
+    )
 
     assert (result.outcome, result.reason, result.role) == (
         Outcome.MISSING,

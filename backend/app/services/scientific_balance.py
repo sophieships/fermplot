@@ -13,39 +13,40 @@ from dataclasses import dataclass, replace
 from functools import partial
 from uuid import UUID
 
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
-    BalanceMethodName,
+    BalanceMethod,
     BalanceParameters,
     BalanceRole,
     ScientificSpecV2,
     SpecificRateCalculation,
 )
-from app.schemas.run_calibrations import RunCalibrationRead
 from app.services import scientific_balance_admission
 from app.services.reactor_balance import corrected_log_amounts, species_balance, species_yield
-from app.services.reactor_inputs import Withdrawals
-from app.services.reactor_record import (
-    MeasuredVolume,
-    OpeningContext,
-    ReactorRecord,
-    Series,
-    VolumeReading,
-)
+from app.services.reactor_record import ReactorRecord, Series
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.run_balance_inputs import RunFacts, apply_run_facts
 from app.services.scientific_balance_bounds import reduce_bounded
 from app.services.scientific_balance_results import (
-    NO_CALIBRATIONS,
     BalanceReduction,
     BalanceResult,
     IntervalCovers,
     IntervalWithheld,
+    account_for_record,
     refused,
 )
-from app.services.scientific_methods import Outcome, RateFit, RunEvaluationInput
+from app.services.scientific_methods import Outcome, RateFit, RunEvaluationInput, version_digest
 from app.services.scientific_specific_rates import reduce_specific_rate
+
+__all__ = [
+    "BALANCE_METHODS",
+    "BalanceMethodDefinition",
+    "evaluate_balance",
+    "method_implementation_digest",
+]
 
 
 def _net_formation(
@@ -118,13 +119,16 @@ class BalanceMethodDefinition:
     """
 
     version: int
-    reduce: Callable[[ReactorRecord, float, float, BalanceParameters], BalanceReduction | Refusal]
+    reduce: (
+        Callable[[ReactorRecord, float, float, BalanceParameters], BalanceReduction | Refusal]
+        | None
+    ) = None
     logged_role: BalanceRole | None = None
     interval_covers: IntervalCovers | None = None
     interval_withheld: IntervalWithheld | None = None
 
 
-BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
+BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
     "net_formation:v1": BalanceMethodDefinition(
         1, _net_formation, interval_withheld="not_propagated_through_balance"
     ),
@@ -144,17 +148,24 @@ BALANCE_METHODS: Mapping[BalanceMethodName, BalanceMethodDefinition] = {
         partial(reduce_specific_rate, fitted=False),
         interval_withheld="not_propagated_through_balance",
     ),
+    "closure:v1": BalanceMethodDefinition(1, interval_withheld="not_propagated_through_balance"),
+    "mass_closure:v1": BalanceMethodDefinition(
+        1, interval_withheld="not_propagated_through_balance"
+    ),
 }
+
+
+def method_implementation_digest(method: BalanceMethod) -> str:
+    """Return the implementation identity of one balance method's version."""
+    return version_digest(method, BALANCE_METHODS[method].version)
 
 
 def _record(
     series: Mapping[str, Series],
-    opening: OpeningContext | None,
     names: Mapping[str, str],
-    withdrawals: Withdrawals | None,
 ) -> ReactorRecord:
     return ReactorRecord(
-        volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
+        volume=None,
         concentrations_g_per_l={
             names.get(role, role): series[role] for role in series if role in CONCENTRATION_ROLES
         },
@@ -164,10 +175,6 @@ def _record(
             for role, delivered in SPECIES_ROLES.items()
             if role in series and delivered in series
         },
-        opening=opening,
-        withdrawals=withdrawals.withdrawals if withdrawals else None,
-        harvested=withdrawals.harvested if withdrawals else (),
-        final_harvest_hours=withdrawals.final_harvest_hours if withdrawals else None,
     )
 
 
@@ -189,11 +196,10 @@ def _refusal_role(refusal: Refusal, result: BalanceResult) -> str | None:
 def evaluate_balance(
     spec: ScientificSpecV2,
     inputs: Mapping[BalanceRole, RunEvaluationInput],
+    identities: Mapping[UUID, MetricIdentity],
     *,
-    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
-    opening: OpeningContext | None = None,
-    formation_species: str | None = None,
-    withdrawals: Withdrawals | None = None,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
 ) -> BalanceResult:
     """Evaluate one run's balance quantity from one resolved input per role.
 
@@ -204,7 +210,8 @@ def evaluate_balance(
     observations land in the evaluator's buckets in their order; an online reading outside
     the readings that bracket the window is ``outside_window``. A balance refusal is a
     no-result reason of the same name, with the role and the time or segment that decided it.
-    Run formation also needs the species code and uses the run's opening context.
+    The run facts and their channels supply the working volume, withdrawals, solution
+    deliveries, opening context and calibrations. The metric identities name the species.
     An element closure is ``scientific_closure.evaluate_closure``'s and a mass closure
     ``scientific_mass.evaluate_mass_closure``'s.
 
@@ -220,6 +227,8 @@ def evaluate_balance(
     if method == "mass_closure:v1":
         raise ValueError("a mass closure is evaluated by evaluate_mass_closure")
     definition = BALANCE_METHODS[method]
+    reducer = definition.reduce
+    assert reducer is not None
     keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
     empty = BalanceResult(
         run_id=scientific_balance_admission.one_run(spec, keyed),
@@ -228,56 +237,48 @@ def evaluate_balance(
         accounting={},
         interval_covers=definition.interval_covers,
         interval_withheld=definition.interval_withheld,
+        operation_mode=facts.operation_mode,
     )
+    facts.check_run(empty.run_id)
+    role_species = {
+        role: code
+        for role, given in spec.inputs.items()
+        if role in CONCENTRATION_ROLES | OPTICAL_DENSITY_ROLES.keys()
+        and (code := identities[given.metric_id].species) is not None
+    }
+    if "formed_optical_density" in role_species:
+        role_species.setdefault("formed_concentration", role_species["formed_optical_density"])
+    opening = facts.opening
     opening_role = None
     censored_role = None
+    names = {}
     if method == "net_formation:v1":
-        if not formation_species:
+        if not (formation_species := role_species.get("concentration")):
             raise ValueError("net formation requires the concentration metric's species code")
-        opening = opening or OpeningContext(empty.run_id)
         opening_role = "concentration"
+        names[opening_role] = formation_species
         if formation_species in opening.substrates:
             censored_role = opening_role
     elif isinstance(spec.calculation, SpecificRateCalculation):
         opening_role = "species"
         if spec.calculation.parameters.direction == "consumption":
             censored_role = opening_role
-        if opening is not None and formation_species is not None:
-            declaration = opening.declarations.get(formation_species)
-            opening = replace(
-                opening,
-                declarations={"species": declaration} if declaration is not None else {},
-                substrates=frozenset({"species"})
-                if formation_species in opening.substrates
-                else frozenset(),
-            )
-        formation_species = None
-    else:
-        opening, formation_species = None, None
-        if method == "yield:v1":
-            censored_role = "consumed_concentration"
-    if opening is not None and opening.run_id != empty.run_id:
-        raise ValueError("the opening context belongs to another run")
-    names = {opening_role: formation_species} if opening_role and formation_species else {}
+    elif method == "yield:v1":
+        censored_role = "consumed_concentration"
     admitted = scientific_balance_admission.admit_inputs(
         empty,
         spec,
         keyed,
         offline=CONCENTRATION_ROLES | OPTICAL_DENSITY_ROLES.keys(),
-        calibrations=calibrations,
+        calibrations=facts.calibrations,
         logged=definition.logged_role,
-        opening_hours=opening.inoculation_hours
-        if method == "net_formation:v1" and opening is not None
-        else None,
+        opening_hours=opening.inoculation_hours if method == "net_formation:v1" else None,
         censored_role=censored_role,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
-    if (
-        opening is not None
-        and opening_role is not None
-        and spec.inputs[opening_role].source_kind == "assay_results"
-    ):
+    assay_origins = None
+    if opening_role is not None and spec.inputs[opening_role].source_kind == "assay_results":
         quality = frozenset(spec.selection.quality)
         origins = {
             observation.time_hours: observation.origin_id
@@ -288,12 +289,27 @@ def evaluate_balance(
             and observation.value is not None
             and math.isfinite(observation.value)
         }
-        opening = replace(opening, assay_origins={names.get(opening_role, opening_role): origins})
-    record = _record(admitted.series, opening, names, withdrawals)
+        assay_origins = {names.get(opening_role, opening_role): origins}
     parameters = spec.calculation.parameters
+    record = apply_run_facts(
+        _record(admitted.series, names),
+        facts,
+        channels,
+        max_bracket_gap_hours=parameters.max_bracket_gap_hours,
+        assay_origins=assay_origins,
+        species_by_role={
+            names.get(role, role): code
+            for role, code in role_species.items()
+            if role in CONCENTRATION_ROLES
+        },
+        delivery_roles={names.get(role, role): given for role, given in SPECIES_ROLES.items()},
+    )
+    if isinstance(record, Refusal):
+        return refused(admitted.result, record, _refusal_role(record, admitted.result))
+    result = account_for_record(admitted.result, record)
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
-        return definition.reduce(given, *admitted.bounds, parameters)
+        return reducer(given, *admitted.bounds, parameters)
 
     if admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
@@ -308,9 +324,9 @@ def evaluate_balance(
     else:
         reduced = reduce(record)
     if isinstance(reduced, Refusal):
-        return refused(admitted.result, reduced, _refusal_role(reduced, admitted.result))
+        return refused(result, reduced, _refusal_role(reduced, result))
     return replace(
-        admitted.result,
+        result,
         outcome=reduced.outcome,
         value=reduced.value,
         reason=reduced.reason,

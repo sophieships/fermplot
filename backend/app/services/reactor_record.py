@@ -237,11 +237,11 @@ class RateDeliveryEvidence:
 
 
 @dataclass(frozen=True, slots=True)
-class RateDelivery:
-    """Cumulative grams of a species from rate channels and their evidence."""
+class SolutionDelivery:
+    """Cumulative grams of a species from solution channels and any rate evidence."""
 
     grams: Series
-    evidence: tuple[RateDeliveryEvidence, ...]
+    evidence: tuple[RateDeliveryEvidence, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,7 +278,9 @@ class ReactorRecord:
     ] = None
 
     opening: OpeningContext | None = None
-    rate_deliveries: Mapping[str, RateDelivery] = field(default_factory=dict)
+    solution_deliveries: Mapping[str, SolutionDelivery] = field(default_factory=dict)
+    ignored_delivered_species: tuple[str, ...] = ()
+    operation_mode: str | None = None
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.
@@ -321,3 +323,8 @@ class ReactorRecord:
         if self.withdrawals is None and not self.harvested:
             return WithdrawalSource.NOT_SUPPLIED
         return WithdrawalSource.SAMPLES
+
+    @property
+    def missing_outflow_terms(self) -> tuple[str, ...]:
+        """Return the closure term needed for a declared continuous liquid outflow."""
+        return ("liquid_outflow",) if self.operation_mode in {"continuous", "perfusion"} else ()

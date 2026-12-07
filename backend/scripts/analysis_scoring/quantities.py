@@ -11,10 +11,12 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import UUID
 
 import numpy as np
 
 from app.core.composition import Formula, yield_ceiling_g_per_g
+from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import (
     BalanceCalculation,
     BalanceMethodName,
@@ -65,6 +67,7 @@ from scripts.analysis_scoring.columns import (
     VOLUME,
     ScoringMetrics,
     run_input,
+    vessel_facts,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 from scripts.synth_data.organisms.chemistry import biomass
@@ -144,24 +147,31 @@ def _biomass(run: CorpusRun) -> tuple[str, Readings] | None:
 
 
 def _balance(
+    run: CorpusRun,
     method: BalanceMethodName,
     inputs: dict[BalanceRole, RunEvaluationInput],
     window: AllWindow | IntervalWindow,
 ) -> BalanceResult:
+    roles = {
+        role: SpecInput(metric_id=UUID(int=index), source_kind="measurements")
+        for index, role in enumerate(inputs, start=1)
+    }
+    identities = {given.metric_id: MetricIdentity(None, role) for role, given in roles.items()}
     spec = ScientificSpecV2(
         schema_version=2,
-        inputs={role: SpecInput(metric_id=SERIES, source_kind="measurements") for role in inputs},
+        inputs=roles,
         selection=BalanceSelection(window=window),
         calculation=BalanceCalculation(
             method=method,
             parameters=BalanceParameters(max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS),
         ),
     )
-    return evaluate_balance(spec, inputs)
+    facts, channels = vessel_facts(run)
+    return evaluate_balance(spec, inputs, identities, facts=facts, channels=channels)
 
 
 def _vessel(run: CorpusRun) -> dict[BalanceRole, RunEvaluationInput]:
-    inputs: dict[BalanceRole, RunEvaluationInput] = {"volume": run_input(run.channels.get(VOLUME))}
+    inputs: dict[BalanceRole, RunEvaluationInput] = {}
     if SAMPLED_VOLUME in run.channels:
         inputs["sampled_volume"] = run_input(run.channels[SAMPLED_VOLUME])
     return inputs
@@ -277,6 +287,7 @@ def growth_on_amounts(run: CorpusRun) -> RunScore:
     mu, start, end = truth
     biomass = _biomass(run)
     result = _balance(
+        run,
         "growth_rate_on_amounts:v1",
         _vessel(run) | {"concentration": run_input(None if biomass is None else biomass[1])},
         IntervalWindow(kind="interval", start_hours=start, end_hours=end),
@@ -296,7 +307,7 @@ def _yield_on_glucose(run: CorpusRun, formed: Readings | None) -> Measured | Ref
     }
     if GLUCOSE_DELIVERED in run.channels:
         inputs["consumed_delivered"] = run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
-    result = _balance("yield:v1", inputs, AllWindow(kind="all"))
+    result = _balance(run, "yield:v1", inputs, AllWindow(kind="all"))
     if result.outcome is not Outcome.VALUE or result.value is None:
         return Refused(str(result.reason))
     return Measured(result.value)
@@ -425,7 +436,8 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
             },
         }
     )
-    result = evaluate_mass_closure(spec, metrics.inputs(spec), metrics.identities)
+    facts, _ = vessel_facts(run)
+    result = evaluate_mass_closure(spec, metrics.inputs(spec), metrics.identities, facts=facts)
     if result.value is None:
         return Refused(str(result.reason))
     return Measured(result.value, truth["ratio"])

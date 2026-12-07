@@ -15,9 +15,7 @@ from app.schemas.balance_specs import BalanceSelection, ScientificSpecV2, spec_i
 from app.services.reactor_elements import Basis, Coverage
 from app.services.reactor_record import VolumeSource, WithdrawalSource
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_balance_results import BalanceReason
-from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import (
     ObservationAccounting,
     Outcome,
@@ -25,6 +23,7 @@ from app.services.scientific_methods import (
     ResolvedInterval,
     Unresolved,
 )
+from tests.scientific_balance_fixtures import evaluate_fixture as evaluate_balance_fixture
 from tests.scientific_closure_fixtures import (
     ANAEROBIC,
     CARBON_DIOXIDE,
@@ -50,6 +49,7 @@ from tests.scientific_closure_fixtures import (
 from tests.scientific_closure_fixtures import (
     constant_series as _flat,
 )
+from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
 from tests.scientific_closure_fixtures import (
     grams as _g,
 )
@@ -120,7 +120,6 @@ def test_the_evidence_names_each_basis_the_sources_and_every_input_s_buckets():
     assert closure.totals.oxygen_mol == 0
     assert result.interval_withheld == "not_propagated_through_balance"
     assert list(result.accounting) == [
-        "volume",
         "species.0.concentration",
         "species.0.delivered",
         "species.1.concentration",
@@ -175,11 +174,11 @@ def test_a_spec_whose_metrics_do_not_fit_or_whose_method_is_not_a_closure_is_a_c
     spec, inputs = _closure_spec("nitrogen", NITROGEN), _run_inputs(NITROGEN)
     no_formula = SPECIES | {"biomass": SpeciesIdentity(None, "not_known")}
     with pytest.raises(ValueError, match="species biomass has no formula"):
-        evaluate_closure(spec, inputs, IDENTITIES, no_formula)
+        evaluate_closure_fixture(spec, inputs, IDENTITIES, no_formula)
     with pytest.raises(ValueError, match="evaluate_closure"):
-        evaluate_balance(spec, inputs)
+        evaluate_balance_fixture(spec, inputs)
     with pytest.raises(ValueError, match="entry inputs"):
-        evaluate_closure(spec, {"volume": inputs["volume"]}, IDENTITIES, SPECIES)
+        evaluate_closure_fixture(spec, {}, IDENTITIES, SPECIES)
 
 
 @pytest.mark.core
@@ -239,13 +238,13 @@ def test_carbon_dioxide_removal_requires_flow_only(sort):
         with pytest.raises(
             ValueError, match="carbon dioxide removal requires the flow_only sort"
         ) as refused:
-            evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+            evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
         assert str(refused.value) == (
             "the metrics do not fit the spec: "
             "{'species.3': 'carbon dioxide removal requires the flow_only sort'}"
         )
     else:
-        result = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+        result = evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
         assert result.outcome is Outcome.VALUE
         assert result.closure is not None
         assert result.closure.coverage is Coverage.COMPLETE
@@ -296,7 +295,7 @@ def test_unassayed_delivery_checks_opening_inventory_history(
     payload["species"][list(run).index(feed)]["sort"] = "unassayed"
     catalogue = SPECIES | {feed: SpeciesIdentity(SPECIES[feed].formula, "yes")}
     volume = [(time, 1.0) for time, _ in run["biomass"]["concentration"]]
-    inputs = _run_inputs(run) | {"volume": _input(volume)}
+    inputs = _run_inputs(run)
 
     start, end = window
     for selection in (
@@ -305,7 +304,7 @@ def test_unassayed_delivery_checks_opening_inventory_history(
     ):
         payload["selection"]["window"] = selection
         spec = ScientificSpecV2.model_validate(payload)
-        result = evaluate_closure(spec, inputs, IDENTITIES, catalogue)
+        result = evaluate_closure_fixture(spec, inputs, IDENTITIES, catalogue, volume=volume)
         assert (result.outcome, result.reason, result.role, result.time_hours, result.value) == (
             "incompatible",
             "decreasing_counter",
@@ -337,7 +336,7 @@ def test_zero_weight_species_keeps_nitrogen_closure_and_accounting(code, role, d
             inputs[unused], acquisition=Unresolved(ReasonCode.ACQUISITION_NONE_ELIGIBLE)
         )
 
-    result = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+    result = evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
     assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
     # Biomass retains 0.475 × 0.2 = 0.095 mol N of the 0.1 mol fed.
     assert result.value == pytest.approx(0.95, abs=1e-9)
@@ -352,7 +351,7 @@ def test_zero_weight_species_keeps_nitrogen_closure_and_accounting(code, role, d
 
     required = "species.1.concentration"
     inputs[required] = inputs[unused]
-    control = evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+    control = evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
     assert (control.outcome, control.reason, control.role) == {
         "nonfinite": (Outcome.INCOMPATIBLE, ReasonCode.NON_FINITE_VALUE, required),
         "acquisition": (Outcome.MISSING, ReasonCode.ACQUISITION_NONE_ELIGIBLE, required),
@@ -379,7 +378,7 @@ def test_zero_weight_species_must_share_the_phase_instance():
     inputs[role] = replace(inputs[role], window_instance=ResolvedInterval(phase.phase_id, 1, 9))
 
     with pytest.raises(ValueError, match="every input of one run carries the same phase instance"):
-        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+        evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
 
 
 @pytest.mark.parametrize("unit", ["resolved", "unresolved"])
@@ -398,7 +397,7 @@ def test_contradictory_binding_raises_whatever_the_unit(unit):
             inputs[role], values_unit_id=Unresolved(ReasonCode.OUTPUT_UNIT_INCOMPATIBLE)
         )
     with pytest.raises(ValueError, match="contradicts the explicit binding"):
-        evaluate_closure(spec, inputs, IDENTITIES, SPECIES)
+        evaluate_closure_fixture(spec, inputs, IDENTITIES, SPECIES)
 
 
 @pytest.mark.parametrize(
@@ -431,7 +430,7 @@ def test_nitrogen_uses_liquid_when_gas_readings_fail(gas, role, outcome, reason,
     else:
         broken = replace(_input([]), acquisition=Unresolved(reason))
 
-    result = evaluate_closure(spec, inputs | {role: broken}, IDENTITIES, SPECIES)
+    result = evaluate_closure_fixture(spec, inputs | {role: broken}, IDENTITIES, SPECIES)
     assert (result.outcome, result.reason, result.role) == (Outcome.VALUE, None, None)
     # Biomass retains 0.095 mol N of the 0.1 mol fed.
     assert result.value == pytest.approx(0.95, abs=1e-9)
@@ -440,12 +439,12 @@ def test_nitrogen_uses_liquid_when_gas_readings_fail(gas, role, outcome, reason,
 
     metric = spec_inputs(spec)[role].metric_id
     with pytest.raises(ValueError, match=role):
-        evaluate_closure(
+        evaluate_closure_fixture(
             spec, inputs, IDENTITIES | {metric: MetricIdentity("volume", None)}, SPECIES
         )
     for element in ("carbon", "electrons"):
         spec = _closure_spec(element, ANAEROBIC, gas=declaration)
-        control = evaluate_closure(
+        control = evaluate_closure_fixture(
             spec, _run_inputs(ANAEROBIC, points) | {role: broken}, IDENTITIES, SPECIES
         )
         assert (control.outcome, control.reason, control.role) == (outcome, reason, role)
@@ -460,7 +459,7 @@ def test_nitrogen_uses_liquid_when_gas_readings_fail(gas, role, outcome, reason,
         pytest.param("rates", "gas.oxygen_uptake.rate", id="rate"),
         pytest.param("rates", "gas.oxygen_uptake.divided_by", id="divisor-volume"),
         pytest.param("totals", "gas.oxygen_uptake.total", id="total"),
-        pytest.param("composition", "volume", id="vessel-volume"),
+        pytest.param("composition", "species.0.concentration", id="concentration"),
     ],
 )
 def test_only_mole_fraction_inputs_accept_dimensionless_identity(form, dimensioned_role):
@@ -493,7 +492,7 @@ def test_only_mole_fraction_inputs_accept_dimensionless_identity(form, dimension
             inputs[dimensioned_role], values_unit_id=None, values_dimensionless=True
         )
         with pytest.raises(ValueError, match=f"{escape(dimensioned_role)} values are in"):
-            evaluate_closure(spec, inputs, identities, SPECIES)
+            evaluate_closure_fixture(spec, inputs, identities, SPECIES)
         return
 
     for fraction in (
@@ -502,7 +501,7 @@ def test_only_mole_fraction_inputs_accept_dimensionless_identity(form, dimension
         "gas.outlet.carbon_dioxide",
     ):
         inputs[fraction] = replace(inputs[fraction], values_unit_id=None, values_dimensionless=True)
-    result = evaluate_closure(spec, inputs, identities, SPECIES)
+    result = evaluate_closure_fixture(spec, inputs, identities, SPECIES)
     assert (result.outcome, result.reason, result.value) == (
         Outcome.MISSING,
         RefusalReason.TOO_LITTLE_CONSUMED_TO_JUDGE,

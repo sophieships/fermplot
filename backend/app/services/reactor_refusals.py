@@ -30,6 +30,8 @@ class RefusalReason(StrEnum):
     NON_POSITIVE_INPUT = "non_positive_input"
     TOO_LITTLE_CONSUMED_TO_JUDGE = "too_little_consumed_to_judge"
     END_MASS_NOT_INDEPENDENT = "end_mass_not_independent"
+    DELIVERED_TWICE = "delivered_twice"
+    BOTTLE_REVERSAL = "bottle_reversal"
 
 
 class Channel(StrEnum):
@@ -61,3 +63,5 @@ class Refusal:
     run_id: UUID | None = None
     solution: str | None = None
     inoculation_event_count: int | None = None
+    sources: tuple[str, ...] = ()
+    size_g: float | None = None

@@ -15,7 +15,6 @@ from uuid import UUID
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
 from app.schemas.balance_specs import ClosureCalculation, EntryRole, ScientificSpecV2, entry_key
 from app.schemas.gas_specs import CompositionGas, TotalsGas, gas_inputs
-from app.schemas.run_calibrations import RunCalibrationRead
 from app.services.reactor_balance import MIN_BALANCE_OBSERVATIONS
 from app.services.reactor_elements import (
     CARBON_DIOXIDE,
@@ -32,18 +31,17 @@ from app.services.reactor_elements import (
 from app.services.reactor_gas import GasFractionRefusal
 from app.services.reactor_gas_record import GasTotals
 from app.services.reactor_record import (
-    MeasuredVolume,
     ReactorRecord,
     Series,
     SpeciesSort,
-    VolumeReading,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.run_balance_inputs import RunFacts, apply_run_facts
 from app.services.scientific_balance_admission import admit_inputs, one_run
 from app.services.scientific_balance_results import (
-    NO_CALIBRATIONS,
     BalanceReason,
     BalanceResult,
+    account_for_record,
     refused,
 )
 from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
@@ -84,7 +82,7 @@ def _record(
         if entry.sort is not None:
             sorts[code] = SpeciesSort(entry.sort)
     return ReactorRecord(
-        volume=MeasuredVolume(series["volume"], VolumeReading.UNGASSED_VOLUME),
+        volume=None,
         concentrations_g_per_l=held["concentration"],
         sampled_volume_l=series.get("sampled_volume"),
         delivered_g=held["delivered"],
@@ -119,7 +117,8 @@ def evaluate_closure(
     identities: Mapping[UUID, MetricIdentity],
     species: Mapping[str, SpeciesIdentity],
     *,
-    calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
 ) -> BalanceResult:
     """Evaluate one run's closure of one element from the spec's roles and species entries.
 
@@ -153,7 +152,9 @@ def evaluate_closure(
         outcome=Outcome.MISSING,
         accounting={},
         interval_withheld="not_propagated_through_balance",
+        operation_mode=facts.operation_mode,
     )
+    facts.check_run(empty.run_id)
     element = Element(calculation.parameters.element)
     gap = calculation.parameters.max_bracket_gap_hours
     offline = {
@@ -161,10 +162,15 @@ def evaluate_closure(
         for index in range(len(codes))
         for role in ("concentration", "optical_density")
     }
+    unused_species = {
+        code
+        for code, item in entries.items()
+        if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
+    }
     unused = {
         entry_key(index, role)
-        for index, (code, item) in enumerate(entries.items())
-        if code != REQUIRED_GAS.get(element) and element_weight(item.composition, element) == 0
+        for index, code in enumerate(codes)
+        if code in unused_species
         for role in spec.species[index].inputs
     }
     if element is Element.NITROGEN and spec.gas is not None:
@@ -178,13 +184,16 @@ def evaluate_closure(
         offline=offline,
         unused=unused,
         dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
-        calibrations=calibrations,
+        calibrations=facts.calibrations,
     )
     if isinstance(admitted, BalanceResult):
         return admitted
     record = _record(spec, codes, admitted.series)
+    bounds = admitted.bounds
+    if (harvest := facts.withdrawals.final_harvest_hours) is not None:
+        bounds = (bounds[0], min(bounds[1], harvest))
     assay_times = (
-        closure_assay_times(record, entries, element, *admitted.bounds)
+        closure_assay_times(record, entries, element, *bounds)
         if element is not Element.NITROGEN
         and spec.gas is not None
         and not isinstance(spec.gas, TotalsGas)
@@ -220,6 +229,19 @@ def evaluate_closure(
             formula = species[code].formula
             assert formula is not None, "checked by balance_role_problems"
             entries[code] = ClosureEntry(formula)
+    record = apply_run_facts(
+        record,
+        facts,
+        channels,
+        max_bracket_gap_hours=gap,
+        species_by_role={code: code for code in codes},
+        delivery_roles={code: entry_key(index, "delivered") for index, code in enumerate(codes)},
+        unused_species=unused_species,
+        gas_totals=gas,
+    )
+    if isinstance(record, Refusal):
+        return refused(admitted.result, record, _refusal_input(record, codes, gas, admitted.result))
+    result = account_for_record(admitted.result, record)
     closure = element_closure(
         record,
         entries,
@@ -229,11 +251,9 @@ def evaluate_closure(
         max_bracket_gap_hours=gap,
     )
     if isinstance(closure, Refusal):
-        return refused(
-            admitted.result, closure, _refusal_input(closure, codes, gas, admitted.result)
-        )
+        return refused(result, closure, _refusal_input(closure, codes, gas, result))
     result = replace(
-        admitted.result,
+        result,
         actual_start_hours=closure.start_hours,
         actual_end_hours=closure.end_hours,
         closure=closure,

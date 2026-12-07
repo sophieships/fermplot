@@ -94,7 +94,7 @@ def _rates(**changes):
 def _payload(gas, species=None, **overrides):
     payload = {
         "schema_version": 2,
-        "inputs": {"volume": _ref("volume")},
+        "inputs": {},
         "species": [{"inputs": {"concentration": _ref("biomass")}}] if species is None else species,
         "gas": gas,
         "calculation": {
@@ -288,7 +288,7 @@ def test_a_gas_form_gives_both_gases_and_nothing_else_does():
                     "method": "net_formation:v1",
                     "parameters": {"max_bracket_gap_hours": 1},
                 },
-                inputs={"volume": _ref("volume"), "concentration": _ref("biomass")},
+                inputs={"concentration": _ref("biomass")},
             ),
             "or gas form",
         ),

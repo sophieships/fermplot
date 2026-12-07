@@ -11,9 +11,9 @@ import pytest
 
 from app.schemas.balance_roles import MetricIdentity
 from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import ObservationAccounting, Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
+from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture
 
 
 @pytest.mark.parametrize(
@@ -34,7 +34,7 @@ def test_measured_inlet_fraction_refuses_at_the_offending_role(oxygen, carbon_di
         metric: MetricIdentity("inlet_gas_fraction", "carbon_dioxide")
     }
 
-    result = evaluate_closure(
+    result = evaluate_closure_fixture(
         spec, closure.run_inputs(closure.ANAEROBIC, points), identities, closure.SPECIES
     )
 
@@ -88,7 +88,7 @@ def test_unavailable_outlet_water_only_refuses_if_the_method_reads_it(basis, flo
     reason = ReasonCode.ACQUISITION_NONE_ELIGIBLE
     water = replace(closure.run_input([]), acquisition=Unresolved(reason))
 
-    result = evaluate_closure(
+    result = evaluate_closure_fixture(
         spec,
         closure.run_inputs(closure.ANAEROBIC, points) | {role: water},
         identities,
@@ -127,7 +127,7 @@ def test_measured_outlet_flow_gives_the_same_closure_without_an_inert_reading():
         (inputs[role], ObservationAccounting(included=3)),
         (unavailable, ObservationAccounting()),
     ):
-        result = evaluate_closure(spec, inputs | {role: inert}, identities, closure.SPECIES)
+        result = evaluate_closure_fixture(spec, inputs | {role: inert}, identities, closure.SPECIES)
         assert (result.outcome, result.reason, result.role) == ("value", None, None)
         # Ethanol, biomass and CO2 account for 5.9 mol C of the 6 mol fed.
         assert result.value == pytest.approx(0.9833333333333333, abs=1e-9)
@@ -150,7 +150,7 @@ def test_process_flow_requires_dimensioned_identity(element, run):
     inputs[role] = replace(inputs[role], values_unit_id=None, values_dimensionless=True)
 
     with pytest.raises(ValueError, match=r"gas\.outlet\.flow values are in the input's basis"):
-        evaluate_closure(spec, inputs, closure.IDENTITIES, closure.SPECIES)
+        evaluate_closure_fixture(spec, inputs, closure.IDENTITIES, closure.SPECIES)
 
 
 @pytest.mark.parametrize(

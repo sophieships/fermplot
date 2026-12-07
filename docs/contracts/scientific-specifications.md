@@ -374,18 +374,17 @@ Only `closure:v1` also reads a species list ("Closures" below).
 
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |
-| `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
-| `yield:v1` | `volume`, `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
-| `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
-| `specific_rate:v1` | `volume`, `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
-| `mean_specific_rate:v1` | `volume`, `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
-| `closure:v1` | `volume` | `sampled_volume` | mol/mol |
+| `net_formation:v1` | `concentration` | `sampled_volume`, `delivered` | g |
+| `yield:v1` | `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
+| `growth_rate_on_amounts:v1` | `concentration` | `sampled_volume` | 1/h |
+| `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
+| `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
+| `closure:v1` | None | `sampled_volume` | mol/mol |
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
-(`schemas/balance_roles.py`) checks the catalogue facts its caller passes in, and queries
-nothing: each role's metric
-has the role's quantity kind (`volume` for `volume`, `cumulative_volume_withdrawn` for
-`sampled_volume`, `concentration` for a concentration role, `cumulative_amount_delivered`
+(`schemas/balance_roles.py`) checks the catalog facts its caller passes in. Each role's metric
+has the role's quantity kind (`cumulative_volume_withdrawn` for `sampled_volume`,
+`concentration` for a concentration role, `cumulative_amount_delivered`
 for a delivered role, `optical_density` for `formed_optical_density`). A species'
 concentration and delivered metrics carry one species code. The formed optical density
 metric also names that species when either formed role is present. A yield's formed and
@@ -393,7 +392,7 @@ consumed species differ. The role check returns each input problem and is empty 
 every role fits.
 
 Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered or
-removed mass, L for both volumes, and the metric's canonical unit for optical density.
+removed mass, L for sampled volume, and the metric's canonical unit for optical density.
 The resolver converts to that basis as it does to
 `input_basis`; a metric that cannot convert is `output_unit_incompatible`. A metric held
 in a molar unit fits only when its species has a formula, and the caller converts it to
@@ -408,8 +407,14 @@ input, that a value or an integral may interpolate across (`contracts/reactor-ba
 "Clocks").
 
 `evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
-one `RunEvaluationInput` per role. Each method is the balance module's arithmetic under a
-registry name at version 1 (`BALANCE_METHODS`); the balance methods and their reasons stay
+one `RunEvaluationInput` per role, the metric identities, the run facts and their channels.
+`load_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
+facts and the admitted channels. The run supplies the working volume, withdrawals, deliveries,
+initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
+withdrawals when present. `mass_closure:v1` has its own independent mass basis.
+
+Each balance method is at implementation version 1. `method_implementation_digest` identifies
+one method and its version. The balance methods and their reasons stay
 out of `METHOD_REGISTRY`, `MethodName` and `ReasonCode`, which the API publishes. The
 inputs arrive on the run's clock: deciding that they share one (same source, an origin or
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
@@ -421,12 +426,12 @@ The caller can supply left-censored substrate assays for
 [bounded results](reactor-balance.md#substrate-below-the-reporting-limit).
 Concentration and optical density use the requested window. For `net_formation:v1`,
 the lower bound is the run's inoculation and the supplied window sets the upper bound.
-The run context supplies the species code, inoculation, zero declarations and whether
-the species is a substrate. Only admitted assay-result observations can establish a
-measured opening, and their origin IDs supply the evidence. An online input (volume,
-sampled volume, delivered mass) also keeps the latest reading at or before the window's start and the
-earliest at or after its end, because observations at the window's edges are interpolated
-between them; every other reading outside the window is `outside_window`.
+The metric identifies the species. The run facts supply inoculation and zero declarations,
+and record whether the species is a substrate. Only admitted assay-result observations can
+establish a measured opening, and their origin IDs supply the evidence. An online role
+(sampled volume or delivered mass) also keeps the latest reading at or before the window's
+start and the earliest at or after its end for interpolation at the window's edges. Every
+other reading outside the window is `outside_window`.
 `growth_rate_on_amounts:v1` counts concentrations that are not positive as `nonpositive`,
 as `rate:v1` does. An input whose unit, acquisition or window did not resolve refuses the
 result with its reason and role, and no input's observations are read.
@@ -439,10 +444,13 @@ time that decided it; `bracket_too_wide` carries the segment's bounds
 | Outcome | Reasons |
 | --- | --- |
 | `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `inoculation_event_missing`, `opening_amount_missing`, `non_positive_amount`, `no_offline_bracket`, `gas_basis_unresolved`, `partial_coverage`, `calibration_missing` |
-| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input` |
-| `ambiguous` | `repeated_time` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume`, `decreasing_counter`, `gassed_level`, `out_of_range`, `non_positive_outlet_inert`, `non_positive_input`, `bottle_reversal` |
+| `ambiguous` | `repeated_time`, `delivered_twice` |
 
-The input that decided a non-value is a role or an entry key. An
+Refusal evidence names the input that decided it. `delivered_twice` names both the spec input
+and the run solution supplying the species. `bottle_reversal` names the solution and elapsed
+hour of the reversal. The result lists each delivered species that no role names in
+`ignored_delivered_species`. An
 `inoculation_event_missing` result reports the run, species and recorded inoculation
 event count. An `opening_amount_missing` result names the run and species. Formation evidence
 includes the opening measurement, declaration or rule described in
@@ -521,7 +529,8 @@ and the evidence says so for each species.
 
 `evaluate_closure` (`services/scientific_closure.py`) evaluates one run. It takes the spec,
 one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
-them) and the facts of the role check. A spec whose metrics do not fit is a caller defect.
+them), the catalog facts of the role check, and the run facts and their channels. A spec whose
+metrics do not fit is a caller defect.
 The inputs are bucketed as above. An entry's concentration and optical density keep the
 requested window. Its delivered and removed inputs are online. An unassayed entry's
 delivered counter also includes pre-window observations so the balance can check the
@@ -535,7 +544,8 @@ window instance when a phase or event span is selected. The alternate biomass in
 is skipped before these checks. The arithmetic is `element_closure`'s.
 
 A closure that lacks a term its element needs is `missing` with `partial_coverage`.
-`missing_terms` names each gas it lacks. A complete closure with insufficient
+`missing_terms` names each required term it lacks, including the `liquid_outflow` of a
+declared continuous or perfusion run. A complete closure with insufficient
 consumption is `missing` with `too_little_consumed_to_judge`. Both results keep the
 closure evidence and its signed unaccounted amount. The evidence includes the species
 terms, their concentration bases, the oxygen term, and the volume and withdrawal sources.
