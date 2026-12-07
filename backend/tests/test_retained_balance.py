@@ -27,6 +27,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_balance import prepare_retained_balance
 from app.services.retained_reservation import ScalarReservation
 from app.services.run_balance_inputs import load_run_facts
+from app.services.scientific_admission import admit_preparation, finish_preparation
 from app.services.scientific_balance import evaluate_balance
 from app.services.scientific_catalog import metric_identity
 from app.services.scientific_methods import Unresolved
@@ -135,11 +136,15 @@ def _yield_spec(lab):
     )
 
 
-def _preview(lab, spec):
-    response = lab.client.post(
+def _post_preview(lab, spec):
+    return lab.client.post(
         f"/api/experiments/{lab.experiment}/responses/preview",
         json={"run_id": str(lab.run), "spec": spec},
     )
+
+
+def _preview(lab, spec):
+    response = _post_preview(lab, spec)
     assert response.status_code == 200, response.text
     return response.json()["snapshot"]["inputs"]
 
@@ -475,3 +480,28 @@ def test_replay_keeps_an_unaligned_clock_withheld(lab):
     assert isinstance(withheld, Unresolved)
     assert withheld.reason == "native_time_frame_incompatible"
     assert tuple(inputs["sampled_volume"].observations) == ()
+
+
+def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
+    _activate(lab)
+    actor = lab.fixture.actor
+    with Session(lab.fixture.engine) as db, db.begin():
+        slots = [
+            admit_preparation(
+                db,
+                workspace_id=actor.active_workspace.id,
+                principal_id=actor.id,
+                ttl_seconds=30,
+            ).token
+            for _ in range(2)
+        ]
+    refused = _post_preview(lab, _yield_spec(lab))
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["detail"] == {
+        "code": "preparation_concurrency_exceeded",
+        "scope": "principal",
+        "limit": 2,
+    }
+    with Session(lab.fixture.engine) as db, db.begin():
+        finish_preparation(db, slots[0])
+    assert _post_preview(lab, _yield_spec(lab)).status_code == 200

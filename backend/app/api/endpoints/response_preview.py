@@ -1,6 +1,6 @@
 """Bounded preview of an unsaved response specification against one run, run as a job."""
 
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager, suppress
 from time import monotonic
 from uuid import UUID
@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import BodyLimit, no_store_route
 from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.authorization import (
@@ -110,11 +111,22 @@ def _preview_visibility(
     )
 
 
+def _admit_balance_preview(
+    body: ResponsePreviewRequest | BalancePreviewRequest,
+    actor: Principal = Depends(require_workspace_scientist),
+) -> Iterator[PreparationSlot | None]:
+    if isinstance(body, BalancePreviewRequest):
+        require_capability_enabled("responses")
+        yield from admitted_preparation(actor)
+    else:
+        yield None
+
+
 @router.post(
     "/experiments/{experiment_id}/responses/preview",
     response_model=ResponsePreview | BalanceResponsePreview,
     operation_id="preview_experiment_response",
-    dependencies=[Depends(_preview_visibility), Depends(require_workspace_scientist)],
+    dependencies=[Depends(_preview_visibility), Depends(_admit_balance_preview)],
 )
 @limiter.limit(DATA_LIMIT)
 async def post_preview(
@@ -144,7 +156,6 @@ def _balance_preview(
     experiment_id: UUID,
     body: BalancePreviewRequest,
 ) -> BalanceResponsePreview:
-    require_capability_enabled("responses")
     seconds = PREVIEW_POLICY.wall_deadline_seconds
     deadline = monotonic() + seconds
 

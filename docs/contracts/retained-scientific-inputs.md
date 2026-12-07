@@ -267,8 +267,8 @@ and run as its manifest. Observations carry the input key. Assay observations al
 their sample identity and repeat labels. Co-selected inputs use the same source clock,
 the run's origin for timestamped observations, or a declared source alignment. An aligned
 relative source shares an absolute clock only with a declared run origin.
-Preview resolves the same input evidence without
-publishing a manifest or evaluating the balance.
+Preview takes a slot from the shared interactive preparation allowance. It resolves
+the same input evidence without publishing a manifest or evaluating the balance.
 
 The assay method's optional relative `repeat_limit` lives on its pilot metric approval.
 The approval omits an unset limit from the bytes it hashes. An assay input averages
