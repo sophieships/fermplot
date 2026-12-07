@@ -26,6 +26,26 @@ def insert_convention_version_three(engine):
         """)
 
 
+def add_other_response(study, experiment, *, primary):
+    spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
+    saved = _put_responses(
+        study.client,
+        experiment,
+        {
+            "responses": [
+                {
+                    "label": "Other response",
+                    "position": 1 if primary else 2,
+                    "is_primary": primary,
+                    "spec": spec,
+                }
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    return _versions(study.client, experiment)["Other response"]["id"]
+
+
 @pytest.fixture
 def study(scalar_fixture, monkeypatch, api_client, request):
     fixture = scalar_fixture

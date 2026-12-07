@@ -72,6 +72,25 @@ def planned_study_units(
     ]
 
 
+def active_response_options(
+    db: Session, workspace_id: UUID, experiment_id: UUID
+) -> dict[UUID, EquivalenceResponseOption]:
+    """List the response identities, labels, and scales available for plan declarations."""
+    response = ExperimentResponseDefinition
+    return {
+        item.id: EquivalenceResponseOption(id=item.id, label=item.label, scale=item.analysis_scale)
+        for item in db.scalars(
+            select(response)
+            .where(
+                response.workspace_id == workspace_id,
+                response.experiment_id == experiment_id,
+                response.retired_at.is_(None),
+            )
+            .order_by(response.position, response.id)
+        )
+    }
+
+
 def _catalog(
     db: Session, workspace_id: UUID, experiment_id: UUID
 ) -> tuple[
@@ -80,7 +99,7 @@ def _catalog(
     dict[UUID, EquivalenceResponseOption],
     list[StudyUnit],
 ]:
-    factor, response = FactorDefinition, ExperimentResponseDefinition
+    factor = FactorDefinition
     factors = db.scalars(
         select(factor)
         .where(
@@ -89,15 +108,6 @@ def _catalog(
             factor.retired_at.is_(None),
         )
         .order_by(factor.position, factor.id)
-    ).all()
-    responses = db.scalars(
-        select(response)
-        .where(
-            response.workspace_id == workspace_id,
-            response.experiment_id == experiment_id,
-            response.retired_at.is_(None),
-        )
-        .order_by(response.position, response.id)
     ).all()
     names = {item.id: item.name for item in factors}
     units = planned_study_units(db, workspace_id, experiment_id, names)
@@ -114,11 +124,7 @@ def _catalog(
         )
         for identity, name in names.items()
     }
-    responses = {
-        item.id: EquivalenceResponseOption(id=item.id, label=item.label, scale=item.analysis_scale)
-        for item in responses
-    }
-    return factors, options, responses, units
+    return factors, options, active_response_options(db, workspace_id, experiment_id), units
 
 
 def equivalence_options(

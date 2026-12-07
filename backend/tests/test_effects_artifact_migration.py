@@ -21,6 +21,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("enable_effects_a
 def test_effects_artifact_migration_replays_with_an_existing_completion_capture(
     study, guarded_database
 ):
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     study.refresh(study.run_ids)
     [capture] = _complete(study, acknowledge_incomplete=True, reason="No reference result")[
         "effects_captures"
@@ -46,6 +48,8 @@ def test_effects_artifact_migration_replays_with_an_existing_completion_capture(
 def test_effects_artifact_migration_refuses_an_artifact_capture_without_an_artifact(
     study, guarded_database
 ):
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
     study.refresh(study.run_ids)
     live = study.effects()
     payload = json.dumps(live)

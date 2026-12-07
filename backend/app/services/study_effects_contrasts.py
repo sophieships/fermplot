@@ -62,11 +62,12 @@ class Effect:
 
 @dataclass(frozen=True, slots=True)
 class ComparisonPlan:
-    """Declared controls and the question that sets comparison order for one response."""
+    """Declarations that set the comparison family and order for one response."""
 
     controls: Mapping[str, str] = field(default_factory=dict)
     objective: ResponseObjective | None = None
     primary_question: PrimaryQuestion | None = None
+    has_response_limits: bool = False
 
 
 @lru_cache(maxsize=256)
@@ -242,7 +243,13 @@ def fitted_margins(
         control_level = plan.controls.get(factor) if factor is not None else None
         control = levels.index(control_level) if control_level in levels else None
         separate_lead = best_pair is not None and control not in best_pair
-        use_mcb = factor is not None and optimizing and control is None and len(levels) > 2
+        use_mcb = (
+            factor is not None
+            and optimizing
+            and control is None
+            and not plan.has_response_limits
+            and len(levels) > 2
+        )
         if max_contrasts is not None:
             if use_mcb:
                 max_contrasts -= len(levels)

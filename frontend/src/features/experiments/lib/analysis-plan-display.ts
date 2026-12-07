@@ -4,6 +4,15 @@ import { effectsModelLabels, isEffectsModel } from '@/lib/choice-display';
 import { formatMeasurement } from '@/lib/format-measurement';
 
 type EquivalenceTarget = components['schemas']['AnalysisPlanEquivalenceTarget'];
+type ResponseLimit = components['schemas']['AnalysisPlanResponseLimit'];
+
+export const planBound = z.string().trim().min(1).transform(Number).pipe(z.number());
+
+export function responseLimitLabel({ lower, upper }: ResponseLimit) {
+  if (lower == null) return `Upper ${upper}`;
+  if (upper == null) return `Lower ${lower}`;
+  return `${lower} to ${upper}`;
+}
 
 export function equivalenceTargetKey(target: EquivalenceTarget) {
   return JSON.stringify([
@@ -73,6 +82,7 @@ const fieldLabels: Record<string, string> = {
   '/document/equivalence_targets': 'Equivalence targets',
   '/document/factor_codings': 'Factor coding',
   '/document/primary_question': 'Primary question',
+  '/document/response_limits': 'Response limits',
   '/document/schema_version': 'Schema version',
 };
 
@@ -107,12 +117,27 @@ const historyTargets = z.array(
   })
 );
 
+const historyLimits = z.array(
+  z.object({ response_id: z.string(), lower: z.number().optional(), upper: z.number().optional() })
+);
+
 export function planChangeLabel(
   { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
   factorNames: ReadonlyMap<string, string>,
   responseNames: ReadonlyMap<string, string>
 ) {
   function label(value: unknown) {
+    if (path === '/document/response_limits') {
+      const parsed = historyLimits.safeParse(value);
+      if (parsed.success) {
+        return parsed.data
+          .map(
+            (item) =>
+              `${responseNames.get(item.response_id) ?? item.response_id} (${responseLimitLabel(item)})`
+          )
+          .join(', ');
+      }
+    }
     if (path === '/document/equivalence_targets') {
       const parsed = historyTargets.safeParse(value);
       if (parsed.success) {

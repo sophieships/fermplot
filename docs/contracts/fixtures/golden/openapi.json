@@ -1188,6 +1188,44 @@
         "title": "AnalysisPlanRead",
         "type": "object"
       },
+      "AnalysisPlanResponseLimit": {
+        "additionalProperties": false,
+        "description": "Declared lower and upper limits in the response's original units.",
+        "properties": {
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          }
+        },
+        "required": [
+          "response_id"
+        ],
+        "title": "AnalysisPlanResponseLimit",
+        "type": "object"
+      },
       "AnalysisPlanResultEvidence": {
         "description": "Time and count of the published results of one response at the revision.",
         "properties": {
@@ -1443,6 +1481,13 @@
               }
             ]
           },
+          "response_limits": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseLimit"
+            },
+            "title": "Response Limits",
+            "type": "array"
+          },
           "schema_version": {
             "maximum": 1.0,
             "minimum": 1.0,
@@ -1493,6 +1538,13 @@
                 "type": "null"
               }
             ]
+          },
+          "response_limits": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanResponseLimit"
+            },
+            "title": "Response Limits",
+            "type": "array"
           },
           "schema_version": {
             "maximum": 1.0,

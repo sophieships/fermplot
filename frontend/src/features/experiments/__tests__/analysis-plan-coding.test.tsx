@@ -122,13 +122,14 @@ it('adds a ratio target to the selected response and removes it in the next revi
   });
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
-  await user.selectOptions(dialog.getByLabelText('Response'), 'ratio');
-  await user.selectOptions(dialog.getByLabelText('Level', { exact: true }), 'High');
-  await user.selectOptions(dialog.getByLabelText('Reference level'), 'Low');
-  await user.type(dialog.getByLabelText('Lower ratio'), '0.8');
-  await user.type(dialog.getByLabelText('Upper ratio'), '1.25');
-  await user.click(dialog.getByRole('button', { name: 'Add target' }));
-  expect(dialog.getByText('Titer · Dose High vs Low · 0.8 to 1.25×')).toBeVisible();
+  const editor = within(dialog.getByRole('region', { name: 'Equivalence targets' }));
+  await user.selectOptions(editor.getByLabelText('Response'), 'ratio');
+  await user.selectOptions(editor.getByLabelText('Level', { exact: true }), 'High');
+  await user.selectOptions(editor.getByLabelText('Reference level'), 'Low');
+  await user.type(editor.getByLabelText('Lower ratio'), '0.8');
+  await user.type(editor.getByLabelText('Upper ratio'), '1.25');
+  await user.click(editor.getByRole('button', { name: 'Add target' }));
+  expect(editor.getByText('Titer · Dose High vs Low · 0.8 to 1.25×')).toBeVisible();
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({
@@ -151,6 +152,67 @@ it('adds a ratio target to the selected response and removes it in the next revi
   const reopened = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
   await user.click(reopened.getByRole('button', { name: /Remove target Titer/ }));
   await user.click(reopened.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
+});
+
+it('sets a one-sided response limit and removes it in the next revision', async () => {
+  const current = {
+    ...initial,
+    revision: 2,
+    document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
+    changed_fields: [
+      {
+        path: '/document/response_limits',
+        before: null,
+        after: [{ response_id: 'titer', upper: 5.25 }],
+      },
+    ],
+  };
+  let revision = 1;
+  const { writes } = setupRequests({
+    read: () =>
+      respond({
+        ...plan,
+        current: revision === 2 ? current : initial,
+        revisions: revision === 2 ? [current] : [initial],
+        equivalence_responses: [
+          { id: 'raw', label: 'Activity', scale: 'raw' },
+          { id: 'titer', label: 'Titer', scale: 'log' },
+        ],
+      }),
+    write: () => {
+      revision += 1;
+      return revisionReceipt();
+    },
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
+  const editor = within(dialog.getByRole('region', { name: 'Response limits' }));
+  await user.selectOptions(editor.getByLabelText('Response'), 'titer');
+  const upper = editor.getByLabelText('Upper');
+  const setLimits = editor.getByRole('button', { name: 'Set limits' });
+  expect(setLimits).toBeDisabled();
+  await user.type(upper, '0');
+  expect(editor.getByRole('alert')).toHaveTextContent('Bounds must be positive');
+  expect(setLimits).toBeDisabled();
+  await user.clear(upper);
+  await user.type(upper, '5.25');
+  await user.click(setLimits);
+  expect(editor.getByText('Titer · Upper 5.25')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  expect(await screen.findByText('Response limits: Not set → Titer (Upper 5.25)')).toBeVisible();
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: { schema_version: 1, response_limits: [{ response_id: 'titer', upper: 5.25 }] },
+  });
+
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  await user.click(screen.getByRole('button', { name: 'Remove limits for Titer' }));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[1]?.body))).toEqual({ document: { schema_version: 1 } });
 });

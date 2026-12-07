@@ -6,10 +6,10 @@ import pytest
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from tests.analysis_plan_fixtures import add_other_response
 from tests.analysis_plan_fixtures import study as study
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_edit
-from tests.response_fixtures import _put_responses, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import EMPTY, FACTORS, _new_experiment, _read, _revise
 
@@ -33,26 +33,6 @@ def _save(study, *targets, **fields):
     return _revise(
         study.client, study.experiment_id, {**EMPTY, **fields, "equivalence_targets": list(targets)}
     )
-
-
-def _response(study, experiment, *, primary):
-    spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
-    saved = _put_responses(
-        study.client,
-        experiment,
-        {
-            "responses": [
-                {
-                    "label": "Other response",
-                    "position": 1 if primary else 2,
-                    "is_primary": primary,
-                    "spec": spec,
-                }
-            ]
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    return _versions(study.client, experiment)["Other response"]["id"]
 
 
 def test_targets_round_trip_in_history_and_fit_the_declared_reference(study):
@@ -121,7 +101,7 @@ def test_log_response_requires_a_ratio_margin_straddling_one(study):
 def test_targets_are_labeled_after_results_for_the_changed_response_only(study):
     target = _target(study)
     study.refresh(study.run_ids)
-    other = _response(study, study.experiment_id, primary=False)
+    other = add_other_response(study, study.experiment_id, primary=False)
     other_target = {**target, "response_id": other}
     saved = _save(study, other_target)
     assert saved.status_code == 200, saved.text
@@ -152,7 +132,7 @@ def test_targets_reject_foreign_identities_and_rows_cannot_be_rewritten(study):
     foreign = _new_experiment(study.client)
     assert _design_edit(study.client, foreign, "factors", FACTORS).status_code == 200
     [factor] = study.client.get(f"/api/experiments/{foreign}/factors").json()["factors"]
-    response = _response(study, foreign, primary=True)
+    response = add_other_response(study, foreign, primary=True)
     for change in ({"response_id": response}, {"factor_id": factor["id"]}):
         refused = _save(study, {**target, **change})
         assert refused.status_code == 404, refused.text

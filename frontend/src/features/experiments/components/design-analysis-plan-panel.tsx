@@ -60,7 +60,10 @@ function RevisionEntry({
         <p className="text-muted-foreground text-xs">
           {countLabel(results.length, 'response')} with results · Earliest result{' '}
           <time dateTime={earliest}>{formatTimestamp(earliest)}</time>
-          {revision.changed_fields.some(({ path }) => path === '/document/equivalence_targets') &&
+          {revision.changed_fields.some(
+            ({ path }) =>
+              path === '/document/equivalence_targets' || path === '/document/response_limits'
+          ) &&
             ` · ${Object.keys(revision.results_evidence)
               .map((id) => responseNames.get(id) ?? id)
               .join(', ')}`}

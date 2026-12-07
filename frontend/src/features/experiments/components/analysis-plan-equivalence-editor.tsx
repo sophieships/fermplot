@@ -1,11 +1,10 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { components } from '@/lib/api/generated/openapi';
-import { equivalenceMargin, equivalenceTargetKey } from '../lib/analysis-plan-display';
+import { equivalenceMargin, equivalenceTargetKey, planBound } from '../lib/analysis-plan-display';
 import { designSelectClass } from '../lib/design-utils';
 
 type Target = components['schemas']['AnalysisPlanEquivalenceTarget'];
@@ -13,8 +12,6 @@ type Options = Pick<
   components['schemas']['AnalysisPlanRead'],
   'equivalence_factors' | 'equivalence_responses'
 >;
-
-const bound = z.string().trim().min(1).transform(Number).pipe(z.number());
 
 export function AnalysisPlanEquivalenceEditor({
   options: { equivalence_factors: factors, equivalence_responses: responses },
@@ -35,8 +32,8 @@ export function AnalysisPlanEquivalenceEditor({
   const response = responses.find(({ id }) => id === responseId);
   const factor = factors.find(({ id }) => id === factorId);
   const ratio = response?.scale === 'log';
-  const lower = bound.safeParse(low).data;
-  const upper = bound.safeParse(high).data;
+  const lower = planBound.safeParse(low).data;
+  const upper = planBound.safeParse(high).data;
   const target =
     response &&
     factor &&

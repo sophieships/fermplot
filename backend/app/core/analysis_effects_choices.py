@@ -16,6 +16,7 @@ EffectsChoiceKey = Literal[
     "effects_lenth_screening",
     "effects_model_terms",
     "effects_outlier_test",
+    "effects_response_limits",
     "effects_reference_level",
     "effects_replicate_mean",
     "effects_run_eligibility",
@@ -89,6 +90,16 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
                 "ratio_low",
                 "ratio_high",
             )
+        ),
+    ),
+    "effects_response_limits": ChoiceEntry(
+        "declaration",
+        "Effects response limits",
+        _RESPONSE,
+        _EFFECTS,
+        schema_paths=(
+            "AnalysisPlanV1.response_limits.lower",
+            "AnalysisPlanV1.response_limits.upper",
         ),
     ),
     "effects_factor_coding": ChoiceEntry.default(

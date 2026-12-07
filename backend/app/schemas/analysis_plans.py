@@ -43,6 +43,17 @@ class AnalysisPlanEquivalenceTarget(ClosedStrict):
         return self.response_id, self.factor_id, self.level, self.reference_level
 
 
+@choice_bearing("AnalysisPlanV1.response_limits")
+class AnalysisPlanResponseLimit(ClosedStrict):
+    """Declared lower and upper limits in the response's original units."""
+
+    response_id: Annotated[UUID, NotAChoice("Identifies the response whose limits are set.")] = (
+        Field(strict=False)
+    )
+    lower: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    upper: FiniteNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 @choice_bearing()
 class AnalysisPlanV1(ClosedStrict):
     """Experiment-wide analysis declarations in their canonical document form."""
@@ -61,6 +72,17 @@ class AnalysisPlanV1(ClosedStrict):
     equivalence_targets: list[AnalysisPlanEquivalenceTarget] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    response_limits: list[AnalysisPlanResponseLimit] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+    @field_validator("response_limits")
+    @classmethod
+    def sort_response_limits(
+        cls, value: list[AnalysisPlanResponseLimit]
+    ) -> list[AnalysisPlanResponseLimit]:
+        """Canonicalize the order of response limits."""
+        return sorted(value, key=lambda item: item.response_id)
 
     @field_validator("equivalence_targets")
     @classmethod

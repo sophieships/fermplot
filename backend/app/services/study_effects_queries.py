@@ -320,6 +320,7 @@ def read_study_effects(
                 )
             ),
             primary_question=document.primary_question,
+            limited_responses=frozenset(item.response_id for item in revision.response_limits),
         )
     factors = _active_factors(db, workspace_id, experiment_id)
     return study_effects(
