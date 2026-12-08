@@ -524,7 +524,9 @@ def _manifest(
                         "data_source_id": source.data_source_id,
                         **source.read_under,
                         "checksum_sha256": source.checksum,
-                        "integrity": "verified_sha256" if source.checksum else "unverified_source",
+                        "integrity": "verified_sha256"
+                        if source.checksum is not None
+                        else "unverified_source",
                     }
                     for source in sources.included
                 ],

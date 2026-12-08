@@ -560,11 +560,13 @@ def _stored(relative_path, payload=b"time,od600\n0,0.1\n"):
     return path
 
 
-def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_factory):
+@pytest.mark.parametrize("checksum", [None, ""])
+def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_factory, checksum):
     data_source_id = str(uuid4())
     stored = _stored(f"{data_source_id}/run.csv")
     run = export_run()
     data_source = _data_source()
+    data_source.checksum = checksum
     db = FakeExportDB(
         data_source_uploads=[
             (data_source, _upload("run.csv", f"{data_source_id}/run.csv")),

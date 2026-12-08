@@ -87,7 +87,7 @@ def resolve_sources(db: Session, run: Run) -> SourceSelection:
                 data_source_id=str(data_source.id),
                 read_under=read_under,
                 path=path,
-                checksum=data_source.checksum,
+                checksum=data_source.checksum if data_source.checksum != "" else None,
             )
         )
     return SourceSelection(included=included, omitted=omitted)
