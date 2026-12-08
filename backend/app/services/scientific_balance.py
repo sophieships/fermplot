@@ -150,9 +150,9 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         partial(reduce_specific_rate, fitted=False),
         interval_withheld="not_propagated_through_balance",
     ),
-    "closure:v1": BalanceMethodDefinition(1, interval_withheld="not_propagated_through_balance"),
+    "closure:v1": BalanceMethodDefinition(2, interval_withheld="not_propagated_through_balance"),
     "mass_closure:v1": BalanceMethodDefinition(
-        1, interval_withheld="not_propagated_through_balance"
+        2, interval_withheld="not_propagated_through_balance"
     ),
 }
 

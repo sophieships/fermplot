@@ -21,7 +21,7 @@ from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
-from app.services.scientific_catalog import metric_identity
+from app.services.scientific_catalog import balance_unit_check, metric_identity
 from app.services.scientific_gas import unused_gas_inputs
 
 GAS_SOURCE_INVALID = "gas_source_invalid"
@@ -69,7 +69,7 @@ def gas_identities(
 ) -> dict[UUID, MetricIdentity]:
     """Check the catalog roles that the run read and closure composition share."""
     identities = {metric.id: metric_identity(db, metric) for metric in metrics.values()}
-    if problems := gas_input_problems(gas, identities):
+    if problems := gas_input_problems(gas, identities, unit_check=balance_unit_check(db, metrics)):
         field, problem = next(iter(problems.items()))
         raise invalid_source(field, problem)
     return identities

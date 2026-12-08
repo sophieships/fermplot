@@ -1,10 +1,11 @@
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.quantity_kinds import SPECIES_KINDS
-from app.models.domain import MeasurementType
+from app.models.domain import MeasurementType, Unit
 from tests.balance_response_fixtures import balance_spec
 from tests.response_fixtures import _experiment_with_runs, _put_responses, _versions
 from tests.response_fixtures import responses as responses
@@ -22,6 +23,7 @@ def _seed_metrics(engine, roles):
     }
     ids = {}
     with Session(engine) as db, db.begin():
+        grams = db.scalar(select(Unit.id).where(Unit.symbol == "g"))
         for name, role in by_role.items():
             kind = role["quantity_kind"]
             paired = role.get("same_species_as") or name
@@ -32,6 +34,7 @@ def _seed_metrics(engine, roles):
                     id=ids[name],
                     code=f"options_{ids[name].hex}",
                     name=f"Options {name}",
+                    default_unit_id=grams if kind == "cumulative_net_gas_exchange" else None,
                     quantity_kind=kind,
                     species=species if kind in SPECIES_KINDS else None,
                 )

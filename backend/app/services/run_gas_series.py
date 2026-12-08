@@ -16,7 +16,7 @@ from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, MOLAR_FLOW_ROOT
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.models.domain import MeasurementType, RunVolumeSource, Unit
 from app.schemas.auth import Principal
-from app.schemas.gas_specs import CompositionGas, gas_inputs
+from app.schemas.gas_specs import GAS_INPUT_UNITS, CompositionGas, gas_inputs
 from app.schemas.run_gas import GasPoint, GasSeries, RunGasSeriesRead
 from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
@@ -33,8 +33,9 @@ from app.services.run_gas_sources import (
     read_gas_source,
 )
 from app.services.run_volume_sources import volume_declaration
-from app.services.scientific_gas import fraction_inputs, resolve_composition, unused_gas_inputs
-from app.services.unit_conversion import conversion_root, normalize_value
+from app.services.scientific_catalog import gas_fraction_factor
+from app.services.scientific_gas import resolve_composition, unused_gas_inputs
+from app.services.unit_conversion import normalize_value, units_share_dimension
 
 _REPORTED = frozenset(
     {
@@ -84,8 +85,11 @@ def _raw_values(series: ChannelSeries) -> list[float | None]:
     ]
 
 
-def _trace(db: Session, channels: Sequence[ChannelSeries], roots: tuple[str, ...]) -> _Trace | None:
+def _trace(db: Session, channels: Sequence[ChannelSeries], target_symbol: str) -> _Trace | None:
     if len({item.identity.acquisition.id for item in channels}) != 1:
+        return None
+    target = db.scalar(select(Unit).where(Unit.symbol == target_symbol))
+    if target is None:
         return None
     points = []
     for channel in channels:
@@ -93,18 +97,15 @@ def _trace(db: Session, channels: Sequence[ChannelSeries], roots: tuple[str, ...
         unit = db.get(Unit, unit_id) if unit_id is not None else None
         if unit is None:
             return None
-        root = conversion_root(unit)
-        if root.symbol not in roots:
+        factor = gas_fraction_factor(unit, target)
+        if factor is None and not units_share_dimension(unit, target):
             return None
-        if root.symbol == MOLAR_FLOW_ROOT and unit.symbol not in ADMITTED_MOLAR_FLOW_SYMBOLS:
+        if target_symbol == MOLAR_FLOW_ROOT and unit.symbol not in ADMITTED_MOLAR_FLOW_SYMBOLS:
             return None
         for time, reading in zip(
             channel.points.time_hours.tolist(), _raw_values(channel), strict=True
         ):
-            value = normalize_value(reading, unit, root)
-            points.append(
-                (time, value / 100 if value is not None and root.symbol == "%" else value)
-            )
+            points.append((time, normalize_value(reading, unit, target, root_factor=factor)))
     points.sort(key=lambda point: point[0])
     times = [time for time, _ in points]
     if len(times) != len(set(times)):
@@ -126,11 +127,11 @@ def _volume_reader(
     if declared.reading == "gassed_level":
         return None
 
-    def read(metric: UUID, root: str) -> ValueAt | None:
+    def read(metric: UUID, symbol: str) -> ValueAt | None:
         candidates = [
             item for item in series if item.identity.measurement_type_id == metric and item.eligible
         ]
-        trace = _trace(db, candidates, (root,))
+        trace = _trace(db, candidates, symbol)
         return None if trace is None else trace.at
 
     if declared.source != "weight_over_density":
@@ -210,7 +211,7 @@ def _composition_rates(
             if key in metrics
         },
     )
-    unused, fractions = unused_gas_inputs(gas), fraction_inputs(gas)
+    unused = unused_gas_inputs(gas)
     traces = {}
     series = {}
     for field, item in given.items():
@@ -224,8 +225,8 @@ def _composition_rates(
             and (acquisition is None or channel.identity.acquisition.id == acquisition)
             and channel.eligible
         ]
-        roots = ("%", "1", "mol/mol") if field in fractions else (MOLAR_FLOW_ROOT,)
-        trace = _trace(db, matches, roots)
+        kind = identities[item.spec_input.metric_id].quantity_kind
+        trace = _trace(db, matches, GAS_INPUT_UNITS[kind or ""])
         if trace is None:
             raise invalid_source(
                 field,

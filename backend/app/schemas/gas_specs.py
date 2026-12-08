@@ -12,6 +12,8 @@ from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field, model_validator
 
+from app.core.gas_references import MOLAR_FLOW_ROOT
+from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.schemas.common import Closed, FiniteNumber
 from app.schemas.scientific_specs import SpecInput
 
@@ -28,6 +30,17 @@ EXCHANGE_SPECIES: Mapping[GasExchange, str] = {
 _RATE_KINDS: Mapping[GasExchange, tuple[str, str]] = {
     "oxygen_uptake": ("volumetric_consumption_rate", "vessel_consumption_rate"),
     "carbon_dioxide_release": ("volumetric_evolution_rate", "vessel_evolution_rate"),
+}
+GAS_INPUT_UNITS: Mapping[str, str] = {
+    **dict.fromkeys(GAS_FLOW_KINDS, MOLAR_FLOW_ROOT),
+    "inlet_gas_fraction": "mol/mol",
+    "outlet_gas_fraction": "mol/mol",
+    "volumetric_consumption_rate": "mol/(L·h)",
+    "volumetric_evolution_rate": "mol/(L·h)",
+    "vessel_consumption_rate": MOLAR_FLOW_ROOT,
+    "vessel_evolution_rate": MOLAR_FLOW_ROOT,
+    "cumulative_net_gas_exchange": "g",
+    "volume": "L",
 }
 
 

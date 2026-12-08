@@ -20,7 +20,7 @@ from app.schemas.gas_specs import EXCHANGE_SPECIES
 from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.species import UsedByCells
 from app.services.experiment_design import _batch_error
-from app.services.scientific_catalog import metric_identity
+from app.services.scientific_catalog import balance_unit_check, metric_identity
 from app.services.scientific_outcomes import ReasonCode
 from app.services.species_conversion import load_species_rows
 from app.services.species_rules import composition
@@ -61,7 +61,9 @@ def balance_response_metrics(db: Session, spec: ScientificSpecV2, pointer: str) 
     if spec.gas is not None and spec.calculation.method == "closure:v1":
         codes.update(EXCHANGE_SPECIES.values())
     species = balance_species_identities(db, codes)
-    if problems := balance_role_problems(spec, identities, species):
+    check_units = spec.gas is not None or bool(EXCHANGE_SPECIES.keys() & spec.inputs.keys())
+    unit_check = balance_unit_check(db, metrics) if check_units else None
+    if problems := balance_role_problems(spec, identities, species, unit_check=unit_check):
         raise BatchRefusal(
             "design_validation_failed",
             [

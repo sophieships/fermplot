@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import NamedTuple
 from uuid import UUID
@@ -20,7 +20,7 @@ from app.schemas.balance_specs import (
     ScientificSpecV2,
     entry_key,
 )
-from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFormSpec, gas_inputs
+from app.schemas.gas_specs import EXCHANGE_SPECIES, GAS_INPUT_UNITS, GasFormSpec, gas_inputs
 from app.schemas.species import UsedByCells
 
 ROLE_QUANTITY_KINDS: Mapping[BalanceRole, QuantityKind] = {
@@ -72,6 +72,7 @@ class SpeciesIdentity(NamedTuple):
 
 
 _NO_SPECIES: Mapping[str, SpeciesIdentity] = MappingProxyType({})
+type UnitCheck = Callable[[UUID, str], bool]
 
 
 def _kind_problem(identity: MetricIdentity, *kinds: str) -> str | None:
@@ -94,6 +95,8 @@ def balance_role_problems(
     spec: ScientificSpecV2,
     identities: Mapping[UUID, MetricIdentity],
     species: Mapping[str, SpeciesIdentity] = _NO_SPECIES,
+    *,
+    unit_check: UnitCheck | None = None,
 ) -> dict[str, str]:
     """Return why each input's metric does not fit; empty when every input fits.
 
@@ -114,12 +117,16 @@ def balance_role_problems(
     }
     if isinstance(spec.calculation, MassClosureCalculation):
         for role, gas in EXCHANGE_SPECIES.items():
-            if role in found and role not in problems and found[role].species != gas:
+            if role not in found or role in problems:
+                continue
+            if found[role].species != gas:
                 problems[role] = f"needs an exchange metric for {gas}"
+            elif problem := _gas_unit_problem(spec.inputs[role].metric_id, found[role], unit_check):
+                problems[role] = problem
         for name, given in spec.solutions.items():
             if problem := _kind_problem(identities[given.metric_id], SOLUTION_QUANTITY_KIND):
                 problems[f"solutions.{name}"] = problem
-        return problems | _gas_problems(spec, identities, species)
+        return problems | _gas_problems(spec, identities, species, unit_check)
     fitting = found.keys() - problems.keys()
     for concentration, delivered in SPECIES_ROLES.items():
         if {concentration, delivered} <= fitting:
@@ -148,7 +155,7 @@ def balance_role_problems(
         if found[role].molar and (problem := _formula_problem(found[role].species, species)):
             problems[role] = f"is held in a molar unit, and {problem}"
     problems |= _entry_problems(spec, identities, species)
-    return problems | _gas_problems(spec, identities, species)
+    return problems | _gas_problems(spec, identities, species, unit_check)
 
 
 def _entry_problems(
@@ -207,6 +214,7 @@ def _gas_problems(
     spec: ScientificSpecV2,
     identities: Mapping[UUID, MetricIdentity],
     species: Mapping[str, SpeciesIdentity],
+    unit_check: UnitCheck | None,
 ) -> dict[str, str]:
     """Key each gas input's problem by its ``gas.<path>``; a gas without a formula by ``gas``.
 
@@ -215,7 +223,7 @@ def _gas_problems(
     """
     if spec.gas is None:
         return {}
-    problems = gas_input_problems(spec.gas, identities)
+    problems = gas_input_problems(spec.gas, identities, unit_check=unit_check)
     if isinstance(spec.calculation, ClosureCalculation):
         for code in EXCHANGE_SPECIES.values():
             if problem := _formula_problem(code, species):
@@ -223,22 +231,36 @@ def _gas_problems(
     return problems
 
 
+def _gas_unit_problem(
+    metric_id: UUID, identity: MetricIdentity, unit_check: UnitCheck | None
+) -> str | None:
+    canonical = identity.canonical_symbol
+    actual = repr(canonical) if canonical else "no unit"
+    if identity.quantity_kind in GAS_FLOW_KINDS and canonical != MOLAR_FLOW_ROOT:
+        return f"needs canonical unit {MOLAR_FLOW_ROOT}, found {actual}"
+    target = GAS_INPUT_UNITS[identity.quantity_kind or ""]
+    if unit_check is not None and not unit_check(metric_id, target):
+        return f"needs a unit convertible to {target}, found {actual}"
+    return None
+
+
 def gas_input_problems(
-    gas: GasFormSpec, identities: Mapping[UUID, MetricIdentity]
+    gas: GasFormSpec,
+    identities: Mapping[UUID, MetricIdentity],
+    *,
+    unit_check: UnitCheck | None = None,
 ) -> dict[str, str]:
-    """Identify gas inputs whose catalog role, species or flow unit disagrees."""
+    """Identify gas inputs whose catalog role, species or calculation unit disagrees."""
     problems: dict[str, str] = {}
     for key, needed in gas_inputs(gas).items():
         identity = identities.get(needed.spec_input.metric_id)
         if identity is None:
             problems[key] = "needs an existing metric"
             continue
-        canonical = identity.canonical_symbol
         if problem := _kind_problem(identity, *needed.kinds):
             problems[key] = problem
-        elif identity.quantity_kind in GAS_FLOW_KINDS and canonical != MOLAR_FLOW_ROOT:
-            actual = repr(canonical) if canonical else "no unit"
-            problems[key] = f"needs canonical unit {MOLAR_FLOW_ROOT}, found {actual}"
+        elif problem := _gas_unit_problem(needed.spec_input.metric_id, identity, unit_check):
+            problems[key] = problem
         elif identity.species != needed.species:
             problems[key] = f"is species {identity.species}, not {needed.species}"
     return problems
