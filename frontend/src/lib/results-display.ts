@@ -1,5 +1,5 @@
 import type { components } from '@/lib/api/generated/openapi';
-import { balanceRoleLabel, closureEntryKey } from '@/lib/balance-role-labels';
+import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { formatMeasurement, formatMeasurementBounds, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
@@ -91,7 +91,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   end_mass_not_independent: 'the final mass needs an independent measurement',
   delivered_twice: 'the same delivery is recorded twice',
   bottle_reversal: 'the feed bottle mass increased',
-  partial_coverage: 'the inputs cover only part of the selected interval',
+  partial_coverage: 'required closure terms are missing',
   calibration_missing: 'a required calibration is missing',
   residual_below_quantification_limit: 'the residual is below the quantification limit',
   output_unit_missing: 'the required output unit is missing from the catalog',
@@ -105,7 +105,7 @@ function isReasonCode(reason: string): reason is ReasonCode {
   return Object.hasOwn(REASON_LABELS, reason);
 }
 
-export function reasonLabel(reason: ReasonCode, unknownReason = UNKNOWN_REASON): string {
+export function reasonLabel(reason: string, unknownReason = UNKNOWN_REASON): string {
   return isReasonCode(reason) ? REASON_LABELS[reason] : unknownReason;
 }
 
@@ -193,19 +193,20 @@ export type CellDisplay = {
   detail: string | null;
 };
 
-export function balanceDisplay(result: DisplayedBalance): CellDisplay {
+export function balanceDisplay(
+  result: Omit<DisplayedBalance, 'unit'> & { unit: string }
+): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
   if (outcome === 'value') {
     return { outcome, text: formatMeasurement(value, symbol), detail: null };
   }
+  const channel = role ? ` for ${balanceRoleLabel(role)}` : '';
+  const time = time_hours == null ? '' : ` at ${formatMeasurement(time_hours, 'h')}`;
   if (reason === 'run_fact_acquisition_ambiguous') {
-    const channel = role ? ` for ${closureEntryKey(role) ? balanceRoleLabel(role) : role}` : '';
-    const time = time_hours == null ? '' : ` at ${time_hours} h`;
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
   }
-  const explanation =
-    reason === null ? null : isReasonCode(reason) ? reasonLabel(reason) : UNKNOWN_REASON;
+  const explanation = reason === null ? null : `${reasonLabel(reason)}${channel}${time}`;
   if (outcome === 'bounded' && bounds !== null) {
     const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =

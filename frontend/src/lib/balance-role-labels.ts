@@ -43,6 +43,9 @@ export function closureEntryKey(key: string) {
 
 export function balanceRoleLabel(key: string, speciesNames: readonly (string | undefined)[] = []) {
   if (isBalanceRole(key)) return BALANCE_ROLE_LABELS[key];
+  if (key === 'liquid_outflow') return 'Liquid outflow';
+  if (key === 'carbon_dioxide') return 'Carbon dioxide';
+  if (key === 'oxygen') return 'Oxygen';
   const solution = solutionInputName(key);
   if (solution) return solution;
   const entry = closureEntryKey(key);
