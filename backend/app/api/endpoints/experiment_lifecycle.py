@@ -6,8 +6,13 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
-from app.api.command_routes import batch_validation_route
-from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.command_routes import batch_validation_route, run_prepared_command
+from app.api.experiment_commands import (
+    experiment_command_response,
+    experiment_read_headers,
+    experiment_receipt_response,
+)
 from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import (
     active_workspace,
@@ -38,7 +43,11 @@ from app.schemas.experiments import CommandReceiptRead
 from app.schemas.study_effects import EffectsCaptureRead
 from app.services.command_receipts import CommandRequest
 from app.services.effects_captures import effects_capture_read
-from app.services.experiment_lifecycle import ADMIN_TRANSITIONS, transition_experiment
+from app.services.experiment_lifecycle import (
+    ADMIN_TRANSITIONS,
+    prepare_completion_effects,
+    transition_experiment,
+)
 from app.services.experiments import visible_experiment
 
 router = APIRouter(route_class=batch_validation_route())
@@ -65,6 +74,11 @@ def _transition_authority(
     response_model=CommandReceiptRead,
     operation_id="transition_experiment",
     dependencies=[Depends(_transition_visibility), Depends(_transition_authority)],
+    responses=refusal_responses(
+        409,
+        "Lifecycle conflict, busy command, or changed Effects inputs",
+        coded_refusal("inputs_changed"),
+    ),
 )
 @limiter.limit(DATA_LIMIT)
 def post_transition(
@@ -76,20 +90,42 @@ def post_transition(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(_transition_authority),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Apply an explicit role-appropriate lifecycle command at the expected revision."""
+    command = CommandRequest(
+        operation=f"experiment.{body.action}",
+        idempotency_key=key,
+        path={"experiment_id": str(experiment_id)},
+        body=body.model_dump(mode="json"),
+        precondition=if_match,
+    )
+    if body.action == "complete":
+        outcome = run_prepared_command(
+            request,
+            db,
+            actor,
+            command,
+            slot,
+            prepare=lambda: prepare_completion_effects(
+                db.get_bind(), actor, experiment_id, command, admit=slot.acquire
+            ),
+            handler=lambda context, prepared: transition_experiment(
+                db, context, experiment_id, prepared
+            ),
+            check_visibility=lambda: visible_experiment(
+                db, active_workspace(actor).id, experiment_id
+            ),
+            minimum_role="scientist",
+            capability="planning",
+        )
+        return experiment_receipt_response(response, outcome)
     return experiment_command_response(
         request,
         response,
         db,
         actor,
-        CommandRequest(
-            operation=f"experiment.{body.action}",
-            idempotency_key=key,
-            path={"experiment_id": str(experiment_id)},
-            body=body.model_dump(mode="json"),
-            precondition=if_match,
-        ),
+        command,
         experiment_id,
         handler=lambda context: transition_experiment(db, context, experiment_id),
         minimum_role="admin" if body.action in ADMIN_TRANSITIONS else "scientist",

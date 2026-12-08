@@ -590,9 +590,13 @@ def prepare_study(
     workspace_id: UUID,
     experiment_id: UUID,
     selection: PreparedSelection,
+    *,
+    editable: bool | None = None,
 ) -> PreparedStudy:
     """Read a complete supported cohort, filtered, sorted and grouped."""
-    return project_matrix(prepare_cohort(db, workspace_id, experiment_id, selection))
+    return project_matrix(
+        prepare_cohort(db, workspace_id, experiment_id, selection, editable=editable)
+    )
 
 
 def prepare_design_runs(
@@ -645,6 +649,7 @@ def prepare_cohort(
     selection: PreparedSelection,
     *,
     require_complete: bool = True,
+    editable: bool | None = None,
 ) -> PreparedStudy:
     """Read every candidate run before any filter, sort or grouping.
 
@@ -699,7 +704,7 @@ def prepare_cohort(
         plan,
         references,
     )
-    system_only = not experiment_editable(experiment.status)
+    system_only = not (experiment_editable(experiment.status) if editable is None else editable)
     refresh_jobs = matching_response_jobs(
         db,
         workspace_id,

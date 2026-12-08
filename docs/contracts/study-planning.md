@@ -232,6 +232,12 @@ record the same fields as before.
 Completion manifest v3 adds one Effects outcome per response in the prepared matrix.
 It names the capture when the live Effects read produced a fit. Otherwise it records
 the read's refusal or withholding code. The fit uses the live read's home cohort.
+Completion prepares Effects with the completed study's refresh rules. It loads a
+scientific read snapshot, takes a preparation slot when there are responses to
+capture, and fits after the snapshot closes. Under the publication locks it reloads
+the Effects inputs and checks their digest. A changed selection or digest returns
+`409 inputs_changed` with `Retry-After: 1` and leaves the study and receipt unchanged.
+The caller can retry the same key. A committed key replays its receipt before preparation.
 The completion detail returns the captured payloads alongside the manifest and scalar
 pins. Version 1 and 2 manifests still read. The Effects screen for a completed study
 shows the latest completion's fits and identifies the milestone by its time.

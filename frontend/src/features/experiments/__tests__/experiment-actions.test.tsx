@@ -345,6 +345,20 @@ it('names every refused reason and resubmits only after an explicit acknowledgem
     expect.any(Object)
   );
 });
+it('retries completion with the same request after its Effects inputs change', async () => {
+  const transition = vi.mocked(experimentActionsAPI.transition);
+  transition.mockRejectedValueOnce(
+    new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
+  );
+  await renderWithProviders(<ExperimentLifecycle experiment={experiment} />);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Recorded conclusions');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  await screen.findByText('The data changed. Retry the save.');
+  const [target, body, key, revision] = transition.mock.calls[0];
+  await user.click(screen.getByRole('button', { name: 'Retry saved request' }));
+  expect(transition).toHaveBeenLastCalledWith(target, body, key, revision, expect.any(Object));
+});
 it('replays an uncertain lifecycle command exactly and preserves the draft during unavailable discovery', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
     new NetworkError('Lost response')
