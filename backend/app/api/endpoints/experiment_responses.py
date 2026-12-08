@@ -15,7 +15,6 @@ from app.api.command_routes import (
 )
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
 from app.api.experiment_response_payloads import job_read, job_receipt, response_read
-from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -51,7 +50,6 @@ from app.schemas.experiment_responses import (
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
-from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
 from app.services.command_receipts import CommandRequest
 from app.services.experiment_responses import (
@@ -67,7 +65,6 @@ from app.services.response_jobs import (
     check_recompute_visibility,
 )
 from app.services.response_spec_versions import latest_spec_versions
-from app.services.study_effects_inputs import fit_effects, load_effects_inputs
 from app.services.study_summary import read_study_summary
 
 router = APIRouter(
@@ -512,53 +509,3 @@ def get_experiment_summary(
         ) from exc
     with private_refusals():
         return read_study_summary(db, active_workspace(actor).id, experiment_id, selection, options)
-
-
-@router.get(
-    "/experiments/{experiment_id}/effects",
-    response_model=StudyEffectsRead,
-    operation_id="get_experiment_effects",
-    dependencies=[Depends(require_workspace_viewer)],
-    responses={
-        **refusal_responses(
-            404,
-            "The study or a selected response is not in the active workspace",
-            coded_refusal("not_found"),
-        ),
-        **refusal_responses(
-            409,
-            "The study's cohort cannot be read whole",
-            coded_refusal("prepared_cohort_incomplete"),
-            coded_refusal("prepared_cohort_over_capacity"),
-        ),
-        **refusal_responses(
-            413,
-            "The effects are over the prepared-payload bound",
-            coded_refusal("prepared_payload_too_large"),
-        ),
-        **coded_validation_responses("invalid_effects_selection"),
-    },
-)
-@limiter.limit(DATA_LIMIT)
-def get_experiment_effects(
-    request: Request,
-    response: Response,
-    experiment_id: UUID,
-    response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
-) -> StudyEffectsRead:
-    """Fit the study effects model to each selected response, every active one by default."""
-    response.headers.update(NO_STORE)
-    try:
-        selection = PreparedSelection(response_ids=response_ids)
-    except ValidationError as exc:
-        raise HTTPException(
-            422,
-            detail={"code": "invalid_effects_selection"},
-            headers=NO_STORE,
-        ) from exc
-    with private_refusals():
-        return fit_effects(
-            load_effects_inputs(db, active_workspace(actor).id, experiment_id, selection)
-        ).effects
