@@ -8,6 +8,8 @@ import type { components, operations } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
+const EFFECTS_READ_TIMEOUT_MS = 90_000;
+
 type Schemas = components['schemas'];
 export type PreparedStudy = Schemas['PreparedStudy'];
 export type PreparedCell = Schemas['PreparedCell'];
@@ -109,7 +111,7 @@ export const studyResultsAPI = {
       'get',
       '/api/experiments/{experiment_id}/effects',
       { cache: 'no-store', params: { path: { experiment_id: experimentId } } },
-      { ...config, schema: undefined }
+      { ...config, schema: undefined, timeout: config.timeout ?? EFFECTS_READ_TIMEOUT_MS }
     ),
   effectsPrediction: (
     experimentId: string,
@@ -120,7 +122,12 @@ export const studyResultsAPI = {
       'get',
       '/api/experiments/{experiment_id}/effects/prediction',
       { cache: 'no-store', params: { path: { experiment_id: experimentId }, query } },
-      { ...config, params: undefined, schema: undefined }
+      {
+        ...config,
+        params: undefined,
+        schema: undefined,
+        timeout: config.timeout ?? EFFECTS_READ_TIMEOUT_MS,
+      }
     ),
   effectsCapture: (experimentId: string, captureId: string, config: RequestConfig = {}) =>
     openapiRequest(

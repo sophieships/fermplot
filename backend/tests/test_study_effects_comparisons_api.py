@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Measurement, MeasurementNormalized
 from tests.analysis_plan_fixtures import add_other_response, refresh_effects_values
+from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
+from tests.artifact_fixtures import _created_artifact, _detail
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -103,22 +105,20 @@ def test_over_budget_response_leaves_room_for_the_next_response(study):
     assert peak["refusal"]["factors"] == ["Dose"]
 
 
-@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
-@pytest.mark.parametrize("one_value_missing", [False, True])
-def test_comparison_budget_shares_only_identical_families(study, one_value_missing):
+@pytest.fixture
+def near_budget_responses(study):
     _choose_quadratic(study)
     spec = _versions(study.client, study.experiment_id)["Peak"]["active_spec"]["spec"]
-    if one_value_missing:
-        run_id = study.run_ids[0]
-        with Session(study.engine) as db:
-            reading = db.scalars(
-                select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
-            ).one()
-            reading.quality = "bad"
-            db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
-            rewrite_run_channels(db, run_id)
-            db.commit()
-        spec["selection"]["window"] = {"kind": "interval", "start_hours": 1, "end_hours": 1}
+    run_id = study.run_ids[0]
+    with Session(study.engine) as db:
+        reading = db.scalars(
+            select(Measurement).where(Measurement.run_id == run_id, Measurement.time_hours == 1)
+        ).one()
+        reading.quality = "bad"
+        db.get_one(MeasurementNormalized, reading.normalized_measurement_id).quality = "bad"
+        rewrite_run_channels(db, run_id)
+        db.commit()
+    spec["selection"]["window"] = {"kind": "interval", "start_hours": 1, "end_hours": 1}
     study.write(
         "PUT",
         "/responses",
@@ -131,14 +131,48 @@ def test_comparison_budget_shares_only_identical_families(study, one_value_missi
     refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
     study.refresh(study.run_ids, "Other response")
 
-    read = study.client.get(study.root + "/effects")
 
+def _read_responses(study, response_ids=None):
+    params = {"response_ids": response_ids} if response_ids else {}
+    read = study.client.get(study.root + "/effects", params=params)
     assert read.status_code == 200, read.text
-    peak, other = read.json()["responses"]
-    assert (peak["label"], peak["outcome"], len(peak["fit"]["effects"])) == ("Peak", "fitted", 57)
-    if one_value_missing:
-        assert (other["label"], other["outcome"]) == ("Other response", "refused")
-        assert other["refusal"]["reason"] == "comparison_family_too_large"
-    else:
-        assert (other["label"], other["outcome"]) == ("Other response", "fitted")
-        assert other["fit"]["effects"] == peak["fit"]["effects"]
+    return read.json()["responses"]
+
+
+@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
+@pytest.mark.usefixtures("near_budget_responses")
+def test_near_budget_responses_fit_in_joint_and_filtered_reads(study):
+    definitions = _versions(study.client, study.experiment_id)
+    (peak,), (other,) = [
+        _read_responses(study, [definitions[label]["id"]]) for label in ("Peak", "Other response")
+    ]
+    for response in (peak, other):
+        assert response["outcome"] == "fitted", response["refusal"]
+        assert [effect["adjustment"] for effect in response["fit"]["effects"]] == ["hsu"] * 57
+    assert peak["fit"]["residual_df"] == other["fit"]["residual_df"] + 1
+
+    together = _read_responses(study)
+
+    assert [response["outcome"] for response in together] == ["fitted", "fitted"]
+    assert together == [peak, other]
+
+
+@pytest.mark.parametrize("study", [("numeric-near-budget", "maximize")], indirect=True)
+@pytest.mark.usefixtures("near_budget_responses", "enable_effects_artifacts")
+def test_near_budget_capture_agrees_with_the_live_read(study):
+    _, other = _read_responses(study)
+    spec = {
+        "kind": "effects:v1",
+        "title": "Other response effects",
+        "experiment_id": str(study.experiment_id),
+        "response_id": other["response_id"],
+    }
+    artifact_id = _created_artifact(study, spec)
+    payload = _detail(study, artifact_id)["head_materialization"]["payload"]
+    kept = study.client.get(study.root + f"/effects/captures/{payload['capture_id']}")
+
+    assert kept.status_code == 200, kept.text
+    captured = kept.json()["response"]
+    assert captured["outcome"] == "fitted", captured["refusal"]
+    assert captured["outcome"] == other["outcome"], other["refusal"]
+    assert captured == payload["response"] == other

@@ -356,18 +356,15 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-The read has one comparison budget of 3,600 units. A response's families may cost at
-most 3,600 units, counting families it shares with earlier responses. The read admits
-responses in response order and charges each distinct family once against the shared
-budget. A family is a set of loadings or a
-matrix digest, a Tukey–Kramer level count, or a shared Hsu simulation, each with its
-residual degrees of freedom, test level, and sidedness. A response whose families exceed
-its own limit or what the read has left returns `comparison_family_too_large` before
-computing comparison critical values. Its families use none of the budget, so later
-responses can still use it. A response that a full read refuses for want of read budget
-can therefore be fitted in a read that requests fewer responses. Cache hits carry the
-same charge as cold calculations. The read retains the values it has used for reuse
-across its responses.
+The comparison budget is 3,600 units per response, calibrated to keep measured
+workloads under about three seconds per response on the development machine.
+There is no comparison cap per read. Each response charges each distinct family
+once. A family is a set of loadings or a matrix digest, a Tukey–Kramer level count,
+or a shared Hsu simulation, each with its residual degrees of freedom, test level,
+and sidedness. A response whose families exceed its budget returns
+`comparison_family_too_large` before computing comparison critical values.
+Cache hits carry the same charge as cold calculations. The read retains the
+values it has used for reuse across its responses.
 
 Product-form charges scale with the number of distinct loadings times the number of
 normal quadrature panels, doubled for two-sided comparisons and again below five
@@ -586,7 +583,7 @@ decided it. Model refusals apply to the terms selected from the design.
 | `empty_cell` | No fitted unit is present at a block or categorical factor level, or at a pair of categorical factor levels required by the full model. For a block the factors are empty and the level is the block label |
 | `no_residual_degrees_of_freedom` | units used do not exceed the model's columns and the fit does not qualify for [exploratory screening](#saturated-two-level-designs) |
 | `rank_deficient` | the first term, in model order, whose columns depend on earlier ones, such as a factor confounded with the block |
-| `comparison_family_too_large` | the response's Dunnett and Hsu families exceed its comparison budget |
+| `comparison_family_too_large` | the response's comparison families exceed its budget |
 
 A call with no factor, a factor named twice, a repeated unit id, a unit without exactly
 one level per factor, a nonnumeric value or a nontext level raises `ValueError`.
@@ -731,6 +728,7 @@ candidates. Version 17 adds the candidates, support, and block spread to the sto
 read. Version 15 and 16 captures retain their original contents.
 Version 21 includes units awaiting execution in the read's design.
 Version 22 withholds fits where censoring could change a response value.
+Version 23 applies the comparison budget per response.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
