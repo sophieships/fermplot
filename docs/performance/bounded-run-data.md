@@ -428,3 +428,71 @@ real network, browser parse or chart rendering, concurrent users, cold
 PostgreSQL cache, or production hardware; no CPU or memory claim, because
 process RSS was not isolated; and a denser production-shaped corpus remains
 necessary before choosing persisted plot tiers.
+
+## 2026-12-07: readers on channel rows (#66)
+
+### Dataset and environment
+
+The loader created all 12 runs of the checked-in Fictional Company History
+preview with zero failures. The manifest lists 94,497 source points. The
+database holds 93,361 points in 204 channel rows. Entry 3 is the densest run
+with 20,224 points. The corpus fingerprint is
+`f023cb353ef9048309919250caf2ed9eec53bf500869971371128f40e25d410e` and the
+generator revision is `v4-mechanistic-12`. The preview differs from 2026-08-29,
+so the timing and payload comparisons are not like for like.
+
+The host was an Apple M2 Max with 32 GiB RAM on macOS 27.0.1 and Python 3.13.11.
+PostgreSQL 16.16 ran in the Compose container on port 5532 with 128 MB
+`shared_buffers`, 4 MB `work_mem`, 4 GB `effective_cache_size`, and 100 maximum
+connections. The API and plan sessions used `random_page_cost=1.1`.
+`pg_stat_database.stats_reset` was null and `pg_stat_statements` was absent.
+The guarded test database was reset, migrated, and seeded with development
+identities and the metric catalog. The three
+[canonical-unit plans](../ops/empty-database-bootstrap.md#5-settings) supplied
+units before loading. One `ANALYZE` followed the load.
+
+### Application-boundary timing
+
+One uvicorn process used timing middleware and loopback `curl` at default
+M=1,000. Medians use five calls after first and repeat. Loads are pre-request
+one-minute `uptime` averages. Times are in milliseconds.
+
+| Workload | Posture | Load | DB fetch | Python transform | Validation | Residual | Hydrated / output points | Bytes | ASGI send | Total ASGI / client |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dense run | first | 3.97 | 254.19 | 14.07 | 113.68 | 182.44 | 18,879 / 10,181 | 1,978,351 | 0.11 | 565.62 / 569.31 |
+| Dense run | repeat | 3.97 | 59.62 | 13.11 | 62.59 | 36.43 | 18,879 / 10,181 | 1,978,351 | 0.09 | 172.60 / 173.46 |
+| Dense run | median of five | 3.89 × 5 | 48.71 | 12.88 | 57.51 | 32.21 | 18,879 / 10,181 | 1,978,351 | 0.09 | 153.70 / 154.68 |
+| 12-run comparison | first | 3.97 | 387.66 | 0.30 | 216.29 | 112.00 | 86,334 / 70,130 | 13,479,813 | 0.16 | 721.70 / 721.01 |
+| 12-run comparison | repeat | 3.89 | 450.25 | 0.21 | 262.63 | 107.18 | 86,334 / 70,130 | 13,479,813 | 0.11 | 824.41 / 827.34 |
+| 12-run comparison | median of five | 3.89 × 5 | 307.30 | 0.20 | 226.02 | 105.37 | 86,334 / 70,130 | 13,479,813 | 0.10 | 641.45 / 645.90 |
+
+Hydrated points count the filtered series input. The DB phase includes
+decoding and decimation. Validation includes response-construction reads.
+ASGI body bytes matched the client count.
+
+Both repeats exceed the #603 validation budgets (10 / 25 ms for dense run /
+comparison) and payload budgets (250 KiB / 7.5 MiB). They meet the other
+component and total budgets.
+
+### PostgreSQL plan
+
+| Posture | Rows | Planning (ms) | Execution (ms) | Shared hit / read | Temp read / written |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 204 | 2.646 | 12.837 | 1,205 / 0 | 0 / 0 |
+| Repeat | 204 | 0.542 | 12.671 | 1,205 / 0 | 0 / 0 |
+
+Both plans used `idx_measurement_channels_workspace_run` and
+`uq_runs_id_workspace`, hash joins, a memoized nested loop, `WindowAgg`, and
+in-memory sorts. Each result row is a channel chunk. Buffers are 8 KiB blocks.
+
+### Reproduction and limitations
+
+Use the guarded setup and the [baseline curl shapes](same-dataset-baseline.md#reproducibility-appendix).
+Omit both caps and set `series_representation` to `acquisition-v1` in the
+run-data query and comparison body. Use `alignment=relative` and manifest run
+order. Compile `app.services.channel_fetch.stored_channel_statement` for the
+same workspace and runs with bound parameters. Run `EXPLAIN (ANALYZE, BUFFERS)`
+twice in one session at `random_page_cost=1.1`.
+
+Single-client loopback excludes cold cache, production concurrency, and
+browser rendering. The response shape and runtime also changed since August.
