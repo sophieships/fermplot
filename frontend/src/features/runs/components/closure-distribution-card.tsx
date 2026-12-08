@@ -9,14 +9,27 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useClosureSpecies } from '@/hooks/use-closure-species';
+import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
-import { BALANCE_ROLE_LABELS, balanceRoleLabel } from '@/lib/balance-role-labels';
+import {
+  BALANCE_ROLE_LABELS,
+  balanceRoleLabel,
+  closureEntryKey,
+  closureEntryMetric,
+  closureSpeciesName,
+} from '@/lib/balance-role-labels';
 import { dynamic } from '@/lib/dynamic';
 import { formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { balanceDisplay, reasonLabel } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
-import { type ElementLedger, type MassLedger, readClosureResult } from '../lib/closure-result';
+import {
+  type ClosureEndpoint,
+  type ElementLedger,
+  type MassLedger,
+  readClosureResult,
+} from '../lib/closure-result';
 
 const ClosureThroughRunChart = dynamic(
   () => import('./closure-through-run-chart').then((module) => module.ClosureThroughRunChart),
@@ -25,7 +38,7 @@ const ClosureThroughRunChart = dynamic(
 
 const shareFormat = new Intl.NumberFormat('en-US', {
   style: 'percent',
-  maximumSignificantDigits: 4,
+  maximumFractionDigits: 4,
 });
 
 const samplingLabels = {
@@ -40,6 +53,38 @@ const elementUnits: Record<ElementLedger['element'], string> = {
   electrons: 'mol e⁻',
 };
 
+function useClosureInputLabels(
+  entries: NonNullable<ReturnType<typeof readClosureResult>>['speciesEntries']
+) {
+  const metricIds = entries.map(({ inputs }) =>
+    Object.values(inputs).map(({ metric_id }) => metric_id)
+  );
+  const metrics = useSelectedMetrics(metricIds.flat()).data;
+  const codes = metricIds.map((ids) => closureEntryMetric(ids, { metrics })?.species);
+  const species = useClosureSpecies(codes.filter((code) => code != null)).data;
+  const names = codes.map((code) => (code ? closureSpeciesName(code, { species }) : undefined));
+  const roleLabel = (key: string) => balanceRoleLabel(key, names);
+
+  const endpointLabel = ({
+    channel,
+    species: code,
+  }: Extract<ClosureEndpoint['totals'], { reason: string }>) => {
+    if (!code || channel === 'volume' || channel === 'sampled_volume')
+      return channel && roleLabel(channel);
+    const index = codes.indexOf(code);
+    if (index === -1) return closureSpeciesName(code, { species });
+    const { inputs } = entries[index];
+    const role =
+      channel === 'delivered' || channel === 'removed'
+        ? channel
+        : inputs.optical_density
+          ? 'optical_density'
+          : 'concentration';
+    return roleLabel(`species.${index}.${role}`);
+  };
+  return { roleLabel, endpointLabel };
+}
+
 function ElementDistribution({
   ledger,
   missing,
@@ -51,7 +96,9 @@ function ElementDistribution({
 }) {
   const { terms, basis, totals, element } = ledger;
   const share = (amount: number) => shareFormat.format(amount / totals.in_mol);
-  const hasOxygen = element === 'electrons' && !oxygenAbsent && !missing.includes('oxygen');
+  const hasOxygen =
+    element === 'electrons' &&
+    (totals.oxygen_mol !== 0 || (!oxygenAbsent && !missing.includes('oxygen')));
   return (
     <Table>
       <caption className="caption-top pb-1 text-left font-medium">Share of input</caption>
@@ -107,11 +154,25 @@ function ElementDistribution({
           </TableRow>
         )}
       </TableBody>
+      <tfoot className="border-t">
+        <TableRow>
+          <th scope="row" className="px-2 text-left font-medium">
+            Unaccounted
+          </th>
+          <TableCell colSpan={3} className="text-right">
+            {share(totals.unaccounted_mol)}
+          </TableCell>
+        </TableRow>
+      </tfoot>
     </Table>
   );
 }
 
 function MassDistribution({ ledger, oxygenAbsent }: { ledger: MassLedger; oxygenAbsent: boolean }) {
+  const oxygen = oxygenAbsent ? null : ledger.net_oxygen_uptake_g;
+  const input =
+    Object.values(ledger.delivered_g).reduce((sum, grams) => sum + grams, ledger.start_mass_g) +
+    (oxygen ?? 0);
   const groups = [
     {
       label: 'Mass in',
@@ -120,47 +181,62 @@ function MassDistribution({ ledger, oxygenAbsent }: { ledger: MassLedger; oxygen
         ...Object.entries(ledger.delivered_g).map(
           ([solution, grams]) => [`Delivered · ${solution}`, grams] as const
         ),
-        [BALANCE_ROLE_LABELS.oxygen_uptake, oxygenAbsent ? null : ledger.net_oxygen_uptake_g],
+        [BALANCE_ROLE_LABELS.oxygen_uptake, oxygen],
       ],
     },
     {
       label: 'Mass out',
       rows: [
-        ['Samples', ledger.sampled_g],
-        [BALANCE_ROLE_LABELS.carbon_dioxide_release, ledger.net_carbon_dioxide_release_g],
-        ['Other mass removed', ledger.removed_g],
+        ['Samples', ledger.sampled_g, true],
+        [BALANCE_ROLE_LABELS.carbon_dioxide_release, ledger.net_carbon_dioxide_release_g, true],
+        ['Other mass removed', ledger.removed_g, true],
       ],
     },
     {
       label: 'End mass',
       rows: [
         ['Calculated end mass', ledger.calculated_end_mass_g],
-        ['Measured end mass', ledger.measured_end_mass_g],
+        ['Measured end mass', ledger.measured_end_mass_g, true],
+        ['Unaccounted', ledger.unaccounted_g, true],
       ],
     },
   ] as const;
   return (
     <Table>
       <caption className="caption-top pb-1 text-left font-medium">Mass ledger</caption>
+      <TableHeader>
+        <TableRow>
+          <TableHead scope="col">Term</TableHead>
+          <TableHead scope="col" className="text-right">
+            Amount
+          </TableHead>
+          <TableHead scope="col" className="text-right whitespace-normal">
+            Share of input
+          </TableHead>
+        </TableRow>
+      </TableHeader>
       {groups.map(({ label, rows }) => (
         <TableBody key={label} aria-label={label}>
           <TableRow>
             <th
               scope="rowgroup"
-              colSpan={2}
+              colSpan={3}
               className="px-2 pt-3 pb-1 text-left text-muted-foreground font-medium"
             >
               {label}
             </th>
           </TableRow>
           {rows.map(
-            ([name, amount]) =>
+            ([name, amount, showShare]) =>
               amount !== null && (
                 <TableRow key={name}>
                   <th scope="row" className="px-2 text-left font-medium wrap-anywhere">
                     {name}
                   </th>
                   <TableCell className="text-right">{formatMeasurement(amount, 'g')}</TableCell>
+                  <TableCell className="text-right">
+                    {showShare && input > 0 && shareFormat.format(amount / input)}
+                  </TableCell>
                 </TableRow>
               )
           )}
@@ -182,13 +258,25 @@ function ClosureDistributionCard({
   evidence: NonNullable<ReturnType<typeof readClosureResult>>;
 }) {
   const headingId = useId();
-  const { result, element, mass, elementName, oxygenAbsent } = evidence;
+  const { result, element, mass, elementName, oxygenAbsent, speciesEntries } = evidence;
   const isMass = result.method === 'mass_closure:v1';
   const { coverage, missing_terms, operation_mode, reason, volume_source, withdrawal_source } =
     result;
   const partial = coverage === 'partial';
+  const endpoints = element?.through_run;
+  const ratioUnit = result.basis ?? (isMass ? 'g/g' : 'mol/mol');
+  const { roleLabel, endpointLabel } = useClosureInputLabels(
+    (result.role && closureEntryKey(result.role)) ||
+      endpoints?.some(({ totals }) => 'species' in totals && totals.species)
+      ? speciesEntries
+      : []
+  );
+  const noSamples =
+    withdrawal_source === 'samples' &&
+    (mass?.sampled_g === 0 ||
+      (element && Object.values(element.terms).every(({ withdrawn_mol }) => withdrawn_mol === 0)));
   const ratio = partial ? (mass?.closure ?? element?.totals.closure ?? null) : result.value;
-  const display = result.outcome === 'value' ? undefined : balanceDisplay(result);
+  const display = result.outcome === 'value' ? undefined : balanceDisplay(result, roleLabel);
   const withheld =
     element?.totals.closure_withheld ?? (reason === 'too_little_consumed_to_judge' ? reason : null);
   const text =
@@ -196,7 +284,7 @@ function ClosureDistributionCard({
       ? withheld
         ? 'Ratio withheld'
         : display?.text
-      : formatMeasurement(ratio, result.basis ?? result.unit);
+      : formatMeasurement(ratio, ratioUnit);
   const detail = partial && reason ? reasonLabel(reason) : display?.detail;
   const unaccounted = isMass ? mass?.unaccounted_g : element?.totals.unaccounted_mol;
   const unaccountedUnit = isMass ? 'g' : element && elementUnits[element.element];
@@ -205,7 +293,6 @@ function ClosureDistributionCard({
     : elementName
       ? `${humanizeCode(elementName)} closure`
       : 'Closure';
-  const endpoints = element?.through_run;
 
   return (
     <Card role="region" aria-labelledby={headingId}>
@@ -239,7 +326,7 @@ function ClosureDistributionCard({
           {withdrawal_source && (
             <div>
               <dt className="text-muted-foreground">Sampling</dt>
-              <dd>{samplingLabels[withdrawal_source]}</dd>
+              <dd>{noSamples ? 'None withdrawn' : samplingLabels[withdrawal_source]}</dd>
             </div>
           )}
           {volume_source && (
@@ -279,7 +366,11 @@ function ClosureDistributionCard({
         )}
         {mass && <MassDistribution ledger={mass} oxygenAbsent={oxygenAbsent} />}
         {endpoints?.some(({ totals }) => 'closure' in totals && totals.closure !== null) && (
-          <ClosureThroughRunChart endpoints={endpoints} />
+          <ClosureThroughRunChart
+            endpoints={endpoints}
+            unit={ratioUnit}
+            refusalInputLabel={endpointLabel}
+          />
         )}
       </CardContent>
     </Card>

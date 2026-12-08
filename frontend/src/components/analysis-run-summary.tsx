@@ -10,14 +10,17 @@ export function AnalysisRunSummary({ analysis }: { analysis: AnalysisRunListItem
     ? scalarMethodLabel(analysis.method_version)
     : humanizeCode(analysisRunLabel(analysis));
   const results = analysis.results.length > 0 ? analysis.results : [null];
+  const isClosure =
+    analysis.method_version === 'closure:v1' || analysis.method_version === 'mass_closure:v1';
 
   return results.map((result) => {
     const metric = result?.variable_display_name ?? result?.variable_code;
     const scalar = result?.scalar_outputs;
+    const unit = isClosure && scalar?.unit === '1' ? scalar.basis : scalar?.unit;
     const value = scalar
       ? formatMeasurement(
           typeof scalar.value === 'number' ? scalar.value : null,
-          typeof scalar.unit === 'string' ? scalar.unit : null
+          typeof unit === 'string' ? unit : null
         )
       : null;
     const name = study?.response_label ?? metric;

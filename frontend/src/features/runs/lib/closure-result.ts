@@ -9,9 +9,18 @@ const RatioSchema = z.object({
   closure_withheld: z.string().nullable(),
 });
 
+const EndpointRefusalSchema = z.object({
+  reason: z.string(),
+  channel: z.string().nullish(),
+  species: z.string().nullish(),
+}) satisfies z.ZodType<
+  Pick<Schemas['ClosureRefusal'], 'reason'> &
+    Partial<Pick<Schemas['ClosureRefusal'], 'channel' | 'species'>>
+>;
+
 const ClosureEndpointSchema = z.object({
   end_hours: z.number(),
-  totals: z.union([RatioSchema, z.object({ reason: z.string() })]),
+  totals: z.union([RatioSchema, EndpointRefusalSchema]),
 }) satisfies z.ZodType<{
   end_hours: Schemas['ClosureEndpoint']['end_hours'];
   totals:
@@ -47,6 +56,9 @@ const ClosureCalculationSchema = z.object({
 const AbsentGasesSchema = z.array(z.enum(['oxygen', 'carbon_dioxide'])) satisfies z.ZodType<
   NonNullable<Schemas['ScientificSpecV2-Output']['absent_gases']>
 >;
+const SpeciesEntriesSchema = z.object({
+  species: z.array(z.object({ inputs: z.record(z.string(), z.object({ metric_id: z.string() })) })),
+});
 
 const ElementLedgerSchema = z.object({
   element: ElementSchema,
@@ -121,6 +133,7 @@ export function readClosureResult(
     result: result.data,
     element,
     mass: isMass ? MassLedgerSchema.safeParse(outputs?.mass_closure).data : undefined,
+    speciesEntries: SpeciesEntriesSchema.safeParse(parameters).data?.species ?? [],
     elementName:
       element?.element ??
       ClosureCalculationSchema.safeParse(parameters?.calculation).data?.parameters.element,

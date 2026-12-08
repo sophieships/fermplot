@@ -1,8 +1,7 @@
 import type { EntryRoleOption, ScientificSpecV2Output } from '@/lib/api/endpoints/balance-methods';
 import type { Species } from '@/lib/api/endpoints/species';
 import type { components } from '@/lib/api/generated/openapi';
-import { ENTRY_ROLE_LABELS, type EntryRole } from '@/lib/balance-role-labels';
-import { humanizeCode } from '@/lib/status';
+import { closureSpeciesName, ENTRY_ROLE_LABELS, type EntryRole } from '@/lib/balance-role-labels';
 import {
   buildResponseInput,
   type ResponseInputDraft,
@@ -66,14 +65,6 @@ export function closureEntryMetricIds(entry: ClosureEntryDraft): string[] {
 
 export function closureEntryMeasured(entry: ClosureEntryDraft): boolean {
   return Boolean(entry.inputs.concentration?.metricId || entry.inputs.optical_density?.metricId);
-}
-
-export function closureEntryMetric(ids: readonly string[], catalog: ClosureCatalog) {
-  return catalog.metrics.find((metric) => ids.includes(metric.id) && metric.species);
-}
-
-export function closureSpeciesName(code: string, catalog: ClosureCatalog): string {
-  return catalog.species.get(code)?.name ?? humanizeCode(code);
 }
 
 function checkEntrySpecies(

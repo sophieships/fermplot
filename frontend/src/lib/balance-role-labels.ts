@@ -1,4 +1,7 @@
 import type { BalanceRoleOption, EntryRoleOption } from '@/lib/api/endpoints/balance-methods';
+import type { Species } from '@/lib/api/endpoints/species';
+import type { components } from '@/lib/api/generated/openapi';
+import { humanizeCode } from '@/lib/status';
 
 export type BalanceRole = BalanceRoleOption['role'];
 export type EntryRole = EntryRoleOption['role'];
@@ -56,4 +59,18 @@ export function balanceRoleLabel(key: string, speciesNames: readonly (string | u
 
 export function solutionInputName(key: string) {
   return /^solutions\.([^.]+)$/.exec(key)?.[1];
+}
+
+export function closureEntryMetric(
+  ids: readonly string[],
+  catalog: { metrics: readonly components['schemas']['SelectedMetric'][] }
+) {
+  return catalog.metrics.find((metric) => ids.includes(metric.id) && metric.species);
+}
+
+export function closureSpeciesName(
+  code: string,
+  catalog: { species: ReadonlyMap<string, Species | undefined> }
+): string {
+  return catalog.species.get(code)?.name ?? humanizeCode(code);
 }

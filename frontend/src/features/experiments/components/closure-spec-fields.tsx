@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { closureEntryMetric, closureSpeciesName } from '@/lib/balance-role-labels';
 import { humanizeCode } from '@/lib/status';
 import {
   CLOSURE_ELEMENTS,
@@ -8,9 +9,7 @@ import {
   type ClosureDraft,
   type ClosureEntryDraft,
   closureEntryMeasured,
-  closureEntryMetric,
   closureEntryMetricIds,
-  closureSpeciesName,
   ENTRY_SORTS,
   newClosureEntry,
 } from '../lib/closure-drafts';

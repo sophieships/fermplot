@@ -105,8 +105,22 @@ describe('AnalysisTab', () => {
     );
     const history = screen.getByTestId('analysis-run-history');
     await userEvent.click(within(history).getByRole('button', { name: '1 older execution' }));
-    expect(await within(history).findByText(/Element closure · 0\.8 1/)).toBeVisible();
+    expect(
+      await within(history).findByText('Carbon recovery · Element closure · 0.8 mol/mol')
+    ).toBeVisible();
     expect(screen.getAllByRole('region', { name: /Carbon recovery/ })).toEqual([card]);
+  });
+
+  it('shows the mass ratio in grams per gram in the analysis runs list', async () => {
+    listRuns.mockResolvedValue(
+      runsResponse([
+        studyClosure('Mass recovery', { method: 'mass_closure:v1', basis: 'g/g', value: 1.012 }),
+      ])
+    );
+    await renderTab();
+
+    const history = await screen.findByTestId('analysis-run-history');
+    expect(within(history).getByText('Mass recovery · Mass closure · 1.012 g/g')).toBeVisible();
   });
 
   it('shows a neutral badge for a new analysis status', async () => {

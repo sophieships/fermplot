@@ -114,7 +114,7 @@ describe('response table rendering', () => {
     const exclusions = rendering.tables.find((table) => table.caption === 'Runs not evaluable');
     expect(exclusions?.rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([
       ['B21', 'Stale: the definition changed'],
-      ['B22', 'this run has no bound phase'],
+      ['B22', 'This run has no bound phase'],
     ]);
   });
 

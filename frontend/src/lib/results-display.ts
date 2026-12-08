@@ -105,8 +105,13 @@ function isReasonCode(reason: string): reason is ReasonCode {
   return Object.hasOwn(REASON_LABELS, reason);
 }
 
-export function reasonLabel(reason: string, unknownReason = UNKNOWN_REASON): string {
+function reasonPhrase(reason: string, unknownReason = UNKNOWN_REASON): string {
   return isReasonCode(reason) ? REASON_LABELS[reason] : unknownReason;
+}
+
+export function reasonLabel(reason: string): string {
+  const label = reasonPhrase(reason);
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 type ResponseValueChange = components['schemas']['ResponseValueChange'];
@@ -130,9 +135,7 @@ function exactOutcome(
       : Object.hasOwn(OUTCOME_LABELS, outcome)
         ? OUTCOME_LABELS[outcome]
         : 'Unknown outcome';
-  return reason === null
-    ? label
-    : `${label} (${isReasonCode(reason) ? reasonLabel(reason) : reason})`;
+  return reason === null ? label : `${label} (${reasonPhrase(reason, reason)})`;
 }
 
 export function valueChangeDetail(change: ResponseValueChange): string {
@@ -194,14 +197,15 @@ export type CellDisplay = {
 };
 
 export function balanceDisplay(
-  result: Omit<DisplayedBalance, 'unit'> & { unit: string }
+  result: Omit<DisplayedBalance, 'unit'> & { unit: string },
+  roleLabel: (role: string) => string = balanceRoleLabel
 ): CellDisplay {
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
   if (outcome === 'value') {
     return { outcome, text: formatMeasurement(value, symbol), detail: null };
   }
-  const channel = role ? ` for ${balanceRoleLabel(role)}` : '';
+  const channel = role ? ` for ${roleLabel(role)}` : '';
   const time = time_hours == null ? '' : ` at ${formatMeasurement(time_hours, 'h')}`;
   if (reason === 'run_fact_acquisition_ambiguous') {
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
@@ -237,7 +241,7 @@ export function scalarDisplay(
   >,
   output: { symbol: string | null; dimensionless: boolean; unknownReason?: string }
 ): CellDisplay {
-  let detail = scalar.reason === null ? null : reasonLabel(scalar.reason, output.unknownReason);
+  let detail = scalar.reason === null ? null : reasonPhrase(scalar.reason, output.unknownReason);
   if (scalar.reason === 'titer_partner_missing' || scalar.reason === 'titer_partner_ambiguous') {
     const partner = scalar.titer_basis === 'cell_content' ? 'dry cell weight' : 'broth density';
     const sample = scalar.titer_partners?.[0]?.sample_code;
@@ -349,10 +353,7 @@ export function matrixFilterExclusionReason(
         ? 'Method not runnable'
         : 'the retained result can no longer be read'
     );
-  if (reason.outcome_reason)
-    details.push(
-      isReasonCode(reason.outcome_reason) ? reasonLabel(reason.outcome_reason) : UNKNOWN_REASON
-    );
+  if (reason.outcome_reason) details.push(reasonLabel(reason.outcome_reason));
   if (reason.failure_code)
     details.push(`Latest job failed: ${jobFailureText(reason.failure_code)}`);
   return details.join(' · ') || 'No current numeric value';
