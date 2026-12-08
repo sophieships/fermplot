@@ -83,13 +83,16 @@ def test_a_refused_body_has_its_backend_terminated_each_grace_until_confirmed(
 
 def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():
     beats: list[int] = []
+    second_beat = Event()
 
     def heartbeat() -> None:
         beats.append(1)
+        if len(beats) > 1:
+            second_beat.set()
         raise OperationalError("UPDATE jobs", {}, Exception("lock timeout"))
 
     result, refusal = run_watched(
-        lambda stop: stop.wait(1),
+        lambda stop: second_beat.wait(10) and stop.is_set(),
         deadline=monotonic() + 60,
         heartbeat=heartbeat,
         heartbeat_seconds=0.2,
