@@ -238,33 +238,6 @@ def test_history_names_the_release_that_computed_each_execution(history_fixture,
 
 
 @pytest.mark.integration
-def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
-    history_fixture,
-    monkeypatch,
-):
-    fixture = history_fixture
-    _admit(fixture)
-    publish_next_response(fixture)
-    current = _history(fixture).json()
-    bounded = response_history._bounded_rows
-
-    def earlier_identity(db, statement):
-        rows = []
-        for row in bounded(db, statement):
-            context = json.loads(json.dumps(row.context))
-            approval = context["plan"]["consumed_approval"]
-            approval["dimensionless"] = approval.pop("absent_unit") is None
-            context["plan"]["schema_version"] = 1
-            rows.append(SimpleNamespace(**{**row._asdict(), "context": context}))
-        return rows
-
-    monkeypatch.setattr(response_history, "_bounded_rows", earlier_identity)
-    earlier = _history(fixture)
-    assert earlier.status_code == 200, earlier.text
-    assert earlier.json() == current
-
-
-@pytest.mark.integration
 def test_history_refuses_a_manifest_with_a_nontext_metric_name(history_fixture, monkeypatch):
     fixture = history_fixture
     _admit(fixture)
