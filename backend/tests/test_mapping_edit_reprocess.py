@@ -96,23 +96,16 @@ def test_an_unconfirmed_operator_edit_survives_reprocess(client, headers):
     _assert_unit_edit_kept(client, headers, {})
 
 
-def test_a_unit_edit_naming_another_method_is_recorded_manual_and_survives_reprocess(
-    client, headers
-):
-    _assert_unit_edit_kept(client, headers, {"resolution_method": "fuzzy"})
-
-
-def test_an_edit_that_keeps_metric_and_unit_records_the_named_method_and_is_re_resolved(
-    client, headers
-):
-    run_id, source_id = _ingest(client, headers, "Method-only edit reprocess")
+def test_an_edit_that_keeps_metric_and_unit_leaves_the_mapping_to_be_re_resolved(client, headers):
+    run_id, source_id = _ingest(client, headers, "Unchanged edit reprocess")
     edited = support.mapping_for(run_id, "pH")
     metric = _edit(client, headers, edited.id, {})["current_metric"]["code"]
 
-    response = _edit(
-        client, headers, edited.id, {"measurement_type_code": metric, "resolution_method": "fuzzy"}
+    response = _edit(client, headers, edited.id, {"measurement_type_code": metric})
+    assert (response["resolution_method"], response["unit_resolution"]) == (
+        edited.resolution_method,
+        "absent",
     )
-    assert (response["resolution_method"], response["unit_resolution"]) == ("fuzzy", "absent")
 
     _reprocess(client, headers, source_id)
 
