@@ -16,7 +16,6 @@ from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import assert_deferred_credential_current
-from app.core.capabilities import require_capability_enabled
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState
@@ -291,7 +290,7 @@ def publish_job_outcome(
 
     Raises:
         JobRefused: The fence did not run, the claim may no longer publish, or the
-            credential or the responses capability is gone.
+            credential is no longer active.
     """
     job, subject = guard.job, guard.subject
     if job is None or subject is None:
@@ -319,6 +318,5 @@ def publish_job_outcome(
         },
         workspace_id=job.workspace_id,
     )
-    require_capability_enabled("responses")
     assert_deferred_credential_current(db, actor)
     return advanced

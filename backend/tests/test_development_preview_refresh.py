@@ -239,7 +239,6 @@ def test_preview_bootstrap_keeps_a_run_used_as_a_study_reference(
     )
     assert first is not None and first.created == 1
     run_id = db.scalars(select(Run.id).where(Run.workspace_id == workspace.id)).one()
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     actor = principal_factory(
         "scientist",
         id=COMPANY_SCIENTIST_USER_ID,

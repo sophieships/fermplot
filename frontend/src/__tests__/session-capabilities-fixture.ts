@@ -5,7 +5,6 @@ const { schema_version, ...fields } = projection;
 if (schema_version !== 1) throw new Error('Expected a v1 capability fixture');
 const contract = { ...fields, schema_version } satisfies SessionCapabilities;
 
-/** The backend's disabled projection with explicitly advertised test capabilities. */
 export function sessionCapabilities({
   workspaceId,
   capabilities = {},

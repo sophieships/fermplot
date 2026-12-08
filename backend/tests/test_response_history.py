@@ -39,9 +39,8 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 
 @pytest.fixture
-def history_fixture(scalar_fixture, guarded_database, monkeypatch, api_client):
+def history_fixture(scalar_fixture, guarded_database, api_client):
     fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
     created = client.post(
         "/api/experiments",

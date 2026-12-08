@@ -20,7 +20,6 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, assert_live_response_authority
-from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.clock import clock_time, transaction_time
 from app.core.digests import sha256_hex
 from app.db.transaction_budget import transaction_budget
@@ -183,8 +182,6 @@ def reserve_retained_upload(
     with storage_transaction(bind) as db:
         capacity = _capacity(db, storage_root)
         if capacity is None:
-            if configured_capabilities()["responses"]:
-                raise RetainedStorageError("retained_capacity_unconfigured")
             return None
         previous = db.scalar(
             select(ScientificStorageReservation)
@@ -236,7 +233,6 @@ def reserve_scientific_storage(
     """Admit one authorized scalar attempt against both measured storage allowances."""
     if type(max_bytes) is not int or not 0 < max_bytes <= MAX_RETAINED_BYTES:
         raise ValueError("scientific reservation must be in 1..2GiB")
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with retained_file_exclusion(storage_root), storage_transaction(bind) as db:
         assert_live_response_authority(db, actor)

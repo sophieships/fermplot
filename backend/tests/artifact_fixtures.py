@@ -199,8 +199,6 @@ def series_environment(monkeypatch) -> None:
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
 
 

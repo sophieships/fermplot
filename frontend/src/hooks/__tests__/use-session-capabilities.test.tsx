@@ -30,7 +30,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/capabilities')
     >
 );
-function payload(enabled = true): SessionCapabilities {
+function payload(): SessionCapabilities {
   const unavailable = { enabled: false, operations: [] };
   return {
     schema_version: 1,
@@ -40,8 +40,8 @@ function payload(enabled = true): SessionCapabilities {
     limits: {},
     delegated: null,
     capabilities: {
-      planning: { enabled, operations: ['experiments.read', 'experiments.create'] },
-      responses: { enabled, operations: enabled ? ['responses.read', 'responses.write'] : [] },
+      planning: { enabled: true, operations: ['experiments.read', 'experiments.create'] },
+      responses: { enabled: true, operations: ['responses.read', 'responses.write'] },
       artifacts: unavailable,
       reports: unavailable,
       agent_access: unavailable,
@@ -61,32 +61,6 @@ beforeEach(() => {
   auth.switching = false;
   auth.role = 'scientist';
   vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValue(payload());
-});
-it('offers response operations only while the responses capability is enabled', async () => {
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
-  const { result } = setup();
-  await waitFor(() => expect(result.current.can('experiments.read')).toBe(true));
-  expect(result.current.can('responses.read')).toBe(false);
-  expect(result.current.can('responses.write')).toBe(false);
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload());
-  await act(async () => {
-    await result.current.refresh();
-  });
-  await waitFor(() => expect(result.current.can('responses.read')).toBe(true));
-  expect(result.current.can('responses.write')).toBe(true);
-  expect(result.current.can('responses.recompute')).toBe(false);
-});
-it('permits only advertised operations and retains reads with planning disabled', async () => {
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload(false));
-  const { result } = setup();
-  await waitFor(() => expect(result.current.can('experiments.read')).toBe(true));
-  expect(result.current.can('experiments.create')).toBe(false);
-  vi.mocked(capabilitiesAPI.get).mockResolvedValue(payload());
-  await act(async () => {
-    await result.current.refresh();
-  });
-  await waitFor(() => expect(result.current.can('experiments.create')).toBe(true));
-  expect(result.current.can('experiments.bind')).toBe(false);
 });
 it('withdraws a cached write grant when capability refresh fails', async () => {
   const { result } = setup();
@@ -133,7 +107,6 @@ it('reports the technician capability grants only as the projection says', async
   );
   const { result } = setup();
   await waitFor(() => expect(result.current.enabled('artifacts')).toBe(true));
-  expect(result.current.enabled('planning')).toBe(true);
   expect(result.current.enabled('agent_access')).toBe(false);
   expect(result.current.can('artifacts.create')).toBe(true);
   expect(result.current.can('boards.update')).toBe(true);

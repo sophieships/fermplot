@@ -11,7 +11,6 @@ from app.core.authorization import active_workspace
 from app.core.commands import apply_receipt_headers
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
-from app.schemas.capabilities import CapabilityName
 from app.schemas.experiments import CommandReceiptRead, CommandResultRead
 from app.services.command_receipts import (
     CommandContext,
@@ -38,7 +37,6 @@ def experiment_command_response(
     handler: Callable[[CommandContext], CommandResult] | None = None,
     design_visibility: Callable[[], None] | None = None,
     minimum_role: str = "scientist",
-    capability: CapabilityName | None = "planning",
 ) -> CommandReceiptRead:
     """Check experiment, reference and design visibility before executing the command."""
 
@@ -65,7 +63,7 @@ def experiment_command_response(
         ),
         check_visibility=check_visibility,
         minimum_role=minimum_role,
-        capability=capability,
+        capability=None,
     )
     return experiment_receipt_response(response, outcome)
 

@@ -85,7 +85,6 @@ type ResultsPanelProps = { experiment: Experiment; active: boolean; captureId?: 
 function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
   const capabilities = useSessionCapabilities();
   const canRecompute = capabilities.can('responses.recompute');
-  const canReadJobs = capabilities.retains('response_jobs.read');
   const canCancel = capabilities.can('response_jobs.cancel');
   const [view, setView] = useState(captureId ? 'effects' : 'matrix');
   const [selection, setSelection] = useState<MatrixSelection>(() =>
@@ -240,7 +239,7 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
           <TabsTrigger value="matrix">Matrix</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
           <TabsTrigger value="effects">Effects</TabsTrigger>
-          {canReadJobs && <TabsTrigger value="jobs">Jobs</TabsTrigger>}
+          <TabsTrigger value="jobs">Jobs</TabsTrigger>
         </TabsList>
         <TabsContent value="matrix" className="min-w-0 space-y-4">
           <MatrixColumnChooser
@@ -433,28 +432,22 @@ function ResultsPanel({ experiment, active, captureId }: ResultsPanelProps) {
             <StudyEffectsPanel experiment={experiment} captureId={captureId} />
           )}
         </TabsContent>
-        {canReadJobs && (
-          <TabsContent value="jobs" className="min-w-0 space-y-3">
-            <ResponseJobsPanel
-              experimentId={experiment.id}
-              responses={responses}
-              runNames={runNames}
-              canCancel={canCancel}
-              command={command}
-              active={active && view === 'jobs'}
-            />
-            <CommandFeedback command={command} />
-          </TabsContent>
-        )}
+        <TabsContent value="jobs" className="min-w-0 space-y-3">
+          <ResponseJobsPanel
+            experimentId={experiment.id}
+            responses={responses}
+            runNames={runNames}
+            canCancel={canCancel}
+            command={command}
+            active={active && view === 'jobs'}
+          />
+          <CommandFeedback command={command} />
+        </TabsContent>
       </Tabs>
     </section>
   );
 }
 
-/**
- * Keyed by scope, role and retained response authority: a revoked capability unmounts the
- * private results instead of leaving a stale cohort on screen.
- */
 export function StudyResults({ experiment, active, captureId }: ResultsPanelProps) {
   const { scopeKey, principal } = useCurrentUser();
   const capabilities = useSessionCapabilities();

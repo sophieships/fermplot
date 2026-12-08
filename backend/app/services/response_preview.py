@@ -13,7 +13,6 @@ from app.core.authorization import (
     assert_command_credential_current,
     assert_live_workspace_authority,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.clock import database_now
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import PREVIEW_JOB_KIND
@@ -64,7 +63,6 @@ _REFUSAL_KINDS = {
     "preview_input_limit": RefusalKind.TOO_LARGE,
     "preview_payload_too_large": RefusalKind.TOO_LARGE,
     "preview_cancelled": RefusalKind.CLIENT_CLOSED,
-    "preview_capability_disabled": RefusalKind.CONFLICT,
     "preview_plan_changed": RefusalKind.CONFLICT,
     "preview_context_changed": RefusalKind.CONFLICT,
     "preview_catalogue_changed": RefusalKind.CONFLICT,
@@ -178,7 +176,6 @@ def admit_preview(
             the workspace or principal preparation limits are exhausted, or 409 when the
             active plan is absent or does not cover this specification.
     """
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
     pointer = dimensionless_pointer(request.spec)
@@ -295,7 +292,7 @@ def release_preview_payload(
     still be reading, and its result is not evidence.
 
     Raises:
-        HTTPException: The responses capability or the caller's live authority is gone, or
+        HTTPException: The caller's live authority is gone, or
             the credential expired before publication.
         NotVisible: The caller is not the principal that asked, in its workspace.
         Refusal: The stored payload no longer decodes strictly.
@@ -319,7 +316,6 @@ def release_preview_payload(
         return None, "preview_internal_error"
     if preview.deadline_at <= database_now(db):
         return None, "preview_deadline_exceeded"
-    require_capability_enabled("responses")
     assert_live_workspace_authority(db, actor, "scientist")
     if active_workspace(actor).id != preview.workspace_id or actor.id != job.principal_id:
         raise NotVisible()

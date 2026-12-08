@@ -22,7 +22,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { WorkspaceAppShell } from '@/components/workspace-app-shell';
 import { AuthLayout } from '@/features/auth/components/auth-layout';
 import { asError } from '@/lib/error-utils';
-import type { CapabilityName } from '@/lib/validation/capabilities.schema';
+import type { SwitchableCapability } from '@/lib/validation/capabilities.schema';
 import {
   BatchSearchSchema,
   CompareSearchSchema,
@@ -187,7 +187,7 @@ function ViewError({ error, reset }: ErrorComponentProps) {
   return <FeatureErrorFallback error={asError(error)} reset={reset} featureName="This page" />;
 }
 
-function gated(capability: CapabilityName, View: ComponentType) {
+function gated(capability: SwitchableCapability, View: ComponentType) {
   return function Gated() {
     return (
       <CapabilityGate capability={capability}>

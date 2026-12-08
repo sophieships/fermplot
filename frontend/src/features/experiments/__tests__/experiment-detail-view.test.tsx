@@ -207,16 +207,12 @@ describe('Experiment page', () => {
     );
   });
 
-  it('opens the Results tab from a study results link', async () => {
+  it('opens a Results link while capability discovery is pending', async () => {
     auth.loadingCapabilities = true;
     const page = <ExperimentDetailView experimentId={experimentId} />;
-    const { rerender } = await renderWithProviders(page, {
+    await renderWithProviders(page, {
       url: `/experiments/${experimentId}?tab=results`,
     });
-    expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
-
-    auth.loadingCapabilities = false;
-    rerender(<ExperimentDetailView experimentId={experimentId} />);
     expect(await screen.findByRole('tab', { name: 'Results', selected: true })).toBeVisible();
   });
 

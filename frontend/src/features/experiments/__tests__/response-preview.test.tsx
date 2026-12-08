@@ -529,7 +529,6 @@ describe('Response preview refusals', () => {
       'preview_catalogue_changed',
       'The metric catalog changed after the plan was approved. Review the catalog, then preview again.',
     ],
-    ['preview_capability_disabled', 'Response previews are unavailable.'],
     ['metric_not_approved', 'This metric is not covered by the approved plan'],
     [
       'output_conversion_not_approved',

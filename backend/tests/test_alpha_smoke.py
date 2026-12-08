@@ -346,7 +346,7 @@ def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
 
 
 @pytest.mark.parametrize(
-    ("status", "reason"), [("sweeping", None), ("blocked", "capability_disabled")]
+    ("status", "reason"), [("sweeping", None), ("blocked", "pilot_plan_stale")]
 )
 def test_demo_readiness_names_an_unfinished_system_recompute(monkeypatch, capsys, status, reason):
     routes = _demo_deployment()

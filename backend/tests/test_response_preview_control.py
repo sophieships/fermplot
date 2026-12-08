@@ -53,37 +53,6 @@ pytestmark = pytest.mark.integration
 PREVIEW_ROWS = (ScientificPreparationAdmission, PreviewJob)
 
 
-def _disable_responses(monkeypatch):
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-
-
-def test_a_disabled_capability_refuses_admission_without_rows(previewable, monkeypatch):
-    _disable_responses(monkeypatch)
-    response = _post(previewable)
-    assert response.status_code == 404, response.text
-    assert response.json()["detail"]["code"] == "capability_unavailable"
-    assert [_rows(previewable.engine, model) for model in PREVIEW_ROWS] == [0, 0]
-
-
-def test_a_disabled_capability_leaves_a_queued_preview_unclaimed(previewable, monkeypatch):
-    [job_id] = _admit(previewable)
-    _disable_responses(monkeypatch)
-    assert claim_preview(previewable.engine) is None
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    claimed = claim_preview(previewable.engine)
-    assert claimed is not None and claimed.job_id == job_id
-
-
-def test_a_disabled_capability_at_release_withholds_the_payload(previewable, monkeypatch, tmp_path):
-    _consume_on_first_poll(
-        monkeypatch, previewable, tmp_path, then=lambda: _disable_responses(monkeypatch)
-    )
-    response = _post(previewable)
-    assert response.status_code == 404, response.text
-    assert response.json()["detail"]["code"] == "capability_unavailable"
-    assert _only_preview(previewable.engine).payload is None
-
-
 def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable):
     _admit(previewable, 2)
     response = _post(previewable)

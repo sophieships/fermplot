@@ -1,20 +1,15 @@
 # Workbench capability gates
 
-The API and workers read five server flags: `FEATURE_PLANNING_ENABLED`,
-`FEATURE_RESPONSES_ENABLED`, `FEATURE_ARTIFACTS_ENABLED`, `FEATURE_REPORTS_ENABLED` and
-`FEATURE_AGENT_ACCESS_ENABLED`. Each defaults to
-`false` and accepts only `true` or `false` (case insensitive). Compose passes the
-same five values to `backend` and `worker`. Restart every affected
-service after changing deployment flags.
+Experiment planning and responses are available to users with the required workspace role.
+Viewers can read both, technicians can upload into planned units, and scientists can
+create experiments and author responses.
 
-All five capabilities are implemented and any of them can be enabled. A value other
-than `true` or `false`, or any enabled capability without workspace enforcement,
-refuses API startup and discovery.
-Flags permit new work; they do not grant a workspace role or bypass object visibility.
-Planning commands recheck the flag after live authority and visibility checks,
-before either a new transaction result or an idempotent receipt replay is returned.
-Disabled planning commands return `404` with `capability_unavailable`. Existing
-experiment detail, activity and retained evidence stay readable under normal authorization.
+The API and workers read three server flags. `FEATURE_ARTIFACTS_ENABLED` controls
+saved evidence commands, `FEATURE_REPORTS_ENABLED` controls report publication, and
+`FEATURE_AGENT_ACCESS_ENABLED` controls delegated access. Each defaults to `false`
+and accepts only `true` or `false`, ignoring case. An invalid value refuses API
+startup and discovery. Compose passes the same values to the API and worker.
+Restart the affected services after changing deployment flags.
 
 `GET /api/capabilities` returns the current session's workspace ID, effective operation
 names, implemented limits and schema digest. It uses `Cache-Control: private, no-store`.
@@ -23,9 +18,8 @@ changes. A displayed capability is a UI hint: the command always checks current 
 Workspace role determines operations; platform administrator status alone grants none.
 Without a resolved active workspace, discovery withholds all operations and limits.
 
-The alpha deployment enables all five on synthetic data
-([deploy-production.md](deploy-production.md) section (d) and
-[empty-database-bootstrap.md](empty-database-bootstrap.md)). Enabling responses also requires an applied
-retained-storage plan and an active pilot catalogue plan; without them uploads and
-recomputes refuse. A flag change is not a scientific catalogue approval, storage
-allowance or restore proof.
+The alpha deployment enables all three flags on synthetic data.
+See [production deployment](deploy-production.md) and
+[database bootstrap](empty-database-bootstrap.md). Response computation requires an
+active pilot catalogue plan. Retaining results also requires an applied
+retained-storage plan.

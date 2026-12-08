@@ -347,8 +347,6 @@ AWS_REGION=us-east-1
 JWT_ACCESS_TTL_SECONDS=3600
 RATE_LIMIT_ACCESS_REQUEST=1/minute
 
-FEATURE_PLANNING_ENABLED=true
-FEATURE_RESPONSES_ENABLED=true
 FEATURE_ARTIFACTS_ENABLED=true
 FEATURE_REPORTS_ENABLED=true
 FEATURE_AGENT_ACCESS_ENABLED=true
@@ -369,7 +367,7 @@ Set `IMAGE_TAG` to a published release tag. A clean, unforced publish moves `:la
 and the backend entrypoint runs `alembic upgrade head`, so the next pull of an
 unpinned stack can migrate the database.
 
-Alpha enables all five workbench capabilities (`docs/ops/workbench-capabilities.md`).
+Alpha enables artifacts, reports and agent access (`docs/ops/workbench-capabilities.md`).
 Artifacts, boards, templates and reports run inside the seven containers.
 Mint agent credentials with short
 lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).

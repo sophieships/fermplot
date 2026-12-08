@@ -43,7 +43,7 @@ from app.kernel.refusals import BatchRefusal, Refusal
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
-from app.schemas.capabilities import CapabilityName
+from app.schemas.capabilities import SwitchableCapability
 from app.schemas.common import CommandReceiptRead
 from app.schemas.runs import RunCommandReceiptRead, RunCommandResultRead
 from app.services.audit_context import AuditContext
@@ -202,7 +202,7 @@ def run_scoped_command(
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], object],
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
 ) -> CommandOutcome:
     """Forward a command and request attribution to the scoped command runner.
 
@@ -232,7 +232,7 @@ def run_prepared_command[Prepared](
     handler: Callable[[CommandContext, Prepared], CommandResult],
     check_visibility: Callable[[], object],
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
 ) -> CommandOutcome:
     """Answer a committed key from its receipt, or prepare once and run the command.
 

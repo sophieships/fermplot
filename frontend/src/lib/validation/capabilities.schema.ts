@@ -1,4 +1,5 @@
-export type CapabilityName = 'planning' | 'responses' | 'artifacts' | 'reports' | 'agent_access';
+export type SwitchableCapability = 'artifacts' | 'reports' | 'agent_access';
+export type CapabilityName = 'planning' | 'responses' | SwitchableCapability;
 
 type ResponseOperation =
   | 'responses.read'

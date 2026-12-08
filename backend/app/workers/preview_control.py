@@ -27,7 +27,6 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import assert_live_workspace_authority
-from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JobRefusal, JobState
@@ -98,7 +97,7 @@ def _resolve(
     str,
     float,
 ]:
-    """Recheck the lease, the caller's deadline, live authority, capability and plan."""
+    """Recheck the lease, the caller's deadline, live authority and plan."""
     with Session(control) as db:
         bound_control_session(db)
         job = db.get(Job, claim.job_id)
@@ -115,7 +114,6 @@ def _resolve(
         deadline = monotonic() + remaining
         actor = initiating_actor(db, job)
         assert_live_workspace_authority(db, actor, "scientist")
-        require_capability_enabled("responses")
         request = ResponsePreviewRequest.model_validate(preview.request)
         if request_digest(request) != preview.request_digest:
             raise JobRefused("preview_context_changed")
@@ -225,12 +223,7 @@ def run_attempt(
     except JobRefused:
         raise
     except HTTPException as exc:
-        detail = exc.detail if isinstance(exc.detail, dict) else {}
-        raise JobRefused(
-            "preview_capability_disabled"
-            if detail.get("code") == "capability_unavailable"
-            else "preview_authority_revoked"
-        ) from exc
+        raise JobRefused("preview_authority_revoked") from exc
     except CatalogueEpochChanged as exc:
         raise JobRefused("preview_plan_changed") from exc
     except RetainedStorageError as exc:
@@ -255,10 +248,6 @@ def run_attempt(
         control.dispose()
 
 
-def _enabled() -> bool:
-    return configured_capabilities()["responses"]
-
-
 PREVIEW_KIND = register_kind(
     JobKind(
         name=PREVIEW_JOB_KIND,
@@ -267,7 +256,6 @@ PREVIEW_KIND = register_kind(
         release=release_job,
         poll_seconds=0.2,
         poll_setting="PREVIEW_JOB_POLL_SECONDS",
-        enabled=_enabled,
         finishes_on_stop=True,
     )
 )

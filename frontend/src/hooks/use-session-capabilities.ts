@@ -4,14 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import { isAccessRefusal } from '@/lib/api/errors';
-import type { CapabilityName, SessionOperation } from '@/lib/validation/capabilities.schema';
+import type {
+  CapabilityName,
+  SessionOperation,
+  SwitchableCapability,
+} from '@/lib/validation/capabilities.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-// The reads `session_capabilities` lists while a capability is disabled: history stays
-// readable under planning, and the saved graph under artifacts.
 const READS_WHILE_DISABLED: ReadonlySet<SessionOperation> = new Set<SessionOperation>([
-  'experiments.read',
-  'experiments.export',
   'artifacts.read',
   'artifacts.preview',
   'boards.read',
@@ -54,11 +54,14 @@ export function useSessionCapabilities() {
       : undefined;
   const data = !query.error ? retainedData : undefined;
   function permits(source: typeof data, operation: SessionOperation): boolean {
-    const state = source?.capabilities[familyOf(operation)];
-    return Boolean(
-      state &&
-        (READS_WHILE_DISABLED.has(operation) || state.enabled) &&
-        state.operations.includes(operation)
+    const family = familyOf(operation);
+    const state = source?.capabilities[family];
+    if (!state?.operations.includes(operation)) return false;
+    return (
+      family === 'planning' ||
+      family === 'responses' ||
+      state.enabled ||
+      READS_WHILE_DISABLED.has(operation)
     );
   }
   function can(operation: SessionOperation): boolean {
@@ -67,7 +70,7 @@ export function useSessionCapabilities() {
   function retains(operation: SessionOperation): boolean {
     return permits(retainedData, operation);
   }
-  function capabilityEnabled(capability: CapabilityName): boolean {
+  function capabilityEnabled(capability: SwitchableCapability): boolean {
     return retainedData?.capabilities[capability]?.enabled ?? false;
   }
   return {

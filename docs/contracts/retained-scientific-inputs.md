@@ -2,8 +2,7 @@
 
 Decision date: 2026-09-05. This contract extends the scientific workbench and workspace
 ownership contracts. Retained input execution reuses immutable `AnalysisRun` and
-`AnalysisResult` history. Scientific writes use the existing responses capability,
-which remains disabled by default, and require measured capacity before admission.
+`AnalysisResult` history. Scientific writes require measured capacity before admission.
 There is no implicit workspace allowance or retention expiry for published evidence.
 
 ## Shared volume admission
@@ -19,10 +18,9 @@ upload or stage replays its receipt before it reserves (`workspace-writer-invent
 "Workspace commands"). An upload request UUID is a single admission, never permission
 for multiple writers to share a reservation.
 Available physical space, less the measured floor and outstanding unwritten reserves,
-must cover the new reservation. All writers on the retained volume must participate
-before responses can be activated. Legacy upload admission is permitted only when no
-capacity is configured and responses are disabled. Once configured, volume protection
-continues even when responses are disabled.
+must cover the new reservation. Every writer on a volume with configured capacity
+participates in storage accounting. Upload admission on a volume without configured
+capacity proceeds without a reservation.
 
 A scalar attempt estimates, inside its extraction snapshot and before its first chunk, the
 most its chunks can store. Its records take at most 64 KiB, plus 1,536 bytes per

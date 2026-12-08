@@ -133,7 +133,7 @@ def _command(db, actor, key, *, fail):
         handler=handler,
         check_visibility=lambda: None,
         minimum_role="scientist",
-        capability="planning",
+        capability=None,
     )
 
 

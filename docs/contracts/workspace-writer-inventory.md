@@ -124,7 +124,7 @@ share-locks the revision's profile the same way, moves the source's rules pin an
 a reprocess through `run_queue_command`.
 
 `PUT /api/experiments/{experiment_id}/analysis-plan` runs through
-`experiment_command_response` with the planning capability and scientist role.
+`experiment_command_response` with the scientist role.
 The revision and its experiment change commit under the same receipt. Commands that
 first use analysis conventions write the first-use pin with their existing experiment
 change. See the [analysis plan contract](analysis-plan.md).

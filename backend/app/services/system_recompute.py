@@ -10,7 +10,6 @@ from pydantic import ValidationError
 from sqlalchemy import Connection, func, or_, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
-from app.core.capabilities import configured_capabilities
 from app.core.clock import database_now
 from app.core.digests import signed_lock_key
 from app.core.job_status import JOB_LIVE
@@ -118,8 +117,6 @@ def _plan_refusal(db: Session, plan: PilotCatalogueRegistration | None, epoch: i
 
 
 def _system_refusal(db: Session) -> str | None:
-    if not configured_capabilities()["responses"]:
-        return "capability_disabled"
     identity_active = db.scalar(
         select(ServicePrincipal.is_active).where(
             ServicePrincipal.id == SYSTEM_PRINCIPAL_ID, ServicePrincipal.kind == "system"

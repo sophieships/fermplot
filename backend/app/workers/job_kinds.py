@@ -36,7 +36,6 @@ class JobKind:
             with the code its claim ended with.
         poll_seconds: How long the kind's loop waits after a claim that found no job.
         poll_setting: Environment variable an operator sets to change ``poll_seconds``.
-        enabled: False while the kind's feature is off; its jobs then stay queued.
         finishes_on_stop: True when the worker lets a claim finish while it stops; the
             loop then does not refuse it with ``worker_stopped``.
         heartbeat_failure_exits: True when a heartbeat that raises ends the worker
@@ -58,7 +57,6 @@ class JobKind:
     settled: Callable[[Session, Job, str], None] | None = None
     poll_seconds: float = 5.0
     poll_setting: str | None = None
-    enabled: Callable[[], bool] | None = None
     finishes_on_stop: bool = False
     heartbeat_failure_exits: bool = False
     configure: Callable[[JobKind], JobKind] | None = None

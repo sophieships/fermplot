@@ -604,43 +604,6 @@ def test_same_volume_device_admits_and_a_different_device_is_refused(upload_capa
 
 
 @pytest.mark.integration
-def test_unconfigured_legacy_upload_only_when_responses_disabled(
-    guarded_database, tmp_path, monkeypatch
-):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        for enabled in (False, True):
-            monkeypatch.setattr(
-                storage, "configured_capabilities", lambda enabled=enabled: {"responses": enabled}
-            )
-            if enabled:
-                with pytest.raises(RetainedStorageError) as refused:
-                    storage.reserve_retained_upload(
-                        engine,
-                        workspace_id=uuid4(),
-                        request_id=uuid4(),
-                        max_bytes=200,
-                        storage_root=tmp_path,
-                    )
-                assert refused.value.code == "retained_capacity_unconfigured"
-            else:
-                assert (
-                    storage.reserve_retained_upload(
-                        engine,
-                        workspace_id=uuid4(),
-                        request_id=uuid4(),
-                        max_bytes=200,
-                        storage_root=tmp_path,
-                    )
-                    is None
-                )
-        with Session(engine) as db:
-            assert db.query(ScientificStorageReservation).count() == 0
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.integration
 def test_unknown_or_incomplete_cleanup_keeps_reservation(upload_capacity):
     engine, _, root = upload_capacity
     reservation = _reserve_upload(upload_capacity)

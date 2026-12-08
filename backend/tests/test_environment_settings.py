@@ -378,7 +378,7 @@ def test_adapter_timeout_policy(monkeypatch, raw, expected):
     )
 
 
-@pytest.mark.parametrize("name", ["planning", "responses", "artifacts", "agent_access", "reports"])
+@pytest.mark.parametrize("name", ["artifacts", "agent_access", "reports"])
 @pytest.mark.parametrize(
     "raw,expected",
     [
@@ -403,7 +403,7 @@ def test_adapter_timeout_policy(monkeypatch, raw, expected):
 )
 def test_feature_flag_policy(monkeypatch, name, raw, expected):
     variable = f"FEATURE_{name.upper()}_ENABLED"
-    for feature in ("planning", "responses", "artifacts", "agent_access", "reports"):
+    for feature in ("artifacts", "agent_access", "reports"):
         monkeypatch.delenv(f"FEATURE_{feature.upper()}_ENABLED", raising=False)
     if raw is not None:
         monkeypatch.setenv(variable, raw)

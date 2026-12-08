@@ -25,7 +25,6 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import (
     assert_live_response_authority,
 )
-from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.env import env_int
 from app.core.job_status import JobRefusal, JobState
@@ -108,7 +107,7 @@ def _resolve(
     UUID,
     tuple[int | None, int | None, str | None] | None,
 ]:
-    """Recheck the live credential, capability, method, dependencies, plan and version."""
+    """Recheck the live credential, method, dependencies, plan and version."""
     with Session(control) as db:
         bound_control_session(db)
         job = db.get(Job, claim.job_id)
@@ -119,7 +118,6 @@ def _resolve(
         subject = db.get_one(ResponseJob, claim.job_id)
         actor = initiating_actor(db, job)
         assert_live_response_authority(db, actor)
-        require_capability_enabled("responses")
         evaluator, resolver = response_implementation_digests(subject.method)
         if subject.implementation_digest != evaluator or (
             subject.resolver_implementation_digest is not None
@@ -294,12 +292,7 @@ def run_attempt(
             raise _refuse(ResponseFailureCode.INTERNAL_ERROR) from refused
         raise
     except HTTPException as exc:
-        detail = exc.detail if isinstance(exc.detail, dict) else {}
-        raise _refuse(
-            ResponseFailureCode.CAPABILITY_DISABLED
-            if detail.get("code") == "capability_unavailable"
-            else ResponseFailureCode.AUTHORITY_REVOKED
-        ) from exc
+        raise _refuse(ResponseFailureCode.AUTHORITY_REVOKED) from exc
     except CatalogueEpochChanged as exc:
         raise _refuse(ResponseFailureCode.CATALOGUE_CHANGED) from exc
     except RetainedStorageError as exc:
@@ -338,10 +331,6 @@ def _configure(kind: JobKind) -> JobKind:
     )
 
 
-def _enabled() -> bool:
-    return configured_capabilities()["responses"]
-
-
 def _settled(db: Session, job: Job, code: str) -> None:
     stage_required_audit(
         db,
@@ -371,7 +360,6 @@ RESPONSE_KIND = register_kind(
         slots_per_workspace=ACTIVE_LIMIT_PER_WORKSPACE,
         settled=_settled,
         poll_setting="RESPONSE_JOB_POLL_SECONDS",
-        enabled=_enabled,
         configure=_configure,
     )
 )

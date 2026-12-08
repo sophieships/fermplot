@@ -207,7 +207,6 @@ def test_experiment_visibility_order_and_default_handler(monkeypatch, creating):
 
     def run(*args, **kwargs):
         assert kwargs["minimum_role"] == "scientist"
-        assert kwargs["capability"] == "planning"
         kwargs["check_visibility"]()
         kwargs["handler"](object())
         return CommandOutcome(receipt, replayed=True)

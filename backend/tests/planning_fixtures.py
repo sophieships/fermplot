@@ -34,7 +34,6 @@ def planning(guarded_database, monkeypatch, api_client, principal_factory):
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.delenv("COMMAND_LOCK_TIMEOUT_MS", raising=False)
     monkeypatch.delenv("COMMAND_STATEMENT_TIMEOUT_MS", raising=False)
     engine = create_engine(guarded_database.database_url)
@@ -200,6 +199,25 @@ def replace_completion_manifest(snapshot, manifest):
         )
     )
     return snapshot.digest
+
+
+def use_unavailable_completion_for_historical_fixture(guarded_database):
+    """Populate the disposable snapshot with a version 1 manifest."""
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with Session(owner) as db, db.begin():
+            table = "experiment_completion_snapshots"
+            trigger = "trg_completion_snapshots_immutable"
+            db.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER {trigger}"))
+            snapshot = db.scalars(select(ExperimentCompletionSnapshot)).one()
+            replace_completion_manifest(
+                snapshot,
+                {"schema_version": 1, "availability": "responses_unavailable", "responses": []},
+            )
+            db.flush()
+            db.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
+    finally:
+        owner.dispose()
 
 
 def use_v2_completions_for_historical_fixture(guarded_database):

@@ -27,7 +27,6 @@ from tests.retained_execution_fixtures import prepare, publish
 @pytest.fixture
 def retained_matrix(scalar_fixture, monkeypatch):
     fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     with Session(fixture.engine) as db:
         registration, _ = register_pilot_plan(
             db, plan=fixture.plan, operator="Synthetic matrix test", activate=True

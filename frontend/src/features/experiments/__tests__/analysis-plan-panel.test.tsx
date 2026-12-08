@@ -54,12 +54,11 @@ function renderDesign(row = experiment) {
 
 async function openRevision() {
   const user = userEvent.setup();
-  const { rerender } = await renderDesign();
+  await renderDesign();
   await user.click(await screen.findByRole('button', { name: 'Revise' }));
   return {
     user,
     dialog: within(screen.getByRole('dialog', { name: 'Revise analysis plan' })),
-    rerender,
   };
 }
 
@@ -144,40 +143,32 @@ it.each([
 it.each([
   [503, 'Service unavailable', /The result could not be confirmed/],
   [409, { code: 'inputs_changed' }, 'The data changed. Retry the save.'],
-] as const)(
-  'retries the same revision after a %s and after planning is disabled',
-  async (status, detail, message) => {
-    const write = vi
-      .fn(revisionReceipt)
-      .mockImplementationOnce(() => jsonResponse({ detail }, { status }));
-    const { writes } = setupRequests({ write });
-    const { user, dialog, rerender } = await openRevision();
-    await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
-    await user.type(dialog.getByLabelText('Reason'), 'Use the original objective');
-    await user.click(dialog.getByRole('button', { name: 'Save changes' }));
-    expect(await dialog.findByText(message)).toBeVisible();
-    expect(await dialog.findByRole('button', { name: 'Retry revision' })).toBeEnabled();
+] as const)('retries the same revision after a %s', async (status, detail, message) => {
+  const write = vi
+    .fn(revisionReceipt)
+    .mockImplementationOnce(() => jsonResponse({ detail }, { status }));
+  const { writes } = setupRequests({ write });
+  const { user, dialog } = await openRevision();
+  await user.selectOptions(dialog.getByLabelText('Primary question'), 'best_condition');
+  await user.type(dialog.getByLabelText('Reason'), 'Use the original objective');
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  expect(await dialog.findByText(message)).toBeVisible();
+  expect(await dialog.findByRole('button', { name: 'Retry revision' })).toBeEnabled();
 
-    await user.click(dialog.getByRole('button', { name: 'Close dialog' }));
-    session.canPlan = false;
-    rerender(design());
-    await user.click(screen.getByRole('button', { name: 'Revise' }));
-    await user.click(screen.getByRole('button', { name: 'Retry revision' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await user.click(dialog.getByRole('button', { name: 'Close dialog' }));
+  await user.click(screen.getByRole('button', { name: 'Revise' }));
+  await user.click(screen.getByRole('button', { name: 'Retry revision' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    expect(writes()).toHaveLength(2);
-    const [first, retry] = writes();
-    const originalHeaders = new Headers(first?.headers);
-    const retryHeaders = new Headers(retry?.headers);
-    expect(originalHeaders.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
-    expect(retryHeaders.get('Idempotency-Key')).toBe(originalHeaders.get('Idempotency-Key'));
-    expect(retryHeaders.get('If-Match')).toBe(
-      '"experiment:ffffffff-1111-4222-8333-444444444444:4"'
-    );
-    expect(retry?.body).toBe(first?.body);
-    expect(screen.queryByRole('button', { name: 'Revise' })).not.toBeInTheDocument();
-  }
-);
+  expect(writes()).toHaveLength(2);
+  const [first, retry] = writes();
+  const originalHeaders = new Headers(first?.headers);
+  const retryHeaders = new Headers(retry?.headers);
+  expect(originalHeaders.get('Idempotency-Key')).toMatch(/^ui-[\da-f-]{36}$/);
+  expect(retryHeaders.get('Idempotency-Key')).toBe(originalHeaders.get('Idempotency-Key'));
+  expect(retryHeaders.get('If-Match')).toBe('"experiment:ffffffff-1111-4222-8333-444444444444:4"');
+  expect(retry?.body).toBe(first?.body);
+});
 
 it('refreshes the plan after a save and uses the refreshed ETag for the next revision', async () => {
   const current: AnalysisPlanRevision = {

@@ -238,18 +238,12 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
     assert restored.credential_expires_at == actor.credential_expires_at
 
 
-def test_refresh_visibility_and_disabled_capability_do_not_enqueue(responses, monkeypatch):
+def test_refresh_with_an_invisible_run_does_not_enqueue(responses):
     client, engine, _, _ = responses
     experiment_id, run_ids, definition = _setup(responses, runs=1)
     version = definition["active_spec"]["id"]
     hidden = _refresh(client, experiment_id, [*run_ids, uuid4()], version)
     assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    disabled = _refresh(client, experiment_id, run_ids, version)
-    assert (
-        disabled.status_code == 404
-        and disabled.json()["detail"]["code"] == "capability_unavailable"
-    )
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
 

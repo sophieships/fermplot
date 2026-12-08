@@ -32,7 +32,6 @@ from tests.upload_fixtures import _approved_revision, _promote, _staged, metric_
 @pytest.fixture
 def lab(scalar_fixture, api_client, monkeypatch):
     fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(fixture.root))
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", fixture.root)
     client = api_client(principal=fixture.actor)

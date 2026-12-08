@@ -117,7 +117,7 @@ def post_transition(
                 db, active_workspace(actor).id, experiment_id
             ),
             minimum_role="scientist",
-            capability="planning",
+            capability=None,
         )
         return experiment_receipt_response(response, outcome)
     return experiment_command_response(

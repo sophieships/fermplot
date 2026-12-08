@@ -221,7 +221,6 @@ def put_responses(
         design_visibility=lambda: check_response_visibility(
             db, active_workspace(actor).id, experiment_id, values
         ),
-        capability="responses",
     )
 
 
@@ -261,7 +260,7 @@ def post_recompute(
             db, active_workspace(actor).id, experiment_id, values
         ),
         minimum_role="scientist",
-        capability="responses",
+        capability=None,
     )
     return job_receipt(response, outcome)
 
@@ -305,7 +304,7 @@ def post_refresh(
             values,
         ),
         minimum_role="scientist",
-        capability="responses",
+        capability=None,
     )
     return job_receipt(response, outcome)
 

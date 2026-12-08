@@ -22,10 +22,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `uploaded_file`, `owner_absent`: an upload still `processing` with no pending or
   running ingestion job.
 - `job`, `owner_absent`: a `queued` job out of attempts, or one due for 720 s while the
-  worker claimed and finished no job of its `kind` in the last 720 s. The worker is down,
-  or, for kind `response`, `FEATURE_RESPONSES_ENABLED` is off: a disabled capability
-  leaves response jobs queued rather than failing them. Nothing sweeps a queued job; it
-  waits until the worker claims it or it is cancelled. An artifact materialization
+  worker claimed and finished no job of its `kind` in the last 720 s. A due job stays queued until
+  a worker claims it or it is canceled. An artifact materialization
   request is a job of kind `artifact_materialization`, a scalar response job one of
   kind `response` and a queued ingestion generation one of kind `ingestion`, each with
   the subject row's id.

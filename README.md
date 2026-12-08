@@ -47,12 +47,9 @@ The demo data is synthetic. It does not represent a real organism or process. It
 from a mechanistic reactor simulator that writes the true values for every run, so the
 analysis can be scored against them ([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
 
-A local start has the run features below. Experiments, experiment results, saved results, reports
-and agent access are five capabilities that a local start keeps off, and its demo data holds no experiments,
-boards or reports. Turning them on needs workspace enforcement, and experiment results also
-need a retained-storage plan and an active catalog plan
-([`docs/ops/workbench-capabilities.md`](docs/ops/workbench-capabilities.md)). Use the
-hosted demo to see them.
+A local start includes experiments and responses. Calculating and retaining response
+results requires a retained-storage plan and an active catalog plan. Artifacts, reports
+and agent access default to off. See the [workbench capability guide](docs/ops/workbench-capabilities.md).
 
 ## Files it reads
 

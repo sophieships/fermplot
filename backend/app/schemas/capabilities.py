@@ -1,4 +1,4 @@
-"""Live session discovery for independently gated workbench capabilities."""
+"""Live session discovery for workbench capabilities."""
 
 from datetime import datetime
 from typing import Literal
@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from app.schemas.common import Digest, ResponseModel
 
 CapabilityName = Literal["planning", "responses", "artifacts", "reports", "agent_access"]
+SwitchableCapability = Literal["artifacts", "reports", "agent_access"]
 
 
 class CapabilityState(BaseModel):

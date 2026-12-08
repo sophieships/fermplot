@@ -295,9 +295,7 @@ def test_queue_capacity_refuses_the_whole_request_and_plan_coverage_is_checked_p
     assert exhausted.status_code == 409 and exhausted.json()["detail"]["available"] == 0
 
 
-def test_cancelling_a_terminal_job_returns_its_receipt_even_with_responses_disabled(
-    responses, monkeypatch
-):
+def test_cancelling_a_terminal_job_returns_its_receipt(responses):
     client, engine, _, catalogue = responses
     experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
     job = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"][0]
@@ -310,7 +308,6 @@ def test_cancelling_a_terminal_job_returns_its_receipt_even_with_responses_disab
     assert replay.json() == first_cancel.json()
     with Session(engine) as db:
         before = db.get_one(Job, UUID(job["id"]))
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
     detail = client.get(path).json()
     again = client.post(f"{path}/cancel", headers={"If-Match": detail["etag"]})
     assert again.status_code == 200, again.text

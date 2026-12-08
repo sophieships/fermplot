@@ -100,8 +100,6 @@ def seeded_query_fixture(guarded_database, monkeypatch, api_client):
     """Seed a sandbox study with two runs of two metrics and a client for its scientist."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     actor = Principal(
         id=DEVELOPER_USER_ID,

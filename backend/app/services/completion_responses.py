@@ -8,7 +8,6 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.capabilities import configured_capabilities
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import (
     Experiment,
@@ -22,7 +21,6 @@ from app.schemas.experiment_lifecycle import (
     CompletionEffectsOutcome,
     CompletionIncompleteReason,
     CompletionPreparedManifest,
-    CompletionUnavailableManifest,
 )
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.command_transactions import InputsChanged
@@ -87,8 +85,6 @@ def completion_preparation_matrix(
     db: Session, experiment: Experiment, body: Mapping[str, object]
 ) -> PreparedStudy | None:
     """Read the matrix in its completed refresh mode when there is Effects evidence to load."""
-    if not configured_capabilities()["responses"]:
-        return None
     response_ids = _completion_response_ids(db, experiment, lock=False)
     if not response_ids:
         return None
@@ -117,15 +113,9 @@ def freeze_completion_responses(
     frozen_context: Mapping[str, Any],
     body: Mapping[str, object],
     prepared: PreparedEffects | None,
-) -> CompletionPreparedManifest | CompletionUnavailableManifest:
+) -> CompletionPreparedManifest:
     """Capture every active response and retained cell before the final catalogue fence."""
     epoch = int(frozen_context["catalogue_epoch"])
-    if not configured_capabilities()["responses"]:
-        _require_acknowledgment(body, ["responses_unavailable"])
-        if prepared is not None:
-            raise InputsChanged()
-        fence_catalog_epoch(db, epoch)
-        return CompletionUnavailableManifest()
     response_ids = _completion_response_ids(db, experiment, lock=True)
     run_ids = [UUID(run["id"]) for run in frozen_context["runs"]]
     db.scalars(

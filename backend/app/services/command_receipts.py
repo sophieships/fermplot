@@ -28,7 +28,7 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.system_identity import SYSTEM_REFRESH_OPERATION
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
 from app.schemas.auth import Principal
-from app.schemas.capabilities import CapabilityName
+from app.schemas.capabilities import SwitchableCapability
 from app.services.audit_context import AuditContext
 from app.services.command_transactions import command_budget
 from app.services.system_command_audit import audit_system_refusal
@@ -38,6 +38,29 @@ SYSTEM_OPERATIONS = frozenset({SYSTEM_REFRESH_OPERATION})
 UNGATED_OPERATIONS = frozenset(
     {
         "delegated_credential.admin_revoke",
+        "experiment.create",
+        "experiment.duplicate",
+        "experiment.update",
+        "experiment.factors.edit",
+        "experiment.units.edit",
+        "experiment.conditions.edit",
+        "experiment.analysis_plan.revise",
+        "experiment.runs.bind",
+        "experiment.runs.unassign",
+        "experiment.runs.move",
+        "experiment.references.add",
+        "experiment.references.remove",
+        "experiment.start",
+        "experiment.complete",
+        "experiment.reopen",
+        "experiment.archive",
+        "experiment.restore",
+        "experiment.classify_legacy",
+        "experiments.upload_destination",
+        "experiment.responses.write",
+        "experiment.responses.recompute",
+        "experiment.responses.refresh",
+        SYSTEM_REFRESH_OPERATION,
         "response_job.cancel",
         "run.update",
         "run.archive",
@@ -268,10 +291,10 @@ def _committed_receipt(
 
 
 def _assert_command_scope(
-    actor: Principal, operation: str, capability: CapabilityName | None
+    actor: Principal, operation: str, capability: SwitchableCapability | None
 ) -> None:
     system = is_system_principal(actor)
-    if system != (operation in SYSTEM_OPERATIONS) or (system and capability != "responses"):
+    if system != (operation in SYSTEM_OPERATIONS):
         raise system_scope_refused()
     if capability is None and operation not in UNGATED_OPERATIONS:
         raise ValueError(f"{operation} must name its capability gate")
@@ -289,7 +312,7 @@ def replay_command(
     *,
     actor: Principal,
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
     request: CommandRequest,
     check_visibility: Callable[[], object] = lambda: None,
 ) -> CommandOutcome | None:
@@ -333,7 +356,7 @@ def replay_retry(
     *,
     actor: Principal,
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
     operation: str,
     idempotency_key: str,
     request: Callable[[], CommandRequest],
@@ -394,7 +417,7 @@ def run_system_command(
         actor=system_principal(workspace_id),
         audit=AuditContext.system(),
         minimum_role="scientist",
-        capability="responses",
+        capability=None,
         request=replace(request, idempotency_key=request.request_hash),
         check_visibility=check_visibility,
         prepare=prepare,
@@ -407,7 +430,7 @@ def _execute_command(
     actor: Principal,
     audit: AuditContext,
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
     request: CommandRequest,
     check_visibility: Callable[[], object],
     handler: CommandHandler | None = None,
@@ -418,12 +441,8 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run, sample, upload, source file, source profile,
-    curation, metric mapping and ingestion queue commands of the core product, which no
-    capability switches off, and ``response_job.cancel``, the one control command that
-    stays available while responses are disabled, and ``delegated_credential.admin_revoke``,
-    because a credential an admin could not revoke while ``agent_access`` is off would work
-    again once it is on.
+    for ``UNGATED_OPERATIONS``, which includes ``delegated_credential.admin_revoke`` so
+    an admin can revoke credentials even while ``agent_access`` is off.
     Each keeps every other gate, including live authority, visibility, receipt replay,
     precondition and the final credential check.
 

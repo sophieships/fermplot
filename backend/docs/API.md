@@ -214,16 +214,16 @@ private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `sea
 | Routes | Role and protocol |
 | --- | --- |
 | `GET /api/experiments`, `/{id}`, `/{id}/activity`, `/owners`, `/facets` | Viewer; scoped list, detail, history and discovery |
-| `POST /api/experiments`, `PATCH /api/experiments/{id}` | Scientist; planning capability; create needs `Idempotency-Key`, update experiment `If-Match` |
-| `GET`/`PUT /api/experiments/{id}/factors`, `/{id}/design-units`, `/{id}/conditions` | Viewer / scientist; command uses planning capability, retained receipt and experiment `If-Match` |
+| `POST /api/experiments`, `PATCH /api/experiments/{id}` | Scientist; create needs `Idempotency-Key`, update experiment `If-Match` |
+| `GET`/`PUT /api/experiments/{id}/factors`, `/{id}/design-units`, `/{id}/conditions` | Viewer / scientist; command uses a retained receipt and experiment `If-Match` |
 | `POST /api/experiments/{id}/runs`, `/{id}/runs/{run_id}/unassign` | Scientist; explicit execution binding/unassignment under the planning command protocol |
 | `POST /api/experiments/{id}/transitions` | Scientist for lifecycle actions; admin for archive/restore/legacy classification; planning command protocol |
-| `GET`/`PUT /api/experiments/{id}/responses` | Viewer / scientist; write requires responses capability, `Idempotency-Key` and experiment `If-Match` |
-| `GET`/`PUT /api/experiments/{id}/analysis-plan` | Viewer / scientist; write requires planning capability, `Idempotency-Key` and experiment `If-Match` |
-| `POST /api/experiments/{id}/responses/recompute` | Scientist; responses capability, `Idempotency-Key` and experiment `If-Match`; 202 reference-only receipt or whole-request refusal |
+| `GET`/`PUT /api/experiments/{id}/responses` | Viewer / scientist; write requires `Idempotency-Key` and experiment `If-Match` |
+| `GET`/`PUT /api/experiments/{id}/analysis-plan` | Viewer / scientist; write requires `Idempotency-Key` and experiment `If-Match` |
+| `POST /api/experiments/{id}/responses/recompute` | Scientist; `Idempotency-Key` and experiment `If-Match`; 202 reference-only receipt or whole-request refusal |
 | `GET /api/experiments/{id}/response-jobs`, `GET /api/response-jobs/{id}` | Viewer; retained batch/job state |
-| `POST /api/response-jobs/{id}/cancel` | Scientist; `If-Match: "response_job:<id>:<control_revision>"`; cancellation does not require responses enabled |
-| `POST /api/experiments/{id}/responses/preview` | Scientist; responses capability; 200 `committed: false`, no `Idempotency-Key` or `If-Match` |
+| `POST /api/response-jobs/{id}/cancel` | Scientist; `If-Match: "response_job:<id>:<control_revision>"` |
+| `POST /api/experiments/{id}/responses/preview` | Scientist; 200 `committed: false`, no `Idempotency-Key` or `If-Match` |
 
 [Response jobs](../../docs/contracts/scientific-response-jobs.md) defines recompute,
 preview, retry and preparation limits. Preview refusals include 413 for request/input/

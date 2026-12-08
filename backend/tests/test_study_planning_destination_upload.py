@@ -226,8 +226,6 @@ def test_destination_upload_publishes_binding_with_science(
         ("demoted", UploadDestinationError),
         ("archived", UploadDestinationError),
         ("capacity", UploadDestinationError),
-        ("flag", UploadDestinationError),
-        ("flag_at_commit", UploadDestinationError),
         ("empty", CurationValidationError),
         ("audit", RuntimeError),
         ("lease", RuntimeError),
@@ -293,17 +291,6 @@ def test_destination_upload_failures_leave_no_binding(
                 for index in range(500)
             )
             db.commit()
-    elif failure == "flag_at_commit":
-        original_run = IngestionPipeline.run
-
-        def disable_after_science(self, **kwargs):
-            result = original_run(self, **kwargs)
-            monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
-            return result
-
-        monkeypatch.setattr(IngestionPipeline, "run", disable_after_science)
-    elif failure == "flag":
-        monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
     elif failure == "audit":
         monkeypatch.setattr(
             experiments,

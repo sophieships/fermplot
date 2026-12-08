@@ -15,10 +15,22 @@
       ]
     },
     "planning": {
-      "enabled": false,
+      "enabled": true,
       "operations": [
+        "experiments.bind",
+        "experiments.complete",
+        "experiments.create",
+        "experiments.design.write",
+        "experiments.duplicate",
         "experiments.export",
-        "experiments.read"
+        "experiments.move",
+        "experiments.read",
+        "experiments.reference.write",
+        "experiments.reopen",
+        "experiments.start",
+        "experiments.unassign",
+        "experiments.update",
+        "experiments.upload_destination"
       ]
     },
     "reports": {
@@ -28,8 +40,14 @@
       ]
     },
     "responses": {
-      "enabled": false,
-      "operations": []
+      "enabled": true,
+      "operations": [
+        "response_jobs.cancel",
+        "response_jobs.read",
+        "responses.read",
+        "responses.recompute",
+        "responses.write"
+      ]
     }
   },
   "context_required": false,

@@ -235,7 +235,7 @@ def _create_in_command(db, actor, key: str, handler) -> None:
         handler=handler,
         check_visibility=lambda: None,
         minimum_role="scientist",
-        capability="planning",
+        capability=None,
     )
     assert outcome.receipt.status_code == 201
 
@@ -405,7 +405,7 @@ def test_command_budget_spans_statements_and_rolls_back_all_publication(planning
                 handler=slow_handler,
                 check_visibility=lambda: None,
                 minimum_role="scientist",
-                capability="planning",
+                capability=None,
             )
         assert db.execute(text("SHOW statement_timeout")).scalar_one() == "0"
         db.rollback()
@@ -1384,23 +1384,6 @@ def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(pla
         assert db.get(Run, run).data_revision == 7
     detail = client.get(f"/api/experiments/{destination}").json()
     assert detail["status"] == "active" and detail["started_at"] is not None
-
-
-def test_disabled_planning_refuses_new_commands_and_receipt_replay_but_keeps_reads(
-    planning, monkeypatch
-):
-    client, engine, _ = planning
-    created = _create(client)
-    assert created.status_code == 201, created.text
-    counts = _counts(engine)
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
-    for response in [_create(client), _create(client, key="disabled-new-command")]:
-        assert response.status_code == 404, response.text
-        assert response.json()["detail"]["code"] == "capability_unavailable"
-    assert _counts(engine) == counts
-    identifier = created.json()["result"]["id"]
-    assert client.get(f"/api/experiments/{identifier}").status_code == 200
-    assert client.get(f"/api/experiments/{identifier}/activity").status_code == 200
 
 
 def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_evidence(planning):

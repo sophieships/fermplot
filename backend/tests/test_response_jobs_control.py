@@ -45,14 +45,11 @@ def _job(client, job_id):
     return read.json()
 
 
-def test_claims_follow_the_capability_and_the_slots_and_a_cancel_ends_a_running_job(
-    responses, guarded_database, monkeypatch, tmp_path
+def test_claims_follow_the_slots_and_a_cancel_ends_a_running_job(
+    responses, guarded_database, tmp_path
 ):
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=3)
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    assert claim_response(engine) is None
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     first, second = claim_response(engine), claim_response(engine)
     assert first is not None and second is not None and first.job_id != second.job_id
     assert claim_response(engine) is None

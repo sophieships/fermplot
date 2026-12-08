@@ -262,7 +262,7 @@ def _run_file_command(
             handler=handler,
             check_visibility=lambda: None,
             minimum_role="technician",
-            capability=None if unit_id is None else "planning",
+            capability=None,
         )
     except BaseException:
         if staged is not None:

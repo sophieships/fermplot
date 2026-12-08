@@ -79,7 +79,6 @@ CONVERSIONS = {
 def fixture_setup(engine, root, case, monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
     root.mkdir()
     actor = Principal(
         id=DEVELOPER_USER_ID,
@@ -339,7 +338,6 @@ def fixture_setup(engine, root, case, monkeypatch):
             import_seconds=elapsed,
             quality_setup=case.quality_setup,
         )
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     return result
 
 
