@@ -1013,6 +1013,12 @@
       },
       "selected_count": 1,
       "resolver_exclusions": {},
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
       "result": {
         "run_id": "run:edge-contracts",
         "method": "sample_mean:v1",
@@ -1168,6 +1174,12 @@
       },
       "selected_count": 1,
       "resolver_exclusions": {},
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
       "result": {
         "run_id": "run:edge-contracts",
         "method": "sample_mean:v1",
@@ -1308,6 +1320,12 @@
       "selected_count": 1,
       "resolver_exclusions": {
         "projection_alias": 1
+      },
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
       },
       "result": {
         "run_id": "run:edge-contracts",
@@ -2374,7 +2392,13 @@
             "evidence": {}
           },
           "selected_count": 1,
-          "resolver_exclusions": {}
+          "resolver_exclusions": {},
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
         }
       },
       "manual-censored": {
@@ -2434,7 +2458,13 @@
             "evidence": {}
           },
           "selected_count": 1,
-          "resolver_exclusions": {}
+          "resolver_exclusions": {},
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
         }
       },
       "manual-projection": {
@@ -2490,6 +2520,12 @@
           "selected_count": 1,
           "resolver_exclusions": {
             "projection_alias": 1
+          },
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
           }
         }
       },

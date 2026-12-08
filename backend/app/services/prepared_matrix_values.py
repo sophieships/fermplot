@@ -78,20 +78,28 @@ def current_value(cell: PreparedCell) -> float | None:
 
 
 def current_censoring(cell: PreparedCell) -> bool:
-    """Tell whether a censored observation could change the current result.
-
-    Evidence counts censored observations but records neither their direction nor
-    their limits, so any one of them could change any scalar method's result, a
-    maximum included: a value above the assay range can exceed a measured maximum.
-    Balance results carry censoring as bounds.
-    """
+    """Tell whether a selected censored observation could change the current result."""
     if cell.freshness != "current":
         return False
     if isinstance(cell.scalar, RetainedBalanceResult):
         return cell.scalar.bounds is not None
-    return cell.evidence is not None and bool(
-        cell.evidence.resolver_exclusions.get(RESULT_CENSORED)
-    )
+    if cell.evidence is None:
+        return False
+    bounds = cell.evidence.censoring_bounds
+    if bounds is None:
+        return bool(cell.evidence.resolver_exclusions.get(RESULT_CENSORED))
+    if not (bounds.left_count or bounds.right_count):
+        return False
+    value = current_value(cell)
+    if value is None or cell.scalar is None:
+        return True
+    if cell.scalar.method == "max:v1":
+        limit = bounds.largest_left_limit
+        return bool(bounds.right_count) or limit is None or limit > value
+    if cell.scalar.method == "min:v1":
+        limit = bounds.smallest_right_limit
+        return bool(bounds.left_count) or limit is None or limit < value
+    return True
 
 
 def _condition(

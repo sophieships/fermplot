@@ -23633,6 +23633,16 @@
               }
             ]
           },
+          "censoring_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScalarCensoringBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metric_id": {
             "format": "uuid",
             "title": "Metric Id",
@@ -37816,6 +37826,52 @@
         "title": "SampleRowRead",
         "type": "object"
       },
+      "ScalarCensoringBounds": {
+        "additionalProperties": false,
+        "description": "Selected censored observations and their limiting values in the evaluation basis.",
+        "properties": {
+          "largest_left_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Left Limit"
+          },
+          "left_count": {
+            "minimum": 0.0,
+            "title": "Left Count",
+            "type": "integer"
+          },
+          "right_count": {
+            "minimum": 0.0,
+            "title": "Right Count",
+            "type": "integer"
+          },
+          "smallest_right_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smallest Right Limit"
+          }
+        },
+        "required": [
+          "left_count",
+          "largest_left_limit",
+          "right_count",
+          "smallest_right_limit"
+        ],
+        "title": "ScalarCensoringBounds",
+        "type": "object"
+      },
       "ScalarSnapshotContext": {
         "additionalProperties": false,
         "description": "Detached scientific identities, interpretation and result from one input snapshot.",
@@ -37849,6 +37905,16 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Catalogue Fingerprint",
             "type": "string"
+          },
+          "censoring_bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScalarCensoringBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "choices": {
             "anyOf": [

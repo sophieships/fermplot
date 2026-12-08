@@ -278,6 +278,14 @@ export const PreparedEvidenceSchema = z.object({
   window: RetainedWindowSchema,
   selected_count: CountSchema.max(25_000_000),
   resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
+  censoring_bounds: z
+    .object({
+      left_count: CountSchema,
+      largest_left_limit: z.number().nullable(),
+      right_count: CountSchema,
+      smallest_right_limit: z.number().nullable(),
+    })
+    .optional(),
 });
 
 const PreparedRefreshStatusSchema = z.enum([

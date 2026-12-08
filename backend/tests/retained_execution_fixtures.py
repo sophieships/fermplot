@@ -152,6 +152,40 @@ def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"
     return path
 
 
+def assay_source(db: Session, run: Run, root):
+    source = DataSource(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        source_kind="assay",
+        source_type="csv_upload",
+    )
+    path = root / str(source.id) / "assays.csv"
+    path.parent.mkdir()
+    path.write_bytes(b"synthetic analyser export: 2, < 10\n")
+    uploaded = UploadedFile(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        filename="assays.csv",
+        file_path=f"{source.id}/assays.csv",
+        file_size=path.stat().st_size,
+    )
+    db.add(uploaded)
+    db.flush()
+    source.uploaded_file_id = uploaded.id
+    source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    db.add(source)
+    db.flush()
+    segment = ensure_source_segment(
+        db,
+        source,
+        channel_key="assay_results",
+        channel_kind="assay_results",
+        coordinate_frame="sample_collection",
+    )
+    return source, segment
+
+
 def retained_allowance(engine, storage_root) -> None:
     """Configure the volume under ``storage_root`` and a sandbox budget so publication can reserve."""
     with Session(engine) as db:

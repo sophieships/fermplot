@@ -21,8 +21,8 @@ from app.services.retained_storage import (
     reserve_scientific_storage,
 )
 
-# Every identity set, every number at its longest and the longest enum values encode an
-# observation's fixed fields to 1,375 bytes and a provenance record's wrapper to 203.
+# The fixed fields and line terminator take at most 1,436 observation bytes or 203
+# provenance bytes. PostgreSQL text has a separate allowance below.
 OBSERVATION_BYTES = 1536
 PROVENANCE_BYTES = 256
 # One byte of PostgreSQL's JSON text becomes at most six canonical ASCII bytes (DEL is

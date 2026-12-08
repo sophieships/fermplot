@@ -65,9 +65,9 @@ diff files; an omitted or skipped case cannot pass.
 
 The authoritative inventory is
 [`profile.json`](../backend/tests/fixtures/scientific_regression/profile.json):
-23 fixture groups and 97 retained response scenarios. Each group imports its full
-source once before evaluating its related responses. Source CSV, truth and manifest
-hashes are checked before loading; generator regeneration tests remain separate.
+24 fixture groups and 99 retained response scenarios. Each CSV group imports its
+source once before evaluating its related responses. The profile checks artifact
+hashes before loading. Generator regeneration tests run separately.
 
 | Case keys | Groups | Responses | Inputs and purpose |
 | --- | ---: | ---: | --- |
@@ -79,8 +79,13 @@ hashes are checked before loading; generator regeneration tests remain separate.
 | `quality-1005_negative_glucose` | 1 | 5 | Negative glucose |
 | `quality-1006_range_excursion` | 1 | 5 | Range excursion |
 | `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
+| `edge-censoring` | 1 | 2 | Manual assay limits and their Effects eligibility in a replicated study |
 | `rate-contracts` | 1 | 2 | Three timestamped CSV observations with independent linear and natural-log rate sentinels, retained relation/basis/fit and public readback |
 | `aligned-declared-origin`, `aligned-derived-origin`, `aligned-none-origin` | 3 | 12 | One elapsed-time CSV declared aligned through the public command, once per run origin: every row of the aligned `source_relative` window table and the phase-equals-interval rate |
+
+`edge-censoring` retains a left-censored first assay with a limit of 1 °C and an
+exact Peak of 3 °C. The Effects read fits that Peak alongside three uncensored
+replicates and withholds the mean as `censored_response`.
 
 The separate `rate-contracts` group contains two responses from three timestamped
 CSV observations at native hours 0, 1 and 3. Product values 1, 2 and 2 give

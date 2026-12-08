@@ -1682,6 +1682,37 @@
       }
     },
     {
+      "key": "edge-censoring",
+      "kind": "censoring",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/edge-censoring-input.json",
+          "sha256": "93b029d420355dc1beabe268de3eaa63b5a87c101dad4c32bc701b97fc4f6b36"
+        }
+      ],
+      "responses": [
+        {
+          "key": "reporting-limit-peak",
+          "metric": "temperature",
+          "method": "max:v1",
+          "unit": "C",
+          "coverage": ["max:v1", "all", "good", "value"],
+          "source_kind": "assay_results",
+          "assay_method": "reporting-limit"
+        },
+        {
+          "key": "reporting-limit-mean",
+          "metric": "temperature",
+          "method": "sample_mean:v1",
+          "unit": "C",
+          "coverage": ["sample_mean:v1", "all", "good", "value"],
+          "source_kind": "assay_results",
+          "assay_method": "reporting-limit"
+        }
+      ]
+    },
+    {
       "key": "rate-contracts",
       "kind": "rate",
       "model": "explicit",

@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.functions import Function
 
+from app.core.assay_rows import Censoring
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
 from app.core.quantity_kinds import PAIRED_TITER_SOURCE_UNITS, TITER_MASS_CONCENTRATION_UNIT
@@ -38,12 +39,8 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.catalogue_readiness import PilotMetricApproval, RateUnitPin
-from app.schemas.retained_inputs import (
-    ResolverReason,
-    RetainedNumber,
-    RetainedObservation,
-    RetainedWindow,
-)
+from app.schemas.retained_inputs import ResolverReason, RetainedObservation, RetainedWindow
+from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import (
     EventSpanWindow,
     EventWindow,
@@ -392,7 +389,7 @@ class RecordContext:
         value: float | None,
         native: float | None,
         timestamp: datetime | None,
-        censored: bool,
+        censoring: Censoring | None = None,
         **fields: Any,
     ) -> RetainedObservation:
         """Complete one observation with its last exclusions, output value and evaluation time.
@@ -411,14 +408,16 @@ class RecordContext:
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
         balance = isinstance(self.spec, RetainedInputView)
-        if exclusion is None and censored and not fields.get("censoring"):
+        balance_censoring = balance and self.spec.allow_left_censored and censoring == "left"
+        if exclusion is None and censoring is not None and not balance_censoring:
             exclusion = RESULT_CENSORED
+        scalar_censoring = not balance and exclusion == RESULT_CENSORED
         basis = self.spec.basis if balance else evaluator_input_basis(self.spec)
         titer_partner: TiterPartner | None = fields.pop("titer_partner", None)
         converted = value
         overflow = False
         if (
-            exclusion is None
+            (exclusion is None or scalar_censoring)
             and value is not None
             and math.isfinite(value)
             and not basis.dimensionless
@@ -465,15 +464,20 @@ class RecordContext:
                 evaluation_time = elapsed_hours(timestamp, self.run.origin_ts_utc)
             elif frame == "absolute_utc":
                 evaluation_time = None
+        converted_value = None
+        if exclusion is None or scalar_censoring:
+            if scalar_censoring and titer_partner is not None and titer_partner.value is None:
+                converted = None
+            converted_value = (
+                RetainedNumber(kind="overflow") if overflow else RetainedNumber.encode(converted)
+            )
         return RetainedObservation(
             origin=origin,
             canonical_value=RetainedNumber.encode(value),
             titer_partner=titer_partner,
-            output_value=None
-            if exclusion
-            else (
-                RetainedNumber(kind="overflow") if overflow else RetainedNumber.encode(converted)
-            ),
+            output_value=converted_value if exclusion is None else None,
+            censoring=censoring if scalar_censoring or balance_censoring else None,
+            censoring_limit=converted_value if scalar_censoring else None,
             native_time_hours=RetainedNumber.encode(native),
             evaluation_time_hours=RetainedNumber.encode(evaluation_time),
             timestamp_utc=timestamp,

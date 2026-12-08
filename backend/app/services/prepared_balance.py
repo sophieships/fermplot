@@ -124,6 +124,8 @@ def retained_evidence(context: InstrumentedAttribute[JsonValue]) -> ColumnElemen
             context["selected_count"],
             "resolver_exclusions",
             context["resolver_exclusions"],
+            "censoring_bounds",
+            context["censoring_bounds"],
             "rate",
             context["rate"],
         ),

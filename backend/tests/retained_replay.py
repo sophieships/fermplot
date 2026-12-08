@@ -46,7 +46,7 @@ from app.services.retained_input_files import (
     verify_retained_file,
 )
 from app.services.retained_publication import _root_digest
-from app.services.retained_records import _input, _observation
+from app.services.retained_records import ScalarObservationStream, _input
 from app.services.retained_run_facts import evaluate_retained_balance
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -220,21 +220,15 @@ def replay_retained_scalar(
             )
             if proof.byte_length != item.byte_length:
                 raise RetainedStorageError("retained_file_size_mismatch")
-        counts = Counter()
-        selected = 0
 
-        def observations():
-            nonlocal selected
+        def observation_records():
             for chunk, format_version in zip(chunks, formats, strict=True):
                 for record in _chunk_records(storage_root, chunk, checkpoint, format_version):
                     if isinstance(record, RetainedObservation):
-                        selected += 1
-                        if record.exclusion:
-                            counts[record.exclusion] += 1
-                        else:
-                            yield _observation(record)
+                        yield record
 
-        records = observations()
+        stream = ScalarObservationStream(context.spec, context.window)
+        records = stream.observations(observation_records(), limit=context.selected_count)
         result = RetainedScalarResult.from_result(
             evaluate(
                 context.spec,
@@ -253,8 +247,9 @@ def replay_retained_scalar(
             pass
         if (
             result != context.result
-            or selected != context.selected_count
-            or dict(counts) != context.resolver_exclusions
+            or stream.selected_count != context.selected_count
+            or dict(stream.exclusions) != context.resolver_exclusions
+            or stream.censoring_bounds() != context.censoring_bounds
         ):
             raise RetainedStorageError("retained_replay_mismatch")
     with storage_transaction(bind) as db:

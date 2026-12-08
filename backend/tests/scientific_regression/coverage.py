@@ -143,6 +143,31 @@ def check_case(case, actual):
         assert responses["manual-zero"]["result"]["value"]["hexadecimal"] == float(0).hex()
         assert responses["manual-censored"]["result"]["accounting"]["missing_value"] == 1
         assert responses["manual-projection"]["resolver_exclusions"] == {"projection_alias": 1}
+    if case.kind == "censoring":
+        responses = actual["responses"]
+        effects = actual["reads"]["effects"]
+        assert effects["reporting-limit-peak"] == {
+            "outcome": "fitted",
+            "withheld": None,
+            "exclusions": {},
+            "fitted_values": [
+                {"kind": "finite", "hexadecimal": float(value).hex()} for value in (3, 4, 5, 6)
+            ],
+        }
+        assert effects["reporting-limit-mean"] == {
+            "outcome": "withheld",
+            "withheld": "censored_response",
+            "exclusions": {"censored_response": 1},
+            "fitted_values": [],
+        }
+        for key in effects:
+            assert responses[key]["result"]["value"]["hexadecimal"] == float(3).hex()
+            assert responses[key]["censoring_bounds"] == {
+                "left_count": 1,
+                "largest_left_limit": {"kind": "finite", "hexadecimal": float(1).hex()},
+                "right_count": 0,
+                "smallest_right_limit": None,
+            }
 
 
 def check_aligned(case, actual):

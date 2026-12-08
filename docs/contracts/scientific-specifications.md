@@ -63,7 +63,15 @@ and mean can use untimed observations. Text/censoring interpretation is not a me
 The stored response resolver withholds a censored assay result (`metric-identity.md`) as the
 resolver exclusion `result_censored`, after acquisition selection and only when no
 other resolver reason applies, so a censored result never decides which acquisition is
-selected and never reaches a method.
+selected and never reaches a method. `resolver_exclusions.result_censored` accounts
+for these rows across the extracted input. Scalar assay evidence `censoring_bounds` counts only those
+that pass the response's quality and time selection, including event direction and
+tolerance. It stores `left_count`, `largest_left_limit`, `right_count`, and
+`smallest_right_limit` in previews, retained manifests, and matrix cells. Limits use
+the same conversion from the canonical assay value to the evaluator's basis as
+measured values. A direction's limit is null when its count is zero or any of its
+selected limits cannot be converted. Earlier manifests lack these bounds. Effects
+uses them to decide when a [measured extremum is exact](study-effects.md#the-experiment-read).
 
 Results distinguish `value`, `missing`, `incompatible` and `ambiguous`; only value
 outcomes carry a scalar. Counts have mutually exclusive precedence: quality excluded,
@@ -257,6 +265,8 @@ Resolver version 11 records [analysis choices](analysis-choices.md#choice-record
 in the retained manifest context for each published response result. The bump
 marks earlier results stale for `resolver_changed`. System recompute republishes
 them with the new evidence, and earlier manifests continue to read without choices.
+Resolver version 12 records directional censoring bounds for scalar responses and
+marks earlier scalar results stale for `resolver_changed`.
 An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
 Withholding a censored assay result as `result_censored` carries no bump: every row

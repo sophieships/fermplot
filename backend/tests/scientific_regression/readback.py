@@ -37,6 +37,10 @@ from app.services.retained_execution import prepare_scalar_preview
 from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 from tests.retained_execution_fixtures import SyntheticAttemptGuard, prepare, publish
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_regression.edge_effects import (
+    prepare_effects_replicates,
+    read_censoring_effects,
+)
 from tests.scientific_regression.records import Identities
 
 _CELL_FIELDS = {
@@ -256,6 +260,11 @@ def _expected_evidence(context):
         "window": context["window"],
         "selected_count": context["selected_count"],
         "resolver_exclusions": context["resolver_exclusions"],
+        **(
+            {"censoring_bounds": context["censoring_bounds"]}
+            if "censoring_bounds" in context
+            else {}
+        ),
         **({"rate": context["rate"]} if "rate" in context else {}),
     }
 
@@ -606,7 +615,10 @@ def readback(fixture, case, publications, actual) -> dict:
             [
                 {
                     "run_id": str(fixture.run_id),
-                    "unit": {"sample_role": "treatment"},
+                    "unit": {
+                        "sample_role": "treatment",
+                        **({"replicate_kind": "independent"} if case.kind == "censoring" else {}),
+                    },
                 }
             ],
             specs,
@@ -657,6 +669,12 @@ def readback(fixture, case, publications, actual) -> dict:
         reads["preview"] = {
             key: _preview(fixture, specs[key], contexts[key], identities) for key in preview_keys
         }
+        if case.kind == "censoring":
+            replicates = prepare_effects_replicates(client, fixture, experiment_id, versions, specs)
+            _link_publications(fixture, experiment_id, versions, replicates, plan_id)
+            reads["effects"] = identities.canonical(
+                read_censoring_effects(client, experiment_id, versions)
+            )
         if case.key == "preview-0001":
             reads["display_invariance"] = _display_invariance(
                 client,

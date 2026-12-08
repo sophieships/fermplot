@@ -54,6 +54,8 @@ from tests.scientific_regression.edge_fixtures import (
     ABSENT_RUN,
     create_aligned_marks,
     create_manual_edges,
+    create_reporting_limit_assays,
+    reporting_limit_input,
 )
 from tests.scientific_regression.profile import BACKEND
 from tests.scientific_regression.records import (
@@ -230,10 +232,16 @@ def fixture_setup(engine, root, case, monkeypatch):
             run = db.scalar(select(Run).where(Run.workspace_id == workspace.id))
             expected_measurements = summary.expected_measurements
         else:
-            run = ingest_csv(db, workspace, case, root)
+            run = ingest_case_inputs(db, workspace, case, root)
             expected_measurements = None
         if case.kind == "edge":
             create_manual_edges(db, run, metrics["temperature"])
+            db.commit()
+        if case.kind == "censoring":
+            reporting = reporting_limit_input()
+            create_reporting_limit_assays(
+                db, run, metrics["temperature"], reporting["method"], reporting["readings"]
+            )
             db.commit()
         if case.kind == "aligned":
             create_aligned_marks(db, run, FIXED_CLOCK)
@@ -243,7 +251,8 @@ def fixture_setup(engine, root, case, monkeypatch):
         jobs = list(
             db.scalars(select(IngestionJob).order_by(IngestionJob.started_at, IngestionJob.id))
         )
-        assert jobs and all(job.status == "completed" for job in jobs)
+        assert bool(jobs) == (case.kind != "censoring")
+        assert all(job.status == "completed" for job in jobs)
         counts = {
             model.__tablename__: db.query(model).count()
             for model in (MeasurementRaw, MeasurementNormalized, Measurement)
@@ -353,7 +362,7 @@ def declare_alignment(engine, actor, db, run):
     assert response.status_code == 200, response.text
 
 
-def ingest_csv(db, workspace, case, root):
+def ingest_case_inputs(db, workspace, case, root):
     run = Run(id=uuid4(), workspace_id=workspace.id, name=case.key, status="completed")
     db.add(run)
     db.flush()
@@ -512,8 +521,11 @@ def identities_for(fixture, case, *, upload_digests=None):
             else:
                 identity = f"assay:{identities.canonical(assay.sample_id)}:{identities.canonical(assay.measurement_type_id)}:{assay.method}"
             identities.add(assay.id, identity)
-            acquisition = db.get(Acquisition, assay.acquisition_id)
+            acquisition = db.get_one(Acquisition, assay.acquisition_id)
             if acquisition.native_origin["kind"] == "manual_entry":
+                if "assay_set" in acquisition.native_origin:
+                    metric = identities.canonical(assay.measurement_type_id)
+                    identity = f"manual-set:{case.key}:{metric}:{assay.method}"
                 identities.add(acquisition.id, f"acquisition:{identity}")
         for alignment in db.scalars(
             select(SourceClockAlignment).where(SourceClockAlignment.data_source_id.in_(run_sources))

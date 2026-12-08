@@ -14,7 +14,7 @@ from app.models.domain import (
     RunEvent,
     Unit,
 )
-from app.services.sample_writes import convert_assay_value, create_sample
+from app.services.sample_writes import convert_assay_value, create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
@@ -52,6 +52,37 @@ def create_aligned_marks(db, run, clock):
             ),
         ]
     )
+
+
+def reporting_limit_input():
+    return json.loads((FIXTURES / "edge-censoring-input.json").read_text())
+
+
+def create_reporting_limit_assays(db, run, metric, method, readings):
+    unit = db.get_one(Unit, metric.default_unit_id)
+    fingerprint = unit_evidence_fingerprints(db)[str(metric.id)]
+    resolver = load_unit_resolver(db)
+    for reading in readings:
+        hours = reading["time_hours"]
+        sample = create_sample(
+            db,
+            run_id=run.id,
+            run_origin=run.origin_ts_utc,
+            sample_code=f"reporting-limit-hour-{hours}",
+            sample_time_hours=hours,
+        )
+        create_assay_result(
+            db,
+            workspace_id=run.workspace_id,
+            sample=sample,
+            metric=metric,
+            unit=unit,
+            resolver=resolver,
+            catalogue_fingerprint=fingerprint,
+            method=method,
+            value_numeric=reading["value"],
+            censoring=reading["censoring"],
+        )
 
 
 def create_manual_edges(db, run, metric):

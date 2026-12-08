@@ -24,11 +24,11 @@ from app.mcp.journal import command_identity
 from app.models.domain import MeasurementType, Unit
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
-    RetainedNumber,
     RetainedObservation,
     RetainedProvenance,
     RetainedSourceReference,
 )
+from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services import experiments
 from app.services.catalogue_readiness import catalogue_snapshot

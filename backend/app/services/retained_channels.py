@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from app.core.digests import ASCII_COMPACT, canonical_bytes
 from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType
 from app.schemas.catalogue_readiness import PilotMetricApproval
-from app.schemas.retained_inputs import ResolverReason, RetainedNumber, RetainedObservation
+from app.schemas.retained_inputs import ResolverReason, RetainedObservation
+from app.schemas.retained_numbers import RetainedNumber
 from app.services.acquisitions import source_cell_origin
 from app.services.balance_clock import balance_hours
 from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
@@ -274,7 +275,7 @@ class _Prepared:
             value=float(stored.value[position]),
             native=float(stored.time_hours[position]),
             timestamp=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,
-            censored=False,
+            censoring=None,
             reported_value=RetainedNumber.encode(
                 None if math.isnan(reported_value) else reported_value
             ),
