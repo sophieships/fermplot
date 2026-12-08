@@ -1,7 +1,6 @@
 """A censored assay result is stored and listed, and no computation reads it as a number (#2096)."""
 
 import csv
-import hashlib
 import io
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -18,7 +17,6 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     AssayResult,
-    DataSource,
     Measurement,
     MeasurementChannel,
     MeasurementNormalized,
@@ -27,15 +25,13 @@ from app.models.domain import (
     RunEvent,
     Sample,
     Unit,
-    UploadedFile,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.acquisitions import ensure_source_segment
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
-from tests.retained_execution_fixtures import prepare
+from tests.retained_execution_fixtures import assay_source, prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
@@ -329,45 +325,11 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
     ]
 
 
-def _assay_source(db: Session, run: Run, root):
-    source = DataSource(
-        id=uuid4(),
-        workspace_id=run.workspace_id,
-        run_id=run.id,
-        source_kind="assay",
-        source_type="csv_upload",
-    )
-    path = root / str(source.id) / "assays.csv"
-    path.parent.mkdir()
-    path.write_bytes(b"synthetic analyser export: 2, < 10\n")
-    uploaded = UploadedFile(
-        id=uuid4(),
-        workspace_id=run.workspace_id,
-        filename="assays.csv",
-        file_path=f"{source.id}/assays.csv",
-        file_size=path.stat().st_size,
-    )
-    db.add(uploaded)
-    db.flush()
-    source.uploaded_file_id = uploaded.id
-    source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-    db.add(source)
-    db.flush()
-    segment = ensure_source_segment(
-        db,
-        source,
-        channel_key="assay_results",
-        channel_kind="assay_results",
-        coordinate_frame="sample_collection",
-    )
-    return source, segment
-
-
 def _analyser_results(fixture, values, *, source=True) -> list:
     with Session(fixture.engine) as db:
-        run = db.get(Run, fixture.run_id)
+        run = db.get_one(Run, fixture.run_id)
         metric = db.get(MeasurementType, fixture.spec.input.metric_id)
-        imported = _assay_source(db, run, fixture.root) if source else (None, None)
+        imported = assay_source(db, run, fixture.root) if source else (None, None)
         written = []
         for hours, value in values:
             sample = create_sample(

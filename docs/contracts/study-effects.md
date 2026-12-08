@@ -665,11 +665,16 @@ are checked for rank and residual degrees of freedom.
 
 **Values.** A unit's values are its runs' retained values of the response. A current
 cell in an admitted unit withholds the response as `censored_response` when the
-balance result has censoring bounds or retained `result_censored` evidence could
-change the scalar. Evidence counts censored observations but records neither
-their direction nor their limits, so any one of them could change any scalar
-method's result: it can supply a missing scalar, bias a reduction or fit, or, above
-the assay range, exceed a measured maximum.
+balance result has censoring bounds or a selected censored observation could change
+the scalar. A measured maximum (`max:v1`) is exact when there are no right-censored
+observations and every left-censored limit is at or below it. A measured minimum
+(`min:v1`) is exact when there are no left-censored observations and every
+right-censored limit is at or above it. A missing measured extremum or an unconvertible
+selected limit withholds the fit. Every other scalar method withholds the fit when any
+censored observation passes the response's quality and window selection, including
+the event tolerance for `event_value:v1`. This follows the order-statistic rule for
+nondetects in D. R. Helsel (2005), *Nondetects and Data Analysis: Statistics for
+Censored Environmental Data*, Wiley.
 `exclusions.censored_response` counts affected units once each. A stale, uncomputed,
 or unreadable cell in an admitted unit withholds that response's entire fit as
 `responses_not_current`. Fitting a subset could change the balance of the design.
@@ -729,6 +734,7 @@ read. Version 15 and 16 captures retain their original contents.
 Version 21 includes units awaiting execution in the read's design.
 Version 22 withholds fits where censoring could change a response value.
 Version 23 applies the comparison budget per response.
+Version 24 admits measured extrema that selected censored observations cannot change.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output

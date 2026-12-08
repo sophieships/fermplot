@@ -50,7 +50,7 @@ class Response(Closed):
 
 class Case(Closed):
     key: str
-    kind: Literal["preview", "quality", "edge", "rate", "aligned"]
+    kind: Literal["preview", "quality", "edge", "censoring", "rate", "aligned"]
     run_origin: Literal["declared", "derived", "none"] = "declared"
     manifest_key: str | None = None
     model: str

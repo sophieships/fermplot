@@ -1,0 +1,784 @@
+{
+  "schema_version": 1,
+  "case": "edge-censoring",
+  "sources": [
+    {
+      "path": "tests/fixtures/scientific_regression/edge-censoring-input.json",
+      "sha256": "93b029d420355dc1beabe268de3eaa63b5a87c101dad4c32bc701b97fc4f6b36"
+    }
+  ],
+  "ingestion": {
+    "measurements_raw": 0,
+    "measurements_normalized": 0,
+    "measurements": 0,
+    "expected_measurements": null,
+    "jobs": [],
+    "quality_flags": []
+  },
+  "catalogue": {
+    "seed": {
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "min": 0,
+              "message": "Below the calibrated zero"
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 477,
+              "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
+          }
+        ]
+      }
+    },
+    "fixture_approvals": {
+      "product_concentration": "g/L",
+      "temperature": "C",
+      "do": "%",
+      "glucose": "g/L"
+    },
+    "fixture_quality_setup": {}
+  },
+  "responses": {
+    "reporting-limit-peak": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:temperature",
+          "source_kind": "assay_results",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": "reporting-limit"
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "max:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:C",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:temperature",
+        "code": "temperature",
+        "default_unit_id": "unit:C",
+        "data_type": "numeric",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Temp",
+          "Temperature (C)",
+          "Temp (C)"
+        ],
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": null,
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:C",
+          "symbol": "C",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:manual-set:edge-censoring:metric:temperature:reporting-limit",
+        "run_id": "run:edge-censoring",
+        "source_kind": "assay",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "manual_entry",
+          "assay_set": {
+            "measurement_type_id": "metric:temperature",
+            "method": "reporting-limit"
+          }
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 2,
+      "resolver_exclusions": {
+        "result_censored": 1
+      },
+      "censoring_bounds": {
+        "left_count": 1,
+        "largest_left_limit": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+0"
+        },
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
+      "result": {
+        "run_id": "run:edge-censoring",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 1
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+1"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "entry_id": "assay:sample:edge-censoring:reporting-limit-hour-1:metric:temperature:reporting-limit",
+            "kind": "manual_entry"
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 3
+      },
+      "plan": {
+        "schema_version": 2,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:temperature",
+          "canonical_unit_id": "unit:C",
+          "absent_unit": "withhold",
+          "source_unit_ids": [
+            "unit:C",
+            "unit:fixture-F"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
+        }
+      },
+      "retained_sources": [],
+      "prepared_input_digest": "79478a874f3edadb867b7c98d9f418599717d97331a237eb0765e293611aaeaa",
+      "prepared_input_count": 2
+    },
+    "reporting-limit-mean": {
+      "schema_version": 1,
+      "run_origin_ts_utc": "2026-01-01T00:00:00Z",
+      "run_origin_kind": "declared",
+      "spec": {
+        "schema_version": 1,
+        "input": {
+          "metric_id": "metric:temperature",
+          "source_kind": "assay_results",
+          "acquisition_selection": {
+            "policy": "unique_eligible_acquisition:v1"
+          },
+          "assay_method": "reporting-limit"
+        },
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "sample_mean:v1",
+          "parameters": {}
+        },
+        "output": {
+          "unit_id": "unit:C",
+          "dimensionless": false
+        }
+      },
+      "metric": {
+        "id": "metric:temperature",
+        "code": "temperature",
+        "default_unit_id": "unit:C",
+        "data_type": "numeric",
+        "valid_range_min": "-273.150000",
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          },
+          {
+            "rule": "threshold",
+            "params": {
+              "max": 150,
+              "min": -5,
+              "message": "Outside the supported process temperature range"
+            },
+            "severity": "warn"
+          }
+        ],
+        "metadata_schema": null,
+        "alternative_names": [
+          "Temp",
+          "Temperature (C)",
+          "Temp (C)"
+        ],
+        "method": null,
+        "basis": null,
+        "wavelength": null,
+        "assay_type": null,
+        "is_timeseries": true,
+        "measurement_category": "process_variable",
+        "is_active": true,
+        "is_reviewed": true,
+        "analysis_role": null,
+        "current_version": 1
+      },
+      "units": [
+        {
+          "id": "unit:C",
+          "symbol": "C",
+          "base_unit_id": null,
+          "factor_numerator": null,
+          "factor_denominator": null,
+          "offset_numerator": null,
+          "offset_denominator": null
+        },
+        {
+          "id": "unit:fixture-F",
+          "symbol": "fixture-F",
+          "base_unit_id": "unit:C",
+          "factor_numerator": 5,
+          "factor_denominator": 9,
+          "offset_numerator": -160,
+          "offset_denominator": 9
+        }
+      ],
+      "acquisition": {
+        "id": "acquisition:manual-set:edge-censoring:metric:temperature:reporting-limit",
+        "run_id": "run:edge-censoring",
+        "source_kind": "assay",
+        "identity_status": "recorded",
+        "native_origin": {
+          "schema_version": 1,
+          "kind": "manual_entry",
+          "assay_set": {
+            "measurement_type_id": "metric:temperature",
+            "method": "reporting-limit"
+          }
+        },
+        "instrument_label": null,
+        "channel_label": null,
+        "technical_replicate_label": null
+      },
+      "acquisition_reason": null,
+      "eligible_acquisition_count": 1,
+      "output_unit_reason": null,
+      "window": {
+        "kind": "all",
+        "instance_id": null,
+        "start_hours": null,
+        "end_hours": null,
+        "event_hours": null,
+        "reason": null,
+        "evidence": {}
+      },
+      "selected_count": 2,
+      "resolver_exclusions": {
+        "result_censored": 1
+      },
+      "censoring_bounds": {
+        "left_count": 1,
+        "largest_left_limit": {
+          "kind": "finite",
+          "hexadecimal": "0x1.0000000000000p+0"
+        },
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
+      "result": {
+        "run_id": "run:edge-censoring",
+        "method": "sample_mean:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 1
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+1"
+        },
+        "reason": null,
+        "origin_ids": [],
+        "tie_count": null,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 3
+      },
+      "plan": {
+        "schema_version": 2,
+        "reviewer": "Explicit synthetic regression fixture approval",
+        "reviewed_at": "2026-01-01T00:00:00Z",
+        "consumed_approval": {
+          "metric_id": "metric:temperature",
+          "canonical_unit_id": "unit:C",
+          "absent_unit": "withhold",
+          "source_unit_ids": [
+            "unit:C",
+            "unit:fixture-F"
+          ],
+          "rationale": "Frozen synthetic input fixture only",
+          "conversions": [
+            {
+              "source_unit_id": "unit:fixture-F",
+              "input_value": "32",
+              "expected_value": "0"
+            }
+          ]
+        }
+      },
+      "retained_sources": [],
+      "prepared_input_digest": "79478a874f3edadb867b7c98d9f418599717d97331a237eb0765e293611aaeaa",
+      "prepared_input_count": 2
+    }
+  },
+  "reads": {
+    "representations": [
+      "matrix",
+      "responses-query",
+      "table-query"
+    ],
+    "responses": {
+      "reporting-limit-peak": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-censoring",
+          "method": "max:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 1
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          },
+          "reason": null,
+          "origin_ids": [
+            {
+              "entry_id": "assay:sample:edge-censoring:reporting-limit-hour-1:metric:temperature:reporting-limit",
+              "kind": "manual_entry"
+            }
+          ],
+          "tie_count": 1,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 3
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:manual-set:edge-censoring:metric:temperature:reporting-limit",
+            "source_kind": "assay",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 2,
+          "resolver_exclusions": {
+            "result_censored": 1
+          },
+          "censoring_bounds": {
+            "left_count": 1,
+            "largest_left_limit": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+0"
+            },
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
+        }
+      },
+      "reporting-limit-mean": {
+        "freshness": "current",
+        "freshness_reasons": [],
+        "unavailable_reason": null,
+        "scalar": {
+          "run_id": "run:edge-censoring",
+          "method": "sample_mean:v1",
+          "outcome": "value",
+          "accounting": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 1
+          },
+          "value": {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          },
+          "reason": null,
+          "origin_ids": [],
+          "tie_count": null,
+          "time_hours": null,
+          "event_time_hours": null,
+          "distance_hours": null,
+          "evaluator_version": 3
+        },
+        "evidence": {
+          "output": {
+            "unit_id": "unit:C",
+            "dimensionless": false
+          },
+          "output_unit": {
+            "id": "unit:C",
+            "symbol": "C",
+            "base_unit_id": null,
+            "factor_numerator": null,
+            "factor_denominator": null,
+            "offset_numerator": null,
+            "offset_denominator": null
+          },
+          "acquisition": {
+            "id": "acquisition:manual-set:edge-censoring:metric:temperature:reporting-limit",
+            "source_kind": "assay",
+            "instrument_label": null,
+            "channel_label": null,
+            "technical_replicate_label": null
+          },
+          "metric_id": "metric:temperature",
+          "window": {
+            "kind": "all",
+            "instance_id": null,
+            "start_hours": null,
+            "end_hours": null,
+            "event_hours": null,
+            "reason": null,
+            "evidence": {}
+          },
+          "selected_count": 2,
+          "resolver_exclusions": {
+            "result_censored": 1
+          },
+          "censoring_bounds": {
+            "left_count": 1,
+            "largest_left_limit": {
+              "kind": "finite",
+              "hexadecimal": "0x1.0000000000000p+0"
+            },
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
+        }
+      }
+    },
+    "preview": {
+      "reporting-limit-peak": {
+        "run_id": "run:edge-censoring",
+        "method": "max:v1",
+        "outcome": "value",
+        "accounting": {
+          "quality_excluded": 0,
+          "missing_value": 0,
+          "untimed": 0,
+          "outside_window": 0,
+          "non_finite": 0,
+          "included": 1
+        },
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.8000000000000p+1"
+        },
+        "reason": null,
+        "origin_ids": [
+          {
+            "entry_id": "assay:sample:edge-censoring:reporting-limit-hour-1:metric:temperature:reporting-limit",
+            "kind": "manual_entry"
+          }
+        ],
+        "tie_count": 1,
+        "time_hours": null,
+        "event_time_hours": null,
+        "distance_hours": null,
+        "evaluator_version": 3
+      }
+    },
+    "effects": {
+      "reporting-limit-peak": {
+        "outcome": "fitted",
+        "withheld": null,
+        "exclusions": {},
+        "fitted_values": [
+          {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+1"
+          },
+          {
+            "kind": "finite",
+            "hexadecimal": "0x1.0000000000000p+2"
+          },
+          {
+            "kind": "finite",
+            "hexadecimal": "0x1.4000000000000p+2"
+          },
+          {
+            "kind": "finite",
+            "hexadecimal": "0x1.8000000000000p+2"
+          }
+        ]
+      },
+      "reporting-limit-mean": {
+        "outcome": "withheld",
+        "withheld": "censored_response",
+        "exclusions": {
+          "censored_response": 1
+        },
+        "fitted_values": []
+      }
+    }
+  }
+}
