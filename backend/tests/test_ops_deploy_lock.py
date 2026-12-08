@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,52 @@ def test_a_lock_whose_process_ended_is_taken_over_and_released(host: Path):
 
     assert taken_over.returncode == 0, taken_over.stderr
     assert running(host) == STACK
+    assert not lock.exists()
+
+
+@pytest.mark.parametrize("attempt", range(8))
+def test_two_concurrent_takeovers_allow_only_one_deploy(host: Path, attempt: int):
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    lock = hold_lock(host, ended.pid, started="Mon Nov 16 12:00:00 2026")
+    state = host / "state"
+    cat = host / "bin" / "cat"
+    cat.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$1" in */.deploy.lock/pid | ./pid) ;; *) exec /bin/cat "$@" ;; esac\n'
+        'entry="$(/bin/cat "$@")" || exit 1\n'
+        'touch "$STUB_STATE/read-$STUB_RACER"\n'
+        'while [[ ! -e "$STUB_STATE/read-1" || ! -e "$STUB_STATE/read-2" ]]; do\n'
+        "    (( SECONDS < 5 )) || exit 1; sleep 0.01\n"
+        "done\n"
+        'printf "%s\\n" "$entry"\n'
+    )
+    cat.chmod(0o755)
+    docker = host / "bin" / "docker"
+    docker.rename(docker.with_name("docker-stub"))
+    docker.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [[ "$*" == *" pull" ]]; then\n'
+        '    touch "$STUB_STATE/pull-$STUB_RACER"\n'
+        '    while [[ ! -e "$STUB_STATE/proceed" ]]; do\n'
+        '        [[ -e "$STUB_STATE/pull-1" && -e "$STUB_STATE/pull-2" ]] && break\n'
+        "        (( SECONDS < 5 )) || exit 1; sleep 0.01\n"
+        "    done\n"
+        "fi\n"
+        'exec "$(dirname "$0")/docker-stub" "$@"\n'
+    )
+    docker.chmod(0o755)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        runs = [pool.submit(deploy, host, STUB_RACER=racer) for racer in ("1", "2")]
+        done, _ = wait(runs, timeout=6, return_when=FIRST_COMPLETED)
+        (state / "proceed").touch()
+        assert done
+        results = [run.result() for run in runs]
+
+    assert all((state / f"read-{racer}").exists() for racer in (1, 2))
+    assert sorted(result.returncode for result in results) == [0, 1], (attempt, results)
+    assert calls(host).count("pull") == 1
     assert not lock.exists()
 
 

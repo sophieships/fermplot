@@ -14,11 +14,11 @@ scripts/ops/alpha-deploy.sh sha-<short>
 
 1. It reads the tag that the backend container on the box runs and the tag in
    `.env.prod`. The two are the same after a deploy that finished, and that tag is the
-   previous tag. It stops here when a deploy, an undo or a slot swap runs on the box.
+   previous tag. It stops here when another command holds the deploy lock on the box.
    It also stops here when the two tags differ and the tag to deploy is a third one.
    See "Two tags on the box" below.
 2. It copies `deploy.sh`, `deploy-lock.sh` and `detached.sh` of this checkout to
-   `.alpha-deploy/` in the deploy directory. The box classifies, deploys and goes back
+   a staging directory under `.alpha-deploy/`. The box classifies, deploys and goes back
    with these files, not with the files of the tag. Thus an old tag cannot bring an old
    `deploy.sh`.
 3. It stages the Compose files of the target commit in `.alpha-deploy/` and asks
@@ -29,11 +29,13 @@ scripts/ops/alpha-deploy.sh sha-<short>
    box for the registry digests (`repo@sha256:...`) of the previous tag's images. It
    stops here when an image of the previous tag is not on the box or was not pulled from
    a registry.
-4. It copies the deploy files of the tag's commit to the box. The files come from git,
-   not from the working tree, and `.env.prod` is not one of them.
-5. It sets `IMAGE_TAG` in `.env.prod` and runs `deploy.sh`. The run is detached from the
-   ssh session. The log of the run is `~/alpha-deploy-<time>-<process id>-forward.log` on the box.
-6. It restarts the compose nginx when an nginx file differs between the two commits.
+4. It sends the deploy files of the tag's commit to the staging directory. The archive
+   comes from git and excludes `.env.prod`.
+5. It runs `deploy.sh` detached from ssh. On the box, `deploy.sh` takes the deploy lock,
+   installs the staged files and sets `IMAGE_TAG` in `.env.prod`. The log is
+   `~/alpha-deploy-<time>-<process id>-forward.log`.
+6. `deploy.sh` restarts the compose nginx under the lock when an nginx file differs
+   between the two commits.
 7. It waits until `/` answers 200 and `/api/auth/me` answers 401, then runs the smoke
    check `python -m app.db.alpha_smoke` from the Mac against `https://alpha.fermplot.com`.
 8. It adds one line to `~/.config/fermplot/alpha-deploys.log`: the time, the tag and the
@@ -120,17 +122,19 @@ the two first.
 Only one `alpha-deploy.sh` runs at a time on the Mac. A run holds the directory
 `~/.config/fermplot/alpha-deploy.lock`. If a run died and left the directory, remove it.
 
-Only one of `deploy.sh`, `undo-migration.sh`, `alpha-slot.sh swap` and
-`alpha-slot.sh rollback` runs at a time on the box. A run holds the directory
+Only one of `deploy.sh`, `undo-migration.sh`, `alpha-slot.sh swap`,
+`alpha-slot.sh rollback` and `alpha-slot.sh finish` runs at a time on the box. A run holds the directory
 `.deploy.lock` in the deploy directory. The file `pid` in it has the process number of
 the run and the start time of that process. `swap` and `rollback` take the lock before
-they stop the live stack and hold it for the `deploy.sh` that they run. `alpha-slot.sh
-up` takes the lock through `deploy.sh`.
+they stop the live stack and hold it for the `deploy.sh` that they run. `finish` takes
+it before checking health or deleting files. `alpha-slot.sh up` takes the lock through
+`deploy.sh`. A deploy from the Mac stages files separately and replaces the live files
+only while `deploy.sh` holds the lock.
 
 A run that finds the lock held changes nothing. Its message names the process that holds
-the lock and the command that removes the lock. A run takes the lock over when no process
-has that number and that start time. Thus a lock that a dead run left does not stop the
-next run, also when a later process got the same number.
+the lock and the command that removes the lock. A run can take over when no process
+has that number and start time. It publishes its own lock directory with the PID file
+already inside, so concurrent attempts cannot overwrite the new holder's record.
 
 One run of `deploy.sh` deploys one tag: it reads `IMAGE_TAG` one time, when it starts.
 

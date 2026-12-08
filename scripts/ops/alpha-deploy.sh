@@ -25,10 +25,8 @@ LOG="${FERMPLOT_ALPHA_DEPLOY_LOG:-$HOME/.config/fermplot/alpha-deploys.log}"
 WAIT="${FERMPLOT_ALPHA_DEPLOY_WAIT:-1800}"
 LOCK="$(dirname "$LOG")/alpha-deploy.lock"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-COMPOSE="docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
-TOOLS=.alpha-deploy
-FORWARD_COMPOSE="$TOOLS/forward"
-BACK_COMPOSE="$TOOLS/back"
+TOOLS=""
+LOCK_REFUSED=73
 STILL_RUNNING=75
 STALE_PLAN=3
 REACTIVATE='the active pilot plan is behind the catalogue, so refresh jobs and previews refuse. Register and activate the plan again with the steps in docs/ops/empty-database-bootstrap.md, "Pilot plan and rate results", run on the live stack (docs/ops/alpha-release.md, "Stale pilot plan").'
@@ -77,9 +75,8 @@ commit_of() {
 # plain deploy, and one from before FERMPLOT_SKIP_PULL would pull on the way back.
 push_tools() {
     local tool
-    remote "mkdir -p $TOOLS"
     for tool in deploy.sh deploy-lock.sh detached.sh; do
-        remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool"
+        remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool" || return 1
     done
 }
 
@@ -100,22 +97,18 @@ STATE
     } | remote "bash -s"
 }
 
-sync_files() {
+stage_files() {
     local commit="$1" file files=()
     for file in "${DEPLOY_FILES[@]}"; do
         if git -C "$REPO" cat-file -e "$commit:$file" 2> /dev/null; then
             files+=("$file")
         fi
     done
-    git -C "$REPO" archive "$commit" "${files[@]}" | ssh "$HOST" "tar -xf - -C $REMOTE_DIR"
+    git -C "$REPO" archive "$commit" "${files[@]}" | remote "cat > $TOOLS/release.tar"
 }
 
 stage_compose() {
     git -C "$REPO" archive "$1" "${COMPOSE_FILES[@]}" | remote "mkdir -p $2 && tar -xf - -C $2"
-}
-
-set_tag() {
-    remote "umask 077 && draft=\$(mktemp .env.prod.XXXXXX) && sed 's/^IMAGE_TAG=.*/IMAGE_TAG=$1/' .env.prod > \"\$draft\" && mv -f \"\$draft\" .env.prod"
 }
 
 classify() {
@@ -146,7 +139,7 @@ recorded_images() {
 run_deploy() {
     local name status=0 deadline answer
     name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$$-$1"
-    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/detached.sh $name $TOOLS/deploy.sh" || status=$?
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/detached.sh $name $TOOLS/deploy.sh --apply-release $TOOLS/release.tar $3 $4" || status=$?
     [ "$status" -eq 255 ] || return "$status"
     echo "alpha-deploy: the ssh session dropped; waiting up to $WAIT s for ~/$name.log.exit on $HOST" >&2
     deadline=$((SECONDS + WAIT))
@@ -166,20 +159,24 @@ run_deploy() {
     done
 }
 
-restart_nginx_if_changed() {
+release() {
+    local restart=no
+    stage_files "$2" || return 1
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- "${NGINX_FILES[@]}"; then
-        remote "$COMPOSE restart nginx" || return 1
+        restart=yes
     fi
+    run_deploy "$4" "${5:-}" "$3" "$restart" || return $?
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- docker/nginx/app-vhost.example.conf; then
         echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md (f))" >&2
     fi
 }
 
-# usage: release <commit before> <commit> <tag> <log label> [environment for deploy.sh]
-# Every step that changes the box is here, so a failure of any of them takes the same
-# way back.
-release() {
-    sync_files "$2" && set_tag "$3" && run_deploy "$4" "${5:-}" && restart_nginx_if_changed "$1" "$2"
+# shellcheck disable=SC2317
+cleanup() {
+    if [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]] && [ "${status:-0}" -ne "$STILL_RUNNING" ]; then
+        remote "rm -rf -- './${TOOLS:?}'" || true
+    fi
+    rmdir "${LOCK:?}"
 }
 
 healthy() {
@@ -247,7 +244,7 @@ running_tag="$(sed -n 's/^running=//p' <<< "$state")"
 [[ -n "$env_tag" && "$env_tag" != running=* ]] || die "$HOST:$REMOTE_DIR/.env.prod sets no IMAGE_TAG"
 holder="$(sed -n 's/^busy=//p' <<< "$state")"
 if [ -n "$holder" ]; then
-    die "process $holder on $HOST holds $REMOTE_DIR/.deploy.lock, so a deploy, an undo or a slot swap is running there. Wait for it to end; nothing was changed. If process $holder is none of these, remove the lock with: ssh $HOST rm -r $REMOTE_DIR/.deploy.lock"
+    die "process $holder on $HOST holds $REMOTE_DIR/.deploy.lock. Wait for it to end; nothing was changed. If the process is unrelated, remove the lock with: ssh $HOST rm -r $REMOTE_DIR/.deploy.lock"
 fi
 # The env file names another tag than the container after a deploy that stopped before
 # it started its containers. Only a deploy of one of the two says which one is meant.
@@ -273,9 +270,15 @@ previous_commit="$(commit_of "$previous")" || die "the live tag $previous does n
 
 mkdir -p "$(dirname "$LOG")"
 mkdir "$LOCK" 2> /dev/null || die "another alpha-deploy holds $LOCK; remove that directory if the run is dead"
-trap 'rmdir "${LOCK:?}"' EXIT
+trap cleanup EXIT
 
 echo "Live: $previous. Deploying: $tag."
+if ! TOOLS="$(remote 'mkdir -p .alpha-deploy && mktemp -d .alpha-deploy/run.XXXXXXXX')" \
+    || ! [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]]; then
+    refuse "Could not stage deploy files on $HOST."
+fi
+FORWARD_COMPOSE="$TOOLS/forward"
+BACK_COMPOSE="$TOOLS/back"
 push_tools || refuse "The deploy tools did not reach $HOST."
 stage_compose "$commit" "$FORWARD_COMPOSE" || refuse "The Compose files for $tag did not reach $HOST."
 forward_env=""
@@ -309,6 +312,9 @@ echo "$tag is a $kind release."
 status=0
 release "$previous_commit" "$commit" "$tag" forward "$forward_env" || status=$?
 to_images=none
+if [ "$status" -eq "$LOCK_REFUSED" ]; then
+    refuse "Could not take the deploy lock on $HOST. Wait for it to be free and run this command again."
+fi
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     record still-running no
     die "deploy.sh for $tag is still running on the box, so nothing was put back. When it ends, run this command again: it finds $tag deployed, runs the smoke check and, after a failure, takes the way back to $previous."

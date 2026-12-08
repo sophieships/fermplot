@@ -309,6 +309,7 @@ Once the new release has served long enough to trust:
 ./scripts/ops/alpha-slot.sh finish --yes --backup <snapshot-id>
 ```
 
+It takes the deploy lock before checking the live stack or deleting any files.
 It refuses, deleting nothing, without `--backup` naming the backup taken before it. It
 makes no call to AWS, so it does not check that the backup exists. It refuses unless the
 live root holds a database and its `data-generation` matches the running backend's. It

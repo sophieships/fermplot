@@ -221,8 +221,8 @@ def test_a_deploy_that_outlasts_the_wait_is_left_running_and_nothing_goes_back(
     assert completed.returncode == 1
     assert "is still running on the box, so nothing was put back" in completed.stderr
     assert "tail -f ~/alpha-deploy-" in completed.stderr
-    assert image_tag(releases.host) == releases.new
-    assert releases.box_compose() == "new"
+    assert image_tag(releases.host) == releases.live
+    assert releases.box_compose() == "live"
     assert "smoke" not in calls(releases.host)
     assert releases.log() == [releases.entry("code-only", "still-running", "no", to_images="none")]
 
@@ -249,6 +249,8 @@ def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it
     (releases.host / "state" / "ssh-drops").write_text("during-the-deploy")
     assert releases.deploy(releases.new, FERMPLOT_ALPHA_DEPLOY_WAIT="0").returncode == 1
     (releases.host / "state" / "ssh-drops").unlink()
+    env_file = releases.host / "deploy" / ".env.prod"
+    env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
     (releases.host / "state" / "running-image").write_text(
         f"ghcr.io/sophieships/fermplot/backend:{releases.new}\n"
     )
@@ -341,3 +343,19 @@ def test_a_deploy_is_refused_while_a_deploy_or_an_undo_runs_on_the_box(releases:
     assert "rm -r " in completed.stderr
     assert calls(releases.host) == []
     assert image_tag(releases.host) == releases.live
+
+
+def test_a_lock_taken_after_classification_prevents_live_file_replacement(releases: Releases):
+    state = releases.host / "state"
+    lock = hold_lock(releases.host, os.getpid())
+    lock.rename(state / "lock-before-detached")
+    before = (releases.host / "deploy" / "docker-compose.prod.yml").read_text()
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert (state / "compose-before-detached").read_text() == before
+    assert releases.box_compose() == "live"
+    assert image_tag(releases.host) == releases.live
+    assert not any(call.startswith(("stop", "up")) for call in calls(releases.host))
+    assert "Could not take the deploy lock" in completed.stderr

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 from tests.ops_host_fixtures import (
     SLOT_SCRIPT,
     calls,
+    hold_lock,
     image_tag,
     registry_digest,
     run_script,
@@ -58,6 +60,19 @@ def test_finish_records_the_backup_then_deletes_the_previous_slot(host: Path):
     assert not (host / "deploy" / ".env.next").exists()
     log = (host / "home" / "alpha-slot.log").read_text()
     assert f"finish: deleting {host / 'data' / 'prev' / PREVIOUS}; backup snap-0a1b2c3d" in log
+
+
+def test_finish_refuses_a_live_lock_without_deleting_anything(host: Path):
+    lock = hold_lock(host, os.getpid())
+
+    completed = _finish(host, "--yes", "--backup", "snap-0a1b2c3d")
+
+    assert completed.returncode == 1
+    assert f"process {os.getpid()} holds {lock}" in completed.stderr
+    assert (host / "data" / "prev" / PREVIOUS / "pgdata" / "PG_VERSION").read_text() == "16\n"
+    assert (host / "deploy" / ".env.next").read_text() == "IMAGE_TAG=sha-next\n"
+    assert not (host / "home" / "alpha-slot.log").exists()
+    assert calls(host) == []
 
 
 @pytest.fixture

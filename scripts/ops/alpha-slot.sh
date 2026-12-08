@@ -5,7 +5,7 @@
 #                 | finish --yes --backup <snapshot-id> | status
 # swap and rollback detach from the terminal and log to ~/alpha-slot-<command>-<time>.log,
 # so a dropped ssh session does not stop them halfway. They hold the deploy lock
-# (deploy-lock.sh) from before live stops until they end.
+# (deploy-lock.sh) from before live stops until they end. Finish holds the same lock.
 # FERMPLOT_NEXT_PORT (default 8081) is the slot's loopback port. FERMPLOT_SUDO (default
 # sudo) prefixes every command that touches the root-owned data directories.
 
@@ -386,16 +386,17 @@ shift || true
 case "$command" in
     swap | rollback)
         [ -n "${ALPHA_SLOT_DETACHED:-}" ] || detach "$command"
-        # Taken before live stops: a deploy.sh that refused a held lock at the last step
-        # would leave live down.
+        ;;
+esac
+case "$command" in
+    swap | rollback | finish)
         take_deploy_lock "$DEPLOY_DIR" alpha-slot || exit 1
         trap leave EXIT
-        "$command"
+        "$command" "$@"
         ;;
     prepare) prepare "$@" ;;
     up) up ;;
     retry) retry ;;
-    finish) finish "$@" ;;
     status) status ;;
     *) die "usage: alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry | finish --yes --backup <snapshot-id> | status" ;;
 esac
