@@ -50,6 +50,7 @@ needs fixing.
   one) listing the failed jobs, and the next green main run closes it. While that issue
   is open, a fix-forward pull request is the top priority; independent pull requests
   keep merging.
+- An open issue from a scheduled workflow is the next session's top priority.
 - Keep a PR draft while iterating: push, then read `gh pr checks` and the failure table
   in the run's summary instead of running tests on the laptop. A draft runs the same gate
   under the check `CI success (draft)`, and a new push cancels its older run.
