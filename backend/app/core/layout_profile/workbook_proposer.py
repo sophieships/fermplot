@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
+from pydantic import ValidationError
+
 from app.core.layout_profile.cells import trailing_unit
 from app.core.layout_profile.columns import ElapsedHms, TimeEncoding
 from app.core.layout_profile.grammar import WorkbookContainer
@@ -21,6 +23,7 @@ from app.core.layout_profile.sniff import Sheet, header_row_refusal
 from app.core.layout_profile.time_typing import EVIDENCE_CELLS
 from app.core.layout_profile.workbook_cells import raw_text, shown
 from app.core.layout_profile.workbook_survey import Candidate, SheetCells, SheetSurvey, Survey
+from app.core.layout_profile.xlsx_bounds import invalid
 from app.core.layout_profile.xlsx_grid import read_grid
 from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
 from app.core.layout_profile.xlsx_sheet import SheetFacts, column_letters
@@ -58,6 +61,10 @@ def _sheet(survey: Survey, name: str | None, header_row: int | None) -> SheetSur
             readable = (s for s in survey.sheets if s.kind == "worksheet" and s.refusal is None)
             found = next(readable, None)
         if found is None:
+            for sheet in survey.sheets:
+                refusal = sheet.refusal
+                if refusal is not None and refusal.context.get("failure") == "sheet_name":
+                    raise refusal
             raise _not_tabular("No sheet of the workbook holds a header above rows of readings")
         return found
     found = survey.sheet(name)
@@ -111,7 +118,13 @@ def _read(cells: SheetCells, name: str, candidate: Candidate, facts: SheetFacts)
         body.append((row, texts))
     hms = ElapsedHms(kind="elapsed_hms")
     times: dict[int, TimeEncoding] = {p: hms for p, count in enumerate(spans) if count > 0}
-    container = WorkbookContainer(kind="workbook", sheet=name, header_rows=candidate.header_rows)
+    try:
+        container = WorkbookContainer(
+            kind="workbook", sheet=name, header_rows=candidate.header_rows
+        )
+    except ValidationError as exc:
+        reason = exc.errors(include_input=False)[0]["msg"]
+        raise invalid("sheet_name", f"Sheet {echo(name)!r}: {reason}", sheet=echo(name)) from exc
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
     stored = {position: frozenset(found) for position, found in enumerate(typed) if found}

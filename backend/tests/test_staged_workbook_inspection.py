@@ -154,6 +154,21 @@ def test_a_sheet_whose_name_no_layout_can_hold_is_listed_unread_and_never_drafte
     assert (body["container"]["sheet"], body["refusal"]) == ("Vessel 1", None)
 
 
+def test_inspection_refuses_a_default_sheet_over_the_name_limit(previewing, client):
+    name = "S" * 32
+    staged_id = _staged(
+        client, previewing, "Long sheet.xlsx", workbook({name: Sheet([VESSEL, *ROWS])})
+    )
+
+    inspected = _inspect(client, previewing, staged_id)
+
+    assert inspected.status_code == 200, inspected.text
+    refusal = inspected.json()["refusal"]
+    assert (refusal["code"], refusal["context"].get("sheet")) == ("layout_workbook_invalid", name)
+    assert refusal["context"]["failure"] == "sheet_name"
+    assert name in refusal["message"]
+
+
 def test_a_workbook_with_no_table_of_readings_names_why_until_a_header_row_is_chosen(
     previewing, client
 ):
