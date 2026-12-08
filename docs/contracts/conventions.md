@@ -226,8 +226,10 @@ are `StrictNumber`, `FiniteNumber` where the value must also be finite, and `Tim
 in `backend/app/schemas/common.py`. A body model
 does not move to `ClosedStrict` or `strict=True` for this: FastAPI validates a body in
 Python mode, where strict mode also refuses a well-formed string UUID or timestamp. Form
-and multipart fields arrive as strings and keep lax parsing. A field declared as an
-integer is not covered yet and still reads `true` as `1`.
+and multipart fields arrive as strings and keep lax parsing. Integer fields use
+`JsonInteger` to refuse `true` and `false` with a `422` validation error. Lax
+integer fields accept whole-valued JSON numbers such as `1` and `1.0` and
+refuse fractional values such as `1.5`.
 
 Run origin, event, phase bound, and sample instants in JSON requests require an explicit
 UTC offset, such as `Z` or `-08:00`. The API returns `422` naming the field if its instant

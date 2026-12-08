@@ -15,7 +15,7 @@ from app.db.database import get_db
 from app.models.domain import AuditAction, TargetType
 from app.models.settings import SystemSetting
 from app.schemas.auth import Principal
-from app.schemas.common import ResponseModel
+from app.schemas.common import JsonInteger, ResponseModel
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 
@@ -34,7 +34,7 @@ class SettingResponse(ResponseModel):
 class SettingUpdate(BaseModel):
     """Request model for updating a setting."""
 
-    value: str | int | float | bool | dict | list
+    value: str | JsonInteger | float | bool | dict | list
 
 
 @router.get("/settings/{key}", response_model=SettingResponse, responses=_SETTING_MISSING)

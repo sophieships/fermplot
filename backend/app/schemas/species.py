@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
-from app.schemas.common import FiniteNumber
+from app.schemas.common import FiniteNumber, JsonInteger
 
 SpeciesCode = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
 
@@ -31,13 +31,13 @@ def _strip_each(value: Any) -> Any:
 
 Text = Annotated[str, Strict(), Field(min_length=1, max_length=200), BeforeValidator(_strip)]
 FormulaKind = Literal["molecular", "empirical"]
-Charge = Annotated[int, Strict(), Field(ge=-2147483648, le=2147483647)]
+Charge = JsonInteger[Annotated[int, Strict(), Field(ge=-2147483648, le=2147483647)]]
 AshFraction = Annotated[FiniteNumber, Field(ge=0, lt=1)]
 ElementFraction = Annotated[FiniteNumber, Field(ge=0, le=1)]
 Source = Annotated[str, Strict(), Field(min_length=1, max_length=2000), BeforeValidator(_strip)]
 AlternativeNames = Annotated[list[Text], Field(max_length=100), BeforeValidator(_strip_each)]
 InChIKey = Annotated[str, Strict(), StringConstraints(pattern=r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$")]
-PubChemCid = Annotated[int, Strict(), Field(ge=1, le=2147483647)]
+PubChemCid = JsonInteger[Annotated[int, Strict(), Field(ge=1, le=2147483647)]]
 UsedByCells = Literal["yes", "no", "not_known"]
 
 

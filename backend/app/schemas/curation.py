@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import OrphanReason, ReplayOutcome
-from app.schemas.common import CommandReceiptRead, FiniteNumber, ResponseModel
+from app.schemas.common import CommandReceiptRead, FiniteNumber, JsonInteger, ResponseModel
 from app.schemas.data_revision import RunDataRevision
 
 CurationActionType = Literal[
@@ -30,7 +30,7 @@ class PointAddress(BaseModel):
 
     data_source_id: UUID
     column_name: str = Field(..., min_length=1, max_length=255)
-    row_index: int = Field(..., ge=0, le=2_147_483_647)
+    row_index: JsonInteger = Field(..., ge=0, le=2_147_483_647)
 
 
 class MeasurementSelectionRequest(BaseModel):

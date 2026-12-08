@@ -28,7 +28,7 @@ from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import CommandReceiptRead, ResponseModel, Revision
+from app.schemas.common import CommandReceiptRead, JsonInteger, ResponseModel, Revision
 from app.schemas.experiment_design import RetireDesignItem, stored_decimal
 from app.schemas.retained_balance_results import BalanceBasis, BalanceUnit
 from app.schemas.scientific_specs import (
@@ -81,7 +81,7 @@ class ResponseUpsert(BaseModel):
         MISSING, min_length=1, max_length=120
     )
     position: Annotated[
-        Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING,
+        JsonInteger[Annotated[int, Field(ge=1, le=2147483647, strict=True)]] | MISSING,
         NotAChoice("Orders the response for display."),
     ] = MISSING
     objective: ResponseObjective | MISSING = MISSING

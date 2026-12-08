@@ -9,7 +9,7 @@ from pydantic import Field, JsonValue, field_validator
 from app.core.listing import OffsetPage
 from app.core.study_levels import FactorCoding
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict, Digest, FiniteNumber, ResponseModel
+from app.schemas.common import ClosedStrict, Digest, FiniteNumber, JsonInteger, ResponseModel
 
 type PrimaryQuestion = Literal["difference_from_control", "best_condition"]
 type EffectsModel = Literal["main_effects", "two_factor_interactions", "full_quadratic"]
@@ -58,9 +58,9 @@ class AnalysisPlanResponseLimit(ClosedStrict):
 class AnalysisPlanV1(ClosedStrict):
     """Experiment-wide analysis declarations in their canonical document form."""
 
-    schema_version: Annotated[int, NotAChoice("Identifies the format of the analysis plan.")] = (
-        Field(ge=1, le=1)
-    )
+    schema_version: Annotated[
+        JsonInteger, NotAChoice("Identifies the format of the analysis plan.")
+    ] = Field(ge=1, le=1)
     primary_question: Annotated[
         PrimaryQuestion | None,
         NotAChoice("Records the plan's question for ordering the reported comparisons."),
@@ -105,7 +105,7 @@ class AnalysisPlanRevise(ClosedStrict):
     """Replace the authored document and optionally adopt the current conventions."""
 
     document: AnalysisPlanV1
-    convention_version: int | None = None
+    convention_version: JsonInteger | None = None
     correction: bool = False
     correction_evidence: str | None = None
     reason: str | None = None

@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from pydantic import UUID4, Field, field_validator
 from starlette.routing import compile_path
 
-from app.schemas.common import Closed, TimestampText
+from app.schemas.common import Closed, JsonInteger, TimestampText
 
 _PAGE_ROUTES = (
     "/",
@@ -47,7 +47,7 @@ class BrowserErrorReport(Closed):
     kind: Literal["uncaught_error", "unhandled_rejection", "api_error"]
     message: Annotated[str, Field(max_length=500)]
     route: Annotated[str, Field(min_length=1, max_length=2048)]
-    http_status: Annotated[int, Field(strict=True, ge=100, le=599)] | None = None
+    http_status: JsonInteger[Annotated[int, Field(strict=True, ge=100, le=599)]] | None = None
     failed_request_id: UUID4 | None = None
     browser_time: TimestampText
 

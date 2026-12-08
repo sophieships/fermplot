@@ -18,7 +18,14 @@ from app.schemas.artifacts import (
     ArtifactAttribution,
     ArtifactFreshness,
 )
-from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
+from app.schemas.common import (
+    Closed,
+    CommandReceiptRead,
+    Digest,
+    JsonInteger,
+    ResponseModel,
+    Revision,
+)
 
 CitationState = Literal["current", "older"]
 BOARD_PAGE_MAX = 100
@@ -29,8 +36,8 @@ ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 class BoardItemLayout(Closed, ResponseModel):
     """Bounded placement of one item within its board's arrangement."""
 
-    column_span: int = Field(default=12, ge=1, le=12)
-    row_span: int = Field(default=1, ge=1, le=4)
+    column_span: JsonInteger = Field(default=12, ge=1, le=12)
+    row_span: JsonInteger = Field(default=1, ge=1, le=4)
 
 
 class BoardCitationWrite(Closed):

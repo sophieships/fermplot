@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from app.core.exact_ratio import parse_ratio, ratio_to_columns
-from app.schemas.common import ResponseModel
+from app.schemas.common import JsonInteger, ResponseModel
 
 
 class UnitResponse(ResponseModel):
@@ -60,8 +60,8 @@ class UnitUpdate(BaseModel):
     and :attr:`offset_ratio`.
     """
 
-    conversion_factor: Optional[int | float | str] = None
-    conversion_offset: Optional[int | float | str] = None
+    conversion_factor: Optional[JsonInteger | float | str] = None
+    conversion_offset: Optional[JsonInteger | float | str] = None
     base_unit_id: Optional[UUID] = None
 
     _factor_ratio: Optional[Fraction] = PrivateAttr(default=None)

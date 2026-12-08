@@ -12,6 +12,7 @@ from app.core.listing import OffsetPage
 from app.core.numeric_cells import PLAIN_DECIMAL
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.choice_coverage import NotAChoice
+from app.schemas.common import JsonInteger
 from app.schemas.experiments import LongText, Program
 
 FactorKindInput = Literal["numeric", "categorical"]
@@ -52,7 +53,9 @@ class FactorUpsert(BaseModel):
     id: UUID | None = None
     name: str | MISSING = Field(MISSING, min_length=1, max_length=120)
     kind: FactorKindInput | MISSING = MISSING
-    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
+    position: JsonInteger[Annotated[int, Field(ge=1, le=2147483647, strict=True)]] | MISSING = (
+        MISSING
+    )
     unit_id: UUID | None = None
     dimensionless: StrictBool | MISSING = MISSING
     levels: list[Annotated[str, Field(min_length=1, max_length=120)]] | None = Field(
@@ -102,7 +105,9 @@ class UnitUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID | None = None
     label: Program = None
-    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
+    position: JsonInteger[Annotated[int, Field(ge=1, le=2147483647, strict=True)]] | MISSING = (
+        MISSING
+    )
     sample_role: SampleRoleInput | MISSING = MISSING
     design_role: DesignRoleInput | MISSING = MISSING
     replicate_kind: ReplicateKindInput | MISSING = MISSING
