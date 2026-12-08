@@ -168,22 +168,22 @@ SQL
 
 The unavailable SELECT text is a retained limitation; do not invent it. For isolated
 ingestion, load entries 1–11, then let the resumable loader select entry 12 under the
-delta harness. Supply guarded test DSNs plus `PERF_WORKSPACE` and `PERF_ACTOR`:
+delta harness. Supply guarded test DSNs, `PERF_WORKSPACE`, and `DEMO_AUTHOR_EMAIL`
+for the account provisioned by `app.db.ensure_demo_author`.
 
 ```bash
 cd backend
 read -r -p 'Workspace selector: ' PERF_WORKSPACE
-read -r -p 'Operator label: ' PERF_ACTOR
 TEST_DATABASE_URL='<guarded disposable test URL>' \
 TEST_MIGRATION_DATABASE_URL='<same guarded disposable test URL>' \
 uv run python -m app.db.test_database run -- uv run python -m app.db.load_demo_corpus \
   --manifest sample-data/v3/company_history_preview/manifest.jsonl --workspace "$PERF_WORKSPACE" \
-  --actor "$PERF_ACTOR" --limit 11 --progress-every 0
+  --limit 11 --progress-every 0
 TEST_DATABASE_URL='<guarded disposable test URL>' \
 TEST_MIGRATION_DATABASE_URL='<same guarded disposable test URL>' \
 uv run python -m scripts.performance.database_delta -- \
   uv run python -m app.db.load_demo_corpus --manifest sample-data/v3/company_history_preview/manifest.jsonl \
-  --workspace "$PERF_WORKSPACE" --actor "$PERF_ACTOR" --limit 12 --progress-every 0
+  --workspace "$PERF_WORKSPACE" --limit 12 --progress-every 0
 ```
 
 Table provenance is field-level: storage uses `database.size_bytes` and each matching

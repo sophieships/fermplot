@@ -26,17 +26,18 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.upload_storage import resolve_upload_storage_dir
-from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_demo_author, _seed_workspace
 
 REPLACED_ON = date(2026, 10, 14)
 
 
 @pytest.fixture()
-def session():
+def session(monkeypatch):
     """Open one session on the guarded integration database."""
     engine = create_engine(os.environ["DATABASE_URL"])
     db = sessionmaker(bind=engine)()
     try:
+        _seed_demo_author(db, monkeypatch)
         yield db
     finally:
         db.close()
@@ -62,7 +63,6 @@ def _loaded_workspace(db, tmp_path):
         db,
         manifest_path=_one_entry_manifest(tmp_path / "old"),
         workspace_selector="example-studies",
-        actor="first-load",
         stream=io.StringIO(),
     )
     old_run_id = db.scalar(select(Run.id).where(Run.workspace_id == workspace.id))
@@ -76,7 +76,6 @@ def _replace(db, tmp_path, selector="example-studies", revision=1, **options):
             tmp_path / f"revision-{revision}", appended_newlines=revision
         ),
         workspace_selector=selector,
-        actor="replacement",
         stream=io.StringIO(),
         replace=True,
         today=REPLACED_ON,
@@ -113,7 +112,7 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
     }
     assert (
         session.scalar(select(CorpusLoad.actor_label).where(CorpusLoad.workspace_id == old_id))
-        == "first-load"
+        == "fermPlot demo data"
     )
     memberships = {
         (row.workspace_id, row.is_active)
@@ -194,7 +193,6 @@ def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session
             session,
             manifest_path=manifest,
             workspace_selector="example-studies",
-            actor="replacement",
             stream=io.StringIO(),
             replace=True,
             today=REPLACED_ON,
@@ -229,7 +227,6 @@ def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
         session,
         manifest_path=_one_entry_manifest(tmp_path / "old"),
         workspace_selector=slug,
-        actor="first-load",
         stream=io.StringIO(),
     )
 
@@ -250,7 +247,6 @@ def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, 
         session,
         manifest_path=_one_entry_manifest(tmp_path / "new", appended_newlines=1),
         workspace_selector="example-studies",
-        actor="replacement",
         stream=out,
         replace=True,
         dry_run=True,
@@ -272,7 +268,7 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
         session,
         manifest,
         workspace=workspace,
-        actor="first-load",
+        actor="fermPlot demo data",
         storage_root=tmp_path / "retained",
     )
 
@@ -280,7 +276,6 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
         session,
         manifest_path=manifest,
         workspace_selector="example-studies",
-        actor="again",
         stream=io.StringIO(),
         replace=True,
         today=REPLACED_ON,
@@ -323,7 +318,7 @@ def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(sess
         )
     ).all()
     assert [(row.actor, row.workspace_id, row.after_json["revoked_reason"]) for row in audited] == [
-        ("replacement", old_id, "workspace_archived")
+        ("fermPlot demo data", old_id, "workspace_archived")
     ]
 
 
@@ -340,9 +335,12 @@ def test_replace_records_each_moved_membership(session, tmp_path):
         .order_by(AuditLog.id)
     ).all()
     assert [(row.actor, row.after_json) for row in audited] == [
-        ("replacement", {"event": "membership_revoked", "workspace_id": str(old_id), "role": None}),
         (
-            "replacement",
+            "fermPlot demo data",
+            {"event": "membership_revoked", "workspace_id": str(old_id), "role": None},
+        ),
+        (
+            "fermPlot demo data",
             {"event": "membership_assigned", "workspace_id": str(current_id), "role": "viewer"},
         ),
     ]

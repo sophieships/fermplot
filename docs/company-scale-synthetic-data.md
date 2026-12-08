@@ -180,7 +180,7 @@ the preview's runs. Elsewhere a regenerated corpus is loaded with `--replace`:
 
 ```bash
 python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
-  --workspace alpha-studies --actor "Sophie" --replace --dry-run
+  --workspace alpha-studies --replace --dry-run
 ```
 
 Nothing is deleted. Response recomputes leave retained scientific evidence and artifacts
@@ -228,7 +228,7 @@ is already on the host:
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
   exec -T backend python -m app.db.load_demo_corpus \
   --manifest /corpus/company_history_1k/manifest.jsonl \
-  --workspace demo-lab --actor <operator-label>
+  --workspace demo-lab
 ```
 
 Unlike `scripts.synth_data.demo_data`, it has no `ENV=development` guard and no development-persona

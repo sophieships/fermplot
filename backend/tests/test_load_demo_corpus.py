@@ -10,12 +10,14 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from app.core.passwords import verify_password
 from app.db.adopt_canonical_units import adopt_canonical_units
 from app.db.corpus.loader import MetricCatalogNotReadyError
 from app.db.development_database import CANONICAL_UNIT_PLANS
+from app.db.ensure_demo_author import main as ensure_author
 from app.db.load_demo_corpus import (
     CorpusInventory,
     DemoCorpusLoadError,
@@ -26,8 +28,28 @@ from app.db.load_demo_corpus import (
     load_demo_corpus,
     main,
 )
-from app.models.domain import CorpusLoad, CorpusLoadItem, MeasurementType, Run, Workspace
-from tests.corpus_loader_fixtures import adopt_corpus_gas_units
+from app.models.domain import (
+    AuditLog,
+    CorpusLoad,
+    CorpusLoadItem,
+    DataSource,
+    IngestionJob,
+    MeasurementType,
+    Role,
+    Run,
+    RunEvent,
+    User,
+    UserRole,
+    Workspace,
+    WorkspaceMembership,
+)
+from tests.corpus_loader_fixtures import (
+    DEMO_AUTHOR_EMAIL,
+    _one_entry_manifest,
+    _seed_demo_author,
+    _seed_workspace,
+    adopt_corpus_gas_units,
+)
 from tests.factories.catalogue_units import read_canonical_unit_plan
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
@@ -51,6 +73,11 @@ def _workspace(db, *, slug="demo-lab", status="active"):
     db.add(workspace)
     db.commit()
     return workspace
+
+
+@pytest.fixture()
+def author(session, monkeypatch):
+    return _seed_demo_author(session, monkeypatch)
 
 
 @pytest.mark.integration
@@ -213,19 +240,21 @@ def test_progress_with_a_zero_interval_prints_only_the_ends(capsys):
 
 
 @pytest.mark.integration
-def test_a_blank_actor_is_refused_before_the_workspace_is_touched(session):
+def test_a_missing_demo_author_is_refused_before_the_corpus_is_written(session, monkeypatch):
+    _workspace(session)
+    monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
     with pytest.raises(DemoCorpusLoadError) as error:
         load_demo_corpus(
             session,
             manifest_path=PREVIEW_MANIFEST,
             workspace_selector="demo-lab",
-            actor="   ",
         )
-    assert "--actor" in str(error.value)
+    assert "ensure_demo_author" in str(error.value)
+    assert session.query(CorpusLoad).count() == 0
 
 
 @pytest.mark.integration
-def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch):
+def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch, author):
     _workspace(session)
 
     def _refuse(*args, **kwargs):
@@ -237,7 +266,6 @@ def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch)
             session,
             manifest_path=PREVIEW_MANIFEST,
             workspace_selector="demo-lab",
-            actor="tester",
         )
     message = str(error.value)
     assert "app.db.seeds.runner metrics" in message
@@ -248,7 +276,9 @@ def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch)
 
 
 @pytest.mark.integration
-def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(session, monkeypatch):
+def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(
+    session, monkeypatch, author
+):
     _workspace(session)
 
     def _refuse(*args, **kwargs):
@@ -260,13 +290,12 @@ def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(session, 
             session,
             manifest_path=PREVIEW_MANIFEST,
             workspace_selector="demo-lab",
-            actor="tester",
         )
     assert "different expected run count" in str(error.value)
 
 
 @pytest.mark.integration
-def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys):
+def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys, author):
     _workspace(session)
     for path in CANONICAL_UNIT_PLANS:
         adopt_canonical_units(
@@ -277,7 +306,6 @@ def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys
         session,
         manifest_path=PREVIEW_MANIFEST,
         workspace_selector="demo-lab",
-        actor="tester",
         dry_run=True,
     )
     assert (summary.created, summary.adopted, summary.skipped, summary.failed) == (0, 0, 0, 0)
@@ -336,6 +364,64 @@ def _patch_session(monkeypatch, db):
 
 
 @pytest.mark.integration
+def test_the_corpus_credits_the_configured_author(session, tmp_path, author):
+    workspace = _seed_workspace(session, "demo-lab")
+    summary = load_demo_corpus(
+        session, manifest_path=_one_entry_manifest(tmp_path), workspace_selector=workspace.slug
+    )
+    assert (summary.created, summary.failed) == (1, 0)
+    run = session.scalars(select(Run).where(Run.workspace_id == workspace.id)).one()
+    events = session.scalars(select(RunEvent).where(RunEvent.run_id == run.id))
+    assert {event.created_by for event in events} == {"fermPlot demo data"}
+    jobs = session.scalars(
+        select(IngestionJob)
+        .join(DataSource, DataSource.id == IngestionJob.data_source_id)
+        .where(DataSource.workspace_id == workspace.id)
+    )
+    assert {job.actor for job in jobs} == {"fermPlot demo data"}
+    audits = session.scalars(select(AuditLog).where(AuditLog.workspace_id == workspace.id)).all()
+    assert {(row.actor, row.principal_id) for row in audits} == {("fermPlot demo data", author.id)}
+    assert any(row.target_type == "run" and row.target_id == str(run.id) for row in audits)
+    ledger = session.scalars(
+        select(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id)
+    ).one()
+    assert ledger.actor_label == "fermPlot demo data"
+
+
+@pytest.mark.integration
+def test_ensure_demo_author_twice_keeps_one_account_membership_and_password(
+    session, monkeypatch, tmp_path
+):
+    workspace = _workspace(session)
+    workspace_id = workspace.id
+    _patch_session(monkeypatch, session)
+    monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
+    credentials = tmp_path / "credentials.json"
+    args = ["--workspace", workspace.slug, "--credentials", str(credentials)]
+    assert ensure_author(args) == 0
+    login = json.loads(credentials.read_text())
+    assert ensure_author(args) == 0
+
+    user = session.scalars(select(User).where(User.email == DEMO_AUTHOR_EMAIL)).one()
+    assert user.display_name == "fermPlot demo data"
+    assert user.is_active and verify_password(login["password"], user.password_hash)
+    assert login["email"] == user.email and json.loads(credentials.read_text()) == login
+    assert credentials.stat().st_mode & 0o777 == 0o600
+    assert session.scalar(select(UserRole).where(UserRole.user_id == user.id)) is None
+    membership = session.scalars(
+        select(WorkspaceMembership).where(WorkspaceMembership.user_id == user.id)
+    ).one()
+    assert membership.is_active and membership.workspace_id == workspace_id
+    assert session.get(Role, membership.role_id).name == "scientist"
+    audits = session.scalars(select(AuditLog).where(AuditLog.target_id == str(user.id))).all()
+    assert [
+        row.after_json["role"]
+        for row in audits
+        if row.after_json.get("event") == "membership_assigned"
+    ] == ["scientist"]
+
+
+@pytest.mark.integration
 def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, capsys):
     _patch_session(monkeypatch, session)
     code = main(
@@ -344,8 +430,6 @@ def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, caps
             str(PREVIEW_MANIFEST),
             "--workspace",
             "demo-lab",
-            "--actor",
-            "tester",
             "--dry-run",
         ]
     )
@@ -354,7 +438,7 @@ def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, caps
 
 
 @pytest.mark.integration
-def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys):
+def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys, author):
     _workspace(session)
     adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
@@ -364,8 +448,6 @@ def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys):
             str(PREVIEW_MANIFEST),
             "--workspace",
             "demo-lab",
-            "--actor",
-            "tester",
             "--dry-run",
         ]
     )
@@ -374,7 +456,9 @@ def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys):
 
 
 @pytest.mark.integration
-def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(session, monkeypatch, capsys):
+def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
+    session, monkeypatch, capsys, author
+):
     _workspace(session)
 
     class _Summary:
@@ -398,8 +482,6 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(session, m
             str(PREVIEW_MANIFEST),
             "--workspace",
             "demo-lab",
-            "--actor",
-            "tester",
         ]
     )
     assert code == 1
@@ -411,7 +493,7 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(session, m
 @pytest.mark.integration
 @pytest.mark.parametrize(("limit", "exit_code"), [(0, 0), (1, 1)])
 def test_main_reports_a_rejected_source_marker(
-    session, monkeypatch, capsys, tmp_path, limit, exit_code
+    session, monkeypatch, capsys, tmp_path, limit, exit_code, author
 ):
     _workspace(session)
     adopt_corpus_gas_units()
@@ -429,8 +511,6 @@ def test_main_reports_a_rejected_source_marker(
             str(PREVIEW_MANIFEST),
             "--workspace",
             "demo-lab",
-            "--actor",
-            "tester",
             "--limit",
             str(limit),
         ]

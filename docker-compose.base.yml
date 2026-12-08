@@ -33,6 +33,7 @@ services:
     environment:
       - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
       - UPLOAD_STORAGE_DIR=/app/storage/uploads
+      - DEMO_AUTHOR_EMAIL=${DEMO_AUTHOR_EMAIL:-}
       - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
       - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
       - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}

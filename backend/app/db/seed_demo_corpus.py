@@ -734,7 +734,6 @@ def remote_load_start_command(
     target: RemoteTarget,
     *,
     slug: str,
-    actor: str,
     manifest: str,
     log_path: str,
 ) -> list[str]:
@@ -745,8 +744,7 @@ def remote_load_start_command(
     """
     inner = (
         f"{target.compose} exec -T backend python -m app.db.load_demo_corpus "
-        f"--manifest {shlex.quote(manifest)} --workspace {shlex.quote(slug)} "
-        f"--actor {shlex.quote(actor)}"
+        f"--manifest {shlex.quote(manifest)} --workspace {shlex.quote(slug)}"
     )
     status_path = f"{log_path}.status"
     detached = shlex.quote(f"{inner}; echo $? > {shlex.quote(status_path)}")
@@ -842,7 +840,6 @@ def load_remote_corpus(
     target: RemoteTarget,
     *,
     slug: str,
-    actor: str,
     remote_dir: str,
     corpus_host_dir: str = DEFAULT_CORPUS_HOST_DIR,
     corpus_name: str = FULL_CORPUS_NAME,
@@ -870,7 +867,6 @@ def load_remote_corpus(
             remote_load_start_command(
                 target,
                 slug=slug,
-                actor=actor,
                 manifest=manifest,
                 log_path=log_path,
             ),
@@ -895,7 +891,6 @@ def seed_company_corpus(
     target: RemoteTarget,
     *,
     slug: str,
-    actor: str,
     corpus_dir: Path,
     corpus_host_dir: str = DEFAULT_CORPUS_HOST_DIR,
     corpus_name: str = FULL_CORPUS_NAME,
@@ -912,7 +907,6 @@ def seed_company_corpus(
     load_remote_corpus(
         target,
         slug=slug,
-        actor=actor,
         remote_dir=remote_dir,
         corpus_host_dir=corpus_host_dir,
         corpus_name=corpus_name,
@@ -967,7 +961,6 @@ class _Arguments:
     pace_seconds: float
     corpus_dir: Path
     corpus_host_dir: str
-    actor: str
     load_timeout_seconds: float
     target: RemoteTarget = field(default_factory=RemoteTarget)
 
@@ -1009,11 +1002,6 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
         help="company-full only: host side of the container's /corpus bind mount",
     )
     parser.add_argument(
-        "--actor",
-        default="seed_demo_corpus",
-        help="company-full only: label recorded on every generated record",
-    )
-    parser.add_argument(
         "--load-timeout-hours",
         type=float,
         default=DEFAULT_LOAD_TIMEOUT_SECONDS / 3600,
@@ -1034,7 +1022,6 @@ def _parse_args(argv: Sequence[str] | None) -> _Arguments:
         pace_seconds=args.pace_seconds,
         corpus_dir=args.corpus_dir or generated_corpus_dir(),
         corpus_host_dir=args.corpus_host_dir,
-        actor=args.actor,
         load_timeout_seconds=args.load_timeout_hours * 3600,
         target=RemoteTarget(
             ssh_host=args.ssh_host,
@@ -1056,7 +1043,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             seed_company_corpus(
                 args.target,
                 slug=args.workspace_slug,
-                actor=args.actor,
                 corpus_dir=args.corpus_dir,
                 corpus_host_dir=args.corpus_host_dir,
                 timeout_seconds=args.load_timeout_seconds,

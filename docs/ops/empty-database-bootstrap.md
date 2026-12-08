@@ -173,6 +173,16 @@ uv run python -m app.db.alpha_smoke --base-url https://alpha.fermplot.com --demo
 
 ## 6. Corpus
 
+Set `DEMO_AUTHOR_EMAIL` in `.env.prod` before preparing the slot. On the box, create
+the `fermPlot demo data` scientist account and its private credentials file:
+
+```bash
+fn exec -T backend python -m app.db.ensure_demo_author --workspace alpha-studies \
+  --credentials /tmp/demo-author.json
+```
+
+The corpus loader uses this account for its records and audit entries.
+
 Generate on the Mac from the commit of the slot's image, and copy it into the slot's
 corpus directory, which the slot mounts at `/corpus`:
 
@@ -186,10 +196,10 @@ Load inside the slot's backend, dry run first, detached:
 
 ```bash
 fn exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
-  --workspace alpha-studies --actor "Sophie" --dry-run
+  --workspace alpha-studies --dry-run
 nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml \
   exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
-  --workspace alpha-studies --actor "Sophie" > ~/load-alpha-studies.log 2>&1 &
+  --workspace alpha-studies > ~/load-alpha-studies.log 2>&1 &
 ```
 
 180 runs and about 1.58 million measurements; the database grows to about 4.8 GB.
@@ -197,15 +207,18 @@ Watch `df -h /srv/fermplot` during the load: the live data and the slot share th
 
 ## 7. Experiments
 
-From the Mac, with the administrator login in `~/.config/fermplot/alpha-login.json`. The
-plans and journals go beside it:
+On the Mac, copy the demo author's credentials over SSH. Use a fresh local credentials
+path for each slot and keep the plan and journal in the same directory:
 
 ```bash
 mkdir -p ~/.config/fermplot
+(umask 077; set -C; ssh fermplot-alpha \
+  'cd /srv/fermplot/deploy && docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend cat /tmp/demo-author.json' \
+  > ~/.config/fermplot/alpha-demo-author.json)
 cd backend
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   uv run python -m app.db.adapt_demo_studies --base-url http://127.0.0.1:8081 \
-  --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies \
+  --credentials ~/.config/fermplot/alpha-demo-author.json --workspace alpha-studies \
   --studies generated-data/alpha_studies/studies.json --output ~/.config/fermplot/alpha-study-plan.json
 ```
 
@@ -222,7 +235,7 @@ without a run), 370 response jobs.
 ```bash
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   uv run python -m app.db.author_demo_boards --base-url http://127.0.0.1:8081 \
-  --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies
+  --credentials ~/.config/fermplot/alpha-demo-author.json --workspace alpha-studies
 ```
 
 It prints the plan from the workspace's experiments. Review it, then repeat with

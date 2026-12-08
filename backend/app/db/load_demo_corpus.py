@@ -32,7 +32,9 @@ from app.db.corpus.loader import (
 )
 from app.db.corpus.replace import CorpusReplacementRefused, retire_for_replacement
 from app.db.corpus.workspace import resolve_workspace
+from app.db.ensure_demo_author import DemoAuthorError, resolve_demo_author
 from app.models.domain import CorpusLoad, CorpusLoadItem, Workspace
+from app.services.audit_context import AuditContext
 
 DEFAULT_TIMEZONE = "America/Los_Angeles"
 DEFAULT_PROGRESS_EVERY = 25
@@ -220,7 +222,7 @@ def _validate_before_retiring(
     db: Session,
     manifest_path: Path,
     workspace: Workspace,
-    actor: str,
+    audit: AuditContext,
     timezone_name: str,
     limit: int | None,
 ) -> None:
@@ -234,7 +236,8 @@ def _validate_before_retiring(
             db,
             manifest_path,
             workspace=workspace,
-            actor=actor,
+            actor=audit.actor_name,
+            principal_id=audit.principal_id,
             timezone_name=timezone_name,
             dry_run=True,
             limit=limit,
@@ -250,7 +253,6 @@ def load_demo_corpus(
     *,
     manifest_path: Path,
     workspace_selector: str,
-    actor: str,
     timezone_name: str = DEFAULT_TIMEZONE,
     dry_run: bool = False,
     limit: int | None = None,
@@ -271,20 +273,23 @@ def load_demo_corpus(
             makes the load impossible; nothing has been written.
     """
     out = sys.stdout if stream is None else stream
-    if not actor.strip():
-        raise DemoCorpusLoadError("--actor must be a non-blank label.")
     workspace = _require_active_workspace(db, workspace_selector)
+    try:
+        author = resolve_demo_author(db)
+    except DemoAuthorError as exc:
+        raise DemoCorpusLoadError(str(exc)) from None
+    audit = AuditContext(actor_name=author.display_name, source="system", principal_id=author.id)
     inventory = build_inventory(db, manifest_path, workspace, limit=limit)
     if replace:
         if not dry_run:
-            _validate_before_retiring(db, manifest_path, workspace, actor, timezone_name, limit)
+            _validate_before_retiring(db, manifest_path, workspace, audit, timezone_name, limit)
         try:
             retirement = retire_for_replacement(
                 db,
                 workspace,
                 corpus_name=inventory.corpus_name,
                 corpus_fingerprint=inventory.corpus_fingerprint,
-                actor=actor,
+                audit=audit,
                 today=today or utc_now().date(),
                 dry_run=dry_run,
                 retire_user_content=retire_user_content,
@@ -310,7 +315,8 @@ def load_demo_corpus(
             db,
             manifest_path,
             workspace=workspace,
-            actor=actor,
+            actor=audit.actor_name,
+            principal_id=audit.principal_id,
             timezone_name=timezone_name,
             dry_run=dry_run,
             limit=limit,
@@ -352,11 +358,6 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="Path to the corpus manifest.jsonl, e.g. /corpus/company_history_1k/manifest.jsonl",
     )
     parser.add_argument("--workspace", required=True, help="Target workspace slug or UUID")
-    parser.add_argument(
-        "--actor",
-        required=True,
-        help="Operator or automation label recorded on generated records",
-    )
     parser.add_argument("--timezone", default=DEFAULT_TIMEZONE)
     parser.add_argument(
         "--limit",
@@ -409,7 +410,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             db,
             manifest_path=args.manifest.resolve(),
             workspace_selector=args.workspace,
-            actor=args.actor,
             timezone_name=args.timezone,
             dry_run=args.dry_run,
             limit=args.limit,

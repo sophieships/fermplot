@@ -614,7 +614,6 @@ def test_the_load_is_detached_so_the_ssh_session_can_end():
     argv = remote_load_start_command(
         RemoteTarget(ssh_host="host", deploy_dir="/srv/deploy dir", compose="docker compose"),
         slug="demo-lab",
-        actor="seed_demo_corpus",
         manifest="/corpus/company_history_1k/manifest.jsonl",
         log_path="/srv/fermplot/corpus/load.log",
     )
@@ -634,7 +633,6 @@ def test_the_load_command_survives_both_shells_it_crosses():
     remote = remote_load_start_command(
         RemoteTarget(),
         slug=hostile,
-        actor="an operator",
         manifest="/corpus/c/manifest.jsonl",
         log_path="/srv/log",
     )[2]
@@ -642,13 +640,9 @@ def test_the_load_command_survives_both_shells_it_crosses():
     # Peel the outer shell: the argument to `sh -c` is one word to it.
     tail = remote[remote.index("sh -c ") + len("sh -c ") :]
     inner = shlex.split(tail)[0]
-    # Peel the inner shell: the slug and the actor are one word each to it.
     words = shlex.split(inner)
 
-    assert words[words.index("--workspace") + 1] == hostile
-    # The actor is the last argument, so shlex leaves the `;` that starts the
-    # status-recording command attached to it.
-    assert words[words.index("--actor") + 1].removesuffix(";") == "an operator"
+    assert words[words.index("--workspace") + 1] == hostile + ";"
 
 
 def test_poll_output_splits_new_lines_from_the_exit_status():
@@ -715,7 +709,6 @@ def test_a_load_already_running_is_followed_rather_than_restarted(capsys):
     load_remote_corpus(
         RemoteTarget(ssh_host="host"),
         slug="demo-lab",
-        actor="seed_demo_corpus",
         remote_dir="/srv/fermplot/corpus/company_history_1k",
         runner=runner,
         follow=follow,
@@ -731,7 +724,6 @@ def test_a_non_zero_load_says_the_ledger_resumes():
         load_remote_corpus(
             RemoteTarget(ssh_host="host"),
             slug="demo-lab",
-            actor="seed_demo_corpus",
             remote_dir="/srv/fermplot/corpus/company_history_1k",
             runner=runner,
             follow=lambda *args, **kwargs: 1,
@@ -760,7 +752,6 @@ def test_company_full_never_asks_for_a_password(monkeypatch, tmp_path):
     )
     assert code == 0
     assert seen["slug"] == DEMO_WORKSPACE_SLUG
-    assert seen["actor"] == "seed_demo_corpus"
     assert seen["corpus_dir"] == tmp_path
 
 

@@ -100,7 +100,7 @@ def retire_for_replacement(
     *,
     corpus_name: str,
     corpus_fingerprint: str,
-    actor: str,
+    audit: AuditContext,
     today: date,
     dry_run: bool = False,
     retire_user_content: bool = False,
@@ -210,7 +210,6 @@ def retire_for_replacement(
         db.rollback()
         return retirement
 
-    audit = AuditContext(actor_name=actor, source="system")
     revoke_ended_credentials(
         db,
         audit=audit,

@@ -17,6 +17,7 @@ from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
 from app.core.record_producers import unit_may_be_cut
 from app.models.domain import DataSource, Run, UploadedFile, Workspace
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import build_durable_upload_path
@@ -150,7 +151,7 @@ def ingest_assay_upload(
     *,
     csv_path: Path,
     timezone_name: str,
-    actor: str,
+    audit: AuditContext,
     workspace: Workspace,
     retained_source_id: UUID,
     storage_root: Path,
@@ -190,7 +191,8 @@ def ingest_assay_upload(
         data_source_id=str(source.id),
         run_id=str(run.id),
         timezone=timezone_name,
-        actor=actor,
+        actor=audit.actor_name,
+        ctx=audit,
         workspace_id=workspace.id,
     )
     uploaded.status = "completed"
