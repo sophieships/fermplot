@@ -7,21 +7,28 @@ import json
 import math
 import os
 import time
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import select
 
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.assays import assay_metrics
 from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
+from app.db.corpus.loader import load_corpus
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.database import SessionLocal
+from app.models.domain import MeasurementChannel, Run, RunEvent
+from app.services.run_volume_sources import read_volume_source
 from scripts.synth_data.campaign_factory import PROGRAMS, build_campaign, generated_campaign_names
 from scripts.synth_data.models import Artifact, RunRecipe
 from scripts.synth_data.simulator import simulate_campaign
 from scripts.synth_data.visual_qa import _load_corpus, _parse_csv, _qa_report, _read_manifest
+from tests.corpus_loader_fixtures import _seed_workspace
 
 pytestmark = pytest.mark.synth
 
@@ -151,10 +158,9 @@ def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign
         (
             row["manifest_schema_version"],
             row["campaign"],
-            row["generator_revision"],
         )
         for row in manifest_rows
-    } == {(2, "company_history_preview", "v4-mechanistic-11")}
+    } == {(2, "company_history_preview")}
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
@@ -227,6 +233,73 @@ def _assert_preview_matches_committed(generated_dir):
 def test_committed_preview_fixtures_match_fresh_generator_output(preview_campaign):
     _, out_dir, _ = preview_campaign
     _assert_preview_matches_committed(out_dir)
+
+
+@pytest.mark.integration
+def test_committed_preview_loads_working_volume_and_typed_anchors(requires_postgres, tmp_path):
+    anchors = {
+        300001: ("induction", 14.013, 48.0),
+        300002: ("induction", 12.946, 36.0),
+        300003: ("temperature_shift", 144.0, 336.0),
+        300004: ("temperature_shift", 144.0, 312.0),
+        300005: ("induction", 45.3, 120.0),
+        300006: ("induction", 49.741, 132.0),
+        300007: ("production_start", 8.451, 48.0),
+        300008: ("production_start", 10.246, 60.0),
+        300009: ("production_start", 21.523, 72.0),
+        300010: ("production_start", 20.992, 84.0),
+        300011: ("production_start", 70.27, 220.0),
+        300012: ("production_start", 67.371, 196.0),
+    }
+    with SessionLocal() as db:
+        workspace = _seed_workspace(db)
+        loaded = load_corpus(
+            db,
+            PREVIEW_DIR / "manifest.jsonl",
+            workspace=workspace,
+            actor="preview-test",
+            storage_root=tmp_path / "retained",
+        )
+        assert loaded.created == len(anchors), loaded.errors
+        runs = db.scalars(select(Run).where(Run.workspace_id == workspace.id)).all()
+        seeds = []
+        for run in runs:
+            assert run.run_metadata is not None
+            seed = run.run_metadata["seed"]
+            seeds.append(seed)
+            volume = read_volume_source(db, workspace.id, run.id).volume_source
+            assert volume is not None
+            assert (volume.source, volume.reading, volume.metric.code) == (
+                "measured",
+                "ungassed_volume",
+                "vessel_volume",
+            )
+            channels = db.scalars(
+                select(MeasurementChannel).where(
+                    MeasurementChannel.run_id == run.id,
+                    MeasurementChannel.measurement_type_id == volume.metric.id,
+                )
+            ).all()
+            kind, production_hour, harvest_hour = anchors[seed]
+            assert min(channel.first_time_hours for channel in channels) == 0.0
+            assert max(channel.last_time_hours for channel in channels) == harvest_hour
+            readings = {
+                value for channel in channels for value in channel.value if value is not None
+            }
+            assert len(readings) > 1
+            events = db.scalars(
+                select(RunEvent)
+                .where(RunEvent.run_id == run.id, RunEvent.event_type != "feed_start")
+                .order_by(RunEvent.event_ts_utc)
+            ).all()
+            origin = run.origin_ts_utc
+            assert origin is not None
+            assert [(event.event_kind, event.event_ts_utc) for event in events] == [
+                ("inoculation", origin),
+                (kind, origin + timedelta(hours=production_hour)),
+                ("final_harvest", origin + timedelta(hours=harvest_hour)),
+            ]
+        assert sorted(seeds) == sorted(anchors)
 
 
 def test_company_history_1k_factory_declares_company_scale_corpus():

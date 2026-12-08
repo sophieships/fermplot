@@ -12,7 +12,7 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "fcffe4da97534a625425cfc0215e1c10cbe1a34a27647e6d357db9251b84479b"
+      "sha256": "ab011db4bba6b8c74af2eddf011c7b6419b49971853e6043ef99ba0d80797359"
     }
   ],
   "ingestion": {

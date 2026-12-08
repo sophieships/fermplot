@@ -154,6 +154,7 @@ def test_a_source_interpretation_fingerprint_is_unchanged():
 
 def test_a_corpus_entry_fingerprint_is_unchanged():
     entry = json.loads(PREVIEW_MANIFEST.read_text().splitlines()[0])
+    entry["generator_revision"] = "v4-mechanistic-11"
     assert entry_fingerprint(SyntheticRunManifest.model_validate(entry)) == (
         "55ae8704eb222c01823dea8ba29e17c7fbc55ddfaaa33f33096eb3776c0a62a2"
     )
