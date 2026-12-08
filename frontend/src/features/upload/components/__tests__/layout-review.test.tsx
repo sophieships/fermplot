@@ -28,6 +28,7 @@ import {
 
 const api = vi.hoisted(() => ({
   stage: vi.fn(),
+  get: vi.fn(),
   inspect: vi.fn(),
   preview: vi.fn(),
   series: vi.fn(),
@@ -260,6 +261,7 @@ it('holds Approve until one of several series is chosen', async () => {
 });
 
 it('splits a file of several series under the layout settled for one of them', async () => {
+  api.get.mockResolvedValue({ duplicate: null, ingested_source: null });
   api.series.mockResolvedValue(seriesListing(['B1', 'B2']));
   openReview(keyed);
   await chooseDayFirst();

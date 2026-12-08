@@ -17,7 +17,12 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { unit as unitFixture } from '../../__tests__/destination-fixtures';
 import { LayoutReviewSplit } from '../layout-review-split';
 
-const api = vi.hoisted(() => ({ series: vi.fn(), split: vi.fn(), readSplit: vi.fn() }));
+const api = vi.hoisted(() => ({
+  get: vi.fn(),
+  series: vi.fn(),
+  split: vi.fn(),
+  readSplit: vi.fn(),
+}));
 const runs = vi.hoisted(() => ({ list: vi.fn<typeof runsAPI.list>() }));
 const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
 const design = vi.hoisted(() => ({ units: vi.fn() }));
@@ -85,6 +90,7 @@ const destination = (label: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.get.mockResolvedValue({ duplicate: null, ingested_source: null });
   api.split.mockResolvedValue(splitReceipt);
 });
 

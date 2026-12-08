@@ -1,5 +1,6 @@
 'use client';
 
+import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -16,7 +17,7 @@ import {
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
-import { type LayoutSplit, useLayoutSplit } from '../hooks/use-layout-split';
+import { type LayoutSplit, type SplitRecovery, useLayoutSplit } from '../hooks/use-layout-split';
 import type { SplitPlace, SplitRow } from '../lib/layout-split';
 import { LayoutRefusalAlert } from './layout-review-preview';
 import { SplitOutcome } from './layout-review-split-outcome';
@@ -163,11 +164,6 @@ function SplitTable({ split, stem }: { split: LayoutSplit; stem: string }) {
           ))}
         </TableBody>
       </Table>
-      {split.error && (
-        <Alert variant="error">
-          <AlertDescription>{split.error}</AlertDescription>
-        </Alert>
-      )}
       <div className="space-y-2 text-center">
         <Button
           type="button"
@@ -202,16 +198,19 @@ export function LayoutReviewSplit({
   stem,
   profile,
   timezone,
+  recovery,
   onBack,
 }: {
   stagedId: string;
   stem: string;
   profile: LayoutFields;
   timezone: string | null;
+  recovery?: SplitRecovery;
   onBack: () => void;
 }) {
-  const split = useLayoutSplit(stagedId, profile, timezone);
-  const { listing } = split;
+  const split = useLayoutSplit(stagedId, profile, timezone, recovery);
+  const { detail, listing } = split;
+  const duplicate = detail.data?.ingested_source;
   return (
     <section aria-labelledby="layout-split-heading" className="mt-6 space-y-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -230,9 +229,40 @@ export function LayoutReviewSplit({
           </Button>
         )}
       </div>
+      {split.splitId === null && detail.data?.duplicate === 'ingested' && (
+        <Alert variant="warning">
+          <AlertDescription layout="stack">
+            <p>
+              This file matches an ingested source
+              {duplicate ? (
+                <>
+                  {' '}
+                  <Link
+                    to="/runs/$id"
+                    params={{ id: duplicate.run_id }}
+                    search={{ tab: 'mappings' }}
+                    hash={`data-source-${duplicate.id}`}
+                    className="font-medium underline underline-offset-4 [overflow-wrap:anywhere]"
+                  >
+                    {duplicate.name}
+                  </Link>
+                </>
+              ) : null}
+              .
+            </p>
+          </AlertDescription>
+        </Alert>
+      )}
+      {split.error && (
+        <Alert variant="error">
+          <AlertDescription>{split.error}</AlertDescription>
+        </Alert>
+      )}
       {split.splitId !== null ? (
         <SplitOutcome outcome={split.outcome} />
-      ) : listing.isPending ? (
+      ) : detail.isError ? (
+        <LoadError error={detail.error} onRetry={() => void detail.refetch()} />
+      ) : detail.isPending || listing.isPending ? (
         <Skeleton className="h-40 w-full" />
       ) : listing.isError ? (
         <LoadError error={listing.error} onRetry={() => void listing.refetch()} />

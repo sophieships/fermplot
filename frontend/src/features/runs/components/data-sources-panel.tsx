@@ -134,7 +134,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
             </TableHeader>
             <TableBody>
               {rows.map((source) => (
-                <TableRow key={source.id}>
+                <TableRow key={source.id} id={`data-source-${source.id}`}>
                   <TableCell className="font-medium">{sourceLabel(source)}</TableCell>
                   <TableCell>
                     {source.source_profile && (

@@ -7,21 +7,25 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
+import { readDurableCommand, sessionCommandHold } from '@/hooks/use-durable-command';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { StagedSourceFileReceipt } from '@/lib/api/endpoints/source-files';
 import { sourceFilesAPI, type TableChoice } from '@/lib/api/endpoints/source-files';
+import { signedInStorageKey } from '@/lib/storage';
+import { SourceFileSplitBodySchema } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { draftLayout, type LayoutAnswers } from '../lib/layout-answers';
+import { SPLIT_OPERATION } from '../lib/layout-split';
 import { type MatchRoute, opening } from '../lib/profile-matches';
-import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
 import { useRulePreview } from './use-rule-preview';
 
 const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
+type SplitReview = { profile: LayoutFields; recovering: boolean };
 
 /**
  * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
@@ -30,14 +34,34 @@ const NO_ANSWERS: LayoutAnswers = {};
 export function useLayoutReview(file: File, timezone: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
+  const signature = commandSignature('source_files.stage', [
+    file.name,
+    file.size,
+    file.lastModified,
+  ]);
+  const slot = signedInStorageKey(scopeKey, signature);
+  const hold = useMemo(() => sessionCommandHold(slot), [slot]);
+  const [splitting, setSplitting] = useState<SplitReview | null>(null);
   const stage = useReceiptCommand<StagedSourceFileReceipt>({
     invalidate: [],
     refusal: plainUploadRefusal,
+    hold,
+    onReceipt: (receipt) => {
+      const pendingSplit = readDurableCommand(
+        scopeKey,
+        SPLIT_OPERATION,
+        receipt.result.id,
+        SourceFileSplitBodySchema
+      );
+      if (pendingSplit) {
+        hold.write({ signature, key: receipt.idempotency_key });
+        setSplitting({ profile: pendingSplit.layout_profile, recovering: true });
+      }
+    },
   });
   const stagedId = stage.receipt?.result.id ?? null;
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
-  const [splitting, setSplitting] = useState<LayoutFields | null>(null);
   const [route, setRoute] = useState<MatchRoute>('matches');
 
   const inspectionOf = (target: TableChoice) =>
@@ -49,7 +73,7 @@ export function useLayoutReview(file: File, timezone: string) {
           : ({ signal }) => sourceFilesAPI.inspect(stagedId, target, { signal }),
       staleTime: Number.POSITIVE_INFINITY,
     });
-  const inspection = useQuery(inspectionOf(choice));
+  const inspection = useQuery({ ...inspectionOf(choice), enabled: splitting === null });
   // The table shown changes only once its inspection is in: a refused choice keeps the last one.
   const reinspect = useMutation({
     mutationFn: (target: TableChoice) =>
@@ -70,7 +94,11 @@ export function useLayoutReview(file: File, timezone: string) {
     !unknownContainer && !draft?.unknownQuestion && inspection.data
       ? opening(route, inspection.data.matches)
       : null;
-  const rules = useRulePreview(stagedId, opened === null ? profile : null, zone);
+  const rules = useRulePreview(
+    splitting?.recovering ? null : stagedId,
+    opened === null ? profile : null,
+    zone
+  );
 
   const answer = (key: string, optionId: string) =>
     setAnswered((current) => ({
@@ -92,10 +120,7 @@ export function useLayoutReview(file: File, timezone: string) {
   };
 
   return {
-    stage: () =>
-      stage.run(commandSignature('source_files.stage', [fileIdentity(file)]), (key) =>
-        sourceFilesAPI.stage(file, key)
-      ),
+    stage: () => stage.run(signature, (key) => sourceFilesAPI.stage(file, key)),
     staging: stage.busy,
     stageError: stage.error,
     stagedId,
@@ -115,7 +140,14 @@ export function useLayoutReview(file: File, timezone: string) {
     rules,
     preview: rules.preview,
     splitting,
-    split: setSplitting,
+    split: (profile: LayoutFields | null) =>
+      setSplitting(profile === null ? null : { profile, recovering: false }),
+    retainStage: () => {
+      if (stage.receipt) hold.write({ signature, key: stage.receipt.idempotency_key });
+    },
+    releaseStage: () => {
+      if (stage.receipt && hold.read()?.key === stage.receipt.idempotency_key) hold.clear();
+    },
     opened,
     route: setRoute,
   };

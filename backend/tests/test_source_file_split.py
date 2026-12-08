@@ -39,7 +39,7 @@ from tests.source_file_split_fixtures import (
 from tests.source_file_split_fixtures import (
     splitting as splitting,
 )
-from tests.upload_fixtures import _approved_revision, _plain_upload
+from tests.upload_fixtures import _approved_revision, _plain_upload, _stage
 from tests.workbook_fixtures import Cell, one_sheet
 
 pytestmark = pytest.mark.integration
@@ -72,6 +72,35 @@ def _run(engine, name: str) -> str:
         db.add(run)
         db.commit()
         return str(run.id)
+
+
+def test_staging_replays_after_a_split_and_a_new_copy_names_the_source(splitting):
+    client, engine = splitting
+    content = _plate(["A01", "A02"])
+    staged = _stage(client, {}, content=content, filename="original.csv", key="stage-original")
+    assert staged.status_code == 201, staged.text
+    staged_id = staged.json()["result"]["id"]
+
+    split = _split(client, staged_id, [{"series": "A01", "new_run_name": "Plate A01"}])
+    assert split.status_code == 202, split.text
+    _drain(engine, 1)
+    [series] = _outcome(client, split.json()["result"]["id"])["series"]
+    assert client.get(f"/api/source-files/{staged_id}").status_code == 404
+
+    replay = _stage(client, {}, content=content, filename="original.csv", key="stage-original")
+    assert replay.status_code == 201, replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json()["result"]["id"] == staged_id
+
+    copy_id = _staged(client, content, filename="copy.csv")
+    detail = client.get(f"/api/source-files/{copy_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["duplicate"] == "ingested"
+    assert detail.json()["ingested_source"] == {
+        "id": series["data_source_id"],
+        "name": "original.csv",
+        "run_id": series["run"]["id"],
+    }
 
 
 def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run(splitting):

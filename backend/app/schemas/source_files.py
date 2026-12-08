@@ -42,6 +42,20 @@ class SourceFileRead(Closed, ResponseModel):
     duplicate: Literal["staged", "ingested"] | None = None
 
 
+class IngestedSourceRead(Closed):
+    """A matching source and the run where it can be opened."""
+
+    id: UUID
+    name: str
+    run_id: UUID
+
+
+class SourceFileDetailRead(SourceFileRead):
+    """A staged file and the source whose bytes it matches, if any."""
+
+    ingested_source: IngestedSourceRead | None
+
+
 class SourceFilePage(Closed, ResponseModel):
     """One page of staged source files with a stable scoped cursor."""
 
