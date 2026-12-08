@@ -12,8 +12,9 @@ from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
+from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects_prediction import EffectsPredictionRead
-from app.services.study_effects_queries import read_study_prediction
+from app.services.study_effects_inputs import fit_effects, load_effects_inputs, predict_effects
 
 router = APIRouter()
 
@@ -63,6 +64,10 @@ def get_experiment_effects_prediction(
     """Predict one response at the supplied factor values."""
     response.headers.update(NO_STORE)
     with private_refusals():
-        return read_study_prediction(
-            db, active_workspace(actor).id, experiment_id, response_id, setting, block
+        inputs = load_effects_inputs(
+            db,
+            active_workspace(actor).id,
+            experiment_id,
+            PreparedSelection(response_ids=[response_id]),
         )
+        return predict_effects(fit_effects(inputs), inputs, response_id, setting, block)

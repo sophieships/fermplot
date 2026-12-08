@@ -1,6 +1,5 @@
 """Response definition authoring, explicit recompute admission and durable job control."""
 
-import json
 from typing import Literal
 from uuid import UUID
 
@@ -11,11 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import (
     batch_validation_route,
-    command_receipt,
     private_refusals,
     run_scoped_command,
 )
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.experiment_response_payloads import job_read, job_receipt, response_read
 from app.api.refusals import coded_refusal, coded_validation_responses, refusal_responses
 from app.core.authorization import (
     active_workspace,
@@ -24,7 +23,6 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.commands import (
-    apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
 )
@@ -36,36 +34,26 @@ from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecMetric,
-    ExperimentResponseSpecVersion,
     Job,
     ResponseJob,
 )
-from app.schemas.analysis_choice_records import CHOICE_RECORDS
 from app.schemas.auth import Principal
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.experiment_responses import (
-    RESPONSE_SPEC,
     JobCommandReceiptRead,
-    JobCommandResultRead,
     RecomputeRequest,
     RefreshRequest,
     ResponseBatch,
-    ResponseDefinitionRead,
     ResponseJobListResponse,
     ResponseJobRead,
-    ResponseJobResultRead,
     ResponseListResponse,
     ResponseSpecMetricRead,
-    SpecVersionV1Read,
-    SpecVersionV2Read,
 )
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy, matrix_query_controls
-from app.schemas.retained_balance_results import balance_output_identity
-from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_summary import PreparedSummary, SummaryOptions
-from app.services.command_receipts import CommandOutcome, CommandRequest
+from app.services.command_receipts import CommandRequest
 from app.services.experiment_responses import (
     check_response_visibility,
     edit_responses,
@@ -79,7 +67,7 @@ from app.services.response_jobs import (
     check_recompute_visibility,
 )
 from app.services.response_spec_versions import latest_spec_versions
-from app.services.study_effects_queries import read_study_effects
+from app.services.study_effects_inputs import fit_effects, load_effects_inputs
 from app.services.study_summary import read_study_summary
 
 router = APIRouter(
@@ -139,51 +127,6 @@ def _job_visibility(
     visible_job(db, active_workspace(actor).id, job_id)
 
 
-def _response_read(
-    row: ExperimentResponseDefinition,
-    version: ExperimentResponseSpecVersion,
-    inputs: list[ResponseSpecMetricRead] | None = None,
-) -> ResponseDefinitionRead:
-    decimal = lambda value: None if value is None else format(value, "f")  # noqa: E731
-    spec = RESPONSE_SPEC.validate_json(json.dumps(version.spec))
-    fields = dict(
-        id=version.id,
-        version=version.version,
-        spec=spec,
-        choices=(
-            CHOICE_RECORDS.validate_json(json.dumps(version.choices))
-            if version.choices is not None
-            else None
-        ),
-        spec_digest=version.spec_digest,
-        method=version.method,
-        metric_id=version.metric_id,
-        output_unit_id=version.output_unit_id,
-        output_dimensionless=version.output_dimensionless,
-        created_at=version.created_at,
-    )
-    if isinstance(spec, ScientificSpecV1):
-        active_spec = SpecVersionV1Read.model_validate(fields)
-    else:
-        unit, basis = balance_output_identity(spec.calculation.method)
-        active_spec = SpecVersionV2Read.model_validate(
-            dict(fields, inputs=inputs or [], output_unit_symbol=unit, output_basis=basis)
-        )
-    return ResponseDefinitionRead(
-        id=row.id,
-        label=row.label,
-        position=row.position,
-        objective=row.objective,
-        target_value=decimal(row.target_value),
-        range_low=decimal(row.range_low),
-        range_high=decimal(row.range_high),
-        is_primary=row.is_primary,
-        analysis_scale=row.analysis_scale,
-        retired_at=row.retired_at,
-        active_spec=active_spec,
-    )
-
-
 @router.get(
     "/experiments/{experiment_id}/responses",
     response_model=ResponseListResponse,
@@ -234,7 +177,7 @@ def get_responses(
             )
     return ResponseListResponse(
         responses=[
-            _response_read(row, versions[row.id], inputs.get(versions[row.id].id)) for row in rows
+            response_read(row, versions[row.id], inputs.get(versions[row.id].id)) for row in rows
         ],
         total=total,
         limit=limit,
@@ -282,26 +225,6 @@ def put_responses(
     )
 
 
-def _job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
-    receipt = outcome.receipt
-    result_id = receipt.result_id
-    if result_id is None:
-        raise ValueError(f"Response job receipt {receipt.id} has no result ID")
-    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
-    revision = receipt.result_record_revision
-    revision = None if revision is None else str(revision)
-    if receipt.result_kind == "response_job":
-        result = JobCommandResultRead(kind="response_job", id=result_id, control_revision=revision)
-    else:
-        result = JobCommandResultRead(
-            kind="response_job_batch",
-            id=result_id,
-            record_revision=revision,
-            context_revision=str(receipt.result_context_revision),
-        )
-    return command_receipt(receipt, JobCommandReceiptRead, result=result)
-
-
 @router.post(
     "/experiments/{experiment_id}/responses/recompute",
     response_model=JobCommandReceiptRead,
@@ -340,7 +263,7 @@ def post_recompute(
         minimum_role="scientist",
         capability="responses",
     )
-    return _job_receipt(response, outcome)
+    return job_receipt(response, outcome)
 
 
 @router.post(
@@ -384,35 +307,7 @@ def post_refresh(
         minimum_role="scientist",
         capability="responses",
     )
-    return _job_receipt(response, outcome)
-
-
-def _job_read(subject: ResponseJob, job: Job) -> ResponseJobRead:
-    return ResponseJobRead(
-        id=subject.id,
-        experiment_id=subject.experiment_id,
-        batch_id=subject.batch_id,
-        run_id=subject.run_id,
-        response_id=subject.response_id,
-        spec_version_id=subject.spec_version_id,
-        state=job.state,
-        failure_code=job.error_code,
-        failure_detail=job.error_detail,
-        attempt_count=job.attempt_count,
-        control_revision=str(job.control_revision),
-        etag=job_etag(job),
-        cancel_requested_at=job.cancel_requested_at,
-        created_at=subject.created_at,
-        finished_at=job.finished_at,
-        result=(
-            ResponseJobResultRead(
-                analysis_run_id=subject.analysis_run_id,
-                analysis_result_id=subject.analysis_result_id,
-            )
-            if subject.analysis_run_id is not None and subject.analysis_result_id is not None
-            else None
-        ),
-    )
+    return job_receipt(response, outcome)
 
 
 @router.get(
@@ -453,7 +348,7 @@ def get_response_jobs(
         .limit(limit)
     ).all()
     return ResponseJobListResponse(
-        jobs=[_job_read(subject, job) for subject, job in rows],
+        jobs=[job_read(subject, job) for subject, job in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -478,7 +373,7 @@ def get_response_job(
     subject, job = visible_job(db, active_workspace(actor).id, job_id)
     response.headers.update(NO_STORE)
     response.headers["ETag"] = job_etag(job)
-    return _job_read(subject, job)
+    return job_read(subject, job)
 
 
 @router.post(
@@ -514,7 +409,7 @@ def post_cancel(
         minimum_role="scientist",
         capability=None,
     )
-    return _job_receipt(response, outcome)
+    return job_receipt(response, outcome)
 
 
 @router.get(
@@ -664,5 +559,6 @@ def get_experiment_effects(
             headers=NO_STORE,
         ) from exc
     with private_refusals():
-        effects, _ = read_study_effects(db, active_workspace(actor).id, experiment_id, selection)
-        return effects
+        return fit_effects(
+            load_effects_inputs(db, active_workspace(actor).id, experiment_id, selection)
+        ).effects

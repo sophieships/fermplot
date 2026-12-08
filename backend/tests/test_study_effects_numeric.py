@@ -79,9 +79,11 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
     study = prepared_studies.study([titer], runs)
     scales = prepared_studies.raw(study)
 
-    (suggested,) = study_effects(study, factors, scales, EFFECTS_PLAN).responses
+    suggested_read, _, _ = study_effects(study, factors, scales, EFFECTS_PLAN)
+    (suggested,) = suggested_read.responses
     plan = replace(EFFECTS_PLAN, model="two_factor_interactions")
-    (requested,) = study_effects(study, factors, scales, plan).responses
+    requested_read, _, _ = study_effects(study, factors, scales, plan)
+    (requested,) = requested_read.responses
 
     assert isinstance(suggested.fit, EffectsFit)
     assert suggested.fit.model == "full_quadratic"
@@ -110,7 +112,8 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
     numeric = {factor.id: ("number", author) for factor in factors}
     for model, terms in ((None, "quadratic"), ("main_effects", "main")):
         plan = replace(EFFECTS_PLAN, revision=2, model=model, factor_codings=numeric)
-        (revised,) = study_effects(study, factors, scales, plan).responses
+        read, _, _ = study_effects(study, factors, scales, plan)
+        (revised,) = read.responses
         reference = compute(inputs, {"terms": terms})
         fit = revised.fit
         assert isinstance(fit, EffectsFit)
@@ -153,7 +156,8 @@ def test_box_behnken_defaults_to_a_numeric_quadratic_and_honors_overrides(prepar
     plan = replace(
         EFFECTS_PLAN, revision=2, model="two_factor_interactions", factor_codings=categorical
     )
-    (refused,) = study_effects(study, factors, scales, plan).responses
+    read, _, _ = study_effects(study, factors, scales, plan)
+    (refused,) = read.responses
     assert refused.fit is None
     assert refused.refusal is not None
     assert refused.refusal.reason == "interaction_not_estimable"
@@ -186,7 +190,8 @@ def test_the_read_warns_at_the_pinned_test_level(prepared_studies, confidence, w
         convention=EFFECTS_PLAN.convention.model_copy(update={"confidence_level": confidence}),
     )
 
-    (entry,) = study_effects(study, factors, prepared_studies.raw(study), plan).responses
+    read, _, _ = study_effects(study, factors, prepared_studies.raw(study), plan)
+    (entry,) = read.responses
 
     assert isinstance(entry.fit, EffectsFit)
     assert entry.fit.fit_checks.lack_of_fit.p_value == pytest.approx(0.004319071755194142)

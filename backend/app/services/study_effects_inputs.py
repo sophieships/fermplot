@@ -1,0 +1,318 @@
+"""Load a study's Effects inputs and fit or predict from those values."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, aliased
+
+from app.core.choice_records import person_origin
+from app.core.response_objective import ResponseObjective
+from app.core.study_levels import FactorCoding, study_level_label
+from app.models.analysis_conventions import AnalysisConventionVersion
+from app.models.analysis_plans import (
+    ExperimentAnalysisPlanFactorCoding,
+    ExperimentAnalysisPlanRevision,
+)
+from app.models.domain import (
+    ExperimentChange,
+    ExperimentDesignUnit,
+    ExperimentResponseDefinition,
+    ExperimentResponseSpecVersion,
+    SampleRole,
+)
+from app.schemas.analysis_choice_records import PersonOrigin
+from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
+from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.schemas.study_effects import StudyEffectsRead
+from app.schemas.study_effects_prediction import EffectsPredictionRead
+from app.services.analysis_plan_equivalence import planned_study_units
+from app.services.analysis_plans import analysis_plan_document, current_analysis_plan
+from app.services.experiments import visible_experiment
+from app.services.prepared_study import prepare_study, read_unit_conditions
+from app.services.study_effects import Scale, StudyUnit
+from app.services.study_effects_prediction_read import named_prediction
+from app.services.study_effects_predictions import EffectsPredictor
+from app.services.study_effects_prepared_design import ActiveFactor
+from app.services.study_effects_queries import active_factors, planned_unit_symbols
+from app.services.study_effects_read import EffectsPlan, EffectsScale, study_effects
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsInputs:
+    """The prepared study and the choices and design inputs for its fit."""
+
+    study: PreparedStudy
+    factors: tuple[ActiveFactor, ...]
+    scales: Mapping[UUID, EffectsScale]
+    plan: EffectsPlan | None
+    planned_units: tuple[StudyUnit, ...]
+    unit_symbols: Mapping[UUID, str]
+    control_levels: Mapping[UUID, str]
+    response_ids: tuple[UUID, ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class FittedEffects:
+    """The read payload, available predictors and runs consumed by the requested fits."""
+
+    effects: StudyEffectsRead
+    predictors: Mapping[UUID, EffectsPredictor]
+    consumed_runs: frozenset[UUID]
+
+
+def _control_levels(db: Session, workspace_id: UUID, experiment_id: UUID) -> dict[UUID, str]:
+    unit = ExperimentDesignUnit
+    controls = db.scalars(
+        select(unit.id).where(
+            unit.workspace_id == workspace_id,
+            unit.experiment_id == experiment_id,
+            unit.retired_at.is_(None),
+            unit.sample_role == SampleRole.CONTROL,
+        )
+    ).all()
+    levels: dict[UUID, list[str]] = {}
+    for conditions in read_unit_conditions(db, workspace_id, controls).values():
+        for condition in conditions:
+            if condition.kind != "planned":
+                continue
+            value = condition.value_categorical
+            if condition.value_numeric is not None:
+                value = study_level_label(condition.value_numeric)
+            assert value is not None
+            levels.setdefault(condition.factor_id, []).append(value)
+    return {
+        factor: values[0]
+        for factor, values in levels.items()
+        if len(values) == len(controls) and len(set(values)) == 1
+    }
+
+
+def _model_origin(
+    db: Session, revision: ExperimentAnalysisPlanRevision, model: EffectsModel
+) -> PersonOrigin:
+    row = ExperimentAnalysisPlanRevision
+    scope = (row.workspace_id == revision.workspace_id, row.experiment_id == revision.experiment_id)
+    previous = (
+        select(func.max(row.revision))
+        .where(
+            *scope,
+            row.revision < revision.revision,
+            row.document["effects_model"].astext.is_distinct_from(model),
+        )
+        .scalar_subquery()
+    )
+    change = db.scalars(
+        select(ExperimentChange)
+        .join(row, row.change_id == ExperimentChange.id)
+        .where(*scope, row.revision > func.coalesce(previous, 0), row.revision <= revision.revision)
+        .order_by(row.revision)
+        .limit(1)
+    ).one()
+    assert change.actor_principal_id is not None
+    return person_origin(
+        change.actor_name, change.actor_principal_id, change.created_at, "experiment"
+    )
+
+
+def _factor_coding_origins(
+    db: Session, revision: ExperimentAnalysisPlanRevision
+) -> dict[UUID, tuple[FactorCoding, PersonOrigin]]:
+    row = ExperimentAnalysisPlanRevision
+    coding = ExperimentAnalysisPlanFactorCoding
+    earlier = aliased(row)
+    earlier_coding = aliased(coding)
+    change = ExperimentChange
+    previous = (
+        select(func.max(earlier.revision))
+        .outerjoin(
+            earlier_coding,
+            (earlier_coding.plan_revision_id == earlier.id)
+            & (earlier_coding.factor_id == coding.factor_id),
+        )
+        .where(
+            earlier.workspace_id == revision.workspace_id,
+            earlier.experiment_id == revision.experiment_id,
+            earlier.revision < revision.revision,
+            earlier_coding.coding.is_distinct_from(coding.coding),
+        )
+        .correlate(coding)
+        .scalar_subquery()
+    )
+    rows = db.execute(
+        select(coding.factor_id, coding.coding, row.revision, change)
+        .select_from(coding)
+        .join(
+            row,
+            (row.experiment_id == coding.experiment_id)
+            & (row.workspace_id == coding.workspace_id)
+            & (row.revision == func.coalesce(previous, 0) + 1),
+        )
+        .join(change, change.id == row.change_id)
+        .where(coding.plan_revision_id == revision.id)
+    )
+    choices = {}
+    for factor_id, value, authored_revision, author in rows:
+        assert author.actor_principal_id is not None
+        origin = person_origin(
+            author.actor_name, author.actor_principal_id, author.created_at, "experiment"
+        )
+        choices[factor_id] = (
+            value,
+            origin.model_copy(update={"analysis_plan_revision": authored_revision}),
+        )
+    return choices
+
+
+def load_effects_inputs(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
+    *,
+    prepared: PreparedStudy | None = None,
+) -> EffectsInputs:
+    """Load the inputs needed to fit the selected responses."""
+    response = ExperimentResponseDefinition
+    first_spec = ExperimentResponseSpecVersion
+    change = ExperimentChange
+    active = db.execute(
+        select(
+            response.id,
+            response.analysis_scale,
+            response.objective,
+            change.actor_name,
+            change.actor_principal_id,
+            change.created_at,
+        )
+        .select_from(response)
+        .outerjoin(
+            first_spec,
+            (first_spec.response_id == response.id)
+            & (first_spec.version == 1)
+            & (response.analysis_scale == Scale.LOG.value),
+        )
+        .outerjoin(change, change.id == first_spec.change_id)
+        .where(
+            response.workspace_id == workspace_id,
+            response.experiment_id == experiment_id,
+            response.retired_at.is_(None),
+        )
+        .order_by(response.position, response.id)
+    ).all()
+    scales = {}
+    optimizers = set()
+    for identity, scale, objective, actor, principal_id, time in active:
+        if objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE):
+            optimizers.add(identity)
+        origin = None
+        if scale == Scale.LOG:
+            assert actor is not None and principal_id is not None and time is not None, (
+                "a log-scale response has an authored first spec version"
+            )
+            origin = person_origin(actor, principal_id, time, "response")
+        scales[identity] = EffectsScale(Scale(scale), origin)
+    experiment = visible_experiment(db, workspace_id, experiment_id)
+    revision = current_analysis_plan(db, experiment)
+    plan = None
+    if revision is not None:
+        pinned = db.execute(
+            select(AnalysisConventionVersion).where(
+                AnalysisConventionVersion.id == revision.convention_version_id
+            )
+        ).scalar_one()
+        document = analysis_plan_document(revision)
+        model = document.effects_model
+        plan = EffectsPlan(
+            revision.revision,
+            pinned.version,
+            AnalysisConventionsV1.model_validate(pinned.document),
+            model,
+            _model_origin(db, revision, model) if model is not None else None,
+            _factor_coding_origins(db, revision),
+            tuple(
+                sorted(
+                    (
+                        (
+                            AnalysisPlanEquivalenceTarget.model_validate(
+                                item, from_attributes=True
+                            ),
+                            item.after_results,
+                        )
+                        for item in revision.equivalence_targets
+                    ),
+                    key=lambda entry: entry[0].key,
+                )
+            ),
+            primary_question=document.primary_question,
+            response_limits={
+                item.response_id: item
+                for item in document.response_limits
+                if item.response_id in scales
+            },
+        )
+    requested = selection.response_ids
+    ids = requested or list(scales)
+    if plan is not None and optimizers.intersection(ids):
+        ids = list(dict.fromkeys([*ids, *plan.response_limits]))
+    study = (
+        prepared
+        if prepared is not None
+        else prepare_study(
+            db,
+            workspace_id,
+            experiment_id,
+            selection.model_copy(update={"response_ids": ids or None}),
+        )
+    )
+    factors = tuple(active_factors(db, workspace_id, experiment_id))
+    return EffectsInputs(
+        study=study,
+        factors=factors,
+        scales=scales,
+        plan=plan,
+        planned_units=tuple(
+            planned_study_units(
+                db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+            )
+        ),
+        unit_symbols=planned_unit_symbols(db, study.rows),
+        control_levels=_control_levels(db, workspace_id, experiment_id),
+        response_ids=tuple(requested) if requested is not None else None,
+    )
+
+
+def fit_effects(inputs: EffectsInputs) -> FittedEffects:
+    """Fit a loaded study without a database session."""
+    effects, predictors, consumed_runs = study_effects(
+        inputs.study,
+        inputs.factors,
+        inputs.scales,
+        inputs.plan,
+        planned_units=inputs.planned_units,
+        unit_symbols=inputs.unit_symbols,
+        control_levels=inputs.control_levels,
+        response_ids=inputs.response_ids,
+    )
+    return FittedEffects(effects, predictors, consumed_runs)
+
+
+def predict_effects(
+    fitted: FittedEffects,
+    inputs: EffectsInputs,
+    response_id: UUID,
+    setting: Sequence[str],
+    block: str | None,
+) -> EffectsPredictionRead:
+    """Predict at a named setting using the response's fit and pinned limit."""
+    response = {item.response_id: item for item in fitted.effects.responses}[response_id]
+    return named_prediction(
+        response,
+        fitted.predictors.get(response_id),
+        inputs.plan.response_limits.get(response_id) if inputs.plan is not None else None,
+        fitted.effects.factor_ids,
+        setting,
+        block,
+    )

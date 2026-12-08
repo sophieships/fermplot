@@ -41,7 +41,8 @@ def pilot(prepared_studies):
         ]
         study = prepared_studies.study([titer, acetate], runs)
         factors = (TEMPERATURE, IPTG, *extra)
-        return study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN).responses
+        effects, _, _ = study_effects(study, factors, prepared_studies.raw(study), EFFECTS_PLAN)
+        return effects.responses
 
     return read
 

@@ -47,12 +47,13 @@ def read_box(prepared_studies):
             ],
         )
         limits = {limited.id: AnalysisPlanResponseLimit(response_id=limited.id, upper=2)}
-        return study_effects(
+        effects, _, _ = study_effects(
             study,
             factors,
             prepared_studies.raw(study),
             replace(EFFECTS_PLAN, response_limits=limits),
-        ).model_dump(mode="json")["responses"]
+        )
+        return effects.model_dump(mode="json")["responses"]
 
     return read
 

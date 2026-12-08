@@ -29,7 +29,7 @@ from app.services.pilot_catalogue_plans import active_plan
 from app.services.prepared_matrix_values import current_value
 from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch
-from app.services.study_effects_queries import read_study_effects
+from app.services.study_effects_inputs import fit_effects, load_effects_inputs
 
 
 def completion_incomplete_reasons(matrix: PreparedStudy) -> list[CompletionIncompleteReason]:
@@ -120,13 +120,15 @@ def _completion_effects(
     if not matrix.responses:
         return []
     try:
-        effects, _ = read_study_effects(
-            db,
-            experiment.workspace_id,
-            experiment.id,
-            PreparedSelection(),
-            prepared=matrix if not matrix.totals.references else None,
-        )
+        effects = fit_effects(
+            load_effects_inputs(
+                db,
+                experiment.workspace_id,
+                experiment.id,
+                PreparedSelection(),
+                prepared=matrix if not matrix.totals.references else None,
+            )
+        ).effects
     except ExperimentRefused as exc:
         return [
             CompletionEffectsOutcome(response_id=item.id, refusal=exc.code)
