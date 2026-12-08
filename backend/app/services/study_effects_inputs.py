@@ -2,12 +2,15 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from operator import attrgetter
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.core.choice_records import person_origin
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
 from app.core.study_levels import FactorCoding, study_level_label
 from app.models.analysis_conventions import AnalysisConventionVersion
@@ -52,6 +55,13 @@ class EffectsInputs:
     unit_symbols: Mapping[UUID, str]
     control_levels: Mapping[UUID, str]
     response_ids: tuple[UUID, ...] | None
+
+    def digest(self) -> str:
+        """Hash all loaded inputs, including the presentation and choice provenance."""
+        return canonical_digest(_EFFECTS_INPUTS.dump_python(self, mode="json"), ARTIFACT_V1)
+
+
+_EFFECTS_INPUTS = TypeAdapter(EffectsInputs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,8 +284,11 @@ def load_effects_inputs(
         scales=scales,
         plan=plan,
         planned_units=tuple(
-            planned_study_units(
-                db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+            sorted(
+                planned_study_units(
+                    db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+                ),
+                key=attrgetter("unit_id"),
             )
         ),
         unit_symbols=planned_unit_symbols(db, study.rows),

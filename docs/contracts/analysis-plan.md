@@ -120,7 +120,13 @@ responses that use the experiment's design. A response limit affects its own res
 and each response whose candidate evaluates that limit. An equivalence target affects
 its own response. The history entry links each response to its
 [Effects capture](study-planning.md#effects-captures).
-Those links commit with the new revision.
+Preparation takes a shared interactive preparation slot only when there are Effects
+responses to capture. It loads their inputs in one scientific read snapshot and fits
+after it closes, before the write command begins. The command reloads the inputs
+under its locks and compares the digest of the whole load with the prepared digest.
+Changed inputs return `409 inputs_changed` with `Retry-After: 1`. The command saves
+no revision, capture or receipt, so the client can retry with the same key. A committed
+key replays its receipt before preparation. Capture links commit with the new revision.
 
 New experiment-wide fields can be optional document keys. Unset keys stay out of
 canonical JSON so adding a field preserves existing document digests. Fields that

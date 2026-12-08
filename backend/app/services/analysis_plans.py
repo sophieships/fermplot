@@ -1,10 +1,10 @@
 """First-use convention pins and authored analysis plan revisions."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
 
-from pydantic import JsonValue
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
@@ -23,7 +23,6 @@ from app.models.domain import (
     ExperimentChange,
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
-    ExperimentResponseResult,
     SampleRole,
 )
 from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
@@ -33,6 +32,7 @@ from app.schemas.analysis_plans import (
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
     AnalysisPlanResponseLimit,
+    AnalysisPlanResponseOption,
     AnalysisPlanResultEvidence,
     AnalysisPlanRevise,
     AnalysisPlanRevisionRead,
@@ -41,6 +41,7 @@ from app.schemas.analysis_plans import (
     EffectsModelSuggestion,
 )
 from app.services.analysis_conventions import current_analysis_convention
+from app.services.analysis_plan_capture_scope import RevisionCaptureScope, revision_capture_scope
 from app.services.analysis_plan_codings import validate_factor_codings
 from app.services.analysis_plan_equivalence import (
     equivalence_options,
@@ -58,8 +59,7 @@ from app.services.experiments import (
 )
 
 _EMPTY_ANALYSIS_PLAN = AnalysisPlanV1(schema_version=1)
-_RESPONSE_FIELDS = {"equivalence_targets", "response_limits"}
-_CHILD_FIELDS = {"factor_codings", *_RESPONSE_FIELDS}
+_CHILD_FIELDS = {"factor_codings", "equivalence_targets", "response_limits"}
 
 
 def _analysis_plan_rows(
@@ -162,35 +162,22 @@ def ensure_analysis_plan(
     return row
 
 
-def _results_evidence(db: Session, experiment: Experiment) -> dict[str, JsonValue]:
-    result = ExperimentResponseResult
-    rows = db.execute(
-        select(result.response_id, func.min(result.published_at), func.count())
-        .where(
-            result.workspace_id == experiment.workspace_id, result.experiment_id == experiment.id
-        )
-        .group_by(result.response_id)
-    )
-    return {
-        str(response_id): AnalysisPlanResultEvidence(
-            first_result_at=first_result_at, result_count=result_count
-        ).model_dump(mode="json")
-        for response_id, first_result_at, result_count in rows
-    }
+@dataclass(frozen=True, slots=True)
+class AnalysisPlanUpdate:
+    """Validated revision values and the earlier evidence the revision would retain."""
+
+    current: ExperimentAnalysisPlanRevision | None
+    latest_convention: AnalysisConventionVersion
+    convention_id: UUID
+    document_digest: str
+    responses: dict[UUID, AnalysisPlanResponseOption]
+    scope: RevisionCaptureScope
 
 
-def revise_analysis_plan(
-    db: Session,
-    context: CommandContext,
-    experiment_id: UUID,
-    capture_effects: Callable[[Experiment, set[UUID], set[UUID]], dict[UUID, UUID]],
-) -> CommandResult:
-    """Save a changed analysis plan and record the results available when it was authored."""
-    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
-    assert_delegated_draft(experiment, context.actor)
-    assert_experiment_editable(experiment, context.request.precondition)
-
-    body = AnalysisPlanRevise.model_validate(context.request.body)
+def read_analysis_plan_update(
+    db: Session, experiment: Experiment, body: AnalysisPlanRevise
+) -> AnalysisPlanUpdate | None:
+    """Validate a proposed revision and read its capture scope, or recognize a no-op."""
     if body.correction and not (body.correction_evidence or "").strip():
         raise Refusal(
             RefusalKind.INVALID,
@@ -227,24 +214,55 @@ def revise_analysis_plan(
         else canonical_digest(_EMPTY_ANALYSIS_PLAN.model_dump(mode="json"), ARTIFACT_V1)
     )
     if digest == before_digest and new_convention_id == pinned_id:
+        return None
+
+    scope = revision_capture_scope(
+        db,
+        experiment,
+        before,
+        body.document,
+        responses,
+        same_convention=new_convention_id == pinned_id,
+    )
+    return AnalysisPlanUpdate(
+        current, latest_convention, new_convention_id, digest, responses, scope
+    )
+
+
+def revise_analysis_plan(
+    db: Session,
+    context: CommandContext,
+    experiment_id: UUID,
+    capture_effects: Callable[[Experiment, RevisionCaptureScope], dict[UUID, UUID]],
+) -> CommandResult:
+    """Save a changed analysis plan and record the results available when it was authored."""
+    experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
+    assert_delegated_draft(experiment, context.actor)
+    assert_experiment_editable(experiment, context.request.precondition)
+
+    body = AnalysisPlanRevise.model_validate(context.request.body)
+    update = read_analysis_plan_update(db, experiment, body)
+    if update is None:
         return experiment_command_result(experiment)
 
+    captures = capture_effects(experiment, update.scope)
     change_id = uuid4()
-    if current is None:
-        current = ensure_analysis_plan(
-            db,
-            experiment,
-            context.request.operation,
-            change_id=change_id,
-            convention=latest_convention,
-        )
+    current = update.current or ensure_analysis_plan(
+        db,
+        experiment,
+        context.request.operation,
+        change_id=change_id,
+        convention=update.latest_convention,
+    )
     pinned_version = db.scalars(
-        select(AnalysisConventionVersion.version).where(AnalysisConventionVersion.id == pinned_id)
+        select(AnalysisConventionVersion.version).where(
+            AnalysisConventionVersion.id == current.convention_version_id
+        )
     ).one()
     new_version = (
-        latest_convention.version if body.convention_version is not None else pinned_version
+        update.latest_convention.version if body.convention_version is not None else pinned_version
     )
-    evidence = _results_evidence(db, experiment)
+    evidence = update.scope.evidence
     previous_targets = {
         AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True): item.after_results
         for item in current.equivalence_targets
@@ -254,37 +272,14 @@ def revise_analysis_plan(
         for item in current.response_limits
     }
     document = body.document.model_dump(mode="json", exclude=_CHILD_FIELDS)
-    changed_limits = {item.response_id for item in previous_limits.keys() ^ set(limits)}
-    changed_responses = changed_limits | {
-        item.response_id for item in set(before.equivalence_targets) ^ set(target_values)
-    }
-    affected = {UUID(key) for key in evidence}
-    if new_version == pinned_version and before.model_dump(
-        mode="json", exclude=_RESPONSE_FIELDS
-    ) == body.document.model_dump(mode="json", exclude=_RESPONSE_FIELDS):
-        evidence = {key: value for key, value in evidence.items() if UUID(key) in changed_responses}
-    candidate_dependents = set()
-    if (
-        before.effects_model == body.document.effects_model
-        and before.factor_codings == body.document.factor_codings
-        and new_version == pinned_version
-    ):
-        if any(not responses[identity].retired for identity in changed_limits):
-            candidate_dependents = affected - changed_responses
-        affected &= changed_responses
-    captures = (
-        capture_effects(experiment, affected, candidate_dependents)
-        if affected or candidate_dependents
-        else {}
-    )
     revised = ExperimentAnalysisPlanRevision(
         id=uuid4(),
         workspace_id=experiment.workspace_id,
         experiment_id=experiment.id,
         revision=current.revision + 1,
         document=document,
-        document_digest=digest,
-        convention_version_id=new_convention_id,
+        document_digest=update.document_digest,
+        convention_version_id=update.convention_id,
         cause="revision",
         after_results=bool(evidence),
         results_evidence=evidence,
@@ -303,10 +298,10 @@ def revise_analysis_plan(
                 plan_revision_id=revised.id,
                 workspace_id=experiment.workspace_id,
                 experiment_id=experiment.id,
-                analysis_scale=responses[item.response_id].scale,
+                analysis_scale=update.responses[item.response_id].scale,
                 after_results=previous_targets.get(item, str(item.response_id) in evidence),
             )
-            for item in target_values
+            for item in body.document.equivalence_targets
         ],
         tuple(
             ExperimentAnalysisPlanEffectsPin(
@@ -324,10 +319,10 @@ def revise_analysis_plan(
                 plan_revision_id=revised.id,
                 workspace_id=experiment.workspace_id,
                 experiment_id=experiment.id,
-                analysis_scale=responses[item.response_id].scale,
+                analysis_scale=update.responses[item.response_id].scale,
                 after_results=previous_limits.get(item, str(item.response_id) in evidence),
             )
-            for item in limits
+            for item in body.document.response_limits
         ),
     )
     return publish_experiment_change(

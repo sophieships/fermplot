@@ -1,16 +1,25 @@
-"""Retain Effects responses through the same read used by the live endpoint."""
+"""Prepare and retain Effects evidence for a study."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
 from app.core.artifact_vocabulary import EffectsCaptureCause
+from app.core.authorization import active_workspace
 from app.core.digests import sha256_hex
 from app.core.response_objective import ResponseObjective
+from app.db.database import scientific_read_session
+from app.kernel.refusals import Refusal
 from app.models.domain import Experiment, ExperimentResponseDefinition, Run
 from app.models.effects_captures import ExperimentEffectsCapture
+from app.schemas.analysis_plans import AnalysisPlanRevise
+from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import (
     EffectsCaptureRead,
@@ -18,10 +27,25 @@ from app.schemas.study_effects import (
     ResponseEffects,
     StudyEffectsRead,
 )
-from app.services.analysis_plans import current_analysis_plan
+from app.services.analysis_plan_capture_scope import RevisionCaptureScope
+from app.services.analysis_plans import current_analysis_plan, read_analysis_plan_update
+from app.services.command_transactions import InputsChanged
+from app.services.experiments import (
+    assert_delegated_draft,
+    assert_experiment_editable,
+    visible_experiment,
+)
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.scientific_catalog import fence_catalog_epoch
 from app.services.study_effects_inputs import fit_effects, load_effects_inputs
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedRevisionEffects:
+    """The prior Effects outcomes and the digest of the full load that produced them."""
+
+    effects: StudyEffectsRead
+    inputs_digest: str
 
 
 def capture_effects(
@@ -67,10 +91,11 @@ def capture_effects(
     return captures
 
 
-def capture_revision_effects(
-    db: Session, experiment: Experiment, affected: set[UUID], candidate_dependents: set[UUID]
-) -> dict[UUID, UUID]:
-    """Retain affected reads and candidates that depend on the plan's limits."""
+def _capture_selection(
+    db: Session, experiment: Experiment, scope: RevisionCaptureScope
+) -> PreparedSelection | None:
+    if not (scope.affected or scope.candidate_dependents):
+        return None
     definition = ExperimentResponseDefinition
     ids = list(
         db.scalars(
@@ -78,9 +103,9 @@ def capture_revision_effects(
             .where(
                 definition.workspace_id == experiment.workspace_id,
                 definition.experiment_id == experiment.id,
-                definition.id.in_(affected)
+                definition.id.in_(scope.affected)
                 | (
-                    definition.id.in_(candidate_dependents)
+                    definition.id.in_(scope.candidate_dependents)
                     & definition.objective.in_(
                         [ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]
                     )
@@ -90,7 +115,48 @@ def capture_revision_effects(
             .order_by(definition.position, definition.id)
         )
     )
-    if not ids:
+    return PreparedSelection(response_ids=ids) if ids else None
+
+
+def prepare_revision_effects(
+    bind: Engine | Connection,
+    actor: Principal,
+    experiment_id: UUID,
+    body: AnalysisPlanRevise,
+    precondition: str | None,
+    *,
+    admit: Callable[[], None],
+) -> PreparedRevisionEffects | None:
+    """Load a snapshot of the prior Effects inputs and fit after closing it."""
+    workspace_id = active_workspace(actor).id
+    with scientific_read_session(bind) as snapshot:
+        experiment = visible_experiment(snapshot, workspace_id, experiment_id)
+        try:
+            assert_delegated_draft(experiment, actor)
+            assert_experiment_editable(experiment, precondition)
+            update = read_analysis_plan_update(snapshot, experiment, body)
+        except (Refusal, HTTPException):
+            # The locked command decides whether to refuse the proposed revision.
+            return None
+        selection = _capture_selection(snapshot, experiment, update.scope) if update else None
+        if selection is None:
+            return None
+        admit()
+        inputs = load_effects_inputs(snapshot, workspace_id, experiment_id, selection)
+    return PreparedRevisionEffects(fit_effects(inputs).effects, inputs.digest())
+
+
+def capture_revision_effects(
+    db: Session,
+    experiment: Experiment,
+    scope: RevisionCaptureScope,
+    prepared: PreparedRevisionEffects | None,
+) -> dict[UUID, UUID]:
+    """Retain affected outcomes only when their locked inputs match the prepared load."""
+    selection = _capture_selection(db, experiment, scope)
+    if (selection is None) != (prepared is None):
+        raise InputsChanged()
+    if selection is None or prepared is None:
         return {}
     db.execute(
         select(Run.id)
@@ -99,15 +165,16 @@ def capture_revision_effects(
         .with_for_update(read=True)
     ).all()
     active_plan(db, lock=True)
-    selection = PreparedSelection(response_ids=ids)
     inputs = load_effects_inputs(db, experiment.workspace_id, experiment.id, selection)
-    effects = fit_effects(inputs).effects
+    if inputs.digest() != prepared.inputs_digest:
+        raise InputsChanged()
     assert inputs.study.catalogue_epoch is not None
     fence_catalog_epoch(db, int(inputs.study.catalogue_epoch))
+    effects = prepared.effects
     retained = [
         response
         for response in effects.responses
-        if response.response_id in affected
+        if response.response_id in scope.affected
         or (isinstance(response.fit, EffectsFit) and response.fit.candidates)
     ]
     return capture_effects(

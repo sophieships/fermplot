@@ -23,6 +23,7 @@ const planRefusals: Readonly<Record<string, string>> = {
   analysis_convention_version_not_current:
     'The available convention version changed. Close this dialog and review the current version.',
   command_body_too_large: 'The revision is too large. Shorten the reason or evidence.',
+  inputs_changed: 'The data changed. Retry the save.',
 };
 const statusRefusals: Partial<Record<number, string>> = {
   403: 'workspace_permission_denied',
@@ -44,7 +45,7 @@ function refusal(failure: unknown): CommandRefusal | null {
       code && Object.hasOwn(planRefusals, code) ? planRefusals[code] : getApiErrorMessage(failure),
     conflict:
       code === 'experiment_not_editable' || code === 'analysis_convention_version_not_current',
-    retain: code === 'command_busy',
+    retain: code === 'command_busy' || code === 'inputs_changed',
   };
 }
 
