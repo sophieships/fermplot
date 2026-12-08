@@ -44,7 +44,11 @@ def confirmation_inputs(
             "block": item.unit.block_label,
             "replicate_kind": item.unit.replicate_kind,
             "replicate_group": item.replicate_group,
-            "conditions": item.conditions,
+            "conditions": (
+                tuple((label, identity.unit_id) for label, identity in item.conditions)
+                if item.conditions is not None
+                else None
+            ),
             "cell": cell_inputs(response_cell(item.run, response_id)),
         }
         for item in sorted(validation, key=lambda item: item.run.id)
@@ -198,26 +202,26 @@ def report_confirmations(
     fit = response.fit
     assert isinstance(fit, EffectsFit)
     design = predictor.design
-    shapes: dict[str, set[tuple[UnitShape, tuple[UUID | None, ...]]]] = defaultdict(set)
+    shapes: dict[str, set[UnitShape]] = defaultdict(set)
     groups: dict[
         tuple[tuple[UUID | None, ...], Point],
         tuple[dict[str, str | Decimal], dict[str, str | float], list[EffectsRunSetting]],
     ] = {}
     for member in sorted(prepared.validation, key=lambda item: item.run.id):
-        unit_ids = tuple(unit_id for _, unit_id in member.conditions or ())
         if member.replicate_group is not None:
-            shapes[member.replicate_group].add((member.shape, unit_ids))
+            shapes[member.replicate_group].add(member.shape)
         if member.conditions is None:
             continue
+        unit_ids = tuple(identity.unit_id for _, identity in member.conditions)
         natural: dict[str, str | Decimal] = {}
         coded: dict[str, str | float] = {}
         point = []
-        for factor, (level, unit_id) in zip(design.factors, member.conditions, strict=True):
+        for factor, (level, identity) in zip(design.factors, member.conditions, strict=True):
             coding = design.coding[factor]
             numeric = isinstance(coding, EffectsNumericCoding)
             natural[factor] = Decimal(level) if numeric else level
             coordinate: str | float = level
-            if unit_id == prepared.factor_unit_ids[factor]:
+            if identity.unit_id == prepared.factor_unit_ids[factor]:
                 coordinate = coded_value(coding, Decimal(level)) if numeric else level
                 coded[factor] = coordinate
             point.append(coordinate)

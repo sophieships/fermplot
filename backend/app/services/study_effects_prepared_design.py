@@ -9,12 +9,13 @@ from app.core.study_levels import FactorCoding, study_level_label
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
 from app.schemas.study_effects import EffectsExclusion, EffectsRefusal
+from app.services.prepared_matrix_values import FactorLevel, treatment_level
 from app.services.study_effects import StudyEffectsDesign, StudyUnit, effects_coding_defaults
 from app.services.study_effects_design import EffectsDesignShape
 from app.services.study_summary import cohort_exclusion
 
-type PlannedLevels = tuple[tuple[str, UUID | None], ...]
-type UnitShape = tuple[str | None, tuple[str, ...] | None]
+type PlannedLevels = tuple[tuple[str, FactorLevel], ...]
+type UnitShape = tuple[str | None, tuple[FactorLevel, ...] | None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,12 +93,16 @@ def _levels(unit: PreparedUnit, factors: Sequence[ActiveFactor]) -> PlannedLevel
     levels = []
     for factor in factors:
         item = planned.get(factor.id)
-        if item is not None and item.value_numeric is not None:
-            levels.append((study_level_label(item.value_numeric), item.unit_id))
-        elif item is not None and item.value_categorical is not None:
-            levels.append((item.value_categorical, None))
-        else:
+        if item is None:
             return None
+        label = (
+            study_level_label(item.value_numeric)
+            if item.value_numeric is not None
+            else item.value_categorical
+        )
+        if label is None:
+            return None
+        levels.append((label, treatment_level(item).level))
     return tuple(levels)
 
 
@@ -106,7 +111,7 @@ def _replicate_group(unit: PreparedUnit) -> str | None:
 
 
 def _shape(unit: PreparedUnit, levels: PlannedLevels | None) -> UnitShape:
-    point = tuple(level for level, _ in levels) if levels is not None else None
+    point = tuple(identity for _, identity in levels) if levels is not None else None
     return unit.block_label, point
 
 
@@ -147,22 +152,30 @@ def prepare_effects_design(
     factor_units: list[set[UUID | None]] = [set() for _ in factors]
     for (kind, name), pairs in sorted(members.items()):
         conditions = [(_levels(unit, factors), unit) for unit, _ in pairs]
-        shapes = {_shape(unit, levels) for levels, unit in conditions}
+        shapes = {
+            (
+                unit.block_label,
+                tuple(identity.value for _, identity in levels) if levels is not None else None,
+            )
+            for levels, unit in conditions
+        }
         for levels, _ in conditions:
             if levels is not None:
-                for seen, (_, unit_id) in zip(factor_units, levels, strict=True):
-                    seen.add(unit_id)
+                for seen, (_, identity) in zip(factor_units, levels, strict=True):
+                    seen.add(identity.unit_id)
         if len(shapes) > 1:
             design.refusal = design.refusal or EffectsRefusal(
                 reason="replicate_group_inconsistent", replicate_group=name
             )
             continue
-        ((block, levels),) = shapes
+        ((block, point),) = shapes
         executed = [run for _, run in pairs if run is not None]
-        if levels is None:
+        if point is None:
             if executed:
                 design.exclusions["levels_missing"] += len(executed)
             continue
+        levels = conditions[0][0]
+        assert levels is not None
         unit_id, unit_name = min(
             (str(unit.id), run.name if run is not None else unit.label or str(unit.id))
             for unit, run in pairs
@@ -173,7 +186,7 @@ def prepare_effects_design(
                 name=unit_name,
                 runs=tuple(sorted(executed, key=lambda run: run.id)),
                 block=block,
-                levels=levels,
+                levels=tuple(label for label, _ in levels),
                 declared=(
                     kind == "group" or not executed or pairs[0][0].replicate_kind == "independent"
                 ),

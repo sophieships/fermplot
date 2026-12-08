@@ -11,7 +11,7 @@ from sqlalchemy import Result, RowMapping, Select, Text, and_, cast, func, selec
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
-from app.core.digests import ARTIFACT_V1, canonical_digest, decimal_identity
+from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_job_status import ResponseFailureCode
 from app.core.response_objective import ResponseObjective
 from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
@@ -55,7 +55,7 @@ from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import visible_experiment
-from app.services.prepared_matrix_values import filter_rows, order_runs
+from app.services.prepared_matrix_values import filter_rows, order_runs, treatment_level
 from app.services.response_dependencies import (
     CurrentResponseDigests,
     matching_response_jobs,
@@ -456,18 +456,7 @@ def _treatment_id(
             "block_label": unit.block_label,
             "replicate_group": unit.replicate_group,
             "assignments": [
-                {
-                    "factor_id": str(item.factor_id),
-                    "factor_version_id": str(item.factor_version_id),
-                    "value_numeric": (
-                        decimal_identity(item.value_numeric)
-                        if item.value_numeric is not None
-                        else None
-                    ),
-                    "value_categorical": item.value_categorical,
-                    "unit_id": str(item.unit_id) if item.unit_id is not None else None,
-                    "dimensionless": item.dimensionless,
-                }
+                treatment_level(item).key()
                 for item in sorted(
                     assignments, key=lambda item: (item.factor_id, item.factor_version_id)
                 )

@@ -2,8 +2,10 @@
 
 import operator
 from decimal import Decimal
+from typing import NamedTuple
 from uuid import UUID
 
+from app.core.digests import decimal_identity
 from app.core.response_job_status import ResponseJobState
 from app.schemas.experiment_design import ConditionKindInput
 from app.schemas.prepared_study import (
@@ -20,6 +22,46 @@ from app.schemas.prepared_study import (
     PreparedSelection,
 )
 from app.services.scientific_methods import Outcome
+
+
+class FactorLevel(NamedTuple):
+    """The value and measurement identity shared by equivalent factor assignments."""
+
+    factor_id: UUID
+    value_numeric: tuple[int | str, ...] | None
+    value_categorical: str | None
+    unit_id: UUID | None
+    dimensionless: bool
+
+    @property
+    def value(self) -> tuple[int | str, ...] | str | None:
+        """Return the exact value for comparing assignments of one factor."""
+        return self.value_numeric if self.value_numeric is not None else self.value_categorical
+
+
+class TreatmentLevel(NamedTuple):
+    """A matrix level with the version of its factor assignment."""
+
+    level: FactorLevel
+    factor_version_id: UUID
+
+    def key(self) -> dict[str, object]:
+        """Return the fields used for the matrix treatment digest."""
+        return {**self.level._asdict(), "factor_version_id": self.factor_version_id}
+
+
+def treatment_level(item: PreparedCondition) -> TreatmentLevel:
+    """Identify a planned or recorded treatment level without rounding its value."""
+    return TreatmentLevel(
+        FactorLevel(
+            item.factor_id,
+            tuple(decimal_identity(item.value_numeric)) if item.value_numeric is not None else None,
+            item.value_categorical,
+            item.unit_id,
+            item.dimensionless,
+        ),
+        item.factor_version_id,
+    )
 
 
 def current_value(cell: PreparedCell) -> float | None:

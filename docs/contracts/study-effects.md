@@ -530,7 +530,7 @@ The read reports the number of runs with current values (`m`) and the number of
 independent units (`units`). An `independent` declaration contributes one unit. A
 `grouped` declaration with a preparation name contributes one unit across all its
 runs, averaged on the analysis scale. It must have the same block label, exact
-planned setting and factor units across its runs, and the preparation name must be
+planned setting, and factor units across its runs. The preparation name must be
 absent from the fitted units. When a declaration is missing or a preparation is inconsistent, the
 independent unit count and mean are null. The read flags grouped units in the fit or
 comparison so the interval is read in units when a unit can represent several runs.
@@ -622,10 +622,12 @@ returns it, and the read fits, reports and digests each response on it.
 **Factors.** The experiment's factors that are not retired, in position order, under their
 current names. A unit's level is its planned value; a numeric value is written in its
 shortest decimal form, so `0.50` and `0.5` are one level. The factor's kind comes from
-its declaration. The unit of each planned level comes from its pinned factor version.
-If the planned levels use different units, the read refuses as `factor_units_differ`
-and names the factor and conflicting unit symbols. A null unit denotes a dimensionless
-level. Recorded values do not enter the fit.
+its declaration. Effects identifies a planned level by its factor, exact numeric or
+categorical value, unit, and dimensionless flag. The [matrix treatment identity](scientific-response-jobs.md#prepared-matrix)
+also includes the pinned factor version. Effects keeps levels comparable after a rename
+or after an addition to a factor's categorical levels. The read refuses as
+`factor_units_differ` for mixed units and names the factor and unit symbols. A null
+numeric unit denotes a dimensionless level. The fit uses planned values.
 
 **Runs to units.** The read takes the experiment's home runs; reference runs are not in that
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
