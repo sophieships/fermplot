@@ -1,7 +1,8 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from fractions import Fraction
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, RowMapping, func, select
@@ -20,7 +21,7 @@ from app.models.domain import (
     Unit,
     Workspace,
 )
-from app.schemas.balance_roles import MetricIdentity
+from app.schemas.balance_roles import MetricIdentity, UnitCheck
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
@@ -32,7 +33,8 @@ from app.services.species_conversion import (
     species_basis,
 )
 from app.services.species_rules import composition
-from app.services.unit_conversion import conversion_root
+from app.services.unit_conversion import conversion_root, units_share_dimension
+from app.services.unit_resolution import load_unit_resolver
 
 _METRIC_FIELDS = (
     "id",
@@ -67,6 +69,32 @@ def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
         molar=unit is not None and conversion_root(unit).symbol in MOLAR_ROOTS,
         canonical_symbol=None if unit is None else unit.symbol,
     )
+
+
+def gas_fraction_factor(source: Unit, target: Unit) -> Fraction | None:
+    """Bridge the catalog's percent and unitless roots to a mole fraction."""
+    if target.symbol != "mol/mol":
+        return None
+    return {"%": Fraction(1, 100), "1": Fraction(1)}.get(conversion_root(source).symbol)
+
+
+def balance_unit_check(db: Session, metrics: Mapping[UUID, MeasurementType]) -> UnitCheck:
+    """Check whether an authored input's canonical unit can reach its calculation unit."""
+    units = load_unit_resolver(db)
+
+    def convertible(metric_id: UUID, target_symbol: str) -> bool:
+        source = units.binding_by_id(metrics[metric_id].default_unit_id)
+        target = units.resolve(target_symbol).unit
+        return (
+            source is not None
+            and target is not None
+            and (
+                units_share_dimension(source, target)
+                or gas_fraction_factor(source, target) is not None
+            )
+        )
+
+    return convertible
 
 
 class CatalogueEpochChanged(Refusal, RuntimeError):

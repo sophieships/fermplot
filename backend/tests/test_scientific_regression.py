@@ -3,13 +3,146 @@
 from time import monotonic
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
+from app.models.domain import MeasurementType
+from tests.balance_response_fixtures import _assays, _cells, _compute, _define, balance_spec
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
+from tests.retained_balance_fixtures import _activate, _declare_probe, _online
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.scientific_regression.profile import BalanceCase, load_profile
 from tests.scientific_regression.runner import collect_case, fixture_setup
+
+
+@pytest.mark.integration
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("form", "codes", "unit", "readings"),
+    [
+        pytest.param(
+            "rates", ("our", "cer"), "mmol/L*hr", "0,2,25,50\n10,2,25,50\n", id="per-liter"
+        ),
+        pytest.param(
+            "rates",
+            ("vessel_our", "vessel_cer"),
+            "mol/h",
+            "0,2,0.05,0.1\n10,2,0.05,0.1\n",
+            id="whole-vessel",
+        ),
+        pytest.param(
+            "totals",
+            ("o2_uptake_total", "co2_release_total"),
+            "kg",
+            "0,2,0,0\n10,2,0.015999,0.044009\n",
+            id="cumulative",
+        ),
+    ],
+)
+def test_closure_from_catalogued_gas_exchange(jobs_lab, form, codes, unit, readings):
+    lab = jobs_lab
+    with Session(lab.fixture.engine) as db, db.begin():
+        for code in codes:
+            metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
+            metric.default_unit_id = lab.units[unit]
+            metric.is_reviewed = True
+            lab.metrics[code] = (metric.id, metric.default_unit_id)
+
+    _online(
+        lab,
+        "controller.csv",
+        readings,
+        {
+            "Vessel Volume (L)": ("vessel_volume", "L"),
+            f"Oxygen uptake ({unit})": (codes[0], unit),
+            f"Carbon dioxide release ({unit})": (codes[1], unit),
+        },
+    )
+    _declare_probe(lab)
+    _assays(lab, "S0,0,15.013\nS10,10,0\n", "glucose")
+    spec = balance_spec("closure:v1", concentration=lab.metrics["glucose"][0])
+    spec["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
+    spec["species"] = [{"inputs": spec["inputs"]}]
+    spec["inputs"] = {}
+    spec["gas"] = {"form": form}
+    for exchange, code in zip(("oxygen_uptake", "carbon_dioxide_release"), codes, strict=True):
+        metric = {"metric_id": str(lab.metrics[code][0]), "source_kind": "measurements"}
+        if form == "totals":
+            spec["gas"][exchange] = {"total": metric, "sign": "as_named"}
+            continue
+        volume = {"metric_id": str(lab.metrics["vessel_volume"][0]), "source_kind": "measurements"}
+        spec["gas"][exchange] = {
+            "rate": metric,
+            "sign": "as_named",
+            "divided_by": volume if unit == "mmol/L*hr" else None,
+        }
+    definitions = _define(lab, Closure=spec)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    result = _cells(lab, definitions)["Closure"]["scalar"]
+    assert result["outcome"] == "value"
+    assert result["gas"]["net_carbon_dioxide_release_g"]["values"][-1] == pytest.approx(44.009)
+    assert result["gas"]["net_oxygen_uptake_g"]["values"][-1] == pytest.approx(15.999)
+    assert result["closure"]["terms"]["carbon_dioxide"]["removed_mol"] == pytest.approx(1)
+    assert result["value"] == pytest.approx(1)
+
+
+@pytest.mark.integration
+def test_closure_from_catalogued_gas_percentages(jobs_lab):
+    lab = jobs_lab
+    _online(
+        lab,
+        "composition.csv",
+        "0,2,1,20,10\n10,2,1,20,10\n",
+        {
+            "Vessel Volume (L)": ("vessel_volume", "L"),
+            "Air Flow (mol/h)": ("airflow_lpm", "mol/h"),
+            "O2 (%)": ("o2_percent", "%"),
+            "CO2 (%)": ("co2_percent", "%"),
+        },
+    )
+    _declare_probe(lab)
+    _assays(lab, "S0,0,15.013\nS10,10,0\n", "glucose")
+    flow, oxygen, carbon_dioxide = (
+        {"metric_id": str(lab.metrics[code][0]), "source_kind": "measurements"}
+        for code in ("airflow_lpm", "o2_percent", "co2_percent")
+    )
+    spec = balance_spec("closure:v1", concentration=lab.metrics["glucose"][0])
+    spec["calculation"]["parameters"].update(element="carbon", max_bracket_gap_hours=10)
+    spec["species"] = [{"inputs": spec["inputs"]}]
+    spec["inputs"] = {}
+    spec["gas"] = {
+        "form": "composition",
+        "lines": {
+            "air": {
+                "flow": flow,
+                "flow_basis": "dry",
+                "fraction_basis": "dry",
+                "oxygen": {"constant": 0.3},
+                "carbon_dioxide": {"constant": 0},
+                "inert": None,
+                "water": None,
+            }
+        },
+        "outlet": {
+            "fraction_basis": "dry",
+            "oxygen": oxygen,
+            "carbon_dioxide": carbon_dioxide,
+            "flow": None,
+            "inert": None,
+            "water": None,
+        },
+    }
+    definitions = _define(lab, Closure=spec)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    result = _cells(lab, definitions)["Closure"]["scalar"]
+    assert result["value"] == pytest.approx(1)
+    assert result["gas"]["net_oxygen_uptake_g"]["values"][-1] == pytest.approx(31.998)
+    assert result["gas"]["net_carbon_dioxide_release_g"]["values"][-1] == pytest.approx(44.009)
 
 
 @pytest.mark.integration

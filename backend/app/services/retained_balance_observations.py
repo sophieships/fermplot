@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.feed_rates import FEED_RATES
 from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotMetricApproval
+from app.schemas.gas_specs import GAS_INPUT_UNITS
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
     BalanceSnapshotContext,
@@ -32,6 +33,7 @@ from app.services.retained_publication import _ChunkWriter
 from app.services.retained_records import _observation, resolved_window_instance
 from app.services.retained_snapshot import titer_unit
 from app.services.retained_storage import RetainedStorageError
+from app.services.scientific_catalog import gas_fraction_factor
 from app.services.scientific_methods import Observation, ResolvedAcquisition, Unresolved
 from app.services.scientific_outcomes import ReasonCode
 from app.services.species_conversion import load_species_rows, root_pair, species_basis
@@ -40,7 +42,6 @@ from app.services.unit_conversion import conversion_root
 
 _BASIS = {
     "concentration": "g/L",
-    "volume": "L",
     "cumulative_volume_withdrawn": "L",
     "cumulative_volume_delivered": "L",
     "cumulative_amount_delivered": "g",
@@ -58,13 +59,7 @@ def balance_basis(
     """Resolve the calculation unit and any molar-to-mass factor."""
     canonical = units[approval.canonical_unit_id]
     kind = metric.quantity_kind or ""
-    if kind in {"inlet_gas_fraction", "outlet_gas_fraction"}:
-        if conversion_root(canonical).symbol == "%":
-            fraction = titer_unit(units, "mol/mol")
-            if fraction is None:
-                raise RetainedStorageError("retained_balance_basis_missing")
-            return SpecOutput(unit_id=fraction.id), Fraction(1, 100)
-    symbol = _BASIS.get(kind)
+    symbol = GAS_INPUT_UNITS.get(kind) or _BASIS.get(kind)
     if kind in FEED_RATES:
         target = units.get(metric.default_unit_id)
     else:
@@ -72,7 +67,7 @@ def balance_basis(
     if target is None:
         raise RetainedStorageError("retained_balance_basis_missing")
     pair = root_pair(conversion_root(canonical).symbol, conversion_root(target).symbol)
-    factor = None
+    factor = gas_fraction_factor(canonical, target)
     if pair is not None and pair.to_mass:
         rows = load_species_rows(
             db, {code for code in (metric.species, metric.reported_as) if code}

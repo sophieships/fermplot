@@ -141,6 +141,47 @@ def test_mass_closure_publishes_a_value_from_the_authored_volume(jobs_lab):
     assert result["value"] == pytest.approx(1.25)
 
 
+def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
+    lab = jobs_lab
+    codes = {"oxygen_uptake": "o2_uptake_total", "carbon_dioxide_release": "co2_release_total"}
+    with Session(lab.fixture.engine) as db, db.begin():
+        for code in codes.values():
+            metric = db.get_one(MeasurementType, lab.metrics[code][0])
+            metric.default_unit_id = lab.units["kg"]
+            lab.metrics[code] = (metric.id, lab.units["kg"])
+    _online(
+        lab,
+        "mass-ledger.csv",
+        "0,2,0,0\n10,2.1,0.2,0.1\n",
+        {
+            "Vessel Volume (L)": ("vessel_volume", "L"),
+            "Oxygen uptake (kg)": ("o2_uptake_total", "kg"),
+            "Carbon dioxide release (kg)": ("co2_release_total", "kg"),
+        },
+    )
+    inputs = {"volume": lab.metrics["vessel_volume"][0]} | {
+        role: lab.metrics[code][0] for role, code in codes.items()
+    }
+    spec = balance_spec("mass_closure:v1", **inputs)
+    for given in spec["inputs"].values():
+        given["source_kind"] = "measurements"
+    spec["calculation"]["parameters"].update(
+        volume_source="measured",
+        volume_reading="ungassed_volume",
+        density={"constant": 1000, "source": "Pycnometer"},
+        max_bracket_gap_hours=10,
+    )
+    definitions = _define(lab, Closure=spec)
+    _activate(lab)
+    _compute(lab, definitions)
+
+    result = _cells(lab, definitions)["Closure"]["scalar"]
+    assert result["value"] == pytest.approx(1)
+    mass = result["mass_closure"]
+    assert mass["net_oxygen_uptake_g"] == pytest.approx(200)
+    assert mass["net_carbon_dioxide_release_g"] == pytest.approx(100)
+
+
 def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_lab):
     lab = jobs_lab
     _probe(lab, readings="0,2\n2,2\n4,2\n6,2\n")

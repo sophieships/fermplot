@@ -185,6 +185,48 @@ def test_closure_refuses_a_species_without_a_formula(balance_study):
     assert issue["message"] == "species unknown_material has no formula"
 
 
+def test_closure_authoring_refuses_a_gas_rate_without_a_conversion(balance_study):
+    client, engine, _, experiment, _, metrics = balance_study
+    with Session(engine) as db, db.begin():
+        registered = {
+            metric.code: metric
+            for metric in db.scalars(
+                select(MeasurementType).where(MeasurementType.code.in_(("our", "cer")))
+            )
+        }
+        registered["our"].default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g"))
+        registered["cer"].default_unit_id = db.scalar(
+            select(Unit.id).where(Unit.symbol == "mmol/L*hr")
+        )
+        rates = {
+            code: {"metric_id": str(metric.id), "source_kind": "measurements"}
+            for code, metric in registered.items()
+        }
+    spec = _spec("closure:v1")
+    spec["calculation"]["parameters"]["element"] = "carbon"
+    spec["species"] = [{"inputs": {"concentration": _input(metrics["substrate"])}}]
+    spec["gas"] = {
+        "form": "rates",
+        "oxygen_uptake": {"rate": rates["our"], "sign": "as_named", "divided_by": {"constant": 1}},
+        "carbon_dioxide_release": {
+            "rate": rates["cer"],
+            "sign": "as_named",
+            "divided_by": {"constant": 1},
+        },
+    }
+
+    refused = _write(client, experiment, spec)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["errors"] == [
+        {
+            "pointer": "/responses/0/spec/gas.oxygen_uptake.rate",
+            "code": "balance_role_invalid",
+            "message": "needs a unit convertible to mol/(L·h), found 'g'",
+        }
+    ]
+
+
 @pytest.mark.parametrize("balance", [False, True])
 def test_invalid_metric_id_names_the_authored_field(balance_study, balance):
     client, _, _, experiment, _, metrics = balance_study

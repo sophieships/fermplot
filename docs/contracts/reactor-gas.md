@@ -75,6 +75,18 @@ volume and never sees a litre of gas: the reference temperature and absolute pre
 a gas flow are settled by its unit, before the flow arrives. Molar masses come from
 `core/composition.py`.
 
+Response resolution converts cataloged readings to the calculation units before building
+the gas record. Fractions are in mol/mol, divisor volumes in liters, flow and whole-vessel
+rates in mol/h, volumetric rates in mol/(L·h), and cumulative totals in grams. Percent
+readings divide by 100. A gas input needs a compatible catalog unit when the response is
+authored. Process flow metrics retain the canonical mol/h and reference-state evidence
+requirements in [Scientific unit evidence](scientific-unit-evidence.md#gas-flow-2026-11-27).
+
+The [SI Brochure, Table 7](https://doi.org/10.59161/AUEZ1291) defines milli as 10⁻³.
+For example, 50 mmol/(L·h) at a constant 2 L over 10 h releases 1 mol CO₂, or
+44.009 g. An OUR of 25 mmol/(L·h) over the same interval takes up 0.5 mol O₂,
+or 15.999 g.
+
 ## Basis
 
 A fraction on a **dry basis** leaves water out of the gas mixture; on a **wet basis** it

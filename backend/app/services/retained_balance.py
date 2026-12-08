@@ -87,7 +87,7 @@ from app.services.scientific_outcomes import ReasonCode
 
 __all__ = ["balance_resolver_digest", "preview_balance"]
 
-BALANCE_RESOLVER_VERSION = 1
+BALANCE_RESOLVER_VERSION = 2
 
 
 def balance_resolver_digest() -> str:

@@ -437,8 +437,12 @@ facts and the admitted channels. The run supplies the working volume, withdrawal
 initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
 withdrawals when present. `mass_closure:v1` has its own independent mass basis.
 
-Each balance method is at implementation version 1. `method_implementation_digest` identifies
-one method and its version in `BALANCE_METHODS`. For a v2 regression response with the
+`response_implementation_digests` uses the method digest from `BALANCE_METHODS`
+and the balance resolver digest for balance freshness. An earlier method digest reports
+`method_changed`. An earlier balance resolver digest reports `resolver_changed`.
+Balance resolver version 2 converts gas inputs to their calculation units. The
+element and mass closure methods record the resulting change at implementation
+version 2. For a v2 regression response with the
 same source data and specification, a change to the resolved inputs requires an increase
 to `BALANCE_RESOLVER_VERSION` in `services/retained_balance.py`. A change to the result
 requires an increase to that method's version in `services/scientific_balance.py`.
@@ -687,10 +691,11 @@ that:
 - a total binds `cumulative_net_gas_exchange` and names its gas;
 - oxygen and carbon dioxide have a formula in the catalogue, keyed `gas`.
 
-Each gas input's basis is fixed by its kind: a mole fraction, mol/h for a flow,
-mol/(L·h) for a rate per litre, mol/h for a rate of the vessel, g for a total. Inlet and
-outlet mole fractions accept an explicit dimensionless identity. Every gas input is
-online. The evaluator builds the totals (`scientific_gas.gas_totals`) and puts
+Each gas input's [calculation unit](reactor-gas.md#inputs) is fixed by its kind.
+Authoring reports a unit problem at the input's path when the catalog cannot convert
+the metric's canonical unit to that calculation unit. Inlet and outlet mole fractions
+accept an explicit dimensionless identity. Every gas input is online. The evaluator
+builds the totals (`scientific_gas.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
 

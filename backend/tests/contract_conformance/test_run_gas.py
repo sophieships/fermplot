@@ -314,6 +314,43 @@ def test_registered_volumetric_flow_is_converted_to_molar(client, gas_flow_inges
     assert "our" not in by_metric
 
 
+def test_gas_series_derives_per_liter_rates_from_kilograms_and_density(client, gas_flow_ingest_env):
+    key = gas_flow_ingest_env
+    run = create_run("Scale volume for gas exchange")
+    adopt_default_units({"vessel_weight": "kg"})
+    channels = _ingest_gas(
+        client,
+        key,
+        run,
+        "Air Flow (mol/h)",
+        "0,1,20,10,30,2,1,2\n1,1,20,10,30,4,1,4\n",
+        ",Vessel Weight (kg)",
+    )
+    headers = {"X-Api-Key": key}
+    volume = client.put(
+        f"/api/runs/{run}/volume-source",
+        headers=keyed(headers),
+        json={
+            "source": "weight_over_density",
+            "metric_id": channels["vessel_weight"]["metric_id"],
+            "broth_mass_tared": True,
+            "density": {"form": "constant", "g_per_l": 1000, "source": "Pycnometer"},
+        },
+    )
+    assert volume.status_code == 200, volume.text
+    gas = _dry_source(channels)
+    gas["lines"]["air"].update(oxygen={"constant": 0.3}, carbon_dioxide={"constant": 0})
+    declared = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})
+    assert declared.status_code == 200, declared.text
+
+    result = client.get(_url(SERIES, run), headers=headers)
+
+    assert result.status_code == 200, result.text
+    rates = {item["metric"]: item["points"] for item in result.json()["series"]}
+    assert [point["value"] for point in rates["our"]] == pytest.approx([50, 25])
+    assert [point["value"] for point in rates["cer"]] == pytest.approx([50, 25])
+
+
 @pytest.mark.parametrize("configuration", ["wet_outlet", "two_lines"])
 def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env, configuration):
     key = gas_flow_ingest_env

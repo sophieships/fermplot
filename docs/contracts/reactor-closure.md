@@ -55,6 +55,8 @@ The carbon dioxide removed term is outlet minus inlet. Carbon dioxide released c
 as formed carbon. Carbon dioxide taken up counts as consumed carbon. For electrons, add
 a separate signed net term of 4 mol of electrons per mole of net oxygen uptake
 (`oxygen_mol`). Oxygen uptake counts as formed. Oxygen release counts as consumed.
+Resolution converts the inputs of every [gas form](reactor-gas.md#inputs) to their
+calculation units before the gas exchange enters these terms.
 
 Withhold the ratio with `too_little_consumed_to_judge` when the amount consumed is zero
 or below 5 % of `in`. The result still gives the signed unaccounted amount in moles of
