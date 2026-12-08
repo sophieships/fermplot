@@ -28,11 +28,17 @@ function memoryHold(
 }
 
 /**
- * Serializes command attempts per target and retains the key of an uncertain result for replay. An
- * attempt is held from its start when nothing else is, so a page that unloads before the
- * answer still finds it in a durable hold. A durable hold keeps only the newest attempt.
+ * A receipt settles its memory slot so an earlier lost response cannot replay a stale receipt.
+ * With `independentAttempts` or a durable hold, settlement requires a matching key.
+ * Durable holds record the newest attempt before sending so it can survive an unload.
  */
-export function useCommandReplay(durable?: CommandHold) {
+export function useCommandReplay({
+  durable,
+  independentAttempts = false,
+}: {
+  durable?: CommandHold;
+  independentAttempts?: boolean;
+} = {}) {
   const [memory] = useState(() => new Map<string | undefined, RetainedCommand>());
   const running = useRef(new Set<string | undefined>());
   const mounted = useRef(true);
@@ -61,6 +67,11 @@ export function useCommandReplay(durable?: CommandHold) {
           return attempt;
         },
         confirm(attempt: RetainedCommand) {
+          if ((!persisted && !independentAttempts) || hold.read()?.key === attempt.key) {
+            hold.clear();
+          }
+        },
+        refuse(attempt: RetainedCommand) {
           // A different command's outcome does not resolve an earlier uncertain attempt.
           if (hold.read()?.key === attempt.key) hold.clear();
         },
@@ -83,5 +94,5 @@ export function useCommandReplay(durable?: CommandHold) {
       forTarget: (target: string) => replayFor(target),
       isMounted: () => mounted.current,
     };
-  }, [durable, memory]);
+  }, [durable, independentAttempts, memory]);
 }

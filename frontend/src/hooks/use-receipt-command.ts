@@ -25,28 +25,28 @@ type CommandState<R> = {
 const IDLE = { busy: false, error: null, conflict: false, uncertain: false, receipt: null };
 
 /**
- * Runs receipt-returning commands one at a time, and stays `busy` until an answered command's
- * queries are refreshed, since no other runs before then. A lost-response retry reuses the key
- * only for the same signature; a refusal clears that key unless it asks to retain it.
- * `refusal` returns null when the failure may have committed. With a `hold` that outlives
- * the component, an answer that arrives after unmount leaves the key held, so the next mount
- * sends the command once more and shows the server's answer.
+ * A receipt settles the memory slot and refreshes its queries before the next command can run.
+ * Use `independentAttempts` when a different command's receipt leaves the earlier outcome open.
+ * A durable hold requires a matching key and survives a response that arrives after unmount.
+ * `refusal` returns null when the failure may have committed.
  */
 export function useReceiptCommand<R>({
   invalidate,
   refusal,
   hold,
+  independentAttempts,
   onReceipt,
   onSettled,
 }: {
   invalidate: QueryKey[];
   refusal: (failure: unknown) => CommandRefusal | null;
   hold?: CommandHold;
+  independentAttempts?: boolean;
   onReceipt?: (receipt: R) => void;
   onSettled?: () => void;
 }) {
   const client = useQueryClient();
-  const replay = useCommandReplay(hold);
+  const replay = useCommandReplay({ durable: hold, independentAttempts });
   const [state, setState] = useState<CommandState<R>>(IDLE);
 
   async function refetch() {
@@ -76,7 +76,7 @@ export function useReceiptCommand<R>({
       const uncertain = refused === null || refused.retain === true;
       if (uncertain) replay.retain(attempt);
       else {
-        replay.confirm(attempt);
+        replay.refuse(attempt);
         onSettled?.();
       }
       setState({

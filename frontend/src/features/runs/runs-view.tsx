@@ -369,14 +369,13 @@ function RunsViewContent() {
               }
               try {
                 await runsAPI.archive(id, attempt.key, reason);
-                // A receipt supersedes any unresolved archive of this run with another reason.
-                replay.reset();
+                replay.confirm(attempt);
                 return null;
               } catch (error) {
                 logError(error, { runId: id, operation: 'archiveRuns' });
                 const refused = refusal(error);
                 if (refused === null || refused.retain) replay.retain(attempt);
-                else replay.confirm(attempt);
+                else replay.refuse(attempt);
                 return {
                   id,
                   name,

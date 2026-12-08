@@ -20,6 +20,9 @@ export function useCurationCommand() {
   const { run, ...command } = useReceiptCommand<CurationAction | CurationJobReceipt>({
     invalidate: [],
     refusal: commandRefusal(CURATION_DENIED),
+    // The panel refetches after the slot is free, so a later receipt must not release an
+    // uncertain deviation note that a retype would add twice.
+    independentAttempts: true,
   });
 
   return {

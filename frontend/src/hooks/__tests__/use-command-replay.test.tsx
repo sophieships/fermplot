@@ -13,7 +13,7 @@ it('blocks another attempt until the active one finishes, even after reset', () 
   expect(result.current.begin('second')).not.toBeNull();
 });
 
-it('replays only the same operation, target, revision and body across renders', () => {
+it('replays only the same operation, target, revision and body after other commands are refused', () => {
   const { result, rerender } = renderHook(() => useCommandReplay());
   const signature = commandSignature('update', ['target', 'revision', { title: 'Original' }]);
   const attempt = result.current.begin(signature)!;
@@ -29,7 +29,7 @@ it('replays only the same operation, target, revision and body across renders', 
   ]) {
     const different = result.current.begin(other)!;
     expect(different.key).not.toBe(attempt.key);
-    result.current.confirm(different);
+    result.current.refuse(different);
     result.current.finish();
   }
 
@@ -51,6 +51,25 @@ it('keeps an unresolved replay until confirmation or explicit reset', () => {
   result.current.finish();
   result.current.reset();
   expect(result.current.begin('command')?.key).not.toBe(attempt.key);
+});
+
+it('settles only the target that receives a different command’s receipt', () => {
+  const { result } = renderHook(() => useCommandReplay());
+  const first = result.current.forTarget('first');
+  const second = result.current.forTarget('second');
+  const original = first.begin('X')!;
+  const other = second.begin('X')!;
+  first.retain(original);
+  second.retain(other);
+  first.finish();
+  second.finish();
+
+  const changed = first.begin('Y')!;
+  first.confirm(changed);
+  first.finish();
+
+  expect(first.begin('X')?.key).not.toBe(original.key);
+  expect(second.begin('X')?.key).toBe(other.key);
 });
 
 it('tracks unmount after the StrictMode effect setup repeats', () => {

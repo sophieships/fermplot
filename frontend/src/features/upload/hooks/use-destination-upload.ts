@@ -28,7 +28,7 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
   // the second must be refused before either has settled.
   const retained = useRef<DestinationUploadRequest | null>(null);
   const { inFlight, mounted } = useInFlightRequest();
-  const replay = useCommandReplay();
+  const replay = useCommandReplay({ independentAttempts: true });
 
   const retain = useCallback((request: DestinationUploadRequest | null) => {
     retained.current = request;
@@ -71,7 +71,7 @@ export function useDestinationUpload({ onDenied }: { onDenied: () => void }) {
           { signal: abort.signal }
         );
         if (superseded()) return null;
-        replay.reset();
+        replay.confirm(attempt);
         retain(null);
         setAccepted(receipt);
         return receipt;
