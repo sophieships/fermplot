@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import timedelta
 from functools import partial
 from threading import Event
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
@@ -31,6 +31,7 @@ from tests.artifact_fixtures import (
     _database_url,
     _detail,
     _timeseries_spec,
+    cancel_request,
     claim_materialization,
     materialize,
 )
@@ -153,11 +154,7 @@ def test_each_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
 
 def test_a_cancelled_queued_request_is_never_run(series_study):
     _, request_id = _queued(series_study)
-    cancelled = series_study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert cancelled.status_code == 200, cancelled.text
+    cancel_request(series_study, request_id)
 
     assert _loop(series_study).run_once() is False
     assert _read(series_study, request_id)["state"] == "cancelled"
@@ -170,12 +167,7 @@ def test_cancelling_a_running_request_stops_its_body_and_publishes_nothing(serie
     running = started_thread(_loop(series_study, _waiting(started)).run_once)
     try:
         assert started.wait(30)
-        cancelled = series_study.client.post(
-            f"/api/artifact-materialization-requests/{request_id}/cancel",
-            headers={"Idempotency-Key": str(uuid4())},
-        )
-        assert cancelled.status_code == 200, cancelled.text
-        assert cancelled.json()["result"]["id"] == str(request_id)
+        cancel_request(series_study, request_id)
     finally:
         running.join(60)
 

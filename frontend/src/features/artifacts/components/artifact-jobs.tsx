@@ -105,7 +105,7 @@ export function ArtifactJobs({
                         variant="outline"
                         size="sm"
                         disabled={command.busy || request.cancel_requested_at !== null}
-                        onClick={() => void command.cancelRequest(request.id)}
+                        onClick={() => void command.cancelRequest(request.id, request.etag)}
                       >
                         Cancel
                       </Button>

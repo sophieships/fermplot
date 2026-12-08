@@ -2,10 +2,6 @@
 
 import json
 
-from fastapi import Response
-
-from app.api.command_routes import command_receipt
-from app.core.commands import apply_receipt_headers
 from app.models.domain import (
     ExperimentResponseDefinition,
     ExperimentResponseSpecVersion,
@@ -15,8 +11,6 @@ from app.models.domain import (
 from app.schemas.analysis_choice_records import CHOICE_RECORDS
 from app.schemas.experiment_responses import (
     RESPONSE_SPEC,
-    JobCommandReceiptRead,
-    JobCommandResultRead,
     ResponseDefinitionRead,
     ResponseJobRead,
     ResponseJobResultRead,
@@ -26,7 +20,6 @@ from app.schemas.experiment_responses import (
 )
 from app.schemas.retained_balance_results import balance_output_identity
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.command_receipts import CommandOutcome
 from app.services.response_job_control import job_etag
 
 
@@ -74,27 +67,6 @@ def response_read(
         retired_at=row.retired_at,
         active_spec=active_spec,
     )
-
-
-def job_receipt(response: Response, outcome: CommandOutcome) -> JobCommandReceiptRead:
-    """Render a response job command receipt and its response headers."""
-    receipt = outcome.receipt
-    result_id = receipt.result_id
-    if result_id is None:
-        raise ValueError(f"Response job receipt {receipt.id} has no result ID")
-    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
-    revision = receipt.result_record_revision
-    revision = None if revision is None else str(revision)
-    if receipt.result_kind == "response_job":
-        result = JobCommandResultRead(kind="response_job", id=result_id, control_revision=revision)
-    else:
-        result = JobCommandResultRead(
-            kind="response_job_batch",
-            id=result_id,
-            record_revision=revision,
-            context_revision=str(receipt.result_context_revision),
-        )
-    return command_receipt(receipt, JobCommandReceiptRead, result=result)
 
 
 def job_read(subject: ResponseJob, job: Job) -> ResponseJobRead:

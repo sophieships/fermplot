@@ -547,6 +547,18 @@ def _job(engine, request_id):
         return db.get(Job, request_id)
 
 
+def cancel_request(study, request_id, *, key=None) -> None:
+    """Cancel a materialization request at the revision its read exposes."""
+    path = f"/api/artifact-materialization-requests/{request_id}"
+    read = study.client.get(path)
+    assert read.status_code == 200, read.text
+    cancelled = study.client.post(
+        f"{path}/cancel",
+        headers={"Idempotency-Key": key or str(uuid4()), "If-Match": read.json()["etag"]},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+
+
 def _held(db):
     """Return the preparation admissions that claims of jobs hold."""
     return (

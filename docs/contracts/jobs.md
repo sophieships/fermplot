@@ -76,8 +76,19 @@ CHECK constraints keep the row coherent: the lease columns are set exactly while
 is `running`, a `queued` job has no registered backend and no cancel request, a terminal
 job has its finish time, and only a `failed` job has an error code.
 
-Cancelling a `running` job only sets `cancel_requested_at`. The owner sees it on its next
-heartbeat, and the job then ends `cancelled`; a job with the marker never succeeds.
+## Cancellation
+
+Response and artifact materialization cancel commands require `If-Match` with the current
+job control ETag from the job read. They return `428 precondition_required` for a missing
+header and `412 precondition_failed` for a stale ETag. Both return `200` with a
+reference-only receipt that carries the job's current `control_revision`. A finished job
+or a job with a cancel request stays unchanged and leaves no new audit entry.
+
+Cancelling a `queued` job ends it immediately. Cancelling a `running` job sets
+`cancel_requested_at` and advances the control revision. The owner sees the request on
+its next heartbeat, and the job then ends `cancelled`. A job with the marker never
+succeeds. A retry with the original idempotency key and precondition returns the original
+receipt under the [shared key rules](conventions.md#idempotency-keys-2026-11-22).
 
 ## The lease token fences every worker write
 

@@ -40,7 +40,7 @@ from app.schemas.response_preview import (
 from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
-from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel
+from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
@@ -246,9 +246,10 @@ def cancel_preview(db: Session, workspace_id: UUID, job_id: UUID) -> bool:
     nothing. Returns whether a loop had claimed the job.
     """
     try:
-        job = request_cancel(db, workspace_id, job_id)
+        job = visible_job(db, workspace_id, job_id, lock=True)
     except NotVisible:
         return False
+    request_cancel(db, job)
     claimed = job.attempt_count > 0
     if job.state == JobState.CANCELLED and not claimed:
         release_job(db, job)

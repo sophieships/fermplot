@@ -270,7 +270,7 @@ class ResponseJobListResponse(OffsetPage):
 class JobCommandResultRead(ResponseModel):
     """Reference to a batch or job at the original command commit."""
 
-    kind: Literal["response_job_batch", "response_job"]
+    kind: Literal["response_job_batch", "response_job", "artifact_request"]
     id: UUID
     record_revision: Revision | None = None
     context_revision: Revision | None = None

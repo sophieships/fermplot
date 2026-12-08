@@ -221,11 +221,11 @@ export const artifactsAPI = {
       { ...config, schema: undefined }
     ),
 
-  cancelRequest: (id: string, key: string, config: RequestConfig = {}) =>
+  cancelRequest: (id: string, key: string, etag: string, config: RequestConfig = {}) =>
     openapiRequest(
       'post',
       '/api/artifact-materialization-requests/{request_id}/cancel',
-      { params: { path: { request_id: id }, header: command(key) } },
+      { params: { path: { request_id: id }, header: command(key, etag) } },
       { ...config, headers: undefined, body: undefined, schema: undefined }
     ),
 };

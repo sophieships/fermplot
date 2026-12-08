@@ -14,7 +14,8 @@ from app.api.command_routes import (
     run_scoped_command,
 )
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
-from app.api.experiment_response_payloads import job_read, job_receipt, response_read
+from app.api.experiment_response_payloads import job_read, response_read
+from app.api.job_commands import JOB_CANCEL_RESPONSES, job_receipt
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -35,6 +36,7 @@ from app.models.domain import (
     ExperimentResponseSpecMetric,
     Job,
     ResponseJob,
+    TargetType,
 )
 from app.schemas.auth import Principal
 from app.schemas.experiment_design import ConditionKindInput
@@ -57,8 +59,9 @@ from app.services.experiment_responses import (
     edit_responses,
 )
 from app.services.experiments import visible_experiment
+from app.services.jobs import cancel_job
 from app.services.prepared_study import read_study_matrix
-from app.services.response_job_control import cancel_job, job_etag, visible_job
+from app.services.response_job_control import job_etag, visible_job
 from app.services.response_jobs import (
     admit_recompute,
     admit_refresh,
@@ -377,6 +380,7 @@ def get_response_job(
     "/response-jobs/{job_id}/cancel",
     response_model=JobCommandReceiptRead,
     operation_id="cancel_response_job",
+    responses=JOB_CANCEL_RESPONSES,
     dependencies=[Depends(_job_visibility), Depends(require_workspace_scientist)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -389,7 +393,7 @@ def post_cancel(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ) -> JobCommandReceiptRead:
-    """Cancel a job at its expected control revision; a terminal job is a successful no-op."""
+    """Cancel a response job at its expected control revision."""
     outcome = run_scoped_command(
         request,
         db,
@@ -401,7 +405,13 @@ def post_cancel(
             body={},
             precondition=if_match,
         ),
-        handler=lambda context: cancel_job(db, context, job_id),
+        handler=lambda context: cancel_job(
+            db,
+            context,
+            job_id,
+            target_type=TargetType.RESPONSE_JOB,
+            revision=lambda job: job.control_revision,
+        ),
         check_visibility=lambda: _job_visibility(job_id, actor, db),
         minimum_role="scientist",
         capability=None,

@@ -39,6 +39,7 @@ from tests.artifact_fixtures import (
     _job,
     _table_spec,
     _timeseries_spec,
+    cancel_request,
     materialize,
 )
 from tests.artifact_fixtures import (
@@ -149,20 +150,10 @@ def test_cancelling_a_queued_request_ends_it_and_it_is_never_claimed(series_stud
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     accepted = _async_refresh(series_study, artifact_id)
     request_id = UUID(accepted.json()["result"]["id"])
-    cancelled = series_study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert cancelled.status_code == 200, cancelled.text
+    cancel_request(series_study, request_id)
     row = _job(series_study.engine, request_id)
     assert row.state == "cancelled" and row.finished_at is not None
     assert _claim(series_study.engine) is None
-    repeated = series_study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert repeated.status_code == 409
-    assert repeated.json()["detail"]["code"] == "artifact_request_terminal"
 
 
 def test_cancelling_a_running_request_publishes_nothing(series_study):
@@ -172,11 +163,7 @@ def test_cancelling_a_running_request_publishes_nothing(series_study):
     request_id = UUID(accepted.json()["result"]["id"])
     claim = _claim(series_study.engine)
     assert claim is not None
-    cancelled = series_study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert cancelled.status_code == 200, cancelled.text
+    cancel_request(series_study, request_id)
 
     assert materialize(claim, series_study.engine) == "cancelled"
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head

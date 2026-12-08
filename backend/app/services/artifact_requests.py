@@ -19,9 +19,8 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
-from app.core.job_status import JOB_TERMINAL
 from app.core.listing import keyset_page
-from app.kernel.wire import NO_STORE
+from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import (
     Artifact,
     ArtifactMaterializationRequest,
@@ -40,7 +39,7 @@ from app.services import artifacts as artifact_service
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.jobs import JobAlreadyLive, NewJob, enqueue, request_cancel, visible_job
+from app.services.jobs import JobAlreadyLive, NewJob, enqueue, visible_job
 
 MATERIALIZATION_KIND = "artifact_materialization"
 
@@ -51,6 +50,7 @@ def public_revision(job: Job) -> int:
 
 
 def _request_read(row: ArtifactMaterializationRequest, job: Job) -> ArtifactRequestRead:
+    revision = public_revision(job)
     return ArtifactRequestRead(
         id=row.id,
         artifact_id=row.artifact_id,
@@ -60,7 +60,8 @@ def _request_read(row: ArtifactMaterializationRequest, job: Job) -> ArtifactRequ
         failure_code=job.error_code,
         attempt_count=job.attempt_count,
         materialization_id=row.materialization_id,
-        control_revision=public_revision(job),
+        control_revision=revision,
+        etag=versioned_etag(TargetType.ARTIFACT_REQUEST.value, job.id, revision),
         cancel_requested_at=job.cancel_requested_at,
         created_at=row.created_at,
         finished_at=job.finished_at,
@@ -243,33 +244,4 @@ def read_requests(
     }
     return ArtifactRequestPage(
         items=[_request_read(row, jobs[row.id]) for row in page], next_cursor=next_cursor
-    )
-
-
-def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> CommandResult:
-    """Record cancellation; a queued request ends here, a running claim publishes nothing."""
-    visible_request(db, context.workspace_id, request_id)
-    if JOB_TERMINAL.holds(visible_job(db, context.workspace_id, request_id, lock=True).state):
-        raise HTTPException(409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE)
-    job = request_cancel(db, context.workspace_id, request_id)
-    requested_at = job.cancel_requested_at
-    log_event(
-        db,
-        ctx=context.audit,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.ARTIFACT_REQUEST,
-        target_id=str(job.id),
-        after={
-            "state": job.state,
-            "cancel_requested_at": requested_at.isoformat() if requested_at else None,
-        },
-        workspace_id=context.workspace_id,
-        strict=True,
-    )
-    return CommandResult(
-        status_code=200,
-        result_kind="artifact_request",
-        result_id=job.id,
-        record_revision=public_revision(job),
-        context_revision=None,
     )

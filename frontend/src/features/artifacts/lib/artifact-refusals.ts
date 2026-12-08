@@ -23,7 +23,6 @@ const REFUSAL_MESSAGES: Record<string, string> = {
     'This kind is prepared inline only; there is no background preparation for it.',
   artifact_materialization_in_flight:
     'A background preparation for this artifact is still running. Wait for it to finish or cancel it first.',
-  artifact_request_terminal: 'This preparation request has already finished.',
   artifact_source_unverified:
     'A source this selection reads has no retained checksum, so the evidence could not be pinned to a verifiable file.',
   artifact_effects_results_not_current:

@@ -1,6 +1,6 @@
 """Artifact requests checked against the committed OpenAPI contract."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
@@ -10,9 +10,11 @@ from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _detail,
+    _job,
     _kpi_spec,
     _markdown_spec,
     _timeseries_spec,
+    cancel_request,
 )
 from tests.contract_conformance._artifact_conditions import (
     known_artifact_defect,
@@ -185,24 +187,45 @@ def test_pin_cursor(path, artifact_study, authed_client):
 
 
 def test_pin_terminal_cancel(artifact_study, authed_client):
-    """Cancelling an already cancelled request answers a coded 409."""
+    """An already cancelled request returns its current job receipt."""
     artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
     accepted = _async_refresh(artifact_study, artifact_id)
     assert accepted.status_code == 202, accepted.text
-    request_id = accepted.json()["result"]["id"]
-    path = f"/api/artifact-materialization-requests/{request_id}/cancel"
-    response = artifact_study.client.post(
-        path, headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())}
-    )
-    assert response.status_code == 200, response.text
+    request_id = UUID(accepted.json()["result"]["id"])
+    cancel_request(artifact_study, request_id)
+    before = _job(artifact_study.engine, request_id)
+    path = f"/api/artifact-materialization-requests/{request_id}"
+    etag = artifact_study.client.get(path).json()["etag"]
+    key = str(uuid4())
     case = schema["/api/artifact-materialization-requests/{request_id}/cancel"]["post"].Case(
-        path_parameters={"request_id": request_id},
-        headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())},
+        path_parameters={"request_id": str(request_id)},
+        headers={
+            **authorized_headers(artifact_study.actor),
+            "Idempotency-Key": key,
+            "If-Match": etag,
+        },
     )
-    response = check_case(case, authed_client(artifact_study))
-    assert (response.status_code, response.json()) == (
-        409,
-        {"detail": {"code": "artifact_request_terminal"}},
+    client = authed_client(artifact_study)
+    response = check_case(case, client)
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == {
+        "kind": "artifact_request",
+        "id": str(request_id),
+        "record_revision": None,
+        "context_revision": None,
+        "control_revision": "2",
+    }
+    after = _job(artifact_study.engine, request_id)
+    assert (after.state, after.control_revision, after.cancel_requested_at, after.finished_at) == (
+        "cancelled",
+        1,
+        before.cancel_requested_at,
+        before.finished_at,
+    )
+    missing = client.post(f"{path}/cancel", headers={"Idempotency-Key": key})
+    assert (missing.status_code, missing.json()) == (
+        428,
+        {"detail": {"code": "precondition_required"}},
     )
 
 

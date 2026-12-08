@@ -1,6 +1,6 @@
 """Enqueue a job, request its cancellation, and read it in its workspace."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -12,12 +12,14 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
 from app.core.clock import statement_time
+from app.core.commands import assert_record_revision
 from app.core.job_status import JOB, JOB_LIVE, JOB_TERMINAL, JobActor, JobState
 from app.core.state_machine import move_locked
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import Job
+from app.models.domain import AuditAction, Job, TargetType
 from app.schemas.auth import Principal
-from app.services.command_receipts import CommandContext
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
 
 _ROWS_PER_INSERT = 1_000
@@ -157,17 +159,10 @@ def visible_job(db: Session, workspace_id: UUID, job_id: UUID, *, lock: bool = F
     return job
 
 
-def request_cancel(db: Session, workspace_id: UUID, job_id: UUID) -> Job:
-    """Cancel a queued job at once, or mark a running one for its next heartbeat to see.
-
-    A terminal job and a job already marked are returned unchanged. Nothing is committed.
-
-    Raises:
-        NotVisible: The workspace has no such job.
-    """
-    job = visible_job(db, workspace_id, job_id, lock=True)
+def request_cancel(db: Session, job: Job) -> None:
+    """Cancel a locked queued job or mark a locked running job for its next heartbeat."""
     if JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
-        return job
+        return
     if job.state == JobState.QUEUED:
         move_locked(job, JOB, Job.state, target=JobState.CANCELLED, actor=JobActor.COMMAND)
     else:
@@ -175,4 +170,42 @@ def request_cancel(db: Session, workspace_id: UUID, job_id: UUID) -> Job:
         job.control_revision = Job.control_revision + 1
     db.flush()
     db.refresh(job)
-    return job
+
+
+def cancel_job(
+    db: Session,
+    context: CommandContext,
+    job_id: UUID,
+    *,
+    target_type: TargetType,
+    revision: Callable[[Job], int],
+) -> CommandResult:
+    """Cancel at the expected control revision and stage an audit only for a change."""
+    job = visible_job(db, context.workspace_id, job_id, lock=True)
+    previous_revision = revision(job)
+    assert_record_revision(
+        target_type.value, job.id, previous_revision, context.request.precondition
+    )
+    before = {"state": job.state, "cancel_requested_at": job.cancel_requested_at}
+    request_cancel(db, job)
+    current_revision = revision(job)
+    if current_revision != previous_revision:
+        requested_at = job.cancel_requested_at
+        if requested_at is None:
+            raise RuntimeError(f"Job {job.id} has no cancel request after cancellation")
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=target_type,
+            target_id=str(job.id),
+            before=before,
+            after={
+                "state": job.state,
+                "cancel_requested_at": requested_at.isoformat(),
+                "control_revision": str(current_revision),
+                "receipt_id": str(context.receipt_id),
+            },
+            workspace_id=context.workspace_id,
+        )
+    return CommandResult(200, target_type.value, job.id, current_revision, None)
