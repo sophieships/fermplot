@@ -8,6 +8,8 @@ entry in ``QUANTITIES`` and, for a relative-error or coverage quantity, its limi
 
 from __future__ import annotations
 
+from functools import partial
+
 from app.core.composition import Formula, yield_ceiling_g_per_g
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.scientific_specs import (
@@ -65,6 +67,7 @@ from scripts.analysis_scoring.corpus import (
     truth_window,
 )
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
+from scripts.analysis_scoring.specific_rates import score_specific_rate
 from scripts.synth_data.observations import observation_aliases
 from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.chemistry import biomass
@@ -288,6 +291,8 @@ QUANTITIES: tuple[Quantity, ...] = (
         coverage=True,
     ),
     Quantity("net_formation", net_formation),
+    Quantity("specific_rate", partial(score_specific_rate, method="specific_rate:v1")),
+    Quantity("mean_specific_rate", partial(score_specific_rate, method="mean_specific_rate:v1")),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("carbon_closure", carbon_closure),

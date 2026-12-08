@@ -137,8 +137,8 @@ assay can add a sample of the cumulative total without changing the trapezoids u
 any later endpoint or the reported negative spans. The totals form keeps each total on
 its own readings.
 
-The checks are the balance's (`reactor-balance.md`, "Clocks"): a repeated time anywhere
-in a series read is `repeated_time`. An original segment that overlaps the gas domain
+The [balance clock rules](reactor-balance-clocks.md#reading-times) apply. A repeated time
+anywhere in a series read is `repeated_time`. An original segment that overlaps the gas domain
 for positive duration and exceeds the caller's `max_bracket_gap_hours` is
 `bracket_too_wide` with that segment's bounds. Coverage and divisor volume are checked
 on the same domain. The totals form has no gap cap.

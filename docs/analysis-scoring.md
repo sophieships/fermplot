@@ -14,6 +14,7 @@ or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
 
 The corpus is a directory of `*.csv` files, each with the `*.truth.json` that
 `scripts/synth_data/generate.py` writes beside it; a file without its pair is an error.
+Generate the corpus at `v4-mechanistic-11` or later to score the specific rates.
 The command prints one row per quantity and organism model, then an `ALL` row per
 quantity, with the coverage rows in a second table, then every refused run with its
 reason. The script exits 0 when every row passes, 1 on a breach and 2 when it cannot read
@@ -37,6 +38,8 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |
 | `growth_rate_on_amounts_interval_coverage` | the 95% Student t interval of the same least-squares fit (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h + D` | runs with both fields |
 | `net_formation` | `net_formation:v1` on dry cell weight over an `all` window, using Doran's unsteady-state material balance (`contracts/reactor-balance.md`) | `balance.species_ledger.biomass.formed_g − consumed_g` | runs whose biomass ledger is in grams |
+| `specific_rate` | `specific_rate:v1` on the window below | equal-weight least-squares slope with an intercept of cumulative net species formation against cumulative biomass exposure at the usable species assays on the shared span | runs with specific-rate truth on a dry-cell-weight basis |
+| `mean_specific_rate` | `mean_specific_rate:v1` on the same window | change in net species formation divided by change in biomass exposure between the shared endpoints | same runs as `specific_rate` |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | net-conversion closure from the carbon truth terms for the spec's columns | runs with enough carbon consumed and a nonzero reference ratio |
@@ -95,6 +98,27 @@ Net formation reads the inoculation event from the run's truth metadata. It uses
 opening dry-cell-weight assay and the last assay to measure inventory change, plus the
 biomass withdrawn between them. The ledger has the simulator's integrated formation and
 consumption for the full run.
+
+Both specific rates use dry cell weight as biomass. The species is glucose in the
+`consumption` direction for E. coli, ethanol in the `formation` direction for yeast,
+and biomass in the `formation` direction for the other dry-cell-weight models. The
+glucose spec reads delivered grams. The consumption direction reverses the sign of net
+formation. CHO exports viable cell density, so it has no mass-based rate score.
+Relative error requires nonzero truth.
+
+The window is `all` except for Bacillus. Its earliest dry-cell-weight assays can
+round to zero, which the product refuses for exposure. The Bacillus interval runs
+from the first assay at or after the recorded `feed_start` to the last assay.
+
+`balance.specific_rates.<species>` gives parallel `times_h`, `net_formation_g` and
+`biomass_exposure_g_h` arrays. The assay times for the species and biomass include both
+endpoints of their overlapping span. Formation comes from clean inventory change minus
+delivery plus the species withdrawn at each sample. Exposure integrates the clean
+biomass amount over the dense simulation clock, including the change in amount at each
+withdrawal. The evaluator estimates those same quantities from the exported assays and
+online readings using its [balance rules](contracts/reactor-balance.md#specific-rates).
+The limits use the closure calibration rule and seed offsets, with the held-out offset
+of 41,890,000. [Specific-rate scores and limits](evidence/2026-12-07-specific-rate-scoring.md).
 
 The truth growth rate is fitted on concentrations, while growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is
@@ -156,7 +180,8 @@ is neither judged nor counted as having too few runs: the band is set for the qu
 `backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
 `median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
 override replaces both limits for one model's row, never the `ALL` row, and needs a
-reason. A coverage quantity has a `minimum` and a `maximum` share instead, with no
+reason. The default limits can also carry a `reason`. A coverage quantity has a
+`minimum` and a `maximum` share instead, with no
 overrides. `minimum_runs` is the fewest runs a row needs for each statistic to be judged:
 
     "minimum_runs": {"median": 10, "p95": 20},
@@ -179,10 +204,12 @@ one says which and why in its body.
 
 `backend/tests/test_synth_analysis_scoring.py` (marker `synth`, `make test-synth`)
 generates the `company_history_preview` campaign with every seed raised by 9,120,000, so
-it shares no seed with a corpus, scores it and fails on any breach. Its twelve runs are
-enough to judge the median of each `ALL` row and the bound, not a model's row or the
-coverage band; the test checks that each interval is centred on that run's truth-window
-rate and each coverage refusal carries the product's reason.
+it shares no seed with a corpus and scores it. Its twelve runs can judge pooled
+medians and bounds. All ten eligible runs must give both specific rates. The test
+excepts the fitted pooled median because the accuracy limit uses the model mix of the
+larger `alpha_studies` corpora. It checks the mean against its pooled median limit.
+Each interval must be centred on that run's truth-window rate and each coverage refusal
+must carry the product's reason.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
 results, and the coverage quantity on hand-made runs. The pull-request gate runs both,
 over the selection cap or not, when a diff changes `scripts/analysis_scoring/`, an `app`
