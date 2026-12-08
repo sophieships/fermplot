@@ -59,29 +59,8 @@ class RestoreExperiment(BaseModel):
     restore_as: Literal["planned", "active"] | None = None
 
 
-class ClassifyLegacyExperiment(BaseModel):
-    """Classify an imported lifecycle explicitly without inventing a milestone time."""
-
-    model_config = ConfigDict(extra="forbid")
-    action: Literal["classify_legacy"]
-    reason: Reason
-    target_status: Literal["planned", "active", "completed", "archived"]
-    archived_from_status: Literal["planned", "active", "completed"] | None = None
-
-    @model_validator(mode="after")
-    def require_restore_status_for_archive(self) -> "ClassifyLegacyExperiment":
-        """Take a restore status exactly when the classification archives the study."""
-        if (self.target_status == "archived") != (self.archived_from_status is not None):
-            raise ValueError("An archived classification names the status it restores to")
-        return self
-
-
 ExperimentTransition = Annotated[
-    StartExperiment
-    | CompleteExperiment
-    | ReasonedTransition
-    | RestoreExperiment
-    | ClassifyLegacyExperiment,
+    StartExperiment | CompleteExperiment | ReasonedTransition | RestoreExperiment,
     Field(discriminator="action"),
 ]
 
@@ -121,16 +100,6 @@ CompletionIncompleteReason = Literal[
 ]
 
 
-class CompletionPreparedManifestV2(Closed, ResponseModel):
-    """Complete frozen study context and exact retained outcomes at completion."""
-
-    schema_version: Literal[2] = 2
-    availability: Literal["prepared"] = "prepared"
-    acknowledge_incomplete: bool
-    incomplete_reasons: list[CompletionIncompleteReason]
-    matrix: PreparedStudy
-
-
 class CompletionEffectsOutcome(Closed):
     """A pinned fit or the reason the read supplied no fit."""
 
@@ -167,7 +136,7 @@ class CompletionPreparedManifest(Closed, ResponseModel):
 
 
 CompletionResponseManifest = Annotated[
-    CompletionUnavailableManifest | CompletionPreparedManifestV2 | CompletionPreparedManifest,
+    CompletionUnavailableManifest | CompletionPreparedManifest,
     Field(discriminator="schema_version"),
 ]
 

@@ -253,9 +253,6 @@ from app.models.core import (
     Role as Role,
 )
 from app.models.core import (
-    RunMetric as RunMetric,
-)
-from app.models.core import (
     Sample as Sample,
 )
 from app.models.core import (
@@ -362,9 +359,6 @@ from app.models.delegation import (
 )
 from app.models.experiment_conditions import (
     ConditionAssignment as ConditionAssignment,
-)
-from app.models.experiment_conditions import (
-    ConditionAssignmentQuarantine as ConditionAssignmentQuarantine,
 )
 from app.models.experiment_conditions import (
     ConditionKind as ConditionKind,

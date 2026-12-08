@@ -27,7 +27,6 @@ from app.models.domain import (
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
 from app.schemas.retained_balance_results import balance_output_identity
-from app.schemas.retained_inputs import ConsumedApprovalV1
 from app.schemas.run_solutions import SpeciesLineDeclaration
 from app.schemas.scientific_specs import BalanceMethod, ScientificSpecV1
 from app.services.scientific_catalog import read_catalog_epoch
@@ -135,9 +134,7 @@ class ResponseCatalogue:
         )
         return list(species), parts
 
-    def digest(
-        self, spec: ScientificSpecV1, approval: PilotMetricApproval | ConsumedApprovalV1
-    ) -> str:
+    def digest(self, spec: ScientificSpecV1, approval: PilotMetricApproval) -> str:
         """Hash the result's metric, conversion trees, lookup claims, species and rate row."""
         if spec.input.titer_basis in {"cell_content", "mass_fraction"}:
             return canonical_digest(read_catalog_epoch(self.db), ASCII_COMPACT_FINITE_STR)

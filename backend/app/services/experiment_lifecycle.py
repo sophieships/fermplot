@@ -63,8 +63,6 @@ def _iso(value: object) -> object:
 
 
 def _target(experiment: Experiment, action: str, body: Mapping[str, object]) -> str:
-    if action == "classify_legacy":
-        return str(body["target_status"])
     if action != "restore":
         return next(
             move.target for move in EXPERIMENT_ACTIONS[action] if move.source == experiment.status
@@ -91,7 +89,7 @@ def apply_transition(
     if move is None:
         raise MoveRefused(EXPERIMENT_STATUS, source, target)
     kept = {"started_at"} if experiment.started_at is not None else set()
-    written = [name for name in (*move.sets, *sorted(move.chosen)) if name not in kept]
+    written = [name for name in move.sets if name not in kept]
     before = {"status": source, **{name: _iso(getattr(experiment, name)) for name in written}}
     moved = transition(
         db,
@@ -105,7 +103,6 @@ def apply_transition(
             if action in ADMIN_TRANSITIONS
             else ExperimentStatusActor.SCIENTIST
         ),
-        values={name: body[name] for name in move.chosen},
     )
     if moved is None:
         raise HTTPException(409, detail={"code": "experiment_transition_conflict"})

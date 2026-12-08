@@ -1,10 +1,9 @@
-"""Planned and recorded experiment factor assignments and retained legacy evidence."""
+"""Planned and recorded experiment factor assignments."""
 
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -15,7 +14,7 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
@@ -204,30 +203,3 @@ class ConditionAssignment(Base):
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-
-
-class ConditionAssignmentQuarantine(Base):
-    """Retained legacy recorded assignment with no provable execution binding.
-
-    Attributes:
-        id: Original assignment ID.
-        experiment_id: Owning experiment.
-        workspace_id: Workspace of the experiment.
-        assignment: Complete original assignment row, including supersession evidence.
-    """
-
-    __tablename__ = "condition_assignments_quarantine"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["experiment_id", "workspace_id"],
-            ["experiments.id", "experiments.workspace_id"],
-            name="condition_quarantine_experiment_fkey",
-            ondelete="CASCADE",
-        ),
-        Index("idx_condition_quarantine_experiment", "experiment_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    assignment: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

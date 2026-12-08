@@ -23,10 +23,12 @@
   "events": [
     {
       "type": "quarter-past",
+      "kind": "unassigned",
       "time_hours": 1.25
     },
     {
       "type": "midpoint",
+      "kind": "temperature_shift",
       "time_hours": 0.5
     }
   ]

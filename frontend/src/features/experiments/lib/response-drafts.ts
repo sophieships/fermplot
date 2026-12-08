@@ -181,8 +181,6 @@ function checkEventAuthoring(
   event: Extract<ScientificSpecV1['selection']['window'], { kind: 'event' }>['event'],
   errors: string[]
 ) {
-  if (event.policy === 'unique_event_type:v1')
-    errors.push('Choose an event kind to change this specification.');
   if (
     event.policy === 'explicit_per_run:v1' &&
     event.bindings.some((binding) => !binding.event_kind)

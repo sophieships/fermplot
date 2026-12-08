@@ -26,7 +26,6 @@ const operationLabels: Record<string, string> = {
   'experiment.reopen': 'Reopened experiment',
   'experiment.archive': 'Archived experiment',
   'experiment.restore': 'Restored experiment',
-  'experiment.classify_legacy': 'Classified experiment',
   'experiment.references.add': 'Added reference run',
   'experiment.references.remove': 'Removed reference run',
   'experiment.duplicate': 'Created planned follow-up',

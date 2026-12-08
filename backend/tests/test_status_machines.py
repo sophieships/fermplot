@@ -100,14 +100,10 @@ def _job(connection, workspace_id, status: str):
 def _experiment(connection, workspace_id, status: str):
     return connection.execute(
         text(
-            "INSERT INTO experiments (workspace_id, name, status, legacy_status) "
-            "VALUES (:workspace_id, 'machine probe', :status, :legacy) RETURNING id"
+            "INSERT INTO experiments (workspace_id, name, status) "
+            "VALUES (:workspace_id, 'machine probe', :status) RETURNING id"
         ),
-        {
-            "workspace_id": workspace_id,
-            "status": status,
-            "legacy": "prototype" if status == "legacy" else None,
-        },
+        {"workspace_id": workspace_id, "status": status},
     ).scalar_one()
 
 

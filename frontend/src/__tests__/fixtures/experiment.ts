@@ -14,7 +14,6 @@ export function experimentFixture(overrides: Partial<ExperimentDetail> = {}): Ex
     predecessor: null,
     status: 'planned',
     editable: true,
-    legacy_status: null,
     record_revision: '1',
     context_revision: '1',
     run_count: 0,

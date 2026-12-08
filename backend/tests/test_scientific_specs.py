@@ -16,7 +16,7 @@ ACQUISITION_B = UUID("00000000-0000-4000-8000-0000000000bb")
 
 EVENT_WINDOW = {
     "kind": "event",
-    "event": {"policy": "unique_event_type:v1", "event_type": "induction"},
+    "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
 }
 
 

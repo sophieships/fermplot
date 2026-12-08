@@ -23,7 +23,6 @@ from app.models.domain import (
     MeasurementNormalized,
     MeasurementRaw,
     ProcessPhase,
-    RunMetric,
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
@@ -422,7 +421,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     initially_unmapped_normalized_id = uuid4()
     phase_id = uuid4()
     assay_id = uuid4()
-    run_metric_id = uuid4()
     with Session(engine) as db:
         db.add(
             MeasurementRaw(
@@ -481,12 +479,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
                     data_source_id=ids["source_a"],
                     measurement_type_id=ids["measurement_type"],
                     measurement_id=ids["measurement_a"],
-                    value_numeric=1,
-                ),
-                RunMetric(
-                    id=run_metric_id,
-                    run_id=ids["run_a"],
-                    measurement_type_id=ids["measurement_type"],
                     value_numeric=1,
                 ),
             ]
@@ -581,11 +573,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
             WHERE id = :id
             """,
             assay_id,
-            ids["run_b"],
-        ),
-        (
-            "UPDATE run_metrics SET run_id = :value WHERE id = :id",
-            run_metric_id,
             ids["run_b"],
         ),
     )

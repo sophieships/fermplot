@@ -125,7 +125,7 @@ def balance_input(
 ) -> BalanceEvaluationInput:
     """Rebuild one evaluator input using only the resolved snapshot and observation bytes."""
     info = context.inputs[key]
-    approval = cast(PilotMetricApproval, info.plan.consumed_approval)
+    approval = info.plan.consumed_approval
     reason = info.reason or info.acquisition_reason
     if reason is ReasonCode.REPEATS_DISAGREE:
         reason = None

@@ -105,6 +105,8 @@ def create_manual_edges(db, run, metric):
                 id=uuid4(),
                 run_id=run.id,
                 event_type=event["type"],
+                event_kind=event["kind"],
+                kind_origin={"kind": "person"},
                 event_ts_utc=run.origin_ts_utc + timedelta(hours=event["time_hours"]),
                 time_source="manual",
             )

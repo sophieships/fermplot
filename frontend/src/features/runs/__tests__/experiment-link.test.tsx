@@ -86,7 +86,6 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     objective: null,
     experiment_type: 'unknown',
     program: null,
-    legacy_status: null,
     owner_membership_id: null,
     predecessor_id: null,
     record_revision: '0',

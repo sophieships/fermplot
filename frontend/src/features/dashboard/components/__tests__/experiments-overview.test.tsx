@@ -18,7 +18,6 @@ function experiment(id: string, overrides: Partial<Experiment> = {}): Experiment
     objective: null,
     experiment_type: 'optimization',
     program: null,
-    legacy_status: null,
     owner_membership_id: null,
     predecessor_id: null,
     record_revision: '1',

@@ -221,7 +221,10 @@ def test_all_interval_and_phase_windows_are_accepted(window):
 
 
 def test_an_event_window_is_refused():
-    event = {"kind": "event", "event": {"policy": "unique_event_type:v1", "event_type": "feed"}}
+    event = {
+        "kind": "event",
+        "event": {"policy": "unique_event_kind:v1", "event_kind": "feed_start"},
+    }
     with pytest.raises(ValidationError):
         _spec(selection={"window": event})
 

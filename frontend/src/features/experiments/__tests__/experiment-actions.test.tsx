@@ -257,30 +257,6 @@ it('offers completion without runs and shows the server refusal', async () => {
     await screen.findByText(/needs at least one run that is not archived/)
   ).toBeInTheDocument();
 });
-it('classifies a legacy archive with the status it restores to', async () => {
-  const legacy = {
-    ...experiment,
-    status: 'legacy' as const,
-    legacy_status: 'old',
-    editable: false,
-  };
-  vi.mocked(experimentsAPI.get).mockResolvedValue(legacy);
-  await renderWithProviders(<ExperimentLifecycle experiment={legacy} />);
-  const user = await chooseLifecycle('Classify experiment');
-  await user.selectOptions(screen.getByLabelText('Historical state'), 'archived');
-  expect(screen.queryByLabelText('Conclusion')).toBeNull();
-  await user.selectOptions(screen.getByLabelText('Restores to'), 'completed');
-  expect(screen.queryByLabelText('Conclusion')).toBeNull();
-  await user.type(screen.getByLabelText('Reason'), 'Archive reviewed');
-  await user.click(screen.getByRole('button', { name: 'Classify experiment' }));
-  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
-  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0][1]).toEqual({
-    action: 'classify_legacy',
-    reason: 'Archive reviewed',
-    target_status: 'archived',
-    archived_from_status: 'completed',
-  });
-});
 it('offers an explicit restore state when the archive source state is unknown', async () => {
   await renderWithProviders(
     <ExperimentLifecycle

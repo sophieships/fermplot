@@ -603,7 +603,7 @@ split with `422 source_file_split_invalid`, whose `errors` hold one `{pointer, c
 series}` per failing row, its first failing check: `series_not_in_file`,
 `series_repeated`, `run_repeated`, `unit_repeated`, `run_name_repeated`, `run_name_taken`
 (a run of the workspace has the trimmed name), `run_name_invalid` (blank), `unit_retired`, `unit_bound`,
-`experiment_not_editable`, `experiment_legacy_unclassified` and
+`experiment_not_editable` and
 `experiment_capacity_exceeded`. A run, experiment or unit in another workspace is the generic
 `404`. A row's experiment needs its current ETag in `experiment_etags`: absent is `428`, stale
 is `412`. Series the rows leave out are not read.
@@ -647,7 +647,7 @@ source_file_id}` per failing row, its first failing check: `source_file_repeated
 `layout_not_matched` (the file has no record of the revision's table),
 `destination_required`, `unit_repeated`, `run_name_invalid`, `run_name_repeated`,
 `run_name_taken`, and a unit row's `unit_retired`, `unit_bound`, `experiment_not_editable`,
-`experiment_legacy_unclassified` and `experiment_capacity_exceeded`. A staged file, run,
+`experiment_capacity_exceeded`. A staged file, run,
 experiment or unit in another workspace, or a staged file past its expiry, is the generic
 `404`; a revision that is not approved is refused as an upload under it is. A row's experiment
 needs its current ETag in `experiment_etags`: absent is `428`, stale is `412`. A file

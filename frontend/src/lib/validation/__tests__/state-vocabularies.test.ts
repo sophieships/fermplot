@@ -9,7 +9,7 @@ import {
   OpenResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
-import { ExperimentStatusFilterSchema, LegacyTargetStatusSchema } from '../experiments.schema';
+import { ExperimentStatusFilterSchema } from '../experiments.schema';
 import {
   IngestionJobStatusSchema,
   OpenIngestionJobStatusSchema,
@@ -39,11 +39,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'study status filter',
     ExperimentStatusFilterSchema,
     { path: '/api/experiments', method: 'get', parameter: 'status' },
-  ],
-  [
-    'study legacy target status',
-    LegacyTargetStatusSchema,
-    field('ClassifyLegacyExperiment', 'target_status'),
   ],
   [
     'prepared job state',

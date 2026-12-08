@@ -7663,56 +7663,6 @@
         "title": "ClassifiedRunEventRead",
         "type": "object"
       },
-      "ClassifyLegacyExperiment": {
-        "additionalProperties": false,
-        "description": "Classify an imported lifecycle explicitly without inventing a milestone time.",
-        "properties": {
-          "action": {
-            "const": "classify_legacy",
-            "title": "Action",
-            "type": "string"
-          },
-          "archived_from_status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "planned",
-                  "active",
-                  "completed"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived From Status"
-          },
-          "reason": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
-          },
-          "target_status": {
-            "enum": [
-              "planned",
-              "active",
-              "completed",
-              "archived"
-            ],
-            "title": "Target Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "action",
-          "reason",
-          "target_status"
-        ],
-        "title": "ClassifyLegacyExperiment",
-        "type": "object"
-      },
       "ClockAlignmentDeclare": {
         "additionalProperties": false,
         "description": "The statement declared about the zero of a data source's elapsed time.",
@@ -8579,55 +8529,6 @@
         "title": "CompletionPreparedManifest",
         "type": "object"
       },
-      "CompletionPreparedManifestV2": {
-        "additionalProperties": false,
-        "description": "Complete frozen study context and exact retained outcomes at completion.",
-        "properties": {
-          "acknowledge_incomplete": {
-            "title": "Acknowledge Incomplete",
-            "type": "boolean"
-          },
-          "availability": {
-            "const": "prepared",
-            "default": "prepared",
-            "title": "Availability",
-            "type": "string"
-          },
-          "incomplete_reasons": {
-            "items": {
-              "enum": [
-                "no_response_definitions",
-                "unexecuted_units",
-                "uncomputed_response",
-                "unavailable_response",
-                "stale_response",
-                "non_value_response"
-              ],
-              "type": "string"
-            },
-            "title": "Incomplete Reasons",
-            "type": "array"
-          },
-          "matrix": {
-            "$ref": "#/components/schemas/PreparedStudy"
-          },
-          "schema_version": {
-            "const": 2,
-            "default": 2,
-            "title": "Schema Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "schema_version",
-          "availability",
-          "acknowledge_incomplete",
-          "incomplete_reasons",
-          "matrix"
-        ],
-        "title": "CompletionPreparedManifestV2",
-        "type": "object"
-      },
       "CompletionScalarPinPage": {
         "additionalProperties": false,
         "description": "Bounded evidence discovery in stable run and response identity order.",
@@ -8795,7 +8696,6 @@
             "discriminator": {
               "mapping": {
                 "1": "#/components/schemas/CompletionUnavailableManifest",
-                "2": "#/components/schemas/CompletionPreparedManifestV2",
                 "3": "#/components/schemas/CompletionPreparedManifest"
               },
               "propertyName": "schema_version"
@@ -8803,9 +8703,6 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/CompletionUnavailableManifest"
-              },
-              {
-                "$ref": "#/components/schemas/CompletionPreparedManifestV2"
               },
               {
                 "$ref": "#/components/schemas/CompletionPreparedManifest"
@@ -9359,76 +9256,6 @@
           "kind"
         ],
         "title": "ConditionValue",
-        "type": "object"
-      },
-      "ConsumedApprovalV1": {
-        "additionalProperties": false,
-        "description": "An approval as retained before approvals named ``absent_unit``.",
-        "properties": {
-          "canonical_unit_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Canonical Unit Id"
-          },
-          "conversions": {
-            "items": {
-              "$ref": "#/components/schemas/ConversionExpectation"
-            },
-            "title": "Conversions",
-            "type": "array"
-          },
-          "dimensionless": {
-            "title": "Dimensionless",
-            "type": "boolean"
-          },
-          "metric_id": {
-            "format": "uuid",
-            "title": "Metric Id",
-            "type": "string"
-          },
-          "rate_approvals": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/RateApproval"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Approvals"
-          },
-          "rationale": {
-            "title": "Rationale",
-            "type": "string"
-          },
-          "source_unit_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Source Unit Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "metric_id",
-          "canonical_unit_id",
-          "dimensionless",
-          "source_unit_ids",
-          "rationale",
-          "conversions"
-        ],
-        "title": "ConsumedApprovalV1",
         "type": "object"
       },
       "ConventionOrigin": {
@@ -14364,15 +14191,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -14391,15 +14214,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -14426,15 +14245,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -14453,15 +14268,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -14546,15 +14357,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -14585,15 +14392,11 @@
             "discriminator": {
               "mapping": {
                 "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind",
-                "unique_event_type:v1": "#/components/schemas/UniqueEventType"
+                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
               },
               "propertyName": "policy"
             },
             "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventType"
-              },
               {
                 "$ref": "#/components/schemas/UniqueEventKind"
               },
@@ -15166,17 +14969,6 @@
             "title": "Id",
             "type": "string"
           },
-          "legacy_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Legacy Status"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -15295,7 +15087,6 @@
           "objective",
           "experiment_type",
           "program",
-          "legacy_status",
           "owner_membership_id",
           "predecessor_id",
           "record_revision",
@@ -15947,17 +15738,6 @@
             "title": "Id",
             "type": "string"
           },
-          "legacy_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Legacy Status"
-          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -16056,7 +15836,6 @@
           "objective",
           "experiment_type",
           "program",
-          "legacy_status",
           "owner_membership_id",
           "predecessor_id",
           "record_revision",
@@ -16072,13 +15851,12 @@
         "type": "object"
       },
       "ExperimentStatus": {
-        "description": "Lifecycle state of a study; ``legacy`` preserves a pre-planning value verbatim.",
+        "description": "Lifecycle state of a study.",
         "enum": [
           "planned",
           "active",
           "completed",
-          "archived",
-          "legacy"
+          "archived"
         ],
         "title": "ExperimentStatus",
         "type": "string"
@@ -31469,7 +31247,7 @@
       },
       "RetainedPlanIdentity": {
         "additionalProperties": false,
-        "description": "Trusted operator approval identity, never a client-supplied authority grant.\n\nVersion 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.",
+        "description": "Trusted operator approval identity for the retained computation.",
         "properties": {
           "catalogue_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -31477,15 +31255,7 @@
             "type": "string"
           },
           "consumed_approval": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PilotMetricApproval"
-              },
-              {
-                "$ref": "#/components/schemas/ConsumedApprovalV1"
-              }
-            ],
-            "title": "Consumed Approval"
+            "$ref": "#/components/schemas/PilotMetricApproval"
           },
           "plan_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -31502,10 +31272,7 @@
             "type": "string"
           },
           "schema_version": {
-            "enum": [
-              1,
-              2
-            ],
+            "const": 2,
             "title": "Schema Version",
             "type": "integer"
           }
@@ -46422,28 +46189,6 @@
           "event_kind"
         ],
         "title": "UniqueEventKind",
-        "type": "object"
-      },
-      "UniqueEventType": {
-        "additionalProperties": false,
-        "description": "Replay the single event matching a stored spec's source label.",
-        "properties": {
-          "event_type": {
-            "minLength": 1,
-            "title": "Event Type",
-            "type": "string"
-          },
-          "policy": {
-            "const": "unique_event_type:v1",
-            "title": "Policy",
-            "type": "string"
-          }
-        },
-        "required": [
-          "policy",
-          "event_type"
-        ],
-        "title": "UniqueEventType",
         "type": "object"
       },
       "UniquePhaseType": {
@@ -67214,7 +66959,6 @@
                 "discriminator": {
                   "mapping": {
                     "archive": "#/components/schemas/ReasonedTransition",
-                    "classify_legacy": "#/components/schemas/ClassifyLegacyExperiment",
                     "complete": "#/components/schemas/CompleteExperiment",
                     "reopen": "#/components/schemas/ReasonedTransition",
                     "restore": "#/components/schemas/RestoreExperiment",
@@ -67234,9 +66978,6 @@
                   },
                   {
                     "$ref": "#/components/schemas/RestoreExperiment"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ClassifyLegacyExperiment"
                   }
                 ],
                 "title": "Body"

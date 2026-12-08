@@ -48,7 +48,7 @@ PHASE_WINDOW = {
 }
 EVENT_WINDOW = {
     "kind": "event",
-    "event": {"policy": "unique_event_type:v1", "event_type": "induction"},
+    "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
 }
 
 

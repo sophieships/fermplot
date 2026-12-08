@@ -54,7 +54,6 @@ const PhaseSelectorSchema = z.discriminatedUnion('policy', [
     .strict(),
 ]);
 const EventSelectorSchema = z.discriminatedUnion('policy', [
-  z.object({ policy: z.literal('unique_event_type:v1'), event_type: Label }).strict(),
   z.object({ policy: z.literal('unique_event_kind:v1'), event_kind: CatalogCode }).strict(),
   z
     .object({

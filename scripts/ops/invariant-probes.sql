@@ -238,8 +238,7 @@ SELECT 'R4' AS code, (
 ) AS violations;
 
 SELECT 'R5' AS code, count(*) AS violations FROM experiments
-WHERE status NOT IN ('planned', 'active', 'completed', 'archived', 'legacy')
-   OR (status = 'legacy') <> (legacy_status IS NOT NULL);
+WHERE status NOT IN ('planned', 'active', 'completed', 'archived');
 
 SELECT 'R6' AS code, count(*) AS violations FROM experiments
 WHERE record_revision < context_revision;

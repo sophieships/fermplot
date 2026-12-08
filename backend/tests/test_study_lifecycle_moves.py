@@ -1,4 +1,4 @@
-"""Lifecycle moves made by binding, moving in and classifying a legacy study."""
+"""Lifecycle moves made by binding, moving in and transitioning a study."""
 
 from datetime import timezone
 from uuid import UUID, uuid4
@@ -6,7 +6,6 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import AuditLog, CommandReceipt, Experiment, ExperimentChange
 from tests.planning_fixtures import (
     _binding_command,
@@ -80,72 +79,6 @@ def test_bind_and_move_in_record_the_start_the_start_command_records(planning):
     assert move.status_code == 200, move.text
     assert _start_evidence(client, engine, bound) == expected
     assert _start_evidence(client, engine, moved) == expected
-
-
-def _legacy_with_home_run(engine):
-    legacy_id = uuid4()
-    with Session(engine) as db:
-        db.add(
-            Experiment(
-                id=legacy_id,
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                name="Imported",
-                status="legacy",
-                legacy_status="prototype",
-            )
-        )
-        db.commit()
-    _execution_rows(engine, experiment_id=legacy_id)
-    return str(legacy_id)
-
-
-def _classify(client, experiment_id, target, **fields):
-    return _transition(
-        client,
-        experiment_id,
-        {
-            "action": "classify_legacy",
-            "target_status": target,
-            "reason": "Historical record reviewed",
-            **fields,
-        },
-    )
-
-
-@pytest.mark.parametrize("prior", ["planned", "active", "completed"])
-def test_a_legacy_study_classified_as_archived_restores_to_its_recorded_status(planning, prior):
-    client, engine, actor = planning
-    _planning_role(engine, actor, "admin")
-    legacy_id = _legacy_with_home_run(engine)
-    classified = _classify(client, legacy_id, "archived", archived_from_status=prior)
-    assert classified.status_code == 200, classified.text
-    archived = client.get(f"/api/experiments/{legacy_id}").json()
-    assert (archived["status"], archived["archived_from_status"]) == ("archived", prior)
-    restored = _transition(client, legacy_id, {"action": "restore", "reason": "Back in use"})
-    assert restored.status_code == 200, restored.text
-    study = client.get(f"/api/experiments/{legacy_id}").json()
-    assert study["status"] == prior
-    assert (study["archived_at"], study["completed_at"], study["started_at"]) == (None, None, None)
-    snapshots = client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()
-    assert snapshots["total"] == 0
-
-
-@pytest.mark.parametrize(
-    "target, fields",
-    [
-        ("archived", {}),
-        ("active", {"archived_from_status": "planned"}),
-        ("completed", {"conclusion": "Not taken"}),
-        ("archived", {"archived_from_status": "completed", "acknowledge_incomplete": True}),
-    ],
-)
-def test_classification_refuses_fields_its_target_does_not_take(planning, target, fields):
-    client, engine, actor = planning
-    _planning_role(engine, actor, "admin")
-    legacy_id = _legacy_with_home_run(engine)
-    refused = _classify(client, legacy_id, target, **fields)
-    assert refused.status_code == 422, refused.text
-    assert client.get(f"/api/experiments/{legacy_id}").json()["status"] == "legacy"
 
 
 def test_reopen_and_restore_keep_the_last_completion_and_archive_times(planning):

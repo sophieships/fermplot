@@ -32,7 +32,6 @@ export function experiment(overrides: Partial<ExperimentDetail> = {}): Experimen
     objective: 'Find the feed rate',
     experiment_type: 'optimization',
     program: null,
-    legacy_status: null,
     owner_membership_id: null,
     predecessor_id: null,
     record_revision: '3',

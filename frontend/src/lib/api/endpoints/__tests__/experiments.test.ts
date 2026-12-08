@@ -176,17 +176,6 @@ describe('experimentsAPI', () => {
     });
   });
 
-  it('reads the normalized legacy status with its preserved original value', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({ ...experiment, status: 'legacy', legacy_status: 'draft', editable: false })
-    );
-
-    await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({
-      status: 'legacy',
-      legacy_status: 'draft',
-    });
-  });
-
   it('accepts an experiment with a blank name', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({

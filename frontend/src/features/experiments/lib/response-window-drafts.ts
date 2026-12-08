@@ -17,7 +17,6 @@ export type WindowKind = Window['kind'];
 export type EventSelectorDraft = {
   policy: EventSelector['policy'];
   kind: string;
-  legacyType?: string;
   bindings: BindingDraft[];
 };
 
@@ -52,7 +51,6 @@ function eventSelectorDraft(selector?: EventSelector): EventSelectorDraft {
   return {
     policy: selector?.policy ?? 'unique_event_kind:v1',
     kind: selector?.policy === 'unique_event_kind:v1' ? selector.event_kind : '',
-    legacyType: selector?.policy === 'unique_event_type:v1' ? selector.event_type : undefined,
     bindings:
       selector?.policy === 'explicit_per_run:v1'
         ? selector.bindings.map((row) => ({
@@ -72,9 +70,6 @@ function buildEventSelector(
   if (draft.policy === 'unique_event_kind:v1') {
     if (!draft.kind) errors.push(`Choose a kind for the ${label}.`);
     return { policy: draft.policy, event_kind: draft.kind };
-  }
-  if (draft.policy === 'unique_event_type:v1' && draft.legacyType) {
-    return { policy: draft.policy, event_type: draft.legacyType };
   }
   if (!draft.bindings.length) errors.push(`Bind at least one run to the ${label}.`);
   return {

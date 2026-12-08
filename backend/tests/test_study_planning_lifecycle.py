@@ -204,7 +204,7 @@ def test_lifecycle_requires_measurement_acknowledgment_and_rolls_back_fence_fail
     assert client.get(f"/api/experiments/{experiment_id}/completion-snapshots").json()["total"] == 0
 
 
-def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent_science(planning):
+def test_lifecycle_admin_archive_and_restore_follow_the_recorded_prior_state(planning):
     client, engine, actor = planning
     experiment_id = _create(client).json()["result"]["id"]
     body = {"action": "archive", "reason": "Study cancelled before execution"}
@@ -221,40 +221,17 @@ def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent
         == 200
     )
     assert client.get(f"/api/experiments/{experiment_id}").json()["status"] == "planned"
-    legacy_id, unknown_archive_id = uuid4(), uuid4()
+    unknown_archive_id = uuid4()
     with Session(engine) as db:
-        db.add_all(
-            [
-                Experiment(
-                    id=legacy_id,
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    name="Imported",
-                    status="legacy",
-                    legacy_status="prototype",
-                ),
-                Experiment(
-                    id=unknown_archive_id,
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    name="Old archive",
-                    status="archived",
-                ),
-            ]
+        db.add(
+            Experiment(
+                id=unknown_archive_id,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Old archive",
+                status="archived",
+            )
         )
         db.commit()
-    classified = _transition(
-        client,
-        legacy_id,
-        {
-            "action": "classify_legacy",
-            "target_status": "completed",
-            "reason": "Historical record reviewed",
-        },
-    )
-    assert classified.status_code == 200, classified.text
-    historic = client.get(f"/api/experiments/{legacy_id}").json()
-    assert historic["status"] == "completed" and historic["legacy_status"] is None
-    assert historic["started_at"] is None and historic["completed_at"] is None
-    assert client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()["total"] == 0
     assert (
         _transition(
             client, unknown_archive_id, {"action": "restore", "reason": "Historical restore"}
