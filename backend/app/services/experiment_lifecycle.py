@@ -1,12 +1,15 @@
 """Explicit study transitions with immutable completion context and retained history."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
+from app.core.authorization import active_workspace
 from app.core.digests import sha256_hex
 from app.core.experiment_status import (
     EXPERIMENT_ACTIONS,
@@ -15,16 +18,23 @@ from app.core.experiment_status import (
 )
 from app.core.state_machine import MoveRefused, transition
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
+from app.db.database import scientific_read_session
+from app.kernel.refusals import Refusal
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
+from app.schemas.auth import Principal
 from app.schemas.experiment_lifecycle import CompletionPreparedManifest
 from app.services.analysis_plans import ensure_analysis_plan
-from app.services.command_receipts import CommandContext, CommandResult
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.completion_responses import (
     completion_effects_pins,
+    completion_preparation_matrix,
     completion_scalar_pins,
     freeze_completion_responses,
+    load_completion_effects,
 )
+from app.services.effects_captures import PreparedEffects, prepare_effects
 from app.services.experiment_context import capture_experiment_context, encoded_context
+from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (
     assert_experiment_revision,
     experiment_command_result,
@@ -42,6 +52,11 @@ ADMIN_TRANSITIONS = frozenset(
 def transition_allowed(experiment: Experiment, action: str) -> bool:
     """Whether the declared lifecycle lists this action from the study's current state."""
     return any(move.source == experiment.status for move in EXPERIMENT_ACTIONS[action])
+
+
+def _assert_transition_allowed(experiment: Experiment, action: str) -> None:
+    if not transition_allowed(experiment, action):
+        raise HTTPException(409, detail={"code": "experiment_transition_conflict"})
 
 
 def _iso(value: object) -> object:
@@ -70,8 +85,7 @@ def apply_transition(
 ) -> tuple[dict, dict]:
     """Move a study by one table-listed action and return the fields before and after it."""
     action = str(body["action"])
-    if not transition_allowed(experiment, action):
-        raise HTTPException(409, detail={"code": "experiment_transition_conflict"})
+    _assert_transition_allowed(experiment, action)
     source = experiment.status
     target = _target(experiment, action, body)
     move = EXPERIMENT_STATUS.move(source, target)
@@ -100,16 +114,55 @@ def apply_transition(
     return before, {**after, "status": moved.after["status"]}
 
 
+def prepare_completion_effects(
+    bind: Engine | Connection,
+    actor: Principal,
+    experiment_id: UUID,
+    command: CommandRequest,
+    *,
+    admit: Callable[[], None],
+) -> PreparedEffects | None:
+    """Fit completion Effects after closing the read snapshot."""
+    with scientific_read_session(bind) as snapshot:
+        experiment = visible_experiment(snapshot, active_workspace(actor).id, experiment_id)
+        try:
+            assert_experiment_revision(experiment, command.precondition)
+            _assert_transition_allowed(experiment, "complete")
+            matrix = completion_preparation_matrix(snapshot, experiment, command.body)
+        except (Refusal, HTTPException):
+            # The locked command decides whether the completion can proceed.
+            return None
+        if matrix is None:
+            return None
+        admit()
+        try:
+            inputs = load_completion_effects(snapshot, experiment, matrix)
+        except (Refusal, HTTPException):
+            return None
+        # The locked load sees the revision written by the completion itself.
+        inputs = replace(
+            inputs,
+            study=inputs.study.model_copy(
+                update={"record_revision": str(experiment.record_revision + 1)}
+            ),
+        )
+    try:
+        return prepare_effects(inputs)
+    except ExperimentRefused as exc:
+        return PreparedEffects(exc, inputs.digest())
+
+
 def _record_completion(
     db: Session,
     context: CommandContext,
     experiment: Experiment,
     body: Mapping[str, object],
     change_id: UUID,
+    prepared: PreparedEffects | None,
 ) -> dict:
     db.flush()
     frozen_context = capture_experiment_context(db, experiment)
-    prepared_manifest = freeze_completion_responses(db, experiment, frozen_context, body)
+    prepared_manifest = freeze_completion_responses(db, experiment, frozen_context, body, prepared)
     manifest = prepared_manifest.model_dump(mode="json")
     encoded_context(manifest, maximum=MANIFEST_BYTES)
     snapshot_id = uuid4()
@@ -154,7 +207,10 @@ def _record_completion(
 
 
 def transition_experiment(
-    db: Session, context: CommandContext, experiment_id: UUID
+    db: Session,
+    context: CommandContext,
+    experiment_id: UUID,
+    prepared: PreparedEffects | None = None,
 ) -> CommandResult:
     """Publish one lifecycle edit and any immutable completion evidence atomically."""
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
@@ -166,7 +222,7 @@ def transition_experiment(
     if body["action"] == "start":
         ensure_analysis_plan(db, experiment, context.request.operation, change_id=change_id)
     if body["action"] == "complete":
-        after.update(_record_completion(db, context, experiment, body, change_id))
+        after.update(_record_completion(db, context, experiment, body, change_id, prepared))
     record_experiment_change(
         db, context, experiment, before, after, change_id=change_id, reason=body.get("reason")
     )

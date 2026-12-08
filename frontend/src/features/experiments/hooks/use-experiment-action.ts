@@ -206,6 +206,7 @@ export function useExperimentAction<TBody extends object>({
         isAPIError(failure) &&
         failure.status < 500 &&
         code !== 'command_busy' &&
+        code !== 'inputs_changed' &&
         code !== 'scientific_catalogue_changed'
       ) {
         setPending(null);
@@ -215,8 +216,8 @@ export function useExperimentAction<TBody extends object>({
         if (refusal) onRefused?.({ code: refusal.code, reasons: refusal.reasons ?? [] });
       } else
         setError(
-          code === 'command_busy'
-            ? SHARED_REFUSALS.command_busy
+          code === 'command_busy' || code === 'inputs_changed'
+            ? SHARED_REFUSALS[code]
             : 'The result could not be confirmed. Retry the saved request safely.'
         );
       return null;

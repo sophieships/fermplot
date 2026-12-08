@@ -183,6 +183,7 @@ def load_effects_inputs(
     selection: PreparedSelection,
     *,
     prepared: PreparedStudy | None = None,
+    editable: bool | None = None,
 ) -> EffectsInputs:
     """Load the inputs needed to fit the selected responses."""
     response = ExperimentResponseDefinition
@@ -275,6 +276,7 @@ def load_effects_inputs(
             workspace_id,
             experiment_id,
             selection.model_copy(update={"response_ids": ids or None}),
+            editable=editable,
         )
     )
     factors = tuple(active_factors(db, workspace_id, experiment_id))

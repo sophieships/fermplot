@@ -728,6 +728,8 @@ def test_completion_fences_retained_publication_and_replays_pinned_snapshot(
     refusals = []
 
     def publish_while_freezing(db, *args, **kwargs):
+        if db.scalar(text("SHOW transaction_read_only")) == "on":
+            return frozen_prepare(db, *args, **kwargs)
         with retained_file_exclusion(fixture.root, contested_files):
             with Session(fixture.engine) as other, other.begin():
                 other.execute(text("SET LOCAL lock_timeout = '250ms'"))

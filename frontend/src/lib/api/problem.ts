@@ -26,5 +26,6 @@ export const SHARED_REFUSALS: Readonly<Record<string, string>> = {
   precondition_required:
     'The required revision was not sent. Reload the current state and review it before trying again.',
   command_busy: 'Another command is still running. Try again in a moment.',
+  inputs_changed: 'The data changed. Retry the save.',
   not_found: 'This resource is unavailable in this workspace.',
 };
