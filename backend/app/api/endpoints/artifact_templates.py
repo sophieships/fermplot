@@ -69,8 +69,10 @@ def post_template_preview(
     body: TemplateRequest,
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
+    db: Session = Depends(get_db),
 ) -> TemplatePreviewRead:
     """Prepare the whole template under one aggregate budget, writing no domain row."""
+    db.close()  # Authorization leaves a transaction open on the request session.
     prepared = prepare_template(actor, named_template(key), body.bindings)
     slot.release()
     return preview_template(prepared)

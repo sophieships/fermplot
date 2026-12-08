@@ -1,9 +1,8 @@
 """Artifact reads, three-axis freshness and the commands that publish saved evidence.
 
-Preparation happens under its own short scientific snapshot, outside every publication
-lock. The command transaction re-reads the frozen input vector under row locks taken in
-canonical identity order, refuses a changed vector with ``inputs_changed``, and only
-then inserts the immutable manifest, edges and materialization and advances the heads.
+Evidence reads use a scientific snapshot before publication. The command re-reads the
+frozen input vector under row locks in canonical order and refuses changes with
+``inputs_changed`` before inserting evidence and advancing the heads.
 """
 
 from __future__ import annotations
@@ -58,6 +57,7 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
 from app.services.artifact_choices import read_artifact_choices
+from app.services.artifact_effects import bind_effects_capture
 from app.services.artifact_errors import CompareCaptureChanged
 from app.services.artifact_input_pins import (
     CatalogueScope,
@@ -74,12 +74,8 @@ from app.services.artifact_input_pins import (
     read_edges,
     read_manifest_pins,
 )
-from app.services.artifact_kinds import (
-    PreparedArtifact,
-    bind_effects_capture,
-    definition_scope,
-    prepare_artifact,
-)
+from app.services.artifact_kinds import definition_scope, prepare_artifact, render_artifact
+from app.services.artifact_preparation import PreparedArtifact
 from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -751,14 +747,15 @@ def read_materialization(
 def prepare(
     actor: Principal, spec: ArtifactSpec, *, expected_capture: CompareCapture | None = None
 ) -> PreparedArtifact:
-    """Prepare one definition in its own short read-only snapshot, holding no lock.
+    """Render evidence from a short read-only snapshot, holding no publication lock.
 
     Raises:
         HTTPException: The snapshot was unavailable, or the kind refused the selection.
         ExperimentRefused: The prepared study refused the selection.
     """
     with scientific_read_session(engine) as snapshot:
-        return prepare_artifact(snapshot, actor, spec, expected_capture=expected_capture)
+        loaded = prepare_artifact(snapshot, actor, spec, expected_capture=expected_capture)
+    return render_artifact(loaded)
 
 
 def fence_prepared(db: Session, workspace_id: UUID, prepared: Sequence[PreparedArtifact]) -> None:

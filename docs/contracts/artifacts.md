@@ -140,11 +140,12 @@ not recorded. Those values come from manifests written before resolver version 1
 have no marker. The records stay tied to the captured inputs after a recompute. Refresh
 uses the pins of the new capture.
 
-Effects uses the live Effects reader over the selected response and its home cohort.
-It saves both a fit and a refused fit. A withheld outcome answers
-`409 artifact_effects_results_not_current`. The response's results must be current
-before the command can save evidence. Preview returns the outcome without capture
-provenance. On publication the command writes or reuses the
+Effects loads the selected response and its home cohort through the live Effects reader
+in a scientific snapshot. It fits the loaded inputs after that transaction closes,
+including when a template renders Effects. It saves both a fit and a refused fit.
+A withheld outcome answers `409 artifact_effects_results_not_current`. The response's
+results must be current before the command can save evidence. Preview returns the
+outcome without capture provenance. On publication the command writes or reuses the
 [Effects capture](study-planning.md#effects-captures) in the same transaction as the
 evidence. A new capture has cause `artifact`. Reuse preserves the first cause,
 including `completion` or `plan_revision`. The capture edge pins the same response,

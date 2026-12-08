@@ -1,7 +1,7 @@
 """Prepare one code-owned starter template's evidence for its preview or instantiation.
 
-Every evidence item is prepared under one scientific snapshot, one aggregate budget and
-one deadline, and nothing is written.
+Every evidence item reads through one scientific snapshot and shares one aggregate
+budget and deadline. Nothing is written.
 """
 
 from __future__ import annotations
@@ -21,13 +21,15 @@ from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_
 from app.kernel.wire import NO_STORE
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES
 from app.schemas.artifact_templates import TemplateBindings
-from app.schemas.artifacts import ArtifactSpec, TimeseriesSpec
+from app.schemas.artifacts import ArtifactSpec, MarkdownSpec, TimeseriesSpec
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import (
     SERIES_DISCOVERED_LIMIT,
     SERIES_RETAINED_POINT_LIMIT,
 )
-from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
+from app.services.artifact_effects import LoadedEffectsArtifact
+from app.services.artifact_kinds import prepare_artifact, render_artifact
+from app.services.artifact_preparation import PreparedArtifact
 from app.services.scientific_queries import estimate_series
 from app.services.starter_templates import NARRATIVE_KIND, StarterTemplate, TemplateItem
 
@@ -115,7 +117,7 @@ def _item_spec(item: TemplateItem, values: dict[str, Any]) -> ArtifactSpec:
 
 def narrative_spec(
     item: TemplateItem, values: dict[str, Any], cited: dict[str, UUID]
-) -> ArtifactSpec:
+) -> MarkdownSpec:
     """Bind the narrative and append one citation per sibling item it cites."""
     bound = _substitute(item.spec, values, values["title"])
     bound["blocks"][0]["content"].extend(
@@ -126,7 +128,7 @@ def narrative_spec(
         }
         for key in item.cites
     )
-    return _SPECS.validate_python(bound)
+    return MarkdownSpec.model_validate(bound)
 
 
 @dataclass(frozen=True)
@@ -203,6 +205,12 @@ class TemplateAllowance:
         if monotonic() >= self.deadline:
             raise TemplateUnavailable()
 
+    def spend_artifact(self, item_key: str, result: PreparedArtifact) -> None:
+        """Charge the rendered evidence to the template's aggregate ceilings."""
+        self.spend("retained_points", result.retained_point_count, item_key=item_key)
+        self.spend("discovered_series", result.discovered_series_count, item_key=item_key)
+        self.spend("payload_bytes", result.payload_bytes, item_key=item_key)
+
 
 def _project(
     snapshot: Session,
@@ -236,7 +244,7 @@ def _project(
 def prepare_template(
     actor: Principal, template: StarterTemplate, bindings: TemplateBindings
 ) -> PreparedTemplate:
-    """Prepare every evidence item under one snapshot, one allowance and one deadline.
+    """Render evidence from one snapshot under one allowance and one deadline.
 
     Every series item is projected against what the items before it leave before any of
     them is prepared, so a template whose projected reads are unaffordable refuses without
@@ -255,16 +263,23 @@ def prepare_template(
         if item.kind != NARRATIVE_KIND
     }
     allowance = TemplateAllowance.interactive()
-    prepared: dict[str, PreparedArtifact] = {}
+    loaded: dict[str, PreparedArtifact | LoadedEffectsArtifact] = {}
     with scientific_read_session(engine) as snapshot:
         _project(snapshot, actor, specs, allowance)
         for item_key, spec in specs.items():
             allowance.assert_time_remains()
             result = prepare_artifact(snapshot, actor, spec)
-            allowance.spend("retained_points", result.retained_point_count, item_key=item_key)
-            allowance.spend("discovered_series", result.discovered_series_count, item_key=item_key)
-            allowance.spend("payload_bytes", result.payload_bytes, item_key=item_key)
-            prepared[item_key] = result
+            if isinstance(result, PreparedArtifact):
+                allowance.spend_artifact(item_key, result)
+            loaded[item_key] = result
+    prepared: dict[str, PreparedArtifact] = {}
+    for item_key, item in loaded.items():
+        if isinstance(item, LoadedEffectsArtifact):
+            allowance.assert_time_remains()
+            item = render_artifact(item)
+            allowance.assert_time_remains()
+            allowance.spend_artifact(item_key, item)
+        prepared[item_key] = item
     narrative_bytes = len(values["narrative"].encode())
     for item in template.items:
         if item.kind == NARRATIVE_KIND:
