@@ -130,11 +130,17 @@ class ResponseUpsert(BaseModel):
         return self
 
 
+def _response_batch_schema(schema: dict[str, JsonValue]) -> None:
+    # The required responses field occupies the only property slot.
+    del schema["additionalProperties"]
+    schema["maxProperties"] = 1
+
+
 @choice_bearing()
 class ResponseBatch(BaseModel):
     """Atomic batch of response upserts and retirements."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_response_batch_schema)
     responses: list[Annotated[ResponseUpsert, Tag("ResponseUpsert")] | RetireDesignItem] = Field(
         min_length=1, max_length=RESPONSE_DEFINITIONS
     )

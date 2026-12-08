@@ -58,6 +58,23 @@ def test_new_responses_default_to_descriptive_raw_and_non_primary(responses):
     assert response["is_primary"] is False
 
 
+def test_response_batch_refuses_an_extra_field(responses):
+    client, engine, _, catalogue = responses
+    experiment_id, _, _ = _experiment_with_runs(client, engine, runs=1)
+    refused = _put_responses(
+        client,
+        experiment_id,
+        {
+            "responses": [{"label": "Titer", "position": 1, "spec": _spec(catalogue)}],
+            "unexpected": True,
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    detail = refused.json()["detail"]
+    assert detail["code"] == "response_validation_failed"
+    assert {"pointer": "/unexpected", "code": "extra_forbidden"} in detail["errors"]
+
+
 @pytest.mark.parametrize(
     ("objective", "pointer", "code"),
     [
