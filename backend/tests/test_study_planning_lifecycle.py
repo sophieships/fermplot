@@ -1,8 +1,5 @@
 """Study lifecycle publication and retained completion evidence."""
 
-import subprocess
-import sys
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -14,7 +11,6 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment, Run, Unit
 from app.services import completion_responses
 from app.services.scientific_catalog import CatalogueEpochChanged
-from tests.migration_fixtures import remove_analysis_plans_for_historical_fixture
 from tests.planning_fixtures import (
     _binding_command,
     _counts,
@@ -24,7 +20,6 @@ from tests.planning_fixtures import (
     _execution_rows,
     _planning_role,
     _transition,
-    use_unavailable_completion_for_historical_fixture,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -275,76 +270,16 @@ def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent
     assert client.get(f"/api/experiments/{unknown_archive_id}").json()["started_at"] is None
 
 
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(
-    planning, guarded_database
-):
-
+def test_planned_experiment_cannot_skip_to_completed_in_sql(planning):
     client, engine, _ = planning
-    experiment_id = _create(client).json()["result"]["id"]
-    run_id = _execution_rows(engine)[0]
-    assert (
-        _binding_command(
-            client,
-            experiment_id,
-            {"bindings": [{"run_id": run_id, "unit": {"sample_role": "control"}}]},
-        ).status_code
-        == 200
-    )
-    completed = _transition(
-        client,
-        experiment_id,
-        {
-            "action": "complete",
-            "conclusion": "Retained R1",
-            "acknowledge_incomplete": True,
-            "reason": "No responses were defined.",
-        },
-    )
-    assert completed.status_code == 200, completed.text
-    use_unavailable_completion_for_historical_fixture(guarded_database)
-    with engine.connect() as connection:
-        before = connection.execute(
-            text("""
-            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
-                   context_snapshot, response_manifest, digest
-            FROM experiment_completion_snapshots
-        """)
-        ).one()
-
-    def alembic(*arguments):
-        result = subprocess.run(
-            [sys.executable, "-m", "alembic", *arguments],
-            cwd=Path(__file__).resolve().parents[1],
-            env=guarded_database.child_environment(),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert result.returncode == 0, result.stdout + result.stderr
-
-    remove_analysis_plans_for_historical_fixture(guarded_database)
-    alembic("downgrade", "storage_ops_20260905_01")
-    alembic("upgrade", "head")
-    alembic("check")
-    with engine.connect() as connection:
-        after = connection.execute(
-            text("""
-            SELECT id, workspace_id, experiment_id, record_revision, context_revision,
-                   context_snapshot, response_manifest, digest
-            FROM experiment_completion_snapshots
-        """)
-        ).one()
-        assert after == before
-        assert (
+    created = _create(client)
+    assert created.status_code == 201, created.text
+    experiment_id = created.json()["result"]["id"]
+    with pytest.raises(IntegrityError, match="cannot move"):
+        with engine.begin() as connection:
             connection.execute(
-                text("SELECT publishing_transaction_id FROM experiment_completion_snapshots")
-            ).scalar_one()
-            is None
-        )
-        assert (
-            connection.execute(
-                text("SELECT count(*) FROM experiment_completion_scalar_pins")
-            ).scalar_one()
-            == 0
-        )
+                text(
+                    "UPDATE experiments SET status = 'completed', completed_at = now() WHERE id = :id"
+                ),
+                {"id": experiment_id},
+            )

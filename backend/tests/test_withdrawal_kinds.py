@@ -4,7 +4,8 @@ from datetime import datetime
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.kernel.wire import REPLAYED_HEADER
@@ -185,3 +186,38 @@ def test_balance_withdrawals_and_sample_share(client, headers):
     (warning,) = result.sample_share_warnings
     assert warning.time_hours == 1
     assert warning.share == pytest.approx(0.05454545)
+
+
+@pytest.mark.parametrize(
+    "assignment, value, constraint",
+    [
+        ("withdrawal_kind = :value", "partial_harvest", "ck_samples_kind_origin"),
+        ("kind_origin = CAST(:value AS jsonb)", '{"kind":"person"}', "ck_samples_kind_origin"),
+        (
+            "storage_condition = CAST(:value AS jsonb)",
+            '{"origin":"lab_preset"}',
+            "chk_samples_storage_condition",
+        ),
+        (
+            "storage_condition = CAST(:value AS jsonb)",
+            '{"temperature_c":4}',
+            "chk_samples_storage_condition",
+        ),
+        (
+            "storage_condition = CAST(:value AS jsonb)",
+            '{"label":"cold","temperature_c":4,"origin":"measured"}',
+            "chk_samples_storage_condition",
+        ),
+    ],
+)
+def test_the_database_rejects_invalid_withdrawal_and_storage_fields(
+    client, headers, assignment, value, constraint
+):
+    run_id = create_run("Sample constraints")
+    created = _post_sample(client, headers, run_id, 2, 60)
+    sample_id = UUID(created["id"])
+    with pytest.raises(IntegrityError, match=constraint), SessionLocal.begin() as db:
+        db.execute(
+            text(f"UPDATE samples SET {assignment} WHERE id = :id"),
+            {"id": sample_id, "value": value},
+        )

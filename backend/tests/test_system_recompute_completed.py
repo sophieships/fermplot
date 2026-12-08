@@ -21,12 +21,10 @@ from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from app.services.system_recompute import check_recompute
 from app.workers import job_queue
-from tests.migration_fixtures import _alembic
 from tests.planning_fixtures import (
     _planning_role,
     _transition,
     complete_retained_study,
-    use_v2_completions_for_historical_fixture,
 )
 from tests.response_fixtures import (
     _etag,
@@ -228,33 +226,20 @@ def test_system_retries_an_expired_lease_and_publishes_after_completion(
     assert _cell(study)["freshness"] == "current"
 
 
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_pointer_guard_round_trip_preserves_completed_evidence(retained_study, guarded_database):
+def test_late_person_publication_cannot_repoint_a_completed_experiment(retained_study):
     study = retained_study
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
     original = publish_next_response(study)
     admitted = _recompute(study.client, study.experiment_id, study.selection)
     assert admitted.status_code == 202, admitted.text
     snapshot_path = complete_retained_study(study)
     late = publish_next_response(study)
-    use_v2_completions_for_historical_fixture(guarded_database)
     frozen = study.client.get(snapshot_path).json()
     assert _pointer(study).job_id == original.job_id
 
     with pytest.raises(IntegrityError, match="response result pointer requires"):
         with study.engine.begin() as connection:
             connection.execute(_REPOINT, {"job": late.job_id})
-    downgraded = _alembic(guarded_database, "downgrade", "event_kinds_20261206_01")
-    assert downgraded.returncode == 0, downgraded.stderr
     assert _pointer(study).job_id == original.job_id
-    assert study.client.get(snapshot_path).json() == frozen
-    with study.engine.begin() as connection:
-        assert connection.execute(_REPOINT, {"job": late.job_id}).rowcount == 1
-
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
-    assert _pointer(study).job_id == late.job_id
     assert study.client.get(snapshot_path).json() == frozen
 
 

@@ -1,47 +1,15 @@
 """Integration coverage for the locked measurement quality vocabulary."""
 
 import json
-import os
-from contextlib import contextmanager
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from alembic import command
-
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.integration
 LEGACY_QUARANTINE_ID = "00000000-0000-4000-8000-000000000099"
-
-
-def _alembic_config(database_url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", database_url)
-    return config
-
-
-@contextmanager
-def _alembic_database_url(database_url: str):
-    previous = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = database_url
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("DATABASE_URL", None)
-        else:
-            os.environ["DATABASE_URL"] = previous
-
-
-def _upgrade(database_url: str, revision: str) -> None:
-    with _alembic_database_url(database_url):
-        command.upgrade(_alembic_config(database_url), revision)
 
 
 def _seed_measurement_dependencies(conn: sa.Connection) -> dict[str, str]:
@@ -259,7 +227,6 @@ def _insert_measurement(
 
 def test_quality_constraints_accept_valid_values(guarded_database):
     database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
@@ -288,7 +255,6 @@ def test_quality_constraints_accept_valid_values(guarded_database):
 
 def test_quality_constraints_reject_invalid_values(guarded_database):
     database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
@@ -309,7 +275,6 @@ def test_quality_constraints_reject_invalid_values(guarded_database):
 
 def test_validation_flags_constraints_accept_null_and_empty_array(guarded_database):
     database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
@@ -335,7 +300,6 @@ def test_validation_flags_constraints_accept_null_and_empty_array(guarded_databa
 
 def test_validation_flags_constraints_reject_invalid_shape(guarded_database):
     database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:
@@ -360,24 +324,8 @@ def test_validation_flags_constraints_reject_invalid_shape(guarded_database):
     engine.dispose()
 
 
-def test_quality_vocab_baseline_rejects_legacy_questionable_rows(guarded_database):
+def test_validation_flags_reject_legacy_rule_dicts(guarded_database):
     database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
-    engine = sa.create_engine(database_url)
-
-    with engine.begin() as conn:
-        deps = _seed_measurement_dependencies(conn)
-
-    with pytest.raises(IntegrityError):
-        with engine.begin() as conn:
-            _insert_normalized_measurement(conn, deps, "questionable")
-
-    engine.dispose()
-
-
-def test_validation_flags_baseline_rejects_legacy_rule_dicts(guarded_database):
-    database_url = guarded_database.migration_database_url
-    _upgrade(database_url, "head")
     engine = sa.create_engine(database_url)
 
     with engine.begin() as conn:

@@ -1647,20 +1647,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_analyser_units_migration.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 21,
-        "endColumn": 13,
-        "lineCount": 5
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 16,
-        "endColumn": 17,
-        "lineCount": 5
-      }
-    ],
     "tests/test_api_token_authority_loss.py": [
       {
         "rule": "not-subscriptable",
@@ -2146,14 +2132,6 @@
         "rule": "missing-attribute",
         "startColumn": 11,
         "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_assay_censoring_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
         "lineCount": 1
       }
     ],
@@ -3651,14 +3629,6 @@
         "startColumn": 11,
         "endColumn": 34,
         "lineCount": 1
-      }
-    ],
-    "tests/test_channel_rules_migration.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 19,
-        "endColumn": 13,
-        "lineCount": 8
       }
     ],
     "tests/test_channel_series.py": [
@@ -5165,14 +5135,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_data_source_profile_index_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      }
-    ],
     "tests/test_database.py": [
       {
         "rule": "missing-attribute",
@@ -5194,116 +5156,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 37,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_delegated_credentials_migration.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 34,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 37,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 34,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 42,
         "lineCount": 1
       }
     ],
@@ -5440,40 +5292,6 @@
         "rule": "missing-attribute",
         "startColumn": 20,
         "endColumn": 39,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_drop_legacy_analysis_migration.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_drop_metric_molar_mass_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 13,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 23,
         "lineCount": 1
       }
     ],
@@ -7283,34 +7101,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_lease_token_migration.py": [
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 51,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_link_generation_migration.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 26,
-        "endColumn": 13,
-        "lineCount": 3
-      }
-    ],
     "tests/test_load_demo_corpus.py": [
       {
         "rule": "invalid-argument-type",
@@ -7478,20 +7268,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 33,
         "endColumn": 39,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_mapping_unit_check_migration.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 42,
         "lineCount": 1
       }
     ],
@@ -7989,14 +7765,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_one_pending_access_request_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 14,
-        "lineCount": 1
-      }
-    ],
     "tests/test_operator_database.py": [
       {
         "rule": "not-subscriptable",
@@ -8199,14 +7967,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_organisms_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      }
-    ],
     "tests/test_pack_ambr_station.py": [
       {
         "rule": "invalid-argument-type",
@@ -8294,28 +8054,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 15,
         "endColumn": 49,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_pointer_dependency_order_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 36,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_positive_unit_factor_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
         "lineCount": 1
       }
     ],
@@ -8691,14 +8429,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_record_stamps_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      }
-    ],
     "tests/test_remap_handler.py": [
       {
         "rule": "not-subscriptable",
@@ -8806,32 +8536,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 11,
         "endColumn": 31,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_report_publication_migration.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 38,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 38,
         "lineCount": 1
       }
     ],
@@ -10031,20 +9735,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_response_job_kind_migration.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
     "tests/test_response_jobs_api.py": [
       {
         "rule": "missing-union-attribute",
@@ -11093,35 +10783,19 @@
         "lineCount": 1
       }
     ],
-    "tests/test_retained_storage_migration.py": [
+    "tests/test_retained_restore.py": [
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 19,
-        "endColumn": 41,
+        "rule": "invalid-argument-type",
+        "startColumn": 32,
+        "endColumn": 43,
         "lineCount": 1
-      },
+      }
+    ],
+    "tests/test_retained_round_trip.py": [
       {
         "rule": "missing-union-attribute",
-        "startColumn": 19,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 46,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 71,
-        "endColumn": 93,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 19,
-        "endColumn": 46,
+        "startColumn": 15,
+        "endColumn": 72,
         "lineCount": 1
       }
     ],
@@ -11527,14 +11201,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_run_duration_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 14,
-        "lineCount": 1
-      }
-    ],
     "tests/test_run_export.py": [
       {
         "rule": "invalid-argument-type",
@@ -11888,20 +11554,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 37,
         "endColumn": 59,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_run_origin_migration.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 19,
-        "endColumn": 13,
-        "lineCount": 3
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 19,
-        "endColumn": 93,
         "lineCount": 1
       }
     ],
@@ -12741,32 +12393,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_set_based_inputs_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 14,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 38,
-        "endColumn": 59,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 34,
-        "lineCount": 1
-      }
-    ],
     "tests/test_settings_api.py": [
       {
         "rule": "missing-union-attribute",
@@ -13006,28 +12632,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_species_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 20,
-        "endColumn": 13,
-        "lineCount": 6
-      }
-    ],
-    "tests/test_species_revisions_migration.py": [
-      {
-        "rule": "invalid-return-type",
-        "startColumn": 11,
-        "endColumn": 48,
         "lineCount": 1
       }
     ],
@@ -14320,68 +13924,6 @@
         "rule": "missing-attribute",
         "startColumn": 19,
         "endColumn": 45,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_study_planning_migration.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 19,
-        "endColumn": 75,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 37,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 15,
-        "endColumn": 41,
         "lineCount": 1
       }
     ],
@@ -16635,56 +16177,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_unit_fingerprints_migration.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 32,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 24,
-        "endColumn": 34,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 34,
-        "endColumn": 70,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 28,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 38,
-        "endColumn": 45,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 26,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 58,
-        "endColumn": 65,
-        "lineCount": 1
-      }
-    ],
     "tests/test_unit_origin_evidence.py": [
       {
         "rule": "not-subscriptable",
@@ -16915,26 +16407,6 @@
         "startColumn": 44,
         "endColumn": 62,
         "lineCount": 1
-      }
-    ],
-    "tests/test_unit_resolution_migration.py": [
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 22,
-        "endColumn": 13,
-        "lineCount": 8
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 27,
-        "endColumn": 13,
-        "lineCount": 9
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 25,
-        "endColumn": 13,
-        "lineCount": 11
       }
     ],
     "tests/test_unit_updates.py": [

@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, MeasurementType, Run, RunEvent, Unit, UnitAlias
@@ -13,7 +13,6 @@ from app.services.acquisitions import ensure_source_segment
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.unit_resolution import load_unit_resolver
-from tests.migration_fixtures import _alembic, prepared_target
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,
@@ -360,27 +359,3 @@ def test_harvest_tolerance_choices(responses, code, source, hours):
     assert edited.status_code == 200, edited.text
     assert choice()["origin"]["kind"] == "person"
     assert choice()["value"] == hours + 1
-
-
-def test_titer_catalogue_upgrades_downgrades_and_replays(guarded_database):
-    previous = "plan_factor_codings_20261206"
-    target = prepared_target(guarded_database, "titer_catalogue", previous)
-    engine = create_engine(target.migration_database_url)
-    code = "product_active_titer"
-    try:
-        for action, revision, expected in (
-            ("upgrade", "head", True),
-            ("downgrade", previous, False),
-            ("upgrade", "head", True),
-        ):
-            result = _alembic(target, action, revision)
-            assert result.returncode == 0, result.stderr
-            with Session(engine) as db:
-                unit = db.scalar(
-                    select(Unit.symbol)
-                    .join(MeasurementType, MeasurementType.default_unit_id == Unit.id)
-                    .where(MeasurementType.code == code)
-                )
-                assert unit == ("U/mL" if expected else None)
-    finally:
-        engine.dispose()

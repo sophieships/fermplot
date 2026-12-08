@@ -432,6 +432,14 @@ def test_the_database_refuses_a_batch_file_with_a_foreign_staged_file_or_no_run(
 
     assert _refused(engine, insert, {**row, "staged": foreign})[0] == "23514"
     assert _refused(engine, insert, {**row, "place": "run", "name": None})[0] == "23514"
+    assert _refused(engine, insert, {**row, "name": " Second"}) == (
+        "23514",
+        "chk_source_file_batch_files_place",
+    )
+    missing_receipt = insert.replace(
+        "SELECT workspace_id, receipt_id,", "SELECT workspace_id, :receipt,"
+    )
+    assert _refused(engine, missing_receipt, {**row, "receipt": uuid4()})[0] in {"23503", "23514"}
     with engine.begin() as connection:
         connection.execute(text(insert), row)
     planned = client.get(f"/api/source-file-batches/{batch_id}").json()

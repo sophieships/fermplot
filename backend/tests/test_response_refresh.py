@@ -246,39 +246,3 @@ def test_refresh_with_an_invisible_run_does_not_enqueue(responses):
     assert hidden.status_code == 404 and hidden.json()["detail"]["code"] == "not_found"
     with Session(engine) as db:
         assert db.query(ResponseJob).count() == db.query(ResponseJobBatch).count() == 0
-
-
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_refresh_downgrade_without_admissions_drops_its_sequence_and_upgrades_again(
-    responses, guarded_database
-):
-    from sqlalchemy import text
-
-    from tests.migration_fixtures import _alembic, remove_analysis_plans_for_historical_fixture
-
-    engine = responses[1]
-    _setup(responses, runs=1)
-    specifications = text(
-        "SELECT to_jsonb(v) - 'choices' FROM public.experiment_response_spec_versions v ORDER BY id"
-    )
-    with engine.connect() as connection:
-        versions = connection.execute(specifications).scalars().all()
-    remove_analysis_plans_for_historical_fixture(guarded_database)
-    downgraded = _alembic(guarded_database, "downgrade", "report_publication_20260906_01")
-    assert downgraded.returncode == 0, downgraded.stderr
-    with engine.connect() as connection:
-        assert connection.execute(specifications).scalars().all() == versions
-        assert (
-            connection.execute(
-                text("SELECT to_regclass('public.response_job_admission_order_seq')")
-            ).scalar()
-            is None
-        )
-        assert (
-            connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            == "report_publication_20260906_01"
-        )
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
-    checked = _alembic(guarded_database, "check")
-    assert checked.returncode == 0, checked.stdout + checked.stderr

@@ -428,3 +428,41 @@ def test_ingestion_write_waiting_past_the_lock_timeout_is_busy_and_commits_nothi
     assert response.headers["Retry-After"] == "1"
     assert _jobs(source_id) == before
     assert _receipts() == []
+
+
+def test_a_pending_generation_keeps_its_active_job(technician):
+    _, source_id, _ = seed_failed_source("source_file_missing")
+    job_id = _queue_reprocess(source_id)
+    with pytest.raises(IntegrityError, match="pending"), SessionLocal.begin() as db:
+        db.execute(text("DELETE FROM jobs WHERE id = :id"), {"id": job_id})
+    with SessionLocal() as db:
+        db.execute(text("DELETE FROM ingestion_jobs WHERE id = :id"), {"id": job_id})
+        db.commit()
+        assert db.get(Job, job_id) is None
+
+
+def test_a_live_ingestion_job_cannot_be_superseded_in_sql(technician):
+    _, source_id, _ = seed_failed_source("source_file_missing")
+    job_id = _queue_reprocess(source_id)
+    with pytest.raises(IntegrityError, match="ingestion"), SessionLocal.begin() as db:
+        db.execute(
+            text(
+                "UPDATE ingestion_jobs SET status = 'superseded', completed_at = now() WHERE id = :id"
+            ),
+            {"id": job_id},
+        )
+
+
+def test_completed_uploads_do_not_reopen(technician):
+    _, source_id, _ = seed_failed_source("source_file_missing")
+    with SessionLocal.begin() as db:
+        source = db.get_one(DataSource, source_id)
+        upload_id = source.uploaded_file_id
+        db.execute(
+            text("UPDATE uploaded_files SET status = 'completed' WHERE id = :id"), {"id": upload_id}
+        )
+    with pytest.raises(IntegrityError, match="cannot move"), SessionLocal.begin() as db:
+        db.execute(
+            text("UPDATE uploaded_files SET status = 'processing' WHERE id = :id"),
+            {"id": upload_id},
+        )

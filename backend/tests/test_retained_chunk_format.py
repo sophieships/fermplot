@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -174,3 +175,10 @@ def test_incompressible_records_store_within_what_their_attempt_reserves(sizes):
     stored = sum(len(encode_chunk(os.urandom(size))[1]) for size in sizes)
 
     assert sum(sizes) < stored <= stored_bound(sum(sizes))
+
+
+@pytest.mark.integration
+def test_postgresql_refuses_an_unrecognized_retained_chunk_format(scalar_fixture, monkeypatch):
+    monkeypatch.setattr(retained_input_files, "encode_chunk", lambda records: (3, b"3" + records))
+    with pytest.raises(IntegrityError, match="chk_scientific_blob_size"):
+        prepare(scalar_fixture)

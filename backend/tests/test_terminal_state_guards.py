@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from tests.migration_fixtures import _refusal as refusal
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.test_set_based_inputs_migration import _refusal as refusal
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -234,3 +234,27 @@ def test_a_pending_request_is_decided_and_its_approval_completed(stored):
         assert connection.execute(
             text("SELECT status, user_id FROM access_requests WHERE id = :id"), {"id": pending}
         ).one() == ("approved", None)
+
+
+def test_only_one_pending_access_request_per_normalized_email(stored):
+    def request(email, status="pending"):
+        return {"email": email, "status": status, "decided_at": None}
+
+    _committed(stored.engine, (_REQUEST.text, request("Ada@Example.com")))
+    with stored.engine.begin() as connection:
+        connection.execute(
+            _REQUEST,
+            {
+                **request("ada@example.com", "approved"),
+                "decided_at": connection.scalar(text("SELECT now()")),
+            },
+        )
+    assert refusal(stored.engine, _REQUEST.text, request(" ada@example.com "))[0] == "23505"
+
+
+def test_new_accounts_start_at_generation_zero(stored):
+    with stored.engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT link_generation, reset_generation FROM users WHERE id = :id"),
+            {"id": stored.user},
+        ).one() == (0, 0)
