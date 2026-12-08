@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 from uuid import UUID
 
 from pydantic import (
@@ -35,6 +35,17 @@ FiniteNumber = Annotated[StrictNumber, Field(allow_inf_nan=False)]
 # with no route context; a response model refuses it instead (#649). Lax, because response
 # values arrive from Python and include `Decimal`.
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+
+
+def _require_integer_input(value: object) -> object:
+    if isinstance(value, bool):
+        raise ValueError("an integer cannot be a boolean")
+    return value
+
+
+# An inner type lets union members apply their bounds to the integer schema.
+_Integer = TypeVar("_Integer", bound=int, default=int)
+JsonInteger = Annotated[_Integer, BeforeValidator(_require_integer_input)]
 
 
 def _require_timestamp_text(value: object) -> object:

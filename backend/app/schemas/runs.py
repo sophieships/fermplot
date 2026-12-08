@@ -38,6 +38,7 @@ from app.schemas.common import (
     Digest,
     FiniteFloat,
     InstantText,
+    JsonInteger,
     ResponseModel,
     StrictNumber,
     allow_omitted_response_fields,
@@ -330,7 +331,7 @@ class RunComparisonRequest(ResponseModel):
     ] = None
     metrics: Optional[list[str]] = None
     alignment: RunComparisonAlignmentMode = "relative"
-    max_points_per_series: int = Field(default=1000, ge=10, le=10000)
+    max_points_per_series: JsonInteger = Field(default=1000, ge=10, le=10000)
     quality: Optional[list[MeasurementQuality]] = None
     event_anchor_kind: EventKindCode | None | MISSING = MISSING
     occurrence: EventOccurrence | None = Field(default=None, exclude_if=lambda value: value is None)

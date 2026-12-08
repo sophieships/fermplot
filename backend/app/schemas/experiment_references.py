@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.listing import OffsetPage
 from app.core.run_status import RunStatusValue
+from app.schemas.common import JsonInteger
 
 
 class ReferenceRunAdd(BaseModel):
@@ -15,7 +16,7 @@ class ReferenceRunAdd(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     run_id: UUID
     label: str = Field(min_length=1, max_length=120)
-    position: int = Field(ge=1, le=2147483647, strict=True)
+    position: JsonInteger = Field(ge=1, le=2147483647, strict=True)
 
 
 class ReferenceRunRead(BaseModel):

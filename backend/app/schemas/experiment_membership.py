@@ -1,11 +1,13 @@
 """Explicit execution binding and reasoned unassignment command contracts."""
 
+from typing import Annotated
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
 from app.core.study_limits import PLANNING_LIMITS
+from app.schemas.common import JsonInteger
 from app.schemas.experiment_design import DesignRoleInput, ReplicateKindInput, SampleRoleInput
 from app.schemas.experiments import LongText, Program
 
@@ -15,7 +17,7 @@ class BoundUnitCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     label: Program = None
-    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
+    position: JsonInteger[Annotated[int, Field(ge=1, le=2147483647, strict=True)]] | None = None
     sample_role: SampleRoleInput
     design_role: DesignRoleInput = "unspecified"
     replicate_kind: ReplicateKindInput = "unspecified"

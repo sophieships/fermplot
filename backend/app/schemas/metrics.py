@@ -10,7 +10,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import QuantityKind
-from app.schemas.common import ResponseModel, StrictNumber
+from app.schemas.common import JsonInteger, ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
@@ -38,7 +38,7 @@ class SubMetricInput(BaseModel):
 
     code: str = Field(..., min_length=1, max_length=50)
     display_name: Optional[str] = None
-    priority: int = Field(default=0, ge=0, le=2147483647)
+    priority: JsonInteger = Field(default=0, ge=0, le=2147483647)
 
 
 class SubMetricResponse(BaseModel):

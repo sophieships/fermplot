@@ -17,6 +17,7 @@ from app.models.domain import (
     DELEGATED_FIXED_RUN_MAX,
     DELEGATED_FIXED_RUN_MIN,
 )
+from app.schemas.common import JsonInteger
 
 DelegatedScopeName = Literal[
     "data:read",
@@ -40,7 +41,7 @@ class DelegatedCredentialCreate(BaseModel):
     role_ceiling: DelegatedRoleCeilingName
     resource_mode: DelegatedResourceModeName
     run_ids: list[UUID] = Field(default_factory=list, max_length=DELEGATED_FIXED_RUN_MAX)
-    expires_in_days: int = Field(default=DEFAULT_TTL_DAYS, ge=1, le=MAXIMUM_TTL_DAYS)
+    expires_in_days: JsonInteger = Field(default=DEFAULT_TTL_DAYS, ge=1, le=MAXIMUM_TTL_DAYS)
 
     @model_validator(mode="after")
     def _check_resource_selection(self) -> "DelegatedCredentialCreate":

@@ -35,6 +35,7 @@ from app.schemas.common import (
     CommandReceiptRead,
     Digest,
     FiniteFloat,
+    JsonInteger,
     ResponseModel,
     Revision,
     allow_omitted_response_fields,
@@ -117,7 +118,7 @@ class HeadingNode(Closed):
     """One section heading of bounded depth."""
 
     type: Literal["heading"]
-    level: int = Field(ge=1, le=4)
+    level: JsonInteger = Field(ge=1, le=4)
     content: list[NarrativeInline] = Field(min_length=1, max_length=64)
 
 

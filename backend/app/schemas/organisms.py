@@ -16,6 +16,7 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.schemas.common import JsonInteger
 
 ORGANISM_CODE_PATTERN = r"^[a-z][a-z0-9_]*$"
 OrganismCode = Annotated[str, StringConstraints(pattern=ORGANISM_CODE_PATTERN, max_length=50)]
@@ -26,7 +27,7 @@ def _strip(value: Any) -> Any:
 
 
 ScientificName = Annotated[str, Field(min_length=1, max_length=200), BeforeValidator(_strip)]
-TaxonomyId = Annotated[int, Strict(), Field(ge=1, le=2147483647)]
+TaxonomyId = JsonInteger[Annotated[int, Strict(), Field(ge=1, le=2147483647)]]
 
 
 class OrganismRead(BaseModel):

@@ -15,6 +15,7 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     Closed,
     Digest,
+    JsonInteger,
     ResponseModel,
     StrictNumber,
     allow_omitted_response_fields,
@@ -109,7 +110,7 @@ class SeriesQuery(Closed, ResponseModel):
     start_hours: StrictNumber | None = None
     end_hours: StrictNumber | None = None
     quality: list[MeasurementQuality] | None = Field(default=None, min_length=1)
-    point_budget: int = SERIES_DEFAULT_POINT_BUDGET
+    point_budget: JsonInteger = SERIES_DEFAULT_POINT_BUDGET
     include_events: bool = False
     include_phases: bool = False
 
@@ -145,10 +146,10 @@ class PreparedQuery(Closed):
     run_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=SELECTION_MAX_RUNS)
     reference_run_ids: list[UUID] = Field(default_factory=list, max_length=SELECTION_MAX_RESPONSES)
     limit: Annotated[
-        int, NotAChoice("Sets the page size. A KPI requires the full selected cohort.")
+        JsonInteger, NotAChoice("Sets the page size. A KPI requires the full selected cohort.")
     ] = PAGE_DEFAULT
     offset: Annotated[
-        int, NotAChoice("Pages the input. A KPI requires the full selected cohort.")
+        JsonInteger, NotAChoice("Pages the input. A KPI requires the full selected cohort.")
     ] = Field(default=0, ge=0, le=MAX_OFFSET)
 
     @model_validator(mode="after")
