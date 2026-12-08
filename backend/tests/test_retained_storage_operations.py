@@ -245,7 +245,7 @@ def test_decide_distinguishes_reviewed_applied_and_foreign_states(tmp_path):
         retained_evidence=True,
     )
     assert decide(plan, applied, device=device) == "already_applied"
-    with pytest.raises(ValueError, match="fresh-target restore"):
+    with pytest.raises(ValueError, match="the plan was reviewed for"):
         decide(plan, _state(), device=device + 1)
     with pytest.raises(ValueError, match="sums changed"):
         decide(plan, _state(volume_remaining_bytes=512), device=device)

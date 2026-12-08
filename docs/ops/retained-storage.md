@@ -60,15 +60,14 @@ capacity and budget rows and re-reads the reservation and blob sums. It refuses 
 - the root is on another device than the plan, or an existing capacity row is bound to
   another device than the root, even when the plan was generated from that very state;
 - a capacity row is absent while any reservation, blob, manifest or budget exists, or a
-  budget row is absent while the workspace holds retained evidence: ordinary first
-  configuration never adopts existing evidence, only the fresh-target restore may;
+  budget row is absent while the workspace holds retained evidence;
 - persisted capacity or budget counters disagree with the ledger sums;
 - the current available bytes no longer support the reviewed floor and allowance, or an
   allowance falls below the workspace's committed bytes.
 
 It never shrinks a reviewed value, releases or relabels a reservation, or changes an
 established device. First configuration inserts the capacity row with the measured
-device and the exact outstanding reserve (proven zero on an ordinary first deployment)
+device and zero outstanding reserve
 and the budget row with the exact ledger sums; existing rows on the same device take the
 new floor, allowance and measurement digest. Two strict audit events (`retained_storage`,
 target `capacity:1` globally and `budget:<workspace>` in the workspace) are staged last
@@ -175,5 +174,7 @@ token.
   (something in the workspace's chunk tree is not a chunk file or pending temporary),
   or the refusal code from the removal or release.
 
-Backing up and restoring the volume with its database is in
-[Retained storage backup and restore](retained-backup.md).
+Alpha sends nightly and pre-migration database dumps to S3. Before admitting the
+first real user, enable snapshots of the data volume that holds PostgreSQL and
+retained files together, with a separately administered copy. See
+[Data-volume snapshots and recovery](data-volume-recovery.md).

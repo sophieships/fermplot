@@ -34,9 +34,7 @@ consequence plainly: mounting only `uploads` gives different containers differen
 locks. All three services therefore mount the storage **parent**:
 `${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage` at `/app/storage` in production, the
 `fermplot_storage` named volume elsewhere, with `UPLOAD_STORAGE_DIR` unchanged at
-`/app/storage/uploads`. `make retained-linux` already mounts the parent the same way
-(`backend/app/db/retained_linux.py`), so operator containers match without further
-change.
+`/app/storage/uploads`.
 
 ### Host directory move
 
@@ -73,9 +71,10 @@ before starting the stack.
    Whole-table rewrites need the headroom described in [deployment](deploy-production.md#schema-changes).
 2. Publish pinned images and retain the old image, compose configuration and verified
    backup. Block external traffic and stop every writer: `backend`, `worker`
-   and operator commands. Leave `db`
-   available, confirm no old transaction or worker attempt remains, and take the final
-   coherent database/file backup after draining.
+   and operator commands. Leave `db` available, confirm no old transaction or worker
+   attempt remains, and send the pre-migration database dump to S3 after draining.
+   Take a release snapshot before storage changes. See
+   [Data-volume snapshots and recovery](data-volume-recovery.md).
 3. Complete any storage-parent move before starting one-off containers. Use the pinned
    backend image, owner `MIGRATION_DATABASE_URL`, and an entrypoint override that runs
    only migrations. Check `statement_timeout` and `lock_timeout`; stage expensive
@@ -110,16 +109,16 @@ limit; measure its resident memory on the target host before selecting concurren
 Use `make ci-compose` for the current connection-budget calculation rather than a
 copied total.
 
-Retained files must be durable before their database references. Back up and restore
-the database and files from one coherent epoch: extra unreferenced files are safe,
-but a database restored ahead of its required files is not recoverable. Run
-`make ci-retained-restore` for isolated Linux restore/replay evidence and a separate
-durable-server disaster recovery drill before treating a deployment as recoverable.
-The synthetic tmpfs rehearsal does not prove block-storage durability, production
-volume, whole-chain migration time or deadline behavior.
+Retained files must be durable before their database references. A recovered database
+needs every file it references. Alpha sends nightly and pre-migration PostgreSQL dumps
+to S3 and rehearses restoring them with `scripts/ops/pg-restore-rehearsal.sh`.
+Before admitting the first real user, enable snapshots of the data volume that holds
+PostgreSQL and the stored files together, with a separately administered copy.
+Rehearse restoring the volume and replaying a retained result on an isolated host.
+See [Data-volume snapshots and recovery](data-volume-recovery.md).
 
 Do not downgrade across the frozen migration boundary. Keep writers stopped after a
 partial migration, inspect the actual committed stamp and retained logs, and assess
-retry against the rehearsed stages. Recovery across an incompatible schema change
-uses the verified coherent backup and matching old image in an isolated or replacement
-database, with counts and health checks before traffic reopens.
+retry against the rehearsed stages. To recover across an incompatible schema change,
+use the verified recovery copy and matching old image in an isolated or replacement
+environment. Verify counts and health before reopening traffic.

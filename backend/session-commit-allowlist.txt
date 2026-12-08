@@ -26,7 +26,6 @@ backend/app/db/pilot_catalogue.py::_inspect
 backend/app/db/pilot_catalogue.py::_register
 backend/app/db/rate_activation.py::main
 backend/app/db/reprocess_uploads.py::reprocess_workspace_uploads
-backend/app/db/retained_restore.py::restore_bundle
 backend/app/db/retained_storage.py::main
 backend/app/db/scientific_readiness.py::main
 backend/app/db/scientific_readiness.py::restamp_workspace

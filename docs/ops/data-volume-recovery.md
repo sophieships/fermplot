@@ -1,10 +1,14 @@
 # Data-volume snapshots and recovery
 
-The SQL dumps exclude uploads and retained inputs. The encrypted data volume holds
-both those files and PostgreSQL. An EBS snapshot captures the volume at one point
-in time. Snapshots taken while the stack is running are crash-consistent and need
-PostgreSQL recovery on startup. Keep the nightly SQL dump and the separate
-release snapshots required before storage changes.
+Alpha sends nightly and pre-migration PostgreSQL dumps to S3. The dumps exclude
+uploads and retained inputs. See [Backups and restore](deploy-production.md#i-backups-and-restore).
+
+The encrypted data volume holds PostgreSQL, uploads and retained inputs. One EBS
+snapshot captures them together. Before admitting the first real user, enable daily
+data-volume snapshots and keep a separately administered recovery copy ([#80](https://github.com/sophieships/fermplot/issues/80)).
+Snapshots taken while the stack is running are crash-consistent and need PostgreSQL
+recovery on startup. Keep taking the SQL dumps and the separate release snapshots
+required before storage changes.
 
 To activate daily snapshots and the two backup alarms, set `backup_alert_email` in
 the existing private Terraform variables. If the cron job overrides

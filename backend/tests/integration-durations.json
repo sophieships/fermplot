@@ -302,7 +302,6 @@
 "test_retained_input_graph": 0.19,
 "test_retained_measurements": 0.55,
 "test_retained_measurements_property": 14.29,
-"test_retained_round_trip": 2.25,
 "test_retained_storage_migration": 7.50,
 "test_retained_storage_operations": 0.24,
 "test_retry_policy": 0.40,

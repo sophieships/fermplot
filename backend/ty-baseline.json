@@ -11093,22 +11093,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_retained_restore.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 32,
-        "endColumn": 43,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_retained_round_trip.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 72,
-        "lineCount": 1
-      }
-    ],
     "tests/test_retained_storage_migration.py": [
       {
         "rule": "missing-union-attribute",

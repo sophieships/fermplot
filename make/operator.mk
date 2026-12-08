@@ -1,4 +1,4 @@
-.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics stuck-states db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux
+.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics stuck-states db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile
 
 dev-db-rebuild:
 	cd backend && uv run python -m app.db.development_database rebuild
@@ -39,12 +39,3 @@ retained-storage: backend-env
 
 retained-reconcile: backend-env
 	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_reconcile $(RECONCILE_ARGS)
-
-retained-backup: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_backup $(BACKUP_ARGS)
-
-retained-restore: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_restore $(RESTORE_ARGS)
-
-retained-linux: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.retained_linux $(RETAINED_LINUX_ARGS)

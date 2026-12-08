@@ -1,9 +1,7 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle format-backend format-frontend ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage coverage-frontend audit-contention-benchmark preview-cost-benchmark publish-images
 
 help:
 	@echo "Local CI targets:"
-	@echo "  make ci-retained-restore   Explicit Linux DB/file restore + scalar replay (separate release lane)"
-	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
 	@echo "  make ci                    Run the local gate as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
 	@echo "                             frontend static/test/build, Sphinx, integration, security"
@@ -83,10 +81,6 @@ help:
 	@echo "  make retained-storage      Measure the retained volume or apply one reviewed allowance"
 	@echo "                             STORAGE_ARGS='--workspace UUID --output /private/new-dir'"
 	@echo "  make retained-reconcile    Report stale upload reservations; RECONCILE_ARGS='--apply' releases them"
-	@echo "  make retained-backup       Snapshot-linked DB dump plus every referenced retained file"
-	@echo "                             BACKUP_ARGS='--output /private/new-bundle'"
-	@echo "  make retained-restore      Restore a bundle into the new test database named by the test DSNs"
-	@echo "                             RESTORE_ARGS='--bundle DIR --destination-root NEWDIR --actor NAME --reason TEXT'"
 	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
 	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
 	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
@@ -346,10 +340,5 @@ ci-security:
 	@count=$$(grep -cve '^\s*#' -e '^\s*$$' "$(AUDIT_REQUIREMENTS)" || true); \
 	if [ "$$count" -lt 5 ]; then echo "uv export produced only $$count non-trivial lines; expected production dependencies" >&2; head -20 "$(AUDIT_REQUIREMENTS)"; exit 1; fi
 	uvx --python "$$(cat backend/.python-version)" pip-audit --require-hashes --disable-pip -r "$(AUDIT_REQUIREMENTS)"
-
-# This release rehearsal requires both caller-supplied DSNs; INTEGRATION_ENV defaults
-# and blanket test-database pruning must not broaden the invocation's ownership.
-ci-retained-restore: backend-env
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.test_database run -- python -m scripts.retained_restore_rehearsal launch $(RETAINED_RESTORE_ARGS)
 
 include make/*.mk
