@@ -14,9 +14,9 @@ anyone read the code.
 ## What keeps fork code away from tokens and runners
 
 - All jobs run on GitHub-hosted runners.
-- GitHub gives a fork's run a read-only token and no secrets. `Detect changed areas`
-  skips its "Cancel this pull request's runs for older heads" step for a fork, and
-  `Public text` runs the patterns without `REPO_GATES_PRIVATE_TERMS`.
+- GitHub gives a fork's run a read-only token and no secrets. `Cancel superseded CI
+  runs` skips a fork, and `Public text` runs the patterns without
+  `REPO_GATES_PRIVATE_TERMS`.
 - A label starts the `Merge train` workflow through `pull_request`, and its job skips a
   pull request whose head is in another repository, so a `queue` label on a fork pull
   request runs no train. The train runs only on this repository's events, with the
@@ -29,8 +29,9 @@ The carrier's CI and the train's batch run with the workflow's token and secrets
 Registering a self-hosted runner to this repository would run carried code on it, so
 that is Sophie's decision.
 
-- `Detect changed areas` has `actions: write` and runs `scripts/ci_changed.py` and
-  `scripts/test_changed.py` from the checkout;
+- `Detect changed areas` runs `scripts/ci_changed.py` and `scripts/test_changed.py`
+  from the checkout with a read-only token; `actions: write` is only in `Cancel
+  superseded CI runs`, which checks out nothing;
 - `CI success` has `issues: write`;
 - `Public text` gets `REPO_GATES_PRIVATE_TERMS`.
 
