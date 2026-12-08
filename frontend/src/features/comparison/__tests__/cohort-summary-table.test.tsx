@@ -1,45 +1,24 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
+import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { CohortSummaryTable } from '../components/cohort-summary-table';
-import type { CohortPanel, CohortSample } from '../lib/compare-cohort';
 import type { CompareColumn } from '../lib/compare-summary';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
-function sample(
-  hours: number,
-  value: number,
-  rowIndex: number,
-  quality: CohortSample['quality'] = 'good',
-  chartHours = hours
-): CohortSample {
-  return cohortSample({
-    observationOrigin: fixtureOrigin(rowIndex),
-    hours: chartHours,
-    timeHours: hours,
-    sourceTimeHours: hours,
-    value,
-    quality,
-  });
-}
-
-function panel(samples: CohortSample[]): CohortPanel {
-  return runAPanel({ code: 'titer', name: 'Titer', unit: 'g/L' }, samples, [0, 3]);
-}
-
 function summaryCell(
-  samples: CohortSample[],
   column: CompareColumn,
   header: string,
-  atTimeResults?: RunComparisonResponse['at_time_results']
+  atTimeResults?: RunComparisonResponse['at_time_results'],
+  summary: RunComparisonSeries['summary'] = null
 ): HTMLElement {
   const metrics = [{ code: 'titer', name: 'Titer', unit: 'g/L' }];
+  const panel = runAPanel(metrics[0], [cohortSample({ hours: 5, value: 99 })], [0, 99]);
+  panel.series[0].summary = summary;
   render(
     <CohortSummaryTable
       cohort={[{ id: 'run-a', name: 'Run A', slot: 0, dash: 0, condition: null }]}
       runsById={new Map()}
-      panels={[panel(samples)]}
+      panels={[panel]}
       metricOptions={metrics}
       plottedMetrics={metrics}
       columns={[column]}
@@ -56,53 +35,16 @@ function summaryCell(
   return within(row).getAllByRole('cell')[index];
 }
 
-const LAST: CompareColumn = { metricCode: 'titer', aggregation: 'last' };
-const TIED = [sample(1, 0.5, 0), sample(10, 1.0, 1), sample(10, 2.0, 2)];
-
-describe('cohort summary final value', () => {
-  it('withholds the final value when two readings share the final time', () => {
-    const cell = summaryCell(TIED, LAST, 'Final Titer');
-
-    expect(cell).toHaveTextContent(/^2 tied$/);
-    expect(cell).not.toHaveTextContent('1.0');
-    expect(cell).not.toHaveTextContent('2.0');
+it('shows the server tie count for the final value', () => {
+  const cell = summaryCell({ metricCode: 'titer', aggregation: 'last' }, 'Final Titer', undefined, {
+    last: null,
+    min: 1,
+    max: 3,
+    mean: 2,
+    last_tie_count: 2,
   });
 
-  it('shows the final value when one reading holds the final time', () => {
-    const cell = summaryCell(
-      [sample(1, 0.5, 0), sample(10, 1.0, 1), sample(12, 2.0, 2)],
-      LAST,
-      'Final Titer'
-    );
-
-    expect(cell).toHaveTextContent(/^2(\.0+)?$/);
-  });
-
-  it('leaves a bad reading at the final time out of the final value and its tie', () => {
-    const cell = summaryCell(
-      [sample(1, 0.5, 0), sample(10, 1.0, 1), sample(10, 2.0, 2, 'bad')],
-      LAST,
-      'Final Titer'
-    );
-
-    expect(cell).toHaveTextContent(/^1(\.0+)?$/);
-  });
-
-  it('decides the tie at the final usable time when a bad reading comes later', () => {
-    const cell = summaryCell(
-      [sample(10, 1.0, 0), sample(10, 2.0, 1, 'suspect'), sample(20, 3.0, 2, 'bad')],
-      LAST,
-      'Final Titer'
-    );
-
-    expect(cell).toHaveTextContent(/^2 tied$/);
-  });
-
-  it('keeps max on a final-time tie', () => {
-    const cell = summaryCell(TIED, { metricCode: 'titer', aggregation: 'max' }, 'Max Titer');
-
-    expect(cell).toHaveTextContent(/^2(\.0+)?$/);
-  });
+  expect(cell).toHaveTextContent(/^2 tied$/);
 });
 
 const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
@@ -133,7 +75,7 @@ describe('cohort summary value at t', () => {
       details: ['Distance 3.00 h'],
     },
   ])('shows $label with the nearest time or tie distance', ({ label, details, ...result }) => {
-    const cell = summaryCell([sample(5, 99, 0)], AT_5, 'Titer at 5 h', [
+    const cell = summaryCell(AT_5, 'Titer at 5 h', [
       {
         run_id: 'run-a',
         metric_code: 'titer',

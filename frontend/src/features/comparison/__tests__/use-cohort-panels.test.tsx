@@ -113,6 +113,7 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
     timestamps: [null, null],
     values: [1, 5],
     qualities: ['good', 'good'],
+    summary: { last: 5, min: 1, max: 5, mean: 3, last_tie_count: 1 },
     original_point_count: 2,
     downsampled: false,
     median_interval_hours: 48,

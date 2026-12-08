@@ -1,0 +1,36 @@
+"""Full-resolution summary values for native channel series."""
+
+import math
+
+import numpy as np
+from numpy.typing import NDArray
+
+from app.core.quality import DEFAULT_QUALITY_FILTER
+from app.models.domain import CHANNEL_QUALITY_CODES
+from app.schemas.series import SeriesSummary
+from app.services.channel_series import ChannelPoints
+
+_SUMMARY_QUALITY_CODES = [CHANNEL_QUALITY_CODES.index(name) for name in DEFAULT_QUALITY_FILTER]
+
+
+def summary_usable_points(points: ChannelPoints) -> NDArray[np.bool_]:
+    """Mark plottable readings of good or suspect quality."""
+    return points.plottable & np.isin(points.quality, _SUMMARY_QUALITY_CODES)
+
+
+def summarize_channel_points(points: ChannelPoints) -> SeriesSummary | None:
+    """Aggregate the selected readings before the chart's point reduction."""
+    usable = summary_usable_points(points)
+    values = points.value[usable]
+    if not values.size:
+        return None
+    times = points.time_hours[usable]
+    final = times == times.max()
+    tie_count = int(final.sum())
+    return SeriesSummary(
+        last=float(values[final][0]) if tie_count == 1 else None,
+        min=float(values.min()),
+        max=float(values.max()),
+        mean=math.fsum(values.tolist()) / values.size,
+        last_tie_count=tie_count,
+    )

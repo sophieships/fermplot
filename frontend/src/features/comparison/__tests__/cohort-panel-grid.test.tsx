@@ -105,6 +105,7 @@ const PANEL: CohortPanel = {
       pointCount: 2,
       originalPointCount: 2,
       downsampled: false,
+      summary: null,
       toleranceHours: 3,
     },
   ],

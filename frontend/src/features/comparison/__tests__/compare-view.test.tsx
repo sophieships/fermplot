@@ -280,7 +280,10 @@ describe('CompareView', () => {
     beforeEach(() => {
       const base = comparison([
         series(RUN_A),
-        series(RUN_B, { values: [1, 5] }),
+        series(RUN_B, {
+          values: [1, 5],
+          summary: { last: 5, min: 1, max: 5, mean: 3, last_tie_count: 1 },
+        }),
         ...[RUN_A, RUN_B].map((runId) =>
           series(runId, {
             series_id: 'co2_percent',
@@ -365,7 +368,13 @@ describe('CompareView', () => {
   it('sorts on a numeric header, and says which way in aria-sort', async () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.compare).mockResolvedValue(
-      comparison([series(RUN_A), series(RUN_B, { values: [1, 9] })])
+      comparison([
+        series(RUN_A),
+        series(RUN_B, {
+          values: [1, 9],
+          summary: { last: 9, min: 1, max: 9, mean: 5, last_tie_count: 1 },
+        }),
+      ])
     );
     await renderView(<CompareView />);
     const table = await screen.findByTestId('cohort-summary-table');
@@ -391,20 +400,28 @@ describe('CompareView', () => {
     expect(header).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  it('reports retained counts and withholds summaries from reduced charts', async () => {
+  it('reports retained counts and shows server means for reduced charts', async () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
-        series(RUN_A, { original_point_count: 5214, downsampled: true }),
-        series(RUN_B, { original_point_count: 5180, downsampled: true }),
+        series(RUN_A, {
+          original_point_count: 5214,
+          downsampled: true,
+          summary: { last: 4, min: 1, max: 4, mean: 2, last_tie_count: 1 },
+        }),
+        series(RUN_B, {
+          original_point_count: 5180,
+          downsampled: true,
+          summary: { last: 4, min: 1, max: 4, mean: 3, last_tie_count: 1 },
+        }),
       ])
     );
-    await renderView(<CompareView />);
+    await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&cols=product_concentration:mean`);
     const table = await screen.findByTestId('cohort-summary-table');
 
     expect(within(table).getByText('5,214')).toBeInTheDocument();
     expect(within(table).getByText('5,180')).toBeInTheDocument();
-    expect(within(table).getAllByText('reduced chart · withheld')).toHaveLength(2);
-    expect(within(table).queryByText('4')).not.toBeInTheDocument();
+    expect(within(table).getByRole('cell', { name: /^2(?:\.0+)?$/ })).toBeVisible();
+    expect(within(table).getByRole('cell', { name: /^3(?:\.0+)?$/ })).toBeVisible();
     expect(screen.getByTestId('metric-panel')).toHaveTextContent('4 of 10,394 points shown');
   });
 
@@ -415,6 +432,7 @@ describe('CompareView', () => {
       timestamps: ['2026-08-20T00:00:00Z'],
       values: [value],
       qualities: ['good'],
+      summary: { last: value, min: value, max: value, mean: value, last_tie_count: 1 },
       gap_after: [false],
     });
     const base = comparison([series(RUN_A, lastAt(28.8)), series(RUN_B, lastAt(29.97))]);

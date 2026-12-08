@@ -527,6 +527,7 @@ def compare_runs(
                 phase_filter=comparison.phase_filter,
                 requested_unit=comparison.requested_unit,
             ),
+            include_summary=True,
             at_times=at_times,
             growth_metric_codes=growth_metric_codes,
         )
@@ -620,6 +621,7 @@ def compare_runs(
                     timestamps=list(item.timestamps),
                     values=list(item.values),
                     qualities=list(item.qualities),
+                    summary=item.summary,
                     reading_notes=item.reading_notes,
                     median_interval_hours=item.median_interval_hours,
                     gap_after=list(item.gap_after),

@@ -59,6 +59,7 @@ export function series(
     timestamps: ['2026-08-18T00:00:00Z', '2026-08-19T00:00:00Z'],
     values: [1, 4],
     qualities: ['good', 'good'],
+    summary: { last: 4, min: 1, max: 4, mean: 2.5, last_tie_count: 1 },
     original_point_count: 2,
     downsampled: false,
     median_interval_hours: 24,

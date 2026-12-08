@@ -54,6 +54,7 @@ export interface CohortRunSeries {
   pointCount: number;
   originalPointCount: number;
   downsampled: boolean;
+  summary: RunComparisonSeries['summary'];
   toleranceHours: number;
 }
 
@@ -285,6 +286,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           pointCount: samples.length,
           originalPointCount: entry.original_point_count,
           downsampled: entry.downsampled,
+          summary: entry.summary,
           toleranceHours: temporalToleranceHours({
             medianIntervalHours: entry.median_interval_hours,
             downsampled: entry.downsampled,

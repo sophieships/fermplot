@@ -90,6 +90,7 @@ function series(runId: string, variableName: string): RunComparisonSeries {
     timestamps: [null, null],
     values: [0.5, 0.7],
     qualities: ['good', 'good'],
+    summary: { last: 0.7, min: 0.5, max: 0.7, mean: 0.6, last_tie_count: 1 },
   };
 }
 

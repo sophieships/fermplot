@@ -21,7 +21,6 @@ import {
   panelUnit,
   sortHoverRows,
 } from '../lib/compare-cohort';
-import { aggregateSamples, columnTieCount } from '../lib/compare-summary';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -59,6 +58,7 @@ function series(
     gap_after: overrides.gapAfter ?? points.map(() => false),
     original_point_count: overrides.original ?? points.length,
     downsampled: overrides.downsampled ?? false,
+    summary: null,
     frame: 'run_relative',
     anchor_event_type: null,
   };
@@ -243,35 +243,6 @@ describe('cohortPanels — clock time', () => {
     );
 
     expect(panel.series[0].samples).toHaveLength(1);
-  });
-});
-
-describe('cohortPanels — clock-time final value', () => {
-  const LAST = { metricCode: 'titer', aggregation: 'last' as const };
-
-  function clockSamples(points: { time_hours: number; value: number; ts_utc: string }[]) {
-    const [panel] = panelsOf([series(RUN_A, { points })], 'strict', 'clock');
-    return panel.series[0].samples;
-  }
-
-  it('gives the later reading when two readings fall within one displayed millisecond', () => {
-    const samples = clockSamples([
-      { time_hours: 10, value: 1, ts_utc: '2026-08-18T02:00:00.000100Z' },
-      { time_hours: 10.0000000278, value: 2, ts_utc: '2026-08-18T02:00:00.000200Z' },
-    ]);
-
-    expect(columnTieCount(samples, LAST)).toBe(1);
-    expect(aggregateSamples(samples, 'last')).toBe(2);
-  });
-
-  it('withholds the final value when two readings share the native final time', () => {
-    const samples = clockSamples([
-      { time_hours: 10, value: 1, ts_utc: '2026-08-18T02:00:00.000100Z' },
-      { time_hours: 10, value: 2, ts_utc: '2026-08-18T02:00:00.000100Z' },
-    ]);
-
-    expect(columnTieCount(samples, LAST)).toBe(2);
-    expect(aggregateSamples(samples, 'last')).toBeNull();
   });
 });
 
