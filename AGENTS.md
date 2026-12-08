@@ -190,7 +190,9 @@ experiment and revision names, and timestamp column defaults.
 - UI copy: a heading and the controls. No subtitles, helper text or descriptions under
   headings, cards, dialogs, fields or empty states, unless the text prevents a mistake
   (destructive consequence, format or bound, why a control is disabled). Dialog
-  descriptions required by Radix are `sr-only`.
+  descriptions required by Radix are `sr-only`. `fermplot/no-helper-text` rejects a visible
+  description element and muted text right under a heading; text that prevents a mistake
+  takes an `eslint-disable-next-line` comment that names which.
 - Removed means gone: no shims, no comment or doc describing deleted code, no test that
   asserts a name or string from deleted code is absent.
 - Catch an exception only where the code recovers from it or translates it for the

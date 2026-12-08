@@ -1,12 +1,60 @@
 {
+  "src/components/charts/panel-table-sheet.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/components/feature-error-boundary.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
   "src/components/keyboard-shortcuts-provider.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
+  "src/features/access-requests/access-requests-view.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/access-requests/components/invite-link-dialog.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/auth/components/forgot-password-form.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/auth/components/request-access-form.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 2
+    }
+  },
   "src/features/auth/components/set-password-form.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 2
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
+    }
+  },
+  "src/features/boards/components/board-item-card.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/boards/components/publication-dialog.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/boards/templates-view.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 2
     }
   },
   "src/features/comparison/compare-view.tsx": {
@@ -24,8 +72,23 @@
       "count": 1
     }
   },
+  "src/features/data-library/components/metric-detail-panel.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/data-library/data-library-view.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
   "src/features/experiments/components/binding-selection.tsx": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/completion-evidence.tsx": {
+    "fermplot/no-helper-text": {
       "count": 1
     }
   },
@@ -44,8 +107,38 @@
       "count": 1
     }
   },
+  "src/features/experiments/components/experiment-design-export.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/experiment-duplicate.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 2
+    }
+  },
+  "src/features/experiments/components/experiment-lifecycle.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/experiment-move-session.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/experiment-references.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
   "src/features/experiments/components/experiment-run-binding.tsx": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/experiment-run-unassign.tsx": {
+    "fermplot/no-helper-text": {
       "count": 1
     }
   },
@@ -54,8 +147,38 @@
       "count": 2
     }
   },
+  "src/features/experiments/components/response-history.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/response-preview.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/results-effects.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/results-summary-plot.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/experiments/components/results-summary.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
   "src/features/experiments/hooks/use-response-refresh.ts": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/features/runs/components/closure-distribution-card.tsx": {
+    "fermplot/no-helper-text": {
       "count": 1
     }
   },
@@ -76,6 +199,16 @@
   },
   "src/features/runs/runs-view.tsx": {
     "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "src/features/settings/components/create-credential-dialog.tsx": {
+    "fermplot/no-helper-text": {
+      "count": 1
+    }
+  },
+  "src/features/settings/components/credential-secret-dialog.tsx": {
+    "fermplot/no-helper-text": {
       "count": 1
     }
   },

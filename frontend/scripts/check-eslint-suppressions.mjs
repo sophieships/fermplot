@@ -7,6 +7,7 @@ const rulesByMetric = {
   'frontend.response_schema_suppressions': 'fermplot/no-handwritten-response-schema',
   'frontend.set_state_in_effect_suppressions': 'react-hooks/set-state-in-effect',
   'frontend.no_restyle_suppressions': 'shadcn/no-restyle',
+  'frontend.helper_text_suppressions': 'fermplot/no-helper-text',
 };
 const prune = process.argv[2] === '--prune';
 const suppressions = JSON.parse(readFileSync(suppressionsFile, 'utf8'));
