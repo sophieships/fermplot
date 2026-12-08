@@ -205,7 +205,10 @@ experiment and revision names, and timestamp column defaults.
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
-  assert constants, enum values, model field lists or generated SQL text. Put shared
+  assert constants, enum values, model field lists or generated SQL text. A test that
+  fails when a new field has no declared owner, such as
+  `test_immutable_dataset_fields_have_declared_freshness_owners`, checks completeness
+  and stays. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
 - TypeScript: no `any`. Zod validates user input and data
   that does not come from the project's own API. API responses take their types from
