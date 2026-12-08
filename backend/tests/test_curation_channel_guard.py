@@ -55,14 +55,21 @@ def test_remap_orphans_a_value_edit_of_the_column_and_keeps_its_quality_mark(ing
 
 
 @pytest.mark.integration
-def test_remap_orphans_the_reversal_of_a_value_edit(ingested):
+def test_remap_replays_the_reversal_of_a_value_edit_without_an_override(ingested):
     source_id, curation = ingested
-    reversal_id = curation.reverse(curation.edit(_point(source_id, PH, 0), 7.4))
-    assert _overrides(reversal_id) == [(source_id, PH, 0, None, 7.0)]
+    edit_id = curation.edit(_point(source_id, PH, 0), 7.4)
+    reversal_id = curation.reverse(edit_id)
+    assert _curated(source_id, PH, 0)[1] == 7.0
 
-    _remap_column(source_id, TO_TEMPERATURE)
+    remap = _remap_column(source_id, TO_TEMPERATURE)
 
-    assert _orphan_event(reversal_id)["orphan_reason"] == "channel_changed"
+    after_state = remap.after_state
+    assert after_state is not None
+    assert after_state["reprocess_job"]["curation_replay"] == {
+        "replayed_action_ids": [reversal_id],
+        "orphaned_action_ids": [],
+    }
+    assert _curated(source_id, PH, 0)[1] == 7.0
     assert _overrides(reversal_id) == []
 
 

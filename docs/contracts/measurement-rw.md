@@ -185,12 +185,8 @@ request is well formed and the stored state has changed. `412` stays for an `If-
 precondition. fermPlot checks the metric and the unit before it checks for a number.
 
 Each snapshot that a curation records holds the `measurement_type_id` and the `unit` of
-the reading. Replay and reversal compare a value with the metric and unit of its snapshot:
-
-- Replay orphans a curation that sets a value when a target's metric or unit fails the
-  snapshot comparison (`channel_changed`, "Orphans").
-- A reversal that restores a value refuses with `409 point_channel_changed` when a
-  target fails the snapshot comparison. It skips targets on orphaned sources ("Reversal").
+the reading. Replay orphans a value edit when a target's metric or unit differs from
+its snapshot (`channel_changed`, "Orphans").
 
 A snapshot without `unit` predates that field, and fermPlot compares it on the metric
 alone. A quality mark, a quality restore and a deviation note have no guard. They mean
@@ -244,17 +240,11 @@ A curation changes two fields of a reading, and the row has one nullable column 
 
 | Column | Set by | Meaning of NULL |
 | --- | --- | --- |
-| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, and the `reverse_action` of one of them | the curation left the quality alone |
-| `value` | `edit_value`, and the `reverse_action` of one | the curation left the value alone |
+| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality` | the curation left the quality alone |
+| `value` | `edit_value` | the curation left the value alone |
 
 A row sets one of them, and `chk_measurement_point_overrides_sets_a_field` refuses a row
 that sets neither. `value` is finite and in the channel's stored unit.
-
-A `reverse_action` sets the field that the reversed curation set, to the before-state of
-that curation. It leaves the other field as later curations left it. Thus the reversal of
-a quality mark keeps a later value edit, and the reversal of a value edit keeps a later
-quality mark. The after-state of the reversal records the reading as the reversal left
-it.
 
 A curation changes nothing else, so an override holds nothing else:
 
@@ -281,9 +271,8 @@ one's result as its before-state. Reprocess can stage a generation while a corre
 holds the source. Generation replacement and replay wait for that correction. Replay
 can still write references to an action while a reversal waits for the locked source.
 
-Readers skip the rows of a `reversed` curation; the `reverse_action` that retired it
-holds the restored field. An orphaned curation holds no rows on its source until a later
-reprocess of the source replays it ("Orphans").
+Readers skip the rows of a `reversed` curation. An orphaned curation holds no rows on its
+source until a later reprocess of the source replays it ("Orphans").
 
 ### Lineage
 
@@ -320,8 +309,11 @@ outcome for each source ("Replay outcomes"):
   source to undo.
 - `replayed`, or no recorded outcome on the source:
   the target must hold a reading. Otherwise fermPlot refuses the reversal with `404`.
-  fermPlot restores a value only to a reading on the metric and unit that its
-  before-state names ("Value edit guard").
+
+A point reversal retires the original curation and leaves the override rows in place.
+Each field then shows the latest applied override, or the stored value or automatic
+quality when no applied curation sets it. The reversal records those effective readings
+in its after-state.
 
 A reversal that skips all its targets still retires the curation and changes no reading.
 Replay skips a `reversed` curation, so a reversed orphan stays retired even when a later
@@ -351,14 +343,13 @@ curation and a `reversed` curation.
   one and before the job completes.
 - Replay finds each reading through `target_identity`. It first deletes the overrides
   of the curation on the source, also when the curation then becomes an orphan. It
-  writes them again from the after-state only when every target on the source passes
-  the checks.
+  writes them again from the after-state only when the curation sets quality or value
+  and every target on the source passes the checks. A historical reversal's override
+  rows disappear when replay next processes the reversal on that source.
 - A `remap_metric` curation replays when its column is in the new generation. Replay
   records the outcome and writes no override for it.
-- A curation that sets a value (`edit_value`, or the `reverse_action` of one) replays
-  only when each target column matches the metric and any unit named in its after-state.
-  Otherwise replay orphans it with `channel_changed`. A quality mark, a quality restore
-  and their reversals replay whatever the metric or unit of the column.
+- A value edit replays only when each target column matches the metric and any unit
+  named in its after-state. Otherwise replay orphans it with `channel_changed`.
 - A curation that waited behind a reprocess of the same source applies to the new
   generation when the cell is still there. A value edit also needs the metric and unit
   that it names ("Value edit guard").
@@ -394,7 +385,7 @@ overrides for a point curation.
 
 A curation with `after_state_names_no_cell` holds no override on that source after
 reprocess. Readers still apply any overrides from other applied curations to the new
-generation. Reversal pairs each target identity with its before-state by position.
+generation.
 
 ### Replay outcomes
 

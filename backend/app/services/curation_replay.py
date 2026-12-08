@@ -28,7 +28,6 @@ from app.services.curation_errors import CurationValidationError
 from app.services.curation_replay_outcomes import record_replay_outcome
 from app.services.curation_target_identity import SourceCell, TargetIdentity, identity_cell
 from app.services.point_overrides import (
-    applied_action_type,
     clear_source_overrides,
     sets_value,
     write_point_overrides,
@@ -97,9 +96,9 @@ def replay_curation_actions(
     """Keep each correction's overrides on the cells the replacement generation holds.
 
     An action whose target cells of this source all hold a point in the generation is
-    replayed: its overrides of those cells are written again from its after-state. An
-    action that sets a value also needs each cell's column to be on the metric and unit its
-    after-state names. Any other action is an orphan and holds no override on this source.
+    replayed. Quality marks and value edits write their overrides from the after-state.
+    A value edit also needs each cell's column to be on the metric and unit its after-state
+    names. An action that fails these checks is an orphan and holds no override on this source.
     Each outcome replaces the action's recorded outcome on this source and is audited, an
     orphan with the reason it could not be replayed.
     """
@@ -135,7 +134,7 @@ def replay_curation_actions(
                     snapshots = _after_snapshots(action, cells)
                     if snapshots is None:
                         orphan_reason = _after_state_fault(action)
-                    elif sets_value(applied_action_type(db, action)) and any(
+                    elif sets_value(action.action_type) and any(
                         channel_changed(
                             snapshot,
                             generation[snapshot["column_name"]].measurement_type_id,

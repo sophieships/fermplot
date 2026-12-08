@@ -247,34 +247,26 @@ class CorrectionService:
                 reason=reason,
             )
 
-        restores_quality = sets_quality(action.action_type)
-        restores_value = sets_value(action.action_type)
-        points, snapshots = reversal_targets(
+        points = reversal_targets(
             self._db,
             action,
-            restores_measurements=restores_quality or restores_value,
-            restores_value=restores_value,
+            affects_measurements=sets_quality(action.action_type) or sets_value(action.action_type),
         )
-        restored: list[MeasurementSnapshot] = []
-        for point, snapshot in zip(points, snapshots, strict=True):
-            after = point.snapshot()
-            if restores_quality:
-                after["quality"] = snapshot["quality"]
-            if restores_value:
-                after["value_numeric"] = snapshot.get("value_numeric")
-            restored.append(after)
-        reversal = self._record_change(
-            "reverse_action",
-            points,
-            restored,
-            ctx=ctx,
-            reason=reason,
-            reversed_action_id=action.id,
-        )
-        action.status = "reversed"
-        action.reversed_by_action_id = reversal.id
-        self._db.flush()
-        return reversal
+        with savepoint(self._db):
+            action.status = "reversed"
+            self._db.flush()
+            remaining = read_points(self._db, self._workspace_id, [point.cell for point in points])
+            reversal = self._record_change(
+                "reverse_action",
+                points,
+                [remaining[point.cell].snapshot() for point in points],
+                ctx=ctx,
+                reason=reason,
+                reversed_action_id=action.id,
+            )
+            action.reversed_by_action_id = reversal.id
+            self._db.flush()
+            return reversal
 
     def _apply_quality_action(
         self,

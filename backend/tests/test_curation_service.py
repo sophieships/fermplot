@@ -1,4 +1,4 @@
-"""Corrections of stored points: what each records, and what a reversal restores."""
+"""The recorded and effective states of corrected and reversed points."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from app.services.curation.points import read_points
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
-    CurationValidationError,
 )
 from app.services.curation_target_identity import SourceCell, cell_target_identities
 from tests.test_curation_reprocess import _ctx, _upload_and_ingest
@@ -181,15 +180,18 @@ def test_the_edit_applied_last_wins_whichever_transaction_began_first(source):
         assert _state(db, cell) == ("good", 9.0)
 
 
-def test_reversal_refuses_a_change_that_recorded_no_before_state(source):
+def test_reversal_retires_a_change_without_a_before_state(source):
     with SessionLocal() as db:
         service = _service(db)
-        action = service.mark_invalid([_glucose(source)], ctx=_ctx(), reason="Bad probe")
+        cell = _glucose(source)
+        action = service.mark_invalid([cell], ctx=_ctx(), reason="Bad probe")
         action.before_state = None
         db.flush()
 
-        with pytest.raises(CurationValidationError, match="no reversible measurement state"):
-            service.reverse_action(action.id, ctx=_ctx(), reason="Undo")
+        service.reverse_action(action.id, ctx=_ctx(), reason="Undo")
+
+        assert _state(db, cell) == ("good", 13.0)
+        assert _override_count(db) == 1
 
 
 @pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
