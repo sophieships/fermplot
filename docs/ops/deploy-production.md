@@ -746,8 +746,10 @@ copy of the database that `deploy.sh` takes before it migrates and the undo are 
 ## (h) Rollback
 
 After a slot swap, `./scripts/ops/alpha-slot.sh rollback` puts the previous data and tag
-back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). After a
-code-only deploy, deploy the previous tag from the Mac:
+back. If deploy or health fails, run `rollback` again after fixing the error to resume
+the same slot. [Slot rollback procedure](empty-database-bootstrap.md#10-swap)
+
+After a code-only deploy, deploy the previous tag from the Mac.
 
 ```bash
 tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags and digests that ran before

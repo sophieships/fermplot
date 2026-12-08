@@ -276,7 +276,7 @@ the slot's containers, stops the live stack, moves the live data into that direc
 moves `next/` into place, sets `IMAGE_TAG` in `.env.prod` and deploys. It prints the
 downtime.
 
-The swap runs detached and logs to `~/alpha-slot-swap-<time>.log`; the terminal follows
+The swap runs detached and logs to `~/alpha-slot-swap-<time>-<pid>.log`. The terminal follows
 the log. If the ssh session drops, the swap carries on: reconnect and
 `tail -f ~/alpha-slot-swap-*.log`. The same holds for `rollback`.
 
@@ -297,8 +297,11 @@ before the swap starts again. It refuses, before stopping anything, when a recor
 digest is not on the box. A `prev/` directory from before digests were recorded has no
 `image-digests`; the rollback then says so and starts the tag. It moves each live entry
 it replaces into
-`/srv/fermplot/failed/<timestamp>/` and leaves every other entry where it is. To try
-the same slot again after a rollback, run `./scripts/ops/alpha-slot.sh retry`, which
+`/srv/fermplot/failed/<timestamp>/` and leaves every other entry where it is. It keeps
+the `prev/` directory and its image record until the restored stack passes its health
+check. If deploy or health fails, fix the error and run `./scripts/ops/alpha-slot.sh rollback`
+again to finish restoring the same slot. To try the swapped-in release again after a
+successful rollback, run `./scripts/ops/alpha-slot.sh retry`, which
 moves the newest `failed/` directory back into `next/`, then `up` and `swap`.
 
 ## 11. Finish

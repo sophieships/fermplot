@@ -156,7 +156,7 @@ timestamp() {
 
 detach() {
     local log status tail_pid
-    log="$HOME/alpha-slot-$1-$(timestamp).log"
+    log="$HOME/alpha-slot-$1-$(timestamp)-$$.log"
     status="$log.exit"
     echo "Running $1 detached; if this session drops, follow it with: tail -f $log"
     # shellcheck disable=SC2016
@@ -266,7 +266,7 @@ swap() {
 }
 
 rollback() {
-    local name prev tag images image live_tag stamp failed started missing entry
+    local name prev tag images image live_tag failed="" started missing entry
     name="$(newest_in "$PREV_ROOT")"
     prev="$PREV_ROOT/$name"
     $SUDO test -e "$prev/image-tag" || die "$prev has no image-tag"
@@ -284,33 +284,38 @@ rollback() {
         docker image inspect "$image" > /dev/null 2>&1 || missing+="$image "
     done
     [ -z "$missing" ] || die "not on the box, and a rollback does not pull while live is down: $missing"
-    stamp="$(timestamp)"
-    failed="$FAILED_ROOT/$stamp"
-    $SUDO test ! -e "$failed" || die "$failed exists"
+    for entry in "${ENTRIES[@]}"; do
+        if $SUDO test -e "$prev/$entry" && $SUDO test -e "$LIVE_ROOT/$entry"; then
+            failed="$FAILED_ROOT/$(timestamp)"
+            $SUDO test ! -e "$failed" || die "$failed exists"
+            break
+        fi
+    done
 
     started=$SECONDS
+    advice="the rollback stopped before it finished. After fixing the error above, run alpha-slot.sh rollback again."
     compose .env.prod stop
+    if [ -n "$failed" ]; then
+        $SUDO mkdir -p "$failed"
+        printf '%s\n' "$live_tag" | $SUDO tee "$failed/image-tag" > /dev/null
+    fi
     for entry in "${ENTRIES[@]}"; do
         $SUDO test -e "$prev/$entry" || continue
         if $SUDO test -e "$LIVE_ROOT/$entry"; then
-            $SUDO mkdir -p "$failed"
-            $SUDO mv "$LIVE_ROOT/$entry" "$failed/$entry"
+            $SUDO mv "$LIVE_ROOT/$entry" "${failed:?}/$entry"
         fi
         $SUDO mv "$prev/$entry" "$LIVE_ROOT/$entry"
     done
-    if $SUDO test -e "$failed"; then
-        printf '%s\n' "$live_tag" | $SUDO tee "$failed/image-tag" > /dev/null
-    fi
-    $SUDO rm -f "$prev/image-digests"
-    $SUDO rm "$prev/image-tag"
-    $SUDO rmdir "$prev"
     set_env_value .env.prod IMAGE_TAG "$tag"
     FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS="$images" deploy .env.prod
     health "$LIVE_PORT"
-    if $SUDO test -e "$failed"; then
+    $SUDO rm -f "${prev:?}/image-digests" "${prev:?}/image-tag"
+    $SUDO rmdir "${prev:?}"
+    advice=""
+    if [ -n "$failed" ]; then
         echo "Rolled back to $tag; the swapped-in data and tag $live_tag are in $failed."
     else
-        echo "Rolled back to $tag; none of the swapped-in data had reached $LIVE_ROOT."
+        echo "Rolled back to $tag."
     fi
     echo "Downtime: $((SECONDS - started)) s"
 }

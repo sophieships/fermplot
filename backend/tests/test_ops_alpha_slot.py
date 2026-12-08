@@ -115,6 +115,45 @@ def test_a_rollback_points_the_tag_back_at_the_recorded_digest_before_it_starts(
     assert not any((slot_host / "data" / "prev").iterdir())
 
 
+@pytest.mark.parametrize("failure", ["deploy", "health"])
+def test_failed_rollback_keeps_its_slot_for_the_next_rollback(slot_host: Path, failure: str):
+    clock = slot_host / "bin" / "date"
+    clock.write_text("#!/usr/bin/env bash\necho 20261119T120000Z\n")
+    clock.chmod(0o755)
+    assert slot(slot_host, "swap").returncode == 0
+    previous = _previous(slot_host)
+    older = previous.with_name(PREVIOUS)
+    (older / "pgdata").mkdir(parents=True)
+    (older / "pgdata" / "PG_VERSION").write_text("older\n")
+    (older / "image-tag").write_text("sha-older\n")
+
+    shell_env = slot_host / "fail-health"
+    shell_env.write_text("curl() { printf 503; }\nsleep() { SECONDS=$((SECONDS + 120)); }\n")
+    if failure == "deploy":
+        (slot_host / "state" / "crash-up").touch()
+    stopped = run_script(
+        slot_host,
+        SLOT_SCRIPT,
+        "rollback",
+        FERMPLOT_SUDO="",
+        ALPHA_SLOT_DETACHED="1",
+        BASH_ENV=str(shell_env) if failure == "health" else "",
+    )
+
+    assert stopped.returncode == 1
+    assert (previous / "image-tag").is_file()
+    assert (previous / "image-tag").read_text() == "sha-live\n"
+    assert "run alpha-slot.sh rollback again" in stopped.stderr
+
+    resumed = slot(slot_host, "rollback")
+
+    assert resumed.returncode == 0, resumed.stdout + resumed.stderr
+    assert image_tag(slot_host) == "sha-live"
+    assert (slot_host / "data" / "pgdata" / "PG_VERSION").read_text() == "live\n"
+    assert (older / "pgdata" / "PG_VERSION").read_text() == "older\n"
+    assert not previous.exists()
+
+
 def test_a_rollback_refuses_a_recorded_digest_that_is_not_on_the_box(slot_host: Path):
     assert slot(slot_host, "swap").returncode == 0
     (slot_host / "state" / "pruned").write_text(f"{registry_digest('sha-live')}\n")
