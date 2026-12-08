@@ -153,14 +153,16 @@ Approval queues one `source_profile_tables` job in the approval transaction. The
 carries the approving principal and receipt, with the revision ID as its payload
 argument and dedupe key. It reads unexpired staged files in the revision's workspace
 within the preview limits of 5 MiB for delimited files and 3 MiB for workbooks. It
-records exact matches under the approved layout by sheet and fingerprint. The same
-table can be recorded once per file, so repeat scans preserve the matches. A layout
-refusal skips the file. If the revision is no longer approved on a live profile, the
-job succeeds without recording matches.
+reads files in ID order and records exact matches by sheet and fingerprint as it scans.
+A file can hold one record per sheet and fingerprint. Each committed chunk records its
+last processed file, even when none matched. A retry resumes after that file. The scan
+skips unreadable files and layout refusals. If the revision is no longer approved on a
+live profile, the job succeeds and keeps any matches it already recorded.
 
 Each workspace has one slot for these jobs. A claim has a 60-second lease renewed
-every 20 seconds and a 10-minute wall deadline. Unexpected errors, worker stops and
-lapsed leases retry up to three total attempts, with delays of one and two seconds.
+every 20 seconds and a 10-minute wall deadline. Database errors, other attempt errors,
+worker stops, lapsed leases and wall deadlines retry up to three total attempts, with
+delays of one and two seconds.
 
 Only a person on their own session approves: a principal that is not a user on a session
 credential is `403 session_credential_required`, whatever its role, checked before the

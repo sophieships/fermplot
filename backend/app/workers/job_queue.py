@@ -235,7 +235,7 @@ def heartbeat(db: Session, claim: JobClaim, *, skip_locked: bool = False) -> Job
 
 
 def publishable(db: Session, claim: JobClaim) -> Job:
-    """Lock the claimed job before its kind publishes, in the transaction ``finish`` ends.
+    """Lock the claimed job and check whether it can publish in this transaction.
 
     Raises:
         JobRefused: The lease is lost or has run out, the deadline has passed or
@@ -277,16 +277,20 @@ def _settle(
     return target
 
 
-def _route(
-    db: Session, job: Job, code: str, detail: dict | None, *, retryable: bool, backend_gone: bool
-) -> str:
+def _route(db: Session, job: Job, code: str, detail: dict | None, *, backend_gone: bool) -> str:
     """Cancel, requeue or fail a locked running job whose claim ended without publishing."""
     if job.cancel_requested_at is not None:
         return _settle(db, job, JobState.CANCELLED, backend_gone=backend_gone, code=code)
+    kind = kind_named(job.kind)
+    retryable = (
+        code == JobRefusal.LEASE_EXPIRED
+        or (code == JobRefusal.DEADLINE_EXCEEDED and kind.policy.retry_wall_deadline)
+        or code in kind.retryable
+    )
     if retryable and job.attempt_count < job.max_attempts:
         if not backend_gone:
             return JobState.RUNNING
-        policy = kind_named(job.kind).policy
+        policy = kind.policy
         delay = capped_backoff(
             job.attempt_count,
             base=policy.backoff_base_seconds,
@@ -370,14 +374,7 @@ def release(
     lapsed = _lapse(job, database_now(db))
     if lapsed is not None:
         code, detail = lapsed, None
-    return _route(
-        db,
-        job,
-        code,
-        detail,
-        retryable=code == JobRefusal.LEASE_EXPIRED or code in kind_named(job.kind).retryable,
-        backend_gone=backend_confirmed,
-    )
+    return _route(db, job, code, detail, backend_gone=backend_confirmed)
 
 
 def _recover(db: Session, job: Job, now: datetime, running: Container[UUID | None]) -> bool:
@@ -399,9 +396,7 @@ def _recover(db: Session, job: Job, now: datetime, running: Container[UUID | Non
     if job.lease_token in running:
         return False
     gone = stop_registered_backend(db, job, terminate=True)
-    state = _route(
-        db, job, reason, None, retryable=reason == JobRefusal.LEASE_EXPIRED, backend_gone=gone
-    )
+    state = _route(db, job, reason, None, backend_gone=gone)
     logger.warning("Reaped job %s (%s); now %s", job.id, reason, state)
     return state != JobState.RUNNING
 

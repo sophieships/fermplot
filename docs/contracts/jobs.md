@@ -93,12 +93,11 @@ transaction ends. Ingestion holds that lock for the whole attempt.
 
 A claim also fixes the job's SQL and wall deadlines from the kind's policy. They are never
 renewed. A kind may set neither; ingestion sets none, so only its lease and the worker
-session's own timeouts bound a claim of it. `finish` refuses `succeeded` once the lease or the wall deadline has run out,
-and the kind publishes its result in the same transaction as `finish` (or checks
-`publishable` first, as ingestion does), so a result is
-never published under a lost lease. `finish` reads the database clock when it runs and the
-job row stays locked until the commit, so `reap` cannot end the job in between; the commit
-lands after the wall deadline only by the time the transaction takes after `finish`.
+session's own timeouts bound a claim of it. `finish` refuses `succeeded` once the lease or
+the wall deadline has run out. A kind publishes its final result in the same transaction
+as `finish`. A kind that publishes along the way calls `publishable` in each transaction
+before writing. Both checks read the database clock and lock the job row until the
+commit. `reap` cannot end the job during that transaction.
 
 ## Slots
 
@@ -124,7 +123,9 @@ run out and jobs that ended with a backend still registered:
 - the lease lapsed before the wall deadline and attempts remain: `queued`, once the
   backend is gone;
 - the lease lapsed at the attempt limit: `failed` with `lease_expired`;
-- the wall deadline passed, for a kind that sets one: `failed` with `deadline_exceeded`.
+- the wall deadline passed and the kind's policy retries it: `queued` once the backend
+  is gone and while attempts remain;
+- any other passed wall deadline: `failed` with `deadline_exceeded`.
 
 A job past its SQL deadline with a backend still open has that backend cancelled, then
 terminated after the grace period; the job stays with its owner. A body that sees its
@@ -137,7 +138,7 @@ statement timeout after the read closed, as in publication, keeps its own code.
 The worker starts one thread per registered kind (`KindLoop`). The thread claims one job
 at a time and calls the kind's body in the worker process, with a watch thread beside it.
 
-- The body publishes in the same transaction as `finish` and returns, or raises
+- The body finishes in the same transaction as its final publication and returns, or raises
   `JobRefused` with its failure code. The loop then calls `release` with that code.
   Ingestion can end its claim in the transaction that records its failure. Its failure
   envelope and the job's new state commit together.
@@ -151,8 +152,8 @@ at a time and calls the kind's body in the worker process, with a watch thread b
   It retries every five seconds until it confirms the backend is gone or the body returns.
 - Once the lease or the wall deadline has run out by the database clock, `release` ends
   the job as `reap` would: the bound that ran out first replaces the body's code. A lapsed
-  lease requeues the job whatever the kind lists, and a passed wall deadline fails it with
-  `deadline_exceeded`.
+  lease can requeue the job whatever the kind lists. A passed wall deadline follows the
+  kind's deadline retry policy.
 - A body still running one grace period after its wall deadline ends the worker process
   with exit code 70, and the reaper of the restarted worker recovers the job. A kind with
   no wall deadline has no such timer; its worker process ends with exit code 70 when the
