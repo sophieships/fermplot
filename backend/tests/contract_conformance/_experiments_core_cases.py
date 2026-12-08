@@ -360,7 +360,7 @@ FINAL_BRANCH_REQUESTS = {
     ),
     "unassign-reason-long": (
         "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
-        {"reason": "a" * 2001},
+        {"reason": "\r" + "a" * 2000},
         {},
     ),
     "summary-run-missing": (

@@ -147,6 +147,31 @@ def test_pin_missing_preview_input(artifact_study, authed_client):
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
 
 
+@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/preview"])
+def test_pin_missing_effects_response(path, artifact_study, authed_client, ids):
+    case = schema[path]["post"].Case(
+        body={
+            "spec": {
+                "kind": "effects:v1",
+                "title": "Effects",
+                "experiment_id": str(artifact_study.experiment_id),
+                "response_id": str(uuid4()),
+            }
+        },
+        media_type="application/json",
+        headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())},
+    )
+    identifiers = ids(artifact_study)
+    response = check_case(
+        case,
+        authed_client(artifact_study),
+        not_found=lambda case, response: missing_artifact_target(
+            case, response, artifact_study, identifiers
+        ),
+    )
+    assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})
+
+
 @pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
 def test_pin_cursor(path, artifact_study, authed_client):
     """A schema-valid empty cursor returns a detail object instead of validation errors."""

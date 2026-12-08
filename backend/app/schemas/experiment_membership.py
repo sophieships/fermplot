@@ -2,7 +2,8 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.core.study_limits import PLANNING_LIMITS
 from app.schemas.experiment_design import DesignRoleInput, ReplicateKindInput, SampleRoleInput
@@ -52,5 +53,17 @@ class ExecutionBindingBatch(BaseModel):
 class ExecutionUnassign(BaseModel):
     """Unbind an execution with an explanation, preserving all scientific data."""
 
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
     reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def _trim_reason(cls, value: str) -> str:
+        reason = value.strip()
+        if not reason:
+            raise PydanticCustomError(
+                "string_too_short",
+                "String should have at least {min_length} character",
+                {"min_length": 1},
+            )
+        return reason

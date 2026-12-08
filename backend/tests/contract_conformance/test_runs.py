@@ -30,7 +30,9 @@ from tests.contract_conformance._run_calibrations_cases import PINS as CALIBRATI
 from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
 from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
 from tests.contract_conformance._runs_nul_cases import PINS as NUL_PINS
+from tests.scientific_closure_fixtures import composition_gas
 
+GAS_COMPOSITION, _ = composition_gas()
 PINS = sorted(
     [
         *RESPONSE_PINS,
@@ -110,6 +112,8 @@ PINS = sorted(
                     "/api/experiments/{experiment_id}/opening-amounts",
                     {"species": "product", "reason": "Absent at inoculation"},
                 ),
+                (105, "PUT", "/api/runs/{run_id}/gas-source", {"gas": GAS_COMPOSITION}),
+                (106, "PUT", "/api/runs/{run_id}/ph-calibration", {"buffers": [4, 7]}),
             )
         ],
         {
