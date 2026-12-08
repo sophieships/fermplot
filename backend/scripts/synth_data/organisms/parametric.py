@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from scripts.synth_data.models import MIN_FEED_PHASE_FRACTION, Event, EventType, Phase, RunRecipe
+from scripts.synth_data.organisms.chemistry import INLET_FLOW_COLUMN, INLET_OXYGEN_COLUMN
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,15 @@ def standard_groups(
         {
             "name": "process",
             "time_column": "Time (h).1",
-            "metrics": process,
+            "metrics": [
+                *process,
+                INLET_FLOW_COLUMN,
+                INLET_OXYGEN_COLUMN,
+                "O2 (%)",
+                "CO2 (%)",
+                "OUR (mmol/L*hr)",
+                "CER (mmol/L*hr)",
+            ],
             "interval_h": 0.25,
             "noise_fraction": 0.002,
         },

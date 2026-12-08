@@ -588,10 +588,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "Amino Acids Delivered (kg)",
         "DO (%)",
         "Feed Delivered (kg)",
-        "CER (mmol/L*hr)",
-        "OUR (mmol/L*hr)",
-        "O2 (%)",
-        "CO2 (%)",
         "Vessel Weight (kg)",
         "pH",
         "Temperature (C)",
@@ -609,7 +605,6 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "Glutamate (mM)",
         "Osmolality (mOsm/kg)",
         "IVCD (10^6 cell day/mL)",
-        "Cell Specific Productivity (pg/cell/day)",
         "Cell Diameter (um)",
     ]
     return CleanSimulation(
@@ -651,8 +646,5 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             "production_start_h": round(shift, 3),
         },
         signatures=signatures,
-        assay_plan={
-            "Product Concentration (g/L)": {"from_h": 48.0},
-            "Cell Specific Productivity (pg/cell/day)": {"from_h": 48.0},
-        },
+        assay_plan={"Product Concentration (g/L)": {"from_h": 48.0}},
     )
