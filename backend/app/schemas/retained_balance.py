@@ -12,6 +12,7 @@ from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import ClosedStrict, Digest, ResponseModel, Revision
+from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedAccounting,
@@ -138,4 +139,4 @@ class BalanceResponsePreview(ClosedStrict, ResponseModel):
     committed: Literal[False] = False
     snapshot: BalanceSnapshotContext
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
-    result: dict[str, JsonValue]
+    result: RetainedBalanceResult

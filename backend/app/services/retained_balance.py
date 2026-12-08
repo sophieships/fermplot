@@ -51,6 +51,7 @@ from app.services.retained_balance_observations import (
     balance_advisory,
     balance_basis,
 )
+from app.services.retained_balance_projection import retain_balance_result
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES, load_catalogue, retained_units
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_execution import (
@@ -404,5 +405,5 @@ def preview_balance(
     return BalanceResponsePreview(
         snapshot=context,
         sources=evidence,
-        result=to_jsonable_python(result, fallback=dict),
+        result=retain_balance_result(result),
     )

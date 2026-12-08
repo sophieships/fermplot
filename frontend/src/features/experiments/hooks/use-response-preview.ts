@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { usePreviewRequest } from '@/hooks/use-matching-preview';
 import {
+  type BalanceResponsePreview,
   type ResponsePreview,
   type ResponsePreviewRequest,
   responsePreviewAPI,
@@ -10,13 +11,10 @@ import {
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import {
-  type BalancePreviewResult,
-  BalancePreviewResultSchema,
-} from '@/lib/validation/balance-preview-result.schema';
-import {
   PREVIEW_TOTAL_SECONDS,
   PreviewRefusalSchema,
 } from '@/lib/validation/response-preview.schema';
+import { balanceOutcomeMatchesPayload } from '@/lib/validation/retained-response-result.schema';
 import { PREVIEW_CANCELLED, type PreviewRefusal, previewRefusal } from '../lib/preview-display';
 
 const PREVIEW_TICK_MS = 100;
@@ -25,10 +23,7 @@ const PREVIEW_TICK_MS = 100;
 export type PreviewInput = { runId: string; spec: ResponsePreviewRequest['spec'] };
 
 type PreviewOutcome = {
-  preview:
-    | ResponsePreview
-    | { kind: 'balance_response_preview'; result: BalancePreviewResult }
-    | null;
+  preview: ResponsePreview | BalanceResponsePreview | null;
   refusal: PreviewRefusal | null;
 };
 
@@ -53,14 +48,12 @@ export function useResponsePreview({
           { run_id: input.runId, spec: input.spec },
           { signal }
         );
-        if (preview.kind === 'balance_response_preview')
-          return {
-            preview: {
-              kind: preview.kind,
-              result: BalancePreviewResultSchema.parse(preview.result),
-            },
-            refusal: null,
-          };
+        if (
+          preview.kind === 'balance_response_preview' &&
+          !balanceOutcomeMatchesPayload(preview.result)
+        ) {
+          throw new TypeError('The balance outcome must match its value or bounds.');
+        }
         return { preview, refusal: null };
       } catch (failure) {
         if (signal.aborted) return NOTHING;
