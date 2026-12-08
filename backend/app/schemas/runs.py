@@ -56,6 +56,7 @@ from app.schemas.series import (
     SeriesDescriptor,
     SeriesGapReason,
     SeriesRepresentation,
+    SeriesSummary,
     TerminalGapReason,
 )
 
@@ -653,6 +654,7 @@ class RunComparisonSeries(DescribedSeries):
     timestamps: list[Optional[datetime]]
     values: list[FiniteFloat]
     qualities: list[MeasurementQuality]
+    summary: SeriesSummary | None
     median_interval_hours: Optional[FiniteFloat]
     gap_after: list[bool]
     original_point_count: int

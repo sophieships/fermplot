@@ -33531,6 +33531,16 @@
             "title": "Source Time Hours",
             "type": "array"
           },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeriesSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "times": {
             "items": {
               "type": "number"
@@ -33592,6 +33602,7 @@
           "timestamps",
           "values",
           "qualities",
+          "summary",
           "median_interval_hours",
           "gap_after",
           "original_point_count",
@@ -39810,6 +39821,49 @@
           "ignore_reason"
         ],
         "title": "SeriesRead",
+        "type": "object"
+      },
+      "SeriesSummary": {
+        "additionalProperties": false,
+        "description": "Aggregates of all eligible numeric readings of one series in the selected window.",
+        "properties": {
+          "last": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "last_tie_count": {
+            "minimum": 1.0,
+            "title": "Last Tie Count",
+            "type": "integer"
+          },
+          "max": {
+            "title": "Max",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          }
+        },
+        "required": [
+          "last",
+          "min",
+          "max",
+          "mean",
+          "last_tie_count"
+        ],
+        "title": "SeriesSummary",
         "type": "object"
       },
       "SeriesView": {

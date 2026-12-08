@@ -66,6 +66,7 @@ describe('comparisonEmptyState', () => {
           timestamps: [null],
           values: [1],
           qualities: ['good'],
+          summary: { last: 1, min: 1, max: 1, mean: 1, last_tie_count: 1 },
           downsampled: false,
           original_point_count: 1,
           median_interval_hours: null,

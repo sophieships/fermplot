@@ -1,16 +1,13 @@
 """Per-run summaries read from channel rows: quality counts, metric aggregates and sparklines."""
 
-import math
 from dataclasses import dataclass, replace
 from uuid import UUID
 
 import numpy as np
-from numpy.typing import NDArray
 from sqlalchemy import SmallInteger, cast, func, literal, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, scope_workspace_query
-from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
@@ -39,8 +36,8 @@ from app.schemas.run_summaries import (
 from app.services.channel_decimation import decimate_series
 from app.services.channel_fetch import fetch_stored_channels
 from app.services.channel_series import ChannelSeries, read_channel_series
+from app.services.channel_summaries import summarize_channel_points, summary_usable_points
 
-_SELECTED_CODES = [CHANNEL_QUALITY_CODES.index(name) for name in DEFAULT_QUALITY_FILTER]
 INVALID_RUN_SUMMARY_REQUEST = "invalid_run_summary_request"
 
 
@@ -200,23 +197,20 @@ class MetricSummary:
     last_tie_count: int | None = None
 
 
-def _usable(series: ChannelSeries) -> NDArray[np.bool_]:
-    return series.points.plottable & np.isin(series.points.quality, _SELECTED_CODES)
-
-
 def _summary(eligible: list[ChannelSeries], excluded: int) -> MetricSummary:
     summary = MetricSummary(
         series_count=len(eligible),
-        numeric_observation_count=sum(int(_usable(item).sum()) for item in eligible),
+        numeric_observation_count=sum(
+            int(summary_usable_points(item.points).sum()) for item in eligible
+        ),
         excluded_observation_count=excluded,
         unavailable_reason="multiple_series" if eligible else "no_eligible_series",
     )
     if len(eligible) != 1:
         return summary
     series = eligible[0]
-    usable = _usable(series)
-    values = series.points.value[usable]
-    if not values.size:
+    aggregates = summarize_channel_points(series.points)
+    if aggregates is None:
         return replace(
             summary,
             unavailable_reason="no_numeric_measurements",
@@ -224,20 +218,16 @@ def _summary(eligible: list[ChannelSeries], excluded: int) -> MetricSummary:
             unit=series.identity.unit,
             last_tie_count=0,
         )
-    times = series.points.time_hours[usable]
-    final = times == times.max()
-    tie_count = int(final.sum())
     return replace(
         summary,
         unavailable_reason=None,
         series=series,
         unit=series.identity.unit,
-        min=float(values.min()),
-        max=float(values.max()),
-        mean=math.fsum(values.tolist()) / values.size,
-        # Points tied at the final time have no last value, matching last:v1.
-        last=float(values[final][0]) if tie_count == 1 else None,
-        last_tie_count=tie_count,
+        min=aggregates.min,
+        max=aggregates.max,
+        mean=aggregates.mean,
+        last=aggregates.last,
+        last_tie_count=aggregates.last_tie_count,
     )
 
 
@@ -276,7 +266,7 @@ def summary_metric_names(db: Session, codes: list[str]) -> dict:
 
 def summary_sparkline(series: ChannelSeries) -> RunSummarySparkline | None:
     """Decimate the usable points of one eligible series for the headline mark."""
-    usable = _usable(series)
+    usable = summary_usable_points(series.points)
     if not usable.any():
         return None
     times = series.points.time_hours[usable]

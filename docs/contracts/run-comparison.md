@@ -104,6 +104,7 @@ without its descriptor and identifiers:
   "timestamps": ["2025-11-02T08:00:00Z", null],
   "values": [0.12, 0.15],
   "qualities": ["good", "suspect"],
+  "summary": {"last": 0.15, "min": 0.12, "max": 0.15, "mean": 0.135, "last_tie_count": 1},
   "median_interval_hours": 0.5,
   "gap_after": [false, false],
   "original_point_count": 2,
@@ -380,8 +381,13 @@ channels.
 ## Cohort summary readings
 
 Every summary column uses only `good` and `suspect` observations with finite values.
-The chart draws the readings the quality filter returns. The final column reads
-"N tied" when eligible readings share the latest time.
+Each returned series carries a `summary` computed from every eligible reading in the
+requested window before the point limit is applied. The summary contains `min`, `max`,
+the arithmetic reading `mean`, and `last` at the latest native elapsed time.
+The mean uses the [run-list summation rule](run-data.md#run-list-readers).
+`last_tie_count` counts eligible readings at that latest time. When more than one reading
+shares it, `last` is null and the final column shows "N tied", following `last:v1`.
+`summary` is null when the series has no eligible numeric readings.
 
 The "at t" column uses eligible full-resolution observations in the series' hour frame.
 Event alignment measures hours from the anchor. Clock alignment measures hours from the run origin.

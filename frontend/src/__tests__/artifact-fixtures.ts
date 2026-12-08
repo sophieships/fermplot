@@ -115,6 +115,7 @@ export function comparisonFromSeriesFixture(payload: SeriesPayload): RunComparis
       median_interval_hours: series.median_interval_hours,
       gap_after: [],
       original_point_count: 0,
+      summary: null,
       downsampled: false,
       frame: series.frame,
       anchor_event_type: series.anchor_event_type,

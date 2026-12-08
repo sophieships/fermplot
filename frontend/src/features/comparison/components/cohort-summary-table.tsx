@@ -25,11 +25,9 @@ import { LineSample } from '@/components/charts/line-sample';
 import { StatusBadge } from '@/components/ui/badge';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
-  aggregateSamples,
   type CompareColumn,
   columnHeaderText,
   columnKey,
-  columnTieCount,
 } from '@/features/comparison/lib/compare-summary';
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
@@ -177,8 +175,6 @@ export function CohortSummaryTable({
             cells[columnKey(column)] = { value: null, note: 'not loaded' };
           } else if (count > 1) {
             cells[columnKey(column)] = { value: null, note: `${count} series · withheld` };
-          } else if (series?.downsampled) {
-            cells[columnKey(column)] = { value: null, note: 'reduced chart · withheld' };
           } else if (!series || count !== 1) {
             const excluded = panel?.excluded.find((entry) => entry.runId === run.id);
             cells[columnKey(column)] = {
@@ -186,10 +182,10 @@ export function CohortSummaryTable({
               note: excluded ? (formatUnitSymbol(excluded.unit) ?? 'no unit') : 'no series',
             };
           } else {
-            const ties = columnTieCount(series.samples, column);
+            const ties = series.summary?.last_tie_count ?? 0;
             cells[columnKey(column)] = {
-              value: aggregateSamples(series.samples, column.aggregation),
-              note: ties > 1 ? `${ties} tied` : null,
+              value: series.summary?.[column.aggregation] ?? null,
+              note: column.aggregation === 'last' && ties > 1 ? `${ties} tied` : null,
             };
           }
         }

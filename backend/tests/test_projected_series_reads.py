@@ -132,3 +132,10 @@ def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(client, 
 
     [series] = body["series"]
     assert series["values"] == [11.0, 12.0]
+    assert series["summary"] == {
+        "last": 12.0,
+        "min": 11.0,
+        "max": 12.0,
+        "mean": 11.5,
+        "last_tie_count": 1,
+    }

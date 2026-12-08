@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from app.core.assay_rows import MAX_REPEAT_ORDINAL, REPEAT_LABEL_LIMIT
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.schemas.common import Closed, Digest, JsonInteger, ResponseModel
+from app.schemas.common import Closed, Digest, FiniteFloat, JsonInteger, ResponseModel
 
 SERIES_REPRESENTATION = "acquisition-v1"
 SeriesRepresentation = Literal["acquisition-v1"]
@@ -32,6 +32,16 @@ EventOccurrence = (
     ]
     | JsonInteger[Annotated[int, Field(strict=True, ge=11, le=999_999_999)]]
 )
+
+
+class SeriesSummary(Closed):
+    """Aggregates of all eligible numeric readings of one series in the selected window."""
+
+    last: FiniteFloat | None
+    min: FiniteFloat
+    max: FiniteFloat
+    mean: FiniteFloat
+    last_tie_count: int = Field(ge=1)
 
 
 class EventAnchorResolution(Closed):

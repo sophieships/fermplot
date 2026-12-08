@@ -34,6 +34,7 @@ from app.schemas.series import (
     SeriesDescriptor,
     SeriesFrame,
     SeriesGapReason,
+    SeriesSummary,
     SeriesView,
     TerminalGapReason,
 )
@@ -48,6 +49,7 @@ from app.services.channel_series import (
     ChannelSeriesRead,
     read_channel_series,
 )
+from app.services.channel_summaries import summarize_channel_points
 from app.services.comparison_at_time import ComparisonAtTimes
 from app.services.event_anchors import (
     resolve_event_anchor_alignment_inputs,
@@ -136,6 +138,7 @@ class PreparedSeries:
     timestamps: tuple[datetime | None, ...]
     values: tuple[float, ...]
     qualities: tuple[MeasurementQuality, ...]
+    summary: SeriesSummary | None
     reading_notes: ReadingNotes
     gap_after: tuple[bool, ...]
     gap_reasons: tuple[SeriesGapReason | None, ...]
@@ -469,6 +472,7 @@ def prepare_series(
     scope: SeriesScope,
     selection: SeriesSelection,
     *,
+    include_summary: bool = False,
     at_times: ComparisonAtTimes | None = None,
     growth_metric_codes: frozenset[str] = frozenset(),
 ) -> PreparedSeriesRead:
@@ -659,6 +663,7 @@ def prepare_series(
                 )
             )
             continue
+        summary = summarize_channel_points(points) if include_summary else None
         decimated = decimate_series(
             points.time_hours,
             points.value,
@@ -704,6 +709,7 @@ def prepare_series(
                 timestamps=tuple(retained[at].ts_utc for at in order),
                 values=tuple(retained[at].value for at in order),
                 qualities=tuple(retained[at].quality for at in order),
+                summary=summary,
                 reading_notes=reading_notes,
                 gap_after=tuple(bool(decimated.gap_after[at]) for at in order),
                 gap_reasons=tuple(decimated.gap_reasons[at] for at in order),

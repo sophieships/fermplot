@@ -53,6 +53,7 @@ export function runAPanel(
         pointCount: samples.length,
         originalPointCount: samples.length,
         downsampled: false,
+        summary: null,
         toleranceHours: 3,
       },
     ],

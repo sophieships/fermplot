@@ -39,6 +39,7 @@ function runSeries(overrides: Partial<CohortRunSeries> = {}): CohortRunSeries {
     pointCount: points.length,
     originalPointCount: points.length,
     downsampled: false,
+    summary: null,
     toleranceHours: 6,
     samples: points.map(([hours, value]) => ({
       observationOrigin: fixtureOrigin(),

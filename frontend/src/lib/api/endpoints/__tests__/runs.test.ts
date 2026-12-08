@@ -123,6 +123,7 @@ const comparisonResponse: RunComparisonResponse = {
       timestamps: [null],
       values: [0.5],
       qualities: ['good'],
+      summary: { last: 0.5, min: 0.5, max: 0.5, mean: 0.5, last_tie_count: 1 },
       original_point_count: 1,
       downsampled: false,
       median_interval_hours: null,

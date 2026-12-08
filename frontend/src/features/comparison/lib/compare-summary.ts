@@ -1,12 +1,9 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
-import { numericExtent } from '@/lib/numeric-extent';
 import type { SeriesDescriptor } from '@/lib/series-identity';
 import { formatUnitSymbol } from '@/lib/units';
-import type { Quality } from '@/lib/validation/common.schema';
 
 export const COMPARE_AGGREGATIONS = ['last', 'max', 'min', 'mean', 'at_t'] as const;
 export type CompareAggregation = (typeof COMPARE_AGGREGATIONS)[number];
-export type ChartAggregation = Exclude<CompareAggregation, 'at_t'>;
 
 export const AGGREGATION_LABEL: Record<CompareAggregation, string> = {
   last: 'final',
@@ -20,62 +17,6 @@ export interface CompareColumn {
   metricCode: string;
   aggregation: CompareAggregation;
   atHours?: number;
-}
-
-export interface CompareSample {
-  hours: number;
-  timeHours: number;
-  value: number | null;
-  quality: Quality;
-}
-
-function isSummaryReading(sample: CompareSample): sample is CompareSample & { value: number } {
-  return sample.quality !== 'bad' && sample.value !== null && Number.isFinite(sample.value);
-}
-
-/** The `last:v1` final reading: good or suspect readings with a value, at the latest such time. */
-function finalReading(samples: readonly CompareSample[]): { value: number | null; count: number } {
-  let final: CompareSample | null = null;
-  let count = 0;
-  for (const sample of samples) {
-    if (!isSummaryReading(sample)) continue;
-    if (final === null || sample.timeHours > final.timeHours) {
-      final = sample;
-      count = 1;
-    } else if (sample.timeHours === final.timeHours) count += 1;
-  }
-  return { value: count === 1 && final ? final.value : null, count };
-}
-
-/** How many readings tie for the column's one reading; more than one means the column has no value. */
-export function columnTieCount(samples: readonly CompareSample[], column: CompareColumn): number {
-  if (column.aggregation === 'last') return finalReading(samples).count;
-  return 1;
-}
-
-export function aggregateSamples(
-  samples: readonly CompareSample[],
-  aggregation: ChartAggregation
-): number | null {
-  const values: number[] = [];
-  for (const sample of samples) {
-    if (isSummaryReading(sample)) values.push(sample.value);
-  }
-  if (values.length === 0) return null;
-
-  switch (aggregation) {
-    case 'last':
-      return finalReading(samples).value;
-    case 'max':
-    case 'min': {
-      // Not `Math.max(...values)`: a long series exceeds the engine's argument cap and throws.
-      const extent = numericExtent(values);
-      if (!extent) return null;
-      return aggregation === 'max' ? extent[1] : extent[0];
-    }
-    case 'mean':
-      return values.reduce((total, value) => total + value, 0) / values.length;
-  }
 }
 
 export function columnHeaderText(

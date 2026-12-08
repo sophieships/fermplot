@@ -132,6 +132,7 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
         timestamps=[None] * len(times),
         values=fields.pop("values", [0.5] * len(times)),
         qualities=["good"] * len(times),
+        summary=None,
         median_interval_hours=None,
         gap_after=[False] * len(times),
         frame=fields.pop("frame", "run_relative"),
@@ -1501,6 +1502,13 @@ class TestRunEndpointsWithMocks:
             23.0,
             24.0,
         ]
+        assert result.series[0].model_dump()["summary"] == {
+            "last": 24.0,
+            "min": 0.0,
+            "max": 24.0,
+            "mean": 12.0,
+            "last_tie_count": 1,
+        }
         assert [
             (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
         ] == [("series_downsampled", "OD600")]
