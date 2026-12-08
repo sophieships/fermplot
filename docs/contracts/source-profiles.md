@@ -334,6 +334,13 @@ return `pinned_source_count`, the number of sources whose current rules pin name
 revision, and `stale_rules`, the revision's stale rules in the same form as the
 `source_profile_rules_stale` refusal. A revision with no stale rules has an empty list.
 
+`GET /api/source-profiles/{profile_id}/revisions/{revision_id}/sources` lists the
+workspace's sources whose current rules pin names that revision. Each row gives the
+source `id`, `run_id`, `run_name`, and `filename` (null when there is no file).
+The list returns `data_sources`, `total`, `limit`, and `offset`, ordered oldest first
+by creation time and ID. Like the run's data-sources list, it defaults to a limit of
+100 and accepts a limit from 1 through 200 and a nonnegative offset.
+
 | Route | Operation |
 | --- | --- |
 | `POST /api/source-profiles` | `source_profiles.create` |
@@ -344,4 +351,5 @@ revision, and `stale_rules`, the revision's stale rules in the same form as the
 | `POST /api/source-profiles/{profile_id}/retire` | `source_profiles.retire` |
 | `POST /api/data-sources/{data_source_id}/channel-rules` | `data_source.channel_rules.apply` |
 | `GET /api/source-profiles`, `GET .../{profile_id}`, `GET .../revisions/{revision_id}` | reads |
+| `GET .../revisions/{revision_id}/sources` | sources pinned to the revision's rules |
 | `GET /api/source-profiles/library` | global read |

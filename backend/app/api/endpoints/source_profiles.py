@@ -24,6 +24,7 @@ from app.core.commands import (
     require_idempotency_key,
 )
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import versioned_etag
@@ -34,6 +35,7 @@ from app.schemas.source_profiles import (
     SourceProfileApproval,
     SourceProfileCreate,
     SourceProfilePage,
+    SourceProfilePinnedSourcePage,
     SourceProfileProposal,
     SourceProfileRead,
     SourceProfileReceiptRead,
@@ -387,6 +389,29 @@ def get_source_profile_revision(
     """Read one revision with the layout and pinned channel rules its body holds."""
     return source_profile_reads.read_revision(
         db, active_workspace(actor).id, profile_id, revision_id
+    )
+
+
+@router.get(
+    "/source-profiles/{profile_id}/revisions/{revision_id}/sources",
+    response_model=SourceProfilePinnedSourcePage,
+    operation_id="list_source_profile_revision_sources",
+    responses={**_NOT_FOUND, **validation_responses(_INVALID)},
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_source_profile_revision_sources(
+    request: Request,
+    profile_id: UUID,
+    revision_id: UUID,
+    limit: int = Query(100, ge=1, le=200),
+    offset: Offset = 0,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> SourceProfilePinnedSourcePage:
+    """List sources whose current rules pin names the revision, oldest first."""
+    return source_profile_reads.read_pinned_sources(
+        db, active_workspace(actor).id, profile_id, revision_id, limit=limit, offset=offset
     )
 
 

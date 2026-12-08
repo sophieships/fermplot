@@ -10,13 +10,17 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 from app.core.listing import keyset_page
 from app.models.domain import (
     DataSource,
+    Run,
     SourceProfile,
     SourceProfileRevision,
     SourceProfileRevisionState,
+    UploadedFile,
 )
 from app.schemas.channel_rules import StaleChannelRule
 from app.schemas.source_profiles import (
     SourceProfilePage,
+    SourceProfilePinnedSource,
+    SourceProfilePinnedSourcePage,
     SourceProfileRead,
     SourceProfileRevisionEntry,
     SourceProfileRevisionRead,
@@ -26,7 +30,6 @@ from app.schemas.source_profiles import (
 )
 from app.services.channel_rules import revision_rules, stale_rules, stale_rules_by_revision
 from app.services.source_profiles import revision_sample_order, visible_profile, visible_revision
-
 
 
 def _summary(profile: SourceProfile, latest: UUID | None) -> SourceProfileSummary:
@@ -148,4 +151,39 @@ def read_revision(
         layout=json.loads(revision.body)["layout"],
         channels=rules,
         sample_order=revision_sample_order(revision),
+    )
+
+
+def read_pinned_sources(
+    db: Session, workspace_id: UUID, profile_id: UUID, revision_id: UUID, *, limit: int, offset: int
+) -> SourceProfilePinnedSourcePage:
+    """Read a page of the sources whose current rules pin names this revision."""
+    visible_revision(db, workspace_id, profile_id, revision_id)
+    scope = (
+        DataSource.workspace_id == workspace_id,
+        DataSource.channel_rules_revision_id == revision_id,
+    )
+    total = db.scalar(select(func.count()).select_from(DataSource).where(*scope)) or 0
+    rows = db.execute(
+        select(DataSource.id, DataSource.run_id, Run.name, UploadedFile.filename)
+        .select_from(DataSource)
+        .join(Run, (Run.id == DataSource.run_id) & (Run.workspace_id == DataSource.workspace_id))
+        .outerjoin(
+            UploadedFile,
+            (UploadedFile.id == DataSource.uploaded_file_id)
+            & (UploadedFile.workspace_id == DataSource.workspace_id),
+        )
+        .where(*scope)
+        .order_by(DataSource.created_at, DataSource.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return SourceProfilePinnedSourcePage(
+        data_sources=[
+            SourceProfilePinnedSource(id=source_id, run_id=run_id, run_name=run_name, filename=name)
+            for source_id, run_id, run_name, name in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
     )

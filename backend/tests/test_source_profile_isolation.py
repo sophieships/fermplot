@@ -94,6 +94,28 @@ def test_another_workspaces_profile_is_not_found_on_every_route(profiling, clien
     assert [_profile(client, owner, pid) for pid in (approved_profile, profile_id)] == before
 
 
+def test_a_revision_sources_list_hides_foreign_and_mismatched_revisions(
+    profiling, client, monkeypatch
+):
+    owner = profiling.session()
+    example = _staged(client, owner, "reader.csv", PLAIN_CSV)
+    profile, revision = _approved_revision(client, owner, example)
+    other_profile, _ = _approved_revision(client, owner, example, name="Other profile")
+
+    mismatched = client.get(
+        f"/api/source-profiles/{other_profile}/revisions/{revision}/sources", headers=owner
+    )
+    other_workspace()
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    hidden = client.get(
+        f"/api/source-profiles/{profile}/revisions/{revision}/sources",
+        headers={"X-Api-Key": OTHER_KEY},
+    )
+
+    assert [(row.status_code, row.json()) for row in (mismatched, hidden)] == [NOT_FOUND] * 2
+
+
 def _refused(statement: str, constraint: str, **parameters) -> None:
     with Session(engine) as db, pytest.raises(DBAPIError) as raised:
         db.execute(text(statement), parameters)

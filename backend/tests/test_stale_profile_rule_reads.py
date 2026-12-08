@@ -13,6 +13,7 @@ from tests.database_synchronization import _count_statements
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
+    PROFILE_VIEWER,
     _approved_revision,
     _ingest,
     _plain_upload,
@@ -88,6 +89,41 @@ def test_profile_query_count_stays_constant_as_revisions_are_added(client, od_pr
     assert [(row["stale_rules"], row["pinned_source_count"]) for row in after[:2]] == [([], 0)] * 2
 
 
+def test_a_viewer_can_page_the_sources_pinned_to_a_stale_revision(client, od_profile, profiling):
+    _, _, profile, revision, _, source = od_profile
+    _adopt_au()
+
+    viewer = profiling.session(PROFILE_VIEWER)
+    path = f"/api/source-profiles/{profile}/revisions/{revision}/sources"
+    page = client.get(path, params={"limit": 1}, headers=viewer)
+    assert page.status_code == 200, page.text
+    assert page.json() == {
+        "data_sources": [
+            {
+                "id": source["data_source_id"],
+                "run_id": source["run_id"],
+                "run_name": "reader",
+                "filename": "reader.csv",
+            }
+        ],
+        "total": 1,
+        "limit": 1,
+        "offset": 0,
+    }
+    end = client.get(path, params={"limit": 1, "offset": 1}, headers=viewer)
+    assert end.status_code == 200, end.text
+    assert end.json() == {"data_sources": [], "total": 1, "limit": 1, "offset": 1}
+    run_data = client.get(
+        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v1", headers=viewer
+    )
+    assert run_data.status_code == 200, run_data.text
+    assert run_data.json()["variables"] == []
+    assert [
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in run_data.json()["eligibility_exclusions"]
+    ] == [("od_600", "unit_evidence_unreviewed", 2)]
+
+
 def test_the_run_checks_each_current_rules_pin_once_per_page(client, od_profile):
     headers, staged, profile, revision, rule, first = od_profile
     run_id = first["run_id"]
@@ -132,3 +168,10 @@ def test_the_run_checks_each_current_rules_pin_once_per_page(client, od_profile)
         (row["source_count"], row["pinned_source_count"])
         for row in _profile(client, headers, profile)["revisions"]
     ] == [(0, 1), (3, 2)]
+
+    for pin, source_ids in ((revision, remaining), (fresh, [first["data_source_id"]])):
+        listed = client.get(
+            f"/api/source-profiles/{profile}/revisions/{pin}/sources", headers=headers
+        )
+        assert listed.status_code == 200, listed.text
+        assert [row["id"] for row in listed.json()["data_sources"]] == source_ids

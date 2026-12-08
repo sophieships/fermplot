@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
+from app.core.listing import OffsetPage
 from app.core.sample_order import SampleOrder
 from app.core.timezone import validate_iana_timezone
 from app.schemas.channel_rules import ChannelRules, StaleChannelRule
@@ -121,6 +122,22 @@ class SourceProfilePage(Closed, ResponseModel):
     schema_version: Literal[1] = 1
     items: list[SourceProfileSummary]
     next_cursor: str | None
+
+
+class SourceProfilePinnedSource(Closed):
+    """A source pinned to a revision's rules with its run and file names."""
+
+    id: UUID
+    run_id: UUID
+    run_name: str
+    filename: str | None
+
+
+class SourceProfilePinnedSourcePage(OffsetPage):
+    """A page of sources pinned to a revision's rules, oldest first."""
+
+    paging_after = "data_sources"
+    data_sources: list[SourceProfilePinnedSource]
 
 
 class SourceProfileResultRead(Closed):
