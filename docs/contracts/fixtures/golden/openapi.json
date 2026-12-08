@@ -85396,7 +85396,7 @@
     },
     "/api/source-files": {
       "get": {
-        "description": "List this workspace's unexpired staged source files newest first.\n\n``source_profile_revision_id`` keeps the files that held, when each was staged, the\ntable that revision reads.",
+        "description": "List this workspace's unexpired staged source files newest first.\n\n``source_profile_revision_id`` keeps the files recorded as holding the table that\nrevision reads.",
         "operationId": "list_source_files",
         "parameters": [
           {
@@ -86034,7 +86034,7 @@
     },
     "/api/source-files/count": {
       "get": {
-        "description": "Count the staged source files the listing holds for ``source_profile_revision_id``.\n\nThese are this workspace's unexpired staged files that held, when each was staged, the\ntable that revision reads.",
+        "description": "Count the staged source files the listing holds for ``source_profile_revision_id``.\n\nThese are this workspace's unexpired staged files recorded as holding the table that\nrevision reads.",
         "operationId": "count_source_files",
         "parameters": [
           {
@@ -93442,7 +93442,7 @@
     },
     "/api/source-profiles/{profile_id}/revisions/{revision_id}/approve": {
       "post": {
-        "description": "Approve a proposed revision, bound to the digest of the preview the approver saw.\n\n``source_file_id`` is a staged file holding the example's bytes, which may be staged\nagain once the first copy expires. The server previews it again under the revision\nand refuses an approval whose digest differs or whose preview carries a refusal, and\none whose channel rules pin a metric row or unit tree the catalogue no longer holds.",
+        "description": "Approve a proposed revision, bound to the digest of the preview the approver saw.\n\n``source_file_id`` is a staged file holding the example's bytes, which may be staged\nagain once the first copy expires. The server previews it again under the revision\nand refuses an approval whose digest differs or whose preview carries a refusal, and\none whose channel rules pin a metric row or unit tree the catalogue no longer holds.\nApproval queues a job to record exact table matches in unexpired staged files.",
         "operationId": "approve_source_profile_revision",
         "parameters": [
           {
@@ -93759,7 +93759,7 @@
                 }
               }
             },
-            "description": "The example file is over a preview bound"
+            "description": "The example file exceeds a preview bound"
           },
           "422": {
             "content": {

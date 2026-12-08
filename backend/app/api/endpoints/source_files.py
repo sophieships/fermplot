@@ -71,6 +71,7 @@ from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
     count_staged_files,
     ingested_duplicate,
+    lock_staged_layouts,
     read_staged_files,
     release_staged_file,
     staged_duplicates,
@@ -220,13 +221,6 @@ def stage_source_file(
     temp_path: Path | None = None
     reservation_id = None
     committed = False
-    found = staged_matches(
-        db,
-        StagedSourceFile(id=staged_id, workspace_id=workspace_id, original_name=original_name),
-        file.file,
-    )
-    # Ends the matching reads, so no transaction idles while the bytes stream under the lock.
-    db.rollback()
     with upload_file_exclusion(root):
         try:
             reservation_id = reserve_retained_upload(
@@ -247,9 +241,18 @@ def stage_source_file(
             sync_staged_upload(temp_path)
 
             def handler(context: CommandContext) -> CommandResult:
+                lock_staged_layouts(db, workspace_id, scanning=False)
                 created.append(path)
                 stored.append(path)
                 publish_staged_upload(temp_path, path, root)
+                with path.open("rb") as stream:
+                    found = staged_matches(
+                        db,
+                        StagedSourceFile(
+                            id=staged_id, workspace_id=workspace_id, original_name=original_name
+                        ),
+                        stream,
+                    )
                 staged = StagedSourceFile(
                     id=staged_id,
                     workspace_id=workspace_id,
@@ -342,8 +345,8 @@ def list_source_files(
 ) -> SourceFilePage:
     """List this workspace's unexpired staged source files newest first.
 
-    ``source_profile_revision_id`` keeps the files that held, when each was staged, the
-    table that revision reads.
+    ``source_profile_revision_id`` keeps the files recorded as holding the table that
+    revision reads.
     """
     workspace_id = active_workspace(actor).id
     rows, next_cursor = read_staged_files(
@@ -368,8 +371,8 @@ def count_source_files(
 ) -> SourceFileCount:
     """Count the staged source files the listing holds for ``source_profile_revision_id``.
 
-    These are this workspace's unexpired staged files that held, when each was staged, the
-    table that revision reads.
+    These are this workspace's unexpired staged files recorded as holding the table that
+    revision reads.
     """
     workspace_id = active_workspace(actor).id
     return SourceFileCount(count=count_staged_files(db, workspace_id, source_profile_revision_id))

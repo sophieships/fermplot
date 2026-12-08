@@ -1,5 +1,8 @@
 """Shared setup and request helpers for the source-file split suites."""
 
+from dataclasses import replace
+from functools import partial
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -15,6 +18,8 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
+from app.workers.job_loop import KindLoop
+from app.workers.source_profile_tables import SOURCE_PROFILE_TABLES_KIND, run_attempt
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _stage, _upload_capacity
@@ -74,6 +79,18 @@ def _drain(engine, jobs: int, *, refused: int = 0) -> None:
             except CodedIngestionInputError:
                 raised += 1
     assert raised == refused
+
+
+def _approved_tables_loop(engine) -> KindLoop:
+    url = engine.url.render_as_string(hide_password=False)
+    kind = replace(SOURCE_PROFILE_TABLES_KIND, body=partial(run_attempt, database_url=url))
+    return KindLoop(engine, kind)
+
+
+def _drain_approved_tables(engine, jobs: int = 1) -> None:
+    loop = _approved_tables_loop(engine)
+    assert all(loop.run_once() for _ in range(jobs))
+    assert not loop.run_once()
 
 
 def _outcome(client, split_id) -> dict:

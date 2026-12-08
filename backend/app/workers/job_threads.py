@@ -23,6 +23,7 @@ from app.workers import artifact_control as artifact_control
 from app.workers import ingestion as ingestion
 from app.workers import preview_control as preview_control
 from app.workers import response_control as response_control
+from app.workers import source_profile_tables as source_profile_tables
 from app.workers import system_recompute
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind, registered_kinds

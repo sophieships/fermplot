@@ -435,8 +435,9 @@ It also records each table the file holds (`staged_source_file_layouts`), by the
 stands on (none in a delimited file) and its fingerprint: the table each reviewed layout
 reads exactly, each table the survey of a workbook's sheets finds, and a delimited file's
 drafted table. A sheet whose name a layout cannot name (empty, or over 31 characters)
-holds none. A batch or a split takes a staged file under a revision when the file held,
-when it was staged, the table the revision reads: the sheet the revision's layout names,
+holds none. The approval job also records exact matches among files already staged in the
+workspace (`source-profiles.md`, "Approving"). A batch or a split takes a staged file
+under a revision when the file is recorded as holding the table the revision reads: the sheet the revision's layout names,
 with the revision's fingerprint. A revision with no fingerprint takes none. A batch checks
 this when it is planned and again as each file is placed for ingestion. The read under
 the revision then decides: a split whose read refuses the file is refused with the read's
@@ -577,7 +578,7 @@ refuses the whole split with `422`, the refusal's code and its cell.
 A revision is refused as an upload under it is (`source-profiles.md`, "Uploads"): `409
 source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409
 source_profile_rules_stale`, or a generic `404` for a revision in another workspace. A
-staged file that did not hold the revision's table when it was staged ("Staged source
+staged file with no record of the revision's table ("Staged source
 files") is `422 layout_not_matched`, as a batch row is, checked before the file is read.
 The split reads the revision's layout with its `series.select` dropped: a revision is
 approved on one series of its example, and each row selects its own. A layout that then
@@ -639,7 +640,7 @@ place from a file name. It takes at most 1,000 rows; more is
 Before it writes anything the command checks every row, and any failure refuses the whole
 batch with `422 source_file_batch_invalid`, whose `errors` hold one `{pointer, code,
 source_file_id}` per failing row, its first failing check: `source_file_repeated`,
-`layout_not_matched` (the file did not hold the revision's table when it was staged),
+`layout_not_matched` (the file has no record of the revision's table),
 `destination_required`, `unit_repeated`, `run_name_invalid`, `run_name_repeated`,
 `run_name_taken`, and a unit row's `unit_retired`, `unit_bound`, `experiment_not_editable`,
 `experiment_legacy_unclassified` and `experiment_capacity_exceeded`. A staged file, run,

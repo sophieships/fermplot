@@ -4,14 +4,29 @@ import json
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
-from app.models.domain import DataSource, IngestionJob, MeasurementRaw, MeasurementType
-from tests.channel_rules_fixtures import CSV, LAYOUT, STALE, glucose_rules
-from tests.unit_resolution_support import keyed
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    MeasurementChannel,
+    MeasurementRaw,
+    MeasurementType,
+    Unit,
+)
+from tests.channel_rules_fixtures import (
+    CSV,
+    LAYOUT,
+    STALE,
+    glucose_rules,
+    rules_upload,
+    source_state,
+)
+from tests.layout_profile_fixtures import HOURS, document, value
+from tests.unit_resolution_support import create_run, keyed
 from tests.upload_fixtures import (
     PLAIN_CSV,
     PROFILE_LAYOUT,
@@ -19,10 +34,12 @@ from tests.upload_fixtures import (
     _decide,
     _ingest,
     _profile,
+    _promote,
     _propose,
     _receipts,
     _row_counts,
     _staged,
+    metric_rule,
 )
 from tests.upload_fixtures import (
     previewing as previewing,
@@ -30,6 +47,7 @@ from tests.upload_fixtures import (
 from tests.upload_fixtures import (
     profiling as profiling,
 )
+from tests.workbook_fixtures import one_sheet
 
 pytestmark = pytest.mark.integration
 
@@ -90,6 +108,57 @@ def test_an_upload_under_an_approved_revision_ingests_as_its_inline_layout_and_n
     assert (inline_revision, profiled_revision) == (None, UUID(revision_id))
     assert inline.json()["source_profile"] is None
     assert profiled.json()["source_profile"]["revision"]["id"] == revision_id
+
+
+@pytest.mark.parametrize("path", ["multipart", "promotion"])
+@pytest.mark.parametrize("pinned", [False, True], ids=["no_rule", "pinned_unit"])
+def test_a_workbook_upload_under_a_revision_with_other_units(profiling, client, path, pinned):
+    headers = profiling.session()
+    layout = document(["Time (h)", "Glucose"], [HOURS, value()], units="row_below_header")
+    layout["container"] = {"kind": "workbook", "sheet": "Data", "header_rows": 1}
+    example = one_sheet([["Time (h)", "Glucose"], ["h", "mg/L"], [0, 1000], [1, 2000]], "Data")
+    incoming = one_sheet([["Time (h)", "Glucose"], ["h", "g/L"], [0, 1], [1, 2]], "Data")
+    channels = {"Glucose": metric_rule("glucose", "mg/L")} if pinned else {}
+    _, revision_id = _approved_revision(
+        client,
+        headers,
+        _staged(client, headers, "example.xlsx", example),
+        layout,
+        channels=channels,
+    )
+
+    if path == "multipart":
+        uploaded = rules_upload(client, headers, revision_id, incoming, filename="incoming.xlsx")
+    else:
+        staged = _staged(client, headers, "incoming.xlsx", incoming)
+        uploaded = _promote(
+            client,
+            headers,
+            staged,
+            create_run("Incoming workbook"),
+            source_profile_revision_id=revision_id,
+        )
+
+    assert uploaded.status_code == 202, uploaded.text
+    job_id = uploaded.json()["job_id"]
+    _ingest(refusal="the unit its channel rule declares" if pinned else None)
+    stored = source_state(job_id)
+    with Session(engine) as db:
+        source = db.get_one(DataSource, stored["source_id"])
+        channels = db.execute(
+            select(MeasurementChannel.unit_symbol, Unit.symbol)
+            .outerjoin(Unit, Unit.id == MeasurementChannel.source_unit_id)
+            .where(MeasurementChannel.data_source_id == source.id)
+        ).all()
+    assert source.source_profile_revision_id == UUID(revision_id)
+    if pinned:
+        assert stored["job"][:2] == ("dead_letter", "layout_unit_conflict")
+        assert not any(stored["rows"].values())
+        assert channels == []
+    else:
+        assert stored["job"][0] == "completed"
+        assert stored["rows"]["curated"] == {"Glucose": 2}
+        assert channels == [("g/L", "g/L")]
 
 
 def test_the_profile_counts_and_the_run_names_the_sources_uploaded_under_a_revision(

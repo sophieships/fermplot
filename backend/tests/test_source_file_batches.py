@@ -26,6 +26,7 @@ from tests.layout_profile_fixtures import HOURS, document, value
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
+from tests.source_file_split_fixtures import _drain_approved_tables
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     _approved_revision,
@@ -250,16 +251,19 @@ def test_a_batch_with_a_bad_row_is_refused_whole_naming_each_row(batching):
 
 
 def test_a_file_only_its_revision_s_layout_reads_is_listed_under_that_revision(batching):
-    client, _ = batching
+    client, engine = batching
     unread = {"role": "unread", "reason": "comment"}
     layout = document(WORDY, [HOURS, *[unread] * 5, value()])
     rows = "".join(f"{hour},V1,Ann,B7,LB,ok,0.{hour + 1}\n" for hour in range(2))
     content = (",".join(WORDY) + "\n" + rows).encode()
-    revision_id = _approved_revision(client, {}, _staged(client, content, "first.csv"), layout)[1]
+    first = _staged(client, content, "first.csv")
+    _staged(client, content.replace(b"OD 600", b"pH"), "different.csv")
+    revision_id = _approved_revision(client, {}, first, layout)[1]
 
     _staged(client, content + b"2,V1,Ann,B7,LB,ok,0.3\n", "second.csv")
+    _drain_approved_tables(engine)
 
-    assert set(_listed(client, revision_id)) == {"second.csv"}
+    assert set(_listed(client, revision_id)) == {"first.csv", "second.csv"}
 
 
 def test_a_file_refused_at_ingest_is_recorded_and_the_others_go_on(batching):

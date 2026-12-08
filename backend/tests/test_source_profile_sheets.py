@@ -7,15 +7,37 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementChannel, Run, StagedSourceFileLayout
+from app.models.domain import (
+    CommandReceipt,
+    Job,
+    Measurement,
+    MeasurementChannel,
+    Run,
+    StagedSourceFileLayout,
+)
+from app.services.initiating_authority import initiating_actor
+from app.services.jobs import NewJob, enqueue_unreceipted
+from app.workers import source_profile_tables
 from tests.layout_profile_fixtures import HOURS, SERIES_KEY, document, value
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
-from tests.source_file_split_fixtures import _drain, _split
+from tests.source_file_split_fixtures import (
+    _approved_tables_loop,
+    _drain,
+    _drain_approved_tables,
+    _outcome,
+    _split,
+)
 from tests.source_file_split_fixtures import splitting as splitting
 from tests.test_source_profile_matching import _upload
 from tests.unit_resolution_support import keyed
-from tests.upload_fixtures import _approved_revision, _stage
+from tests.upload_fixtures import (
+    _approved_revision,
+    _profile,
+    _propose,
+    _stage,
+    metric_rule,
+)
 from tests.workbook_fixtures import Cell, Sheet, workbook
 
 pytestmark = pytest.mark.integration
@@ -90,6 +112,167 @@ def _codes(response) -> list[str]:
     return [error["code"] for error in response.json()["detail"]["errors"]]
 
 
+@pytest.mark.core
+@pytest.mark.parametrize("case", ["unmerged_group", "row_61", "blank_units", "ascii_cp1252"])
+def test_approval_records_the_table_of_an_already_staged_file(splitting, case):
+    client, engine = splitting
+    media, suffix = XLSX, "xlsx"
+    names = ["Time (h)", "Well", "Glucose (g/L)"]
+    columns = [HOURS, SERIES_KEY, value()]
+    layout = document(names.copy(), columns, series="A01")
+    layout["container"] = {"kind": "workbook", "sheet": "Data", "header_rows": 1}
+    header = [layout["header"]["find"]]
+    if case == "unmerged_group":
+        layout["container"]["header_rows"] = 2
+        layout["header"]["find"][-1] = "Glucose (g/L) / A"
+        header = [names, [None, None, "A"]]
+    elif case == "row_61":
+        header = [["Instrument export"]] * 60 + header
+    elif case == "blank_units":
+        layout["units"] = "row_below_header"
+        header = [*header, [None, None, None]]
+    if case == "ascii_cp1252":
+        layout = document(names, columns, encoding="cp1252", series="A01")
+        media, suffix = "text/csv", "csv"
+        example = (
+            "Export – reference\nTime (h),Well,Glucose (g/L)\n0,A01,5\n0,A02,6\n1,A01,7\n".encode(
+                "cp1252"
+            )
+        )
+        incoming = b"Time (h),Well,Glucose (g/L)\n0,A01,1\n0,A02,2\n1,A01,3\n"
+    else:
+        example = workbook({"Data": Sheet([*header, [0, "A01", 5], [0, "A02", 6], [1, "A01", 7]])})
+        incoming = workbook({"Data": Sheet([*header, [0, "A01", 1], [0, "A02", 2], [1, "A01", 3]])})
+    staged_ids = []
+    for name, content in (("incoming", incoming), ("example", example)):
+        staged = _stage(client, {}, content=content, filename=f"{name}.{suffix}", media=media)
+        assert staged.status_code == 201, staged.text
+        staged_ids.append(staged.json()["result"]["id"])
+    incoming_id, example_id = staged_ids
+    channels = {layout["header"]["find"][-1]: metric_rule("glucose", "g/L")}
+    _, revision_id = _approved_revision(client, {}, example_id, layout, channels=channels)
+
+    _drain_approved_tables(engine)
+
+    plan = _batch(client, revision_id, incoming_id)
+    listed = _listed(client, revision_id)
+    split = _split_under(client, incoming_id, revision_id, "Incoming A01")
+
+    assert (plan.status_code, incoming_id in listed) == (201, True), plan.text
+    assert split.status_code == 202, split.text
+    _drain(engine, 1)
+    outcome = _outcome(client, split.json()["result"]["id"])
+    assert [(entry["series"], entry["status"]) for entry in outcome["series"]] == [
+        ("A01", "completed")
+    ]
+
+
+def _cp1252_revision(client):
+    staged = _stage(client, {}, content=b"Time (h),Glucose (g/L)\n0,1\n1,2\n")
+    assert staged.status_code == 201, staged.text
+    file_id = staged.json()["result"]["id"]
+    layout = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()], encoding="cp1252")
+    proposed = _propose(client, {}, file_id, layout)
+    assert proposed.status_code == 201, proposed.text
+    profile_id = proposed.json()["result"]["id"]
+    revision = _profile(client, {}, profile_id)["revisions"][0]
+    url = f"/api/source-profiles/{profile_id}/revisions/{revision['id']}/approve"
+    body = {"source_file_id": file_id, "preview_digest": revision["preview_digest"]}
+    return profile_id, revision["id"], file_id, url, body
+
+
+def _table_ids(engine):
+    with Session(engine) as db:
+        return set(db.scalars(select(StagedSourceFileLayout.id)))
+
+
+def test_approval_replay_queues_one_job_and_a_repeat_scan_keeps_the_same_tables(splitting):
+    client, engine = splitting
+    _, revision_id, file_id, url, body = _cp1252_revision(client)
+    headers = keyed({})
+
+    approved = client.post(url, headers=headers, json=body)
+    replayed = client.post(url, headers=headers, json=body)
+
+    assert approved.status_code == replayed.status_code == 200
+    assert replayed.headers["Command-Replayed"] == "true"
+    assert file_id not in _listed(client, revision_id)
+    with Session(engine) as db:
+        job = db.scalars(select(Job)).one()
+        receipt = db.get_one(CommandReceipt, UUID(approved.headers["Command-Receipt-ID"]))
+        assert (job.state, job.payload, job.dedupe_key) == (
+            "queued",
+            {"revision_id": revision_id},
+            revision_id,
+        )
+        assert (job.workspace_id, job.principal_id, job.receipt_id) == (
+            receipt.workspace_id,
+            receipt.principal_id,
+            receipt.id,
+        )
+        job_id = job.id
+
+    _drain_approved_tables(engine)
+    assert file_id in _listed(client, revision_id)
+    after_first = _table_ids(engine)
+    with Session(engine) as db:
+        first = db.get_one(Job, job_id)
+        assert first.state == "succeeded"
+        repeated = enqueue_unreceipted(
+            db,
+            initiating_actor(db, first),
+            NewJob(
+                first.kind, first.max_attempts, payload=first.payload, dedupe_key=first.dedupe_key
+            ),
+        )
+        db.commit()
+
+    _drain_approved_tables(engine)
+    assert _table_ids(engine) == after_first
+    assert file_id in _listed(client, revision_id)
+    with Session(engine) as db:
+        assert db.get_one(Job, repeated).state == "succeeded"
+
+
+def test_retiring_a_profile_before_its_approval_job_skips_the_scan(splitting):
+    client, engine = splitting
+    profile_id, _, _, url, body = _cp1252_revision(client)
+    approved = client.post(url, headers=keyed({}), json=body)
+    assert approved.status_code == 200, approved.text
+    retired = client.post(f"/api/source-profiles/{profile_id}/retire", headers=keyed({}))
+    assert retired.status_code == 200, retired.text
+    before = _table_ids(engine)
+
+    _drain_approved_tables(engine)
+
+    assert _table_ids(engine) == before
+    with Session(engine) as db:
+        assert db.scalars(select(Job)).one().state == "succeeded"
+
+
+def test_an_unexpected_match_error_requeues_the_job_without_recording_tables(
+    splitting, monkeypatch
+):
+    client, engine = splitting
+    _, revision_id, file_id, url, body = _cp1252_revision(client)
+    approved = client.post(url, headers=keyed({}), json=body)
+    assert approved.status_code == 200, approved.text
+    before = _table_ids(engine)
+
+    def unreadable(*_):
+        raise OSError("reading staged bytes failed")
+
+    monkeypatch.setattr(source_profile_tables, "read_candidate", unreadable)
+    assert _approved_tables_loop(engine).run_once()
+
+    assert _table_ids(engine) == before
+    assert file_id not in _listed(client, revision_id)
+    with Session(engine) as db:
+        job = db.scalars(select(Job)).one()
+        assert (job.state, job.attempt_count) == ("queued", 1)
+        assert job.run_after > job.created_at
+
+
 def _in_order[Staged, Approved](
     staged_first: bool, stage: Callable[[], Staged], approve: Callable[[], Approved]
 ) -> tuple[Staged, Approved]:
@@ -109,13 +292,14 @@ ORDERS = pytest.mark.parametrize(
 def test_a_workbook_is_taken_under_the_revision_whose_sheet_matches_never_another(
     splitting, staged_first
 ):
-    client, _ = splitting
+    client, engine = splitting
     sheets = {"Data": _table("g/L"), "Reference": _table("mg/L", first=30)}
     staged, (data, reference) = _in_order(
         staged_first,
         lambda: _staged(client, sheets),
         lambda: (_revision(client, "Data"), _revision(client, "Reference")),
     )
+    _drain_approved_tables(engine, 2)
     inspection = client.get(f"/api/source-files/{staged}/inspection").json()
 
     refused_batch = _batch(client, data, staged)
@@ -142,7 +326,7 @@ def test_a_workbook_is_taken_under_the_revision_whose_sheet_matches_never_anothe
 def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(
     splitting, staged_first
 ):
-    client, _ = splitting
+    client, engine = splitting
     workbooks = [
         {"Data": _table("mg/L", first=start), "Reference": _table("mg/L", "Lactate", start)}
         for start in (12, 20)
@@ -152,6 +336,7 @@ def test_a_workbook_whose_two_sheets_match_two_revisions_is_taken_under_either(
         lambda: [_staged(client, sheets) for sheets in workbooks],
         lambda: (_revision(client, "Data", "Glucose"), _revision(client, "Reference", "Lactate")),
     )
+    _drain_approved_tables(engine, 2)
     inspection = client.get(f"/api/source-files/{first}/inspection").json()
 
     batches = [_batch(client, revision, first) for revision in (glucose, lactate)]
@@ -179,6 +364,7 @@ def test_a_file_holding_the_revisions_table_is_taken_and_fails_with_the_reads_re
     staged, data = _in_order(
         staged_first, lambda: _staged(client, sheets), lambda: _revision(client, "Data")
     )
+    _drain_approved_tables(engine)
     inspection = client.get(f"/api/source-files/{staged}/inspection").json()
 
     listed = staged in _listed(client, data)

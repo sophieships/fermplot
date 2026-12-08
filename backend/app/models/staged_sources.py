@@ -84,12 +84,12 @@ class StagedSourceFile(Base):
 
 
 class StagedSourceFileLayout(Base):
-    """A table a staged file held when it was staged, which admits the file under a revision.
+    """A recorded table that admits a staged file under a revision.
 
     A batch or a split takes the file under a revision whose layout's sheet and fingerprint
     a row holds. Staging writes one row for the table each reviewed layout read exactly,
     each table a workbook's sheets were surveyed to hold, and a delimited file's drafted
-    table.
+    table. The approval job records the table the new revision reads exactly.
 
     Attributes:
         id: Identity.

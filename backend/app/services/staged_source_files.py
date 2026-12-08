@@ -34,6 +34,7 @@ from app.models.domain import (
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
 from app.schemas.source_files import IngestedSourceRead
+from app.services.command_receipts import advisory_lock_key
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -66,6 +67,13 @@ class StagedBytes:
     size: int
     file_path: str
     reservation_id: UUID | None
+
+
+def lock_staged_layouts(db: Session, workspace_id: UUID, *, scanning: bool) -> None:
+    """Keep the approval job's scan from missing stages that matched before approval."""
+    key = advisory_lock_key("staged-layouts", workspace_id)
+    lock = func.pg_advisory_xact_lock if scanning else func.pg_advisory_xact_lock_shared
+    db.execute(select(lock(key)))
 
 
 def visible_staged_file(
@@ -125,7 +133,7 @@ def new_run_name(
 
 
 def _holding(revision: SourceProfileRevision) -> ColumnElement[bool]:
-    """Return the filter of the staged files that held, when staged, the table a revision reads."""
+    """Return the filter of staged files recorded as holding the table a revision reads."""
     table = _revision_table(revision)
     if table is None:
         return false()
@@ -184,8 +192,7 @@ def read_staged_files(
 ) -> tuple[list[StagedSourceFile], str | None]:
     """List the workspace's unexpired staged files newest first behind a scoped cursor.
 
-    With a ``revision_id``, only the files that held, when staged, the table that revision
-    reads.
+    With a ``revision_id``, only files recorded as holding the table that revision reads.
 
     Raises:
         NotVisible: No revision in the workspace has ``revision_id``.
