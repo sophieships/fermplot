@@ -17693,6 +17693,33 @@
         "title": "IgnoreRule",
         "type": "object"
       },
+      "IngestedSourceRead": {
+        "additionalProperties": false,
+        "description": "A matching source and the run where it can be opened.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "run_id"
+        ],
+        "title": "IngestedSourceRead",
+        "type": "object"
+      },
       "IngestionAcceptedResponse": {
         "description": "Durable queue identity returned by an asynchronous ingestion mutation.",
         "properties": {
@@ -40305,6 +40332,99 @@
           "count"
         ],
         "title": "SourceFileCount",
+        "type": "object"
+      },
+      "SourceFileDetailRead": {
+        "additionalProperties": false,
+        "description": "A staged file and the source whose bytes it matches, if any.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duplicate": {
+            "anyOf": [
+              {
+                "enum": [
+                  "staged",
+                  "ingested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ingested_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngestedSourceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "layout_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Fingerprint"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "original_name": {
+            "title": "Original Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "staged_by": {
+            "title": "Staged By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "original_name",
+          "size_bytes",
+          "sha256",
+          "media_type",
+          "staged_by",
+          "created_at",
+          "expires_at",
+          "layout_fingerprint",
+          "duplicate",
+          "ingested_source"
+        ],
+        "title": "SourceFileDetailRead",
         "type": "object"
       },
       "SourceFileInspection": {
@@ -86260,7 +86380,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SourceFileRead"
+                  "$ref": "#/components/schemas/SourceFileDetailRead"
                 }
               }
             },

@@ -16,7 +16,7 @@ import { type CommandRefusal, useReceiptCommand } from './use-receipt-command';
 
 const HeldSchema = z.object({ signature: z.string(), key: z.string().min(1) });
 
-function sessionHold(slot: string): CommandHold {
+export function sessionCommandHold(slot: string): CommandHold {
   return {
     read() {
       const held = HeldSchema.safeParse(readSessionJson(slot));
@@ -36,6 +36,37 @@ function parseSignature(signature: string): unknown {
     logError(error, { operation: 'resumeCommand' });
     return null;
   }
+}
+
+function commandSlot(scopeKey: string, operation: string, target: string) {
+  return signedInStorageKey(scopeKey, `command.${operation}.${target}`);
+}
+
+function heldRequest<B>(hold: CommandHold, operation: string, target: string, input: z.ZodType<B>) {
+  const held = hold.read();
+  if (held === null) return null;
+  const request = z
+    .tuple([z.literal(operation), z.tuple([z.literal(target), input])])
+    .safeParse(parseSignature(held.signature));
+  if (request.success) return { signature: held.signature, body: request.data[1][1] };
+  hold.clear();
+  return null;
+}
+
+export function readDurableCommand<B>(
+  scopeKey: string,
+  operation: string,
+  target: string,
+  input: z.ZodType<B>
+): B | null {
+  return (
+    heldRequest(
+      sessionCommandHold(commandSlot(scopeKey, operation, target)),
+      operation,
+      target,
+      input
+    )?.body ?? null
+  );
 }
 
 /**
@@ -58,6 +89,7 @@ export function useDurableCommand<B, R>({
   invalidate = [],
   resumes = () => true,
   onReceipt,
+  onSettled,
 }: {
   operation: string;
   target: string;
@@ -67,27 +99,21 @@ export function useDurableCommand<B, R>({
   invalidate?: QueryKey[];
   resumes?: (body: B) => boolean;
   onReceipt?: (receipt: R) => void;
+  onSettled?: () => void;
 }) {
   const { scopeKey } = useCurrentUser();
-  const slot = signedInStorageKey(scopeKey, `command.${operation}.${target}`);
-  const hold = useMemo(() => sessionHold(slot), [slot]);
-  const command = useReceiptCommand<R>({ invalidate, refusal, hold, onReceipt });
+  const slot = commandSlot(scopeKey, operation, target);
+  const hold = useMemo(() => sessionCommandHold(slot), [slot]);
+  const command = useReceiptCommand<R>({ invalidate, refusal, hold, onReceipt, onSettled });
   const resumed = useRef(new Set<string>());
 
   useEffect(() => {
     if (command.busy || resumed.current.has(slot)) return;
     resumed.current.add(slot);
-    const held = hold.read();
-    if (held === null) return;
-    const request = z
-      .tuple([z.literal(operation), z.tuple([z.literal(target), input])])
-      .safeParse(parseSignature(held.signature));
-    if (!request.success) {
-      hold.clear();
-      return;
+    const held = heldRequest(hold, operation, target, input);
+    if (held && resumes(held.body)) {
+      void command.run(held.signature, (key) => send(held.body, key));
     }
-    const body = request.data[1][1];
-    if (resumes(body)) void command.run(held.signature, (key) => send(body, key));
   }, [slot, hold, operation, target, input, resumes, command, send]);
 
   return {

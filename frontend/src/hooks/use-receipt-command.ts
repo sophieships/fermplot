@@ -37,11 +37,13 @@ export function useReceiptCommand<R>({
   refusal,
   hold,
   onReceipt,
+  onSettled,
 }: {
   invalidate: QueryKey[];
   refusal: (failure: unknown) => CommandRefusal | null;
   hold?: CommandHold;
   onReceipt?: (receipt: R) => void;
+  onSettled?: () => void;
 }) {
   const client = useQueryClient();
   const replay = useCommandReplay(hold);
@@ -62,6 +64,7 @@ export function useReceiptCommand<R>({
       const receipt = await send(attempt.key);
       if (replay.isMounted()) {
         replay.confirm(attempt);
+        onSettled?.();
         setState({ ...IDLE, busy: true, receipt });
         onReceipt?.(receipt);
       }
@@ -72,7 +75,10 @@ export function useReceiptCommand<R>({
       if (!replay.isMounted()) return null;
       const uncertain = refused === null || refused.retain === true;
       if (uncertain) replay.retain(attempt);
-      else replay.confirm(attempt);
+      else {
+        replay.confirm(attempt);
+        onSettled?.();
+      }
       setState({
         ...IDLE,
         busy: true,

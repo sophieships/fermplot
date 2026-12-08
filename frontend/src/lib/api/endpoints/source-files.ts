@@ -82,6 +82,14 @@ export const sourceFilesAPI = {
     );
   },
 
+  get: (id: string, config: RequestConfig = {}) =>
+    openapiRequest(
+      'get',
+      '/api/source-files/{source_file_id}',
+      { params: { path: { source_file_id: id } }, cache: 'no-store' },
+      config
+    ),
+
   inspect: async (id: string, choice: TableChoice, config: RequestConfig = {}) => {
     const inspection = await openapiRequest(
       'get',

@@ -90,8 +90,13 @@ export function LayoutReview({
       <LayoutReviewSplit
         stagedId={stagedId}
         stem={stem}
-        profile={review.splitting}
+        profile={review.splitting.profile}
         timezone={timezone || null}
+        recovery={{
+          recovering: review.splitting.recovering,
+          retainStage: review.retainStage,
+          releaseStage: review.releaseStage,
+        }}
         onBack={() => review.split(null)}
       />
     );

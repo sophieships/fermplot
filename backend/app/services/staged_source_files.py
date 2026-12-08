@@ -9,7 +9,17 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Connection, Engine, delete, exists, false, func, select
+from sqlalchemy import (
+    ColumnElement,
+    Connection,
+    Engine,
+    Select,
+    delete,
+    exists,
+    false,
+    func,
+    select,
+)
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
@@ -203,17 +213,28 @@ def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> in
     ).scalar_one()
 
 
+def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[tuple[DataSource]]:
+    return select(DataSource).where(
+        DataSource.workspace_id == workspace_id, DataSource.checksum.in_(checksums)
+    )
+
+
+def ingested_duplicate(db: Session, row: StagedSourceFile) -> DataSource | None:
+    """Return the newest source in the staged file's workspace with the same bytes."""
+    return db.scalar(
+        _matching_sources(row.workspace_id, {row.sha256})
+        .order_by(DataSource.created_at.desc(), DataSource.id.desc())
+        .limit(1)
+    )
+
+
 def staged_duplicates(
     db: Session, workspace_id: UUID, rows: Sequence[StagedSourceFile]
 ) -> dict[UUID, StagedDuplicate]:
     """Name each staged file whose bytes a data source holds, or an earlier staged file does."""
     digests = {row.sha256 for row in rows}
     ingested = set(
-        db.scalars(
-            select(DataSource.checksum).where(
-                DataSource.workspace_id == workspace_id, DataSource.checksum.in_(digests)
-            )
-        )
+        db.scalars(_matching_sources(workspace_id, digests).with_only_columns(DataSource.checksum))
     )
     first = {
         sha256: staged_id

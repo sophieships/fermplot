@@ -19,6 +19,7 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import {
   placeProblems,
+  SPLIT_OPERATION,
   SPLIT_ROW_MESSAGES,
   type SplitPlace,
   type SplitRow,
@@ -30,6 +31,12 @@ const POLL_MS = 2000;
 const NOWHERE: SplitPlace = { kind: 'none' };
 
 type Refused = Readonly<Record<string, string>>;
+
+export type SplitRecovery = {
+  recovering: boolean;
+  retainStage: () => void;
+  releaseStage: () => void;
+};
 
 function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): CommandRefusal | null {
   const detail = isAPIError(failure) ? problemDetail(failure.body, SplitRowsRefusalSchema) : null;
@@ -51,27 +58,45 @@ function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): Com
 }
 
 /** Lists a staged file's series under a profile, pairs each with a place, splits and follows it. */
-export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone: string | null) {
+export function useLayoutSplit(
+  stagedId: string,
+  profile: LayoutFields,
+  timezone: string | null,
+  recovery?: SplitRecovery
+) {
   const { scopeKey } = useCurrentUser();
-  const listing = useQuery({
-    queryKey: ['source-file-series', scopeKey, stagedId, profile],
-    queryFn: ({ signal }) =>
-      sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal }),
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
   const [places, setPlaces] = useState<Readonly<Record<string, SplitPlace>>>({});
   const [refused, setRefused] = useState<Refused>({});
   const command = useDurableCommand<SourceFileSplitBody, SourceFileSplitReceipt>({
-    operation: 'source_files.split',
+    operation: SPLIT_OPERATION,
     target: stagedId,
     input: SourceFileSplitBodySchema,
-    send: (body, key) => sourceFilesAPI.split(stagedId, body, key),
+    send: (body, key) => {
+      recovery?.retainStage();
+      return sourceFilesAPI.split(stagedId, body, key);
+    },
     refusal: (failure) => splitRefusal(failure, setRefused),
     resumes: (body) =>
-      body.timezone === timezone && JSON.stringify(body.layout_profile) === JSON.stringify(profile),
+      recovery?.recovering === true ||
+      (body.timezone === timezone &&
+        JSON.stringify(body.layout_profile) === JSON.stringify(profile)),
+    onSettled: recovery?.releaseStage,
   });
   const splitId = command.receipt?.result.id ?? null;
+  const readStaged = splitId === null && (!recovery?.recovering || command.error !== null);
+  const detail = useQuery({
+    queryKey: ['staged-source-file', scopeKey, stagedId],
+    queryFn: readStaged ? ({ signal }) => sourceFilesAPI.get(stagedId, { signal }) : skipToken,
+    retry: false,
+  });
+  const listing = useQuery({
+    queryKey: ['source-file-series', scopeKey, stagedId, profile],
+    queryFn: readStaged
+      ? ({ signal }) => sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal })
+      : skipToken,
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
   const outcome = useQuery({
     queryKey: ['source-file-split', scopeKey, splitId],
     queryFn:
@@ -110,6 +135,7 @@ export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone
   };
 
   return {
+    detail,
     listing,
     rows,
     problems: placeProblems(rows),

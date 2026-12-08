@@ -45,7 +45,9 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
     SOURCE_FILE_PAGE_MAX,
+    IngestedSourceRead,
     SourceFileCount,
+    SourceFileDetailRead,
     SourceFilePage,
     SourceFileRead,
     SourceFileReceiptRead,
@@ -69,6 +71,7 @@ from app.services.source_file_inspection import staged_matches
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
     count_staged_files,
+    ingested_duplicate,
     read_staged_files,
     release_staged_file,
     staged_duplicates,
@@ -375,7 +378,7 @@ def count_source_files(
 
 @router.get(
     "/source-files/{source_file_id}",
-    response_model=SourceFileRead,
+    response_model=SourceFileDetailRead,
     operation_id="get_source_file",
     responses={**_NOT_FOUND, **validation_responses(_INVALID)},
     dependencies=[Depends(require_workspace_technician)],
@@ -386,10 +389,20 @@ def get_source_file(
     source_file_id: UUID,
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
-) -> SourceFileRead:
+) -> SourceFileDetailRead:
     """Read one unexpired staged source file."""
     workspace_id = active_workspace(actor).id
-    return _reads(db, workspace_id, [visible_staged_file(db, workspace_id, source_file_id)])[0]
+    row = visible_staged_file(db, workspace_id, source_file_id)
+    view = _reads(db, workspace_id, [row])[0]
+    source = ingested_duplicate(db, row) if view.duplicate == "ingested" else None
+    return SourceFileDetailRead(
+        **view.model_dump(),
+        ingested_source=IngestedSourceRead(
+            id=source.id, name=source.source_name or source.source_type, run_id=source.run_id
+        )
+        if source is not None
+        else None,
+    )
 
 
 @router.delete(

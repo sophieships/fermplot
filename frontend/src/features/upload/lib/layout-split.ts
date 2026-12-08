@@ -2,6 +2,8 @@ import type { SourceFileSplitBody, SplitRowBody } from '@/lib/validation/source-
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { REJECTION_MESSAGES } from './upload-destination';
 
+export const SPLIT_OPERATION = 'source_files.split';
+
 export interface ChosenRun {
   id: string;
   name: string;
