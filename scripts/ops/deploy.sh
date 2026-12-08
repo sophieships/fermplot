@@ -28,8 +28,25 @@ export FERMPLOT_ENV_FILE="${FERMPLOT_ENV_FILE:-.env.prod}"
 WRITERS=(backend worker)
 
 mode="${1:-}"
+release_archive=""
+restart_nginx=no
+approved_kind="${FERMPLOT_APPROVED_DEPLOY_KIND:-}"
+case "$approved_kind" in
+    "" | code-only | migration) ;;
+    *) echo "deploy.sh: approved deploy kind must be code-only or migration" >&2; exit 1 ;;
+esac
 case "$mode" in
     "" | --image-generation) ;;
+    --apply-release)
+        if [ "$#" -ne 4 ] || ! [[ "$3" =~ ^[A-Za-z0-9._-]+$ && "$4" =~ ^(yes|no)$ ]]; then
+            echo "usage: deploy.sh --apply-release <archive> <image-tag> <restart-nginx: yes|no>" >&2
+            exit 1
+        fi
+        release_archive="$2"
+        release_tag="$3"
+        restart_nginx="$4"
+        mode=""
+        ;;
     --classify | --image-digests)
         if [ -n "${2:-}" ]; then
             if ! [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -58,9 +75,13 @@ env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
 }
 
-# The image entrypoint would migrate and seed; these runs must only read or migrate.
+# The image entrypoint would migrate and seed. Compose can also recreate db during a probe.
 alembic() {
-    compose run --rm -T --entrypoint python backend -m alembic "$@"
+    local no_deps=""
+    if [ "$mode" = --classify ] || [ "$approved_kind" = code-only ]; then
+        no_deps=--no-deps
+    fi
+    compose run --rm -T ${no_deps:+"$no_deps"} --entrypoint python backend -m alembic "$@"
 }
 
 revision() {
@@ -257,6 +278,21 @@ wait_for_healthy_db() {
     exit 1
 }
 
+if [ -z "$mode" ]; then
+    if ! take_deploy_lock "$DEPLOY_DIR" deploy.sh; then
+        [ -z "$release_archive" ] && exit 1
+        exit 73
+    fi
+    trap release_deploy_lock EXIT
+fi
+
+if [ -n "$release_archive" ]; then
+    tar -xf "$release_archive"
+    draft="$(umask 077 && mktemp "$FERMPLOT_ENV_FILE.XXXXXX")"
+    sed "s/^IMAGE_TAG=.*/IMAGE_TAG=$release_tag/" "$FERMPLOT_ENV_FILE" > "$draft"
+    mv -f "$draft" "$FERMPLOT_ENV_FILE"
+fi
+
 # One run deploys one tag, also when the env file changes while it runs.
 if [ -z "${IMAGE_TAG:-}" ]; then
     IMAGE_TAG="$(env_value IMAGE_TAG)"
@@ -270,11 +306,6 @@ if [ "$mode" = --image-digests ]; then
     image_digests
     exit 0
 fi
-if [ -z "$mode" ]; then
-    take_deploy_lock "$DEPLOY_DIR" deploy.sh || exit 1
-    trap release_deploy_lock EXIT
-fi
-
 if { [ -z "$mode" ] || [ "$mode" = --classify ]; } && [ -n "${FERMPLOT_IMAGE_DIGESTS:-}" ]; then
     pin_images
 elif [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
@@ -328,6 +359,10 @@ current="$(revision current)"
 echo "Image head: $head; alembic current: ${current:-none}"
 
 if [ "$head" != "$current" ]; then
+    if [ "$approved_kind" = code-only ]; then
+        echo "Refusing to migrate: ${IMAGE_TAG:-this image} was approved as code-only. Nothing was stopped. Run alpha-deploy.sh --allow-migration ${IMAGE_TAG:-<image-tag>} after the migration is approved." >&2
+        exit 1
+    fi
     copy=""
     if [ -n "$current" ]; then
         database="$(env_value POSTGRES_DB)"
@@ -396,3 +431,6 @@ fi
 
 # --remove-orphans: a service dropped from the compose files would otherwise keep running.
 compose up -d --remove-orphans
+if [ "$restart_nginx" = yes ]; then
+    compose restart nginx
+fi

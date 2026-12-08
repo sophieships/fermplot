@@ -69,6 +69,22 @@ def test_pending_revision_drains_writers_then_copies_and_migrates_once_before_re
     assert running(host) == STACK
 
 
+def test_code_only_approval_refuses_a_pending_migration_before_anything_stops(host: Path):
+    set_revisions(host, head="rev_02", current="rev_01")
+    (host / "state" / "db-needs-recreate").touch()
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-new\n")
+
+    completed = deploy(host, FERMPLOT_APPROVED_DEPLOY_KIND="code-only")
+
+    assert calls(host) == ["pull", GENERATION, "run alembic heads", "run alembic current"]
+    assert completed.returncode == 1
+    assert "alpha-deploy.sh --allow-migration sha-new" in completed.stderr
+    assert "Nothing was stopped" in completed.stderr
+    assert current(host) == "rev_01"
+    assert running(host) == STACK
+
+
 def test_the_copy_is_taken_with_the_writers_stopped_and_records_the_way_back(host: Path):
     set_revisions(host, head="rev_02", current="rev_01")
 

@@ -90,6 +90,9 @@ case "$command" in
     restart)
         echo "restart $*" >> "$state/calls" ;;
     run)
+        if [ -e "$state/db-needs-recreate" ] && [[ " $* " != *" --no-deps "* ]]; then
+            echo "stop db" >> "$state/calls"
+        fi
         while [ "$1" != "-m" ]; do shift; done
         shift
         echo "run $*" >> "$state/calls"
@@ -181,6 +184,15 @@ STUBS = {
     'echo "/dev/stub 0 0 $(cat "$STUB_STATE/free-kb") 0% /"\n',
     "setsid": 'exec "$@"\n',
     "ssh": "shift\n"
+    'if [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
+    '    if [ -d "$STUB_STATE/lock-before-detached" ]; then\n'
+    '        cp "$FERMPLOT_DEPLOY_DIR/docker-compose.prod.yml" "$STUB_STATE/compose-before-detached"\n'
+    '        mv "$STUB_STATE/lock-before-detached" "$FERMPLOT_DEPLOY_DIR/.deploy.lock"\n'
+    "    fi\n"
+    '    if [ -f "$STUB_STATE/revision-before-detached" ]; then\n'
+    '        mv "$STUB_STATE/revision-before-detached" "$STUB_STATE/current"\n'
+    "    fi\n"
+    "fi\n"
     'if [ -e "$STUB_STATE/ssh-drops" ] && [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
     '    name="$(sed -n "s/.*detached\\.sh \\([^ ]*\\) .*/\\1/p" <<< "$*")"\n'
     '    if [ "$(cat "$STUB_STATE/ssh-drops")" = after-the-deploy ]; then bash -c "$*" || true\n'

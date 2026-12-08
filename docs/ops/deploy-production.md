@@ -689,6 +689,12 @@ and stops nothing.
 | `behind` | The image does not know the revision the database is at: a later release migrated the database. | It does not deploy. Undo the migration first ([alpha-release.md](alpha-release.md)). | |
 | `rebuild` | The image reads a data generation other than the one in `/srv/fermplot/data-generation`. An image or a data root without one counts as 1. | A slot rebuild ([empty-database-bootstrap.md](empty-database-bootstrap.md)) | Sophie gives her go for each one. |
 
+`alpha-deploy.sh` passes the approved kind to `deploy.sh`. It passes `migration` only
+when it classifies the release as `migration` and the operator gave `--allow-migration`.
+`deploy.sh` checks the current database under the deploy lock and refuses an unapproved
+migration before stopping containers. Direct `deploy.sh` calls and slot commands omit
+the approved kind and can migrate under the lock.
+
 After a merge to `main`, publish the images, then deploy the `sha-<short>` tag that the
 publish printed. Both commands run on the Mac:
 
@@ -740,8 +746,10 @@ copy of the database that `deploy.sh` takes before it migrates and the undo are 
 ## (h) Rollback
 
 After a slot swap, `./scripts/ops/alpha-slot.sh rollback` puts the previous data and tag
-back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). After a
-code-only deploy, deploy the previous tag from the Mac:
+back. If deploy or health fails, run `rollback` again after fixing the error to resume
+the same slot. [Slot rollback procedure](empty-database-bootstrap.md#10-swap)
+
+After a code-only deploy, deploy the previous tag from the Mac.
 
 ```bash
 tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags and digests that ran before
