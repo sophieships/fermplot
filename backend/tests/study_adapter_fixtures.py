@@ -147,9 +147,12 @@ def designed_sidecar() -> StudiesSidecar:
 class FakeStudyApi:
     """Answer the adapter's reads and record every command it sends."""
 
-    def __init__(self, homes=None, existing_names=(), archived_names=(), extra_runs=None):
+    def __init__(
+        self, homes=None, existing_names=(), archived_names=(), extra_runs=None, run_dates=None
+    ):
         self.calls = []
         self.runs = {**RUN_IDS, **(extra_runs or {})}
+        self.run_dates = run_dates or {}
         self.pending_jobs = False
         self.homes = homes or {}
         self.existing_names = list(existing_names)
@@ -227,6 +230,7 @@ class FakeStudyApi:
                         "name": key,
                         "status": "completed",
                         "experiment_id": self.homes.get(key),
+                        **self.run_dates.get(key, {}),
                     }
                     for key, run_id in self.runs.items()
                 ],

@@ -8331,6 +8331,11 @@
             "title": "Action",
             "type": "string"
           },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
           "conclusion": {
             "maxLength": 20000,
             "minLength": 1,
@@ -14803,6 +14808,11 @@
               }
             ],
             "title": "Program"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
           }
         },
         "required": [

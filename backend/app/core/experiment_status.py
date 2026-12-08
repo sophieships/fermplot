@@ -36,7 +36,6 @@ _START = MappingProxyType(
         "started_at": lambda entity: func.coalesce(entity.started_at, transaction_time()),
     }
 )
-_COMPLETE = MappingProxyType({"completed_at": lambda _entity: transaction_time()})
 _ARCHIVE = MappingProxyType(
     {
         "archived_at": lambda _entity: transaction_time(),
@@ -49,7 +48,12 @@ EXPERIMENT_ACTIONS: Mapping[str, tuple[Move, ...]] = MappingProxyType(
     {
         "start": (Move(ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE, _SCIENTIST, _START),),
         "complete": (
-            Move(ExperimentStatus.ACTIVE, ExperimentStatus.COMPLETED, _SCIENTIST, _COMPLETE),
+            Move(
+                ExperimentStatus.ACTIVE,
+                ExperimentStatus.COMPLETED,
+                _SCIENTIST,
+                chosen=frozenset({"completed_at"}),
+            ),
         ),
         "reopen": (Move(ExperimentStatus.COMPLETED, ExperimentStatus.ACTIVE, _SCIENTIST),),
         "archive": tuple(

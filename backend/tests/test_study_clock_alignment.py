@@ -7,13 +7,12 @@ import pytest
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.adapt_demo_studies import (
     apply_clock_alignments,
-    manifest_run_keys,
     plan_clock_alignments,
-    resolve_corpus_runs,
     verify_clock_alignments,
 )
 from app.db.corpus.fingerprint import entry_fingerprint, manifest_fingerprint_payload
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.demo_study_inputs import manifest_run_keys, resolve_corpus_runs
 from app.db.study_api import Journal
 from tests.corpus_loader_fixtures import PREVIEW_DIR
 from tests.study_adapter_fixtures import RUN_IDS, FakeStudyApi, designed_sidecar

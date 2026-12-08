@@ -4845,6 +4845,11 @@
                 ],
                 "default": null,
                 "title": "Program"
+              },
+              "started_at": {
+                "format": "date-time",
+                "title": "Started At",
+                "type": "string"
               }
             },
             "required": [

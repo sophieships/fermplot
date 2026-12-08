@@ -1,6 +1,6 @@
 """Lifecycle moves made by binding, moving in and transitioning a study."""
 
-from datetime import timezone
+from datetime import UTC, datetime, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -151,3 +151,32 @@ def test_each_lifecycle_time_is_the_database_clock_of_its_move(planning):
     with Session(engine) as db:
         row = db.get(Experiment, UUID(study))
         assert {field: getattr(row, field) for field in clocks} == clocks
+
+
+def test_authored_experiment_dates_survive_binding_and_completion(planning):
+    client, engine, _ = planning
+    created = _create(client, started_at="2026-06-06T09:00:00Z")
+    assert created.status_code == 201, created.text
+    study = created.json()["result"]["id"]
+    run = _execution_rows(engine)[0]
+    binding = _binding_command(
+        client, study, {"bindings": [{"run_id": run, "unit": {"sample_role": "control"}}]}
+    )
+    assert binding.status_code == 200, binding.text
+    completed = _transition(
+        client,
+        study,
+        {
+            "action": "complete",
+            "completed_at": "2026-06-09T15:00:00Z",
+            "conclusion": "Done",
+            "acknowledge_incomplete": True,
+            "reason": "Responses unavailable",
+        },
+    )
+    assert completed.status_code == 200, completed.text
+    read = client.get(f"/api/experiments/{study}").json()
+    assert datetime.fromisoformat(read["started_at"]) == datetime(2026, 6, 6, 9, tzinfo=UTC)
+    assert datetime.fromisoformat(read["completed_at"]) == datetime(2026, 6, 9, 15, tzinfo=UTC)
+    change = _latest_change(engine, study)
+    assert change.after_snapshot["completed_at"] == "2026-06-09T15:00:00+00:00"

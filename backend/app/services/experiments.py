@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -223,13 +224,16 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     if context.actor.delegated is not None:
         fields["owner_membership_id"] = _delegated_draft_owner(db, context, fields)
     check_references(db, context.workspace_id, fields, assigning=True)
+    stored_fields = dict(fields)
+    if "started_at" in fields:
+        stored_fields["started_at"] = datetime.fromisoformat(fields["started_at"])
     experiment = Experiment(
         id=uuid4(),
         workspace_id=context.workspace_id,
         status=ExperimentStatus.PLANNED,
         record_revision=1,
         context_revision=1,
-        **fields,
+        **stored_fields,
     )
     db.add(experiment)
     db.flush()

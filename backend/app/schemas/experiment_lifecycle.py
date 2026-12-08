@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -13,6 +14,7 @@ from pydantic import (
     TypeAdapter,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.listing import OffsetPage
@@ -40,6 +42,7 @@ class CompleteExperiment(BaseModel):
     conclusion: Conclusion
     acknowledge_incomplete: StrictBool = False
     reason: Reason | None = None
+    completed_at: AwareDatetime | MISSING = MISSING
 
 
 class ReasonedTransition(BaseModel):
