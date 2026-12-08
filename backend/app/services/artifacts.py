@@ -8,7 +8,7 @@ frozen input vector under row locks in canonical order and refuses changes with
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -440,7 +440,7 @@ def _materialization_freshness(
 def _artifact_read(
     artifact: Artifact,
     freshness_of: ArtifactFreshness | None,
-    head_spec: dict | None,
+    head_spec: dict[str, object] | None,
 ) -> ArtifactRead:
     return ArtifactRead(
         id=artifact.id,
@@ -459,7 +459,7 @@ def _artifact_read(
     )
 
 
-def _head_specs(db: Session, artifacts: Sequence[Artifact]) -> dict[UUID, dict]:
+def _head_specs(db: Session, artifacts: Sequence[Artifact]) -> dict[UUID, dict[str, object]]:
     """Read every listed artifact's head definition in one statement, keyed by artifact."""
     heads = [row.head_version_id for row in artifacts if row.head_version_id is not None]
     if not heads:
@@ -976,7 +976,11 @@ def create_artifact(
 
 
 def _artifact_audit(
-    db: Session, context: CommandContext, action: AuditAction, artifact: Artifact, after: dict
+    db: Session,
+    context: CommandContext,
+    action: AuditAction,
+    artifact: Artifact,
+    after: Mapping[str, object],
 ) -> None:
     log_event(
         db,

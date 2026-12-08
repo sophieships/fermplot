@@ -8,12 +8,32 @@ from uuid import UUID, uuid4
 from sqlalchemy import String, func, select
 from sqlalchemy.orm import Session
 
+from app.core.quality import MeasurementQuality
 from app.models.domain import Acquisition, AcquisitionSourceSegment, DataSource, Run
 
 CoordinateFrame = Literal["absolute_utc", "source_relative", "sample_collection"]
 ChannelKind = Literal["parser_column", "assay_results"]
 ASSAY_CHANNEL = "assay_results"
 CHANNEL_TOKEN_COLLISION = "channel_token_collision"
+
+type ChannelSeriesKey[RunId: UUID | str] = tuple[
+    RunId, UUID, UUID, int | None, UUID | None, str | None
+]
+type SeriesQualityKey = tuple[
+    str, UUID, UUID, int | None, UUID | None, str | None, MeasurementQuality
+]
+type SeriesEligibilityKey = tuple[UUID, UUID, UUID, str, UUID | None, str | None, str]
+type SeriesOrder = tuple[
+    UUID, int, UUID, tuple[bool, int | None], tuple[bool, UUID | None], tuple[bool, str | None]
+]
+type SeriesEligibilityOrder = tuple[
+    UUID, int, UUID, str, UUID, tuple[bool, UUID | None], tuple[bool, str | None]
+]
+
+
+def nulls_last[T: UUID | int | str](value: T | None) -> tuple[bool, T | None]:
+    """Sort present series coordinates before absent ones."""
+    return (value is None, value)
 
 
 class ChannelTokenCollision(ValueError):
@@ -42,7 +62,9 @@ class ChannelTokenCollision(ValueError):
         )
 
 
-def source_cell_origin(source_id: UUID | str, row_index: int, column_name: str) -> dict:
+def source_cell_origin(
+    source_id: UUID | str, row_index: int, column_name: str
+) -> dict[str, str | int]:
     """Return source coordinates stable across ingestion generations."""
     return {
         "kind": "source_cell",
@@ -60,7 +82,7 @@ def assay_result_origin(
     aliquot: str | None,
     injection: str | None,
     repeat_ordinal: int | None,
-) -> dict:
+) -> dict[str, str | int]:
     """Return the logical origin enforced by the long-assay parser's uniqueness rule."""
     return {
         "kind": "assay_result",

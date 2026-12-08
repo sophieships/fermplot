@@ -1,7 +1,8 @@
 """Atomic study design edits with stable identities and retained scientific context."""
 
 import json
-from typing import NoReturn, cast
+from collections.abc import Mapping, Sequence
+from typing import Any, NoReturn, cast
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
@@ -69,7 +70,7 @@ def _visible_rows[T: _DesignRow](
 
 
 def check_design_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
     """Hide foreign or unknown child identities before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
@@ -100,7 +101,7 @@ def _batch_error(pointer: str, code: str, *, kind: RefusalKind = RefusalKind.INV
     )
 
 
-def _unique_ids(items: list[dict], field: str) -> None:
+def _unique_ids(items: Sequence[Mapping[str, object]], field: str) -> None:
     seen = set()
     for index, item in enumerate(items):
         identifier = item.get("id")
@@ -193,7 +194,12 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 unit = db.query(Unit).filter(Unit.id == content["unit_id"]).first()
                 if unit is None or unit.base_unit_id is not None:
                     _batch_error(f"/factors/{index}/unit_id", "canonical_unit_required")
-        elif content["unit_id"] is not None or content["dimensionless"] or not content["levels"]:
+        elif (
+            content["unit_id"] is not None
+            or content["dimensionless"] is True
+            or content["levels"] is None
+            or content["levels"] == []
+        ):
             _batch_error(f"/factors/{index}", "categorical_levels_required")
         position = item.get("position", row.position if row is not None else None)
         if previous is None:
@@ -260,7 +266,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 workspace_id=context.workspace_id,
                 experiment_id=experiment_id,
                 factor_id=row.id,
-                version=old_version.version + 1 if old_version else 1,
+                version=old_version.version + 1 if old_version is not None else 1,
                 change_id=change_id,
                 **{
                     **content,

@@ -8,7 +8,7 @@ reaches an observation table, and neither recomputes a scalar.
 
 from __future__ import annotations
 
-from typing import overload
+from typing import Any, overload
 from uuid import UUID
 
 from sqlalchemy import select
@@ -54,7 +54,12 @@ from app.services.artifact_effects import (
 )
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_markdown import prepare_markdown
-from app.services.artifact_preparation import PreparedArtifact, checked_payload, input_vector_hash
+from app.services.artifact_preparation import (
+    ArtifactEvidence,
+    PreparedArtifact,
+    checked_payload,
+    input_vector_hash,
+)
 from app.services.artifact_response_evidence import (
     frozen_cells,
     kpi_scope,
@@ -69,7 +74,7 @@ from app.services.scientific_queries import build_prepared_study_and_cohort
 from app.services.study_summary import summarize_study
 
 
-def _presentation(spec: ArtifactSpec) -> dict:
+def _presentation(spec: ArtifactSpec) -> dict[str, object]:
     """Return the display-only part of a definition, separate from its scientific input."""
     if isinstance(spec, TimeseriesSpec):
         return {
@@ -133,7 +138,7 @@ def _prepared_edges(
     workspace_id: UUID,
     study: PreparedStudy,
     pinned: list[tuple[PreparedRun, PreparedCell]],
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Pin the study context, every resolved run and every immutable scalar execution.
 
     A run is pinned whether or not it carried a retained scalar, because a cohort row
@@ -141,7 +146,7 @@ def _prepared_edges(
     own edge nothing would ever report that run's data moving on. A cell with no result
     has no execution to pin; the manifest's selection names it instead.
     """
-    edges: list[dict] = [
+    edges: list[dict[str, Any]] = [
         {
             "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
             "experiment_id": study.experiment_id,
@@ -162,11 +167,11 @@ def _prepared_edges(
 
 def _prepare_response_table(
     db: Session, actor: Principal, spec: ResponseTableSpec
-) -> tuple[dict, list[dict], dict, dict]:
+) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
     study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
-    warnings = (
+    warnings: list[dict[str, object]] = (
         [{"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}]
         if not study.cohort_complete
         else []
@@ -217,9 +222,7 @@ def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:
     )
 
 
-def _prepare_kpi(
-    db: Session, actor: Principal, spec: KpiSpec
-) -> tuple[dict, list[dict], dict, dict]:
+def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
     study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
@@ -323,9 +326,7 @@ def render_artifact(loaded: PreparedArtifact | LoadedEffectsArtifact) -> Prepare
     return loaded
 
 
-def _assemble_artifact(
-    spec: ArtifactSpec, evidence: tuple[dict, list[dict], dict, dict]
-) -> PreparedArtifact:
+def _assemble_artifact(spec: ArtifactSpec, evidence: ArtifactEvidence) -> PreparedArtifact:
     payload, edges, manifest, extra = evidence
     ordered = tuple({**edge, "ordinal": index} for index, edge in enumerate(edges))
     canonical_payload, size = checked_payload(payload)

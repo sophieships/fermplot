@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import String, cast, func, select
@@ -74,9 +75,9 @@ def catalogue_snapshot(
     aliases: Sequence[UnitAlias],
     species: Sequence[Species],
     parts: Sequence[SpeciesPart],
-) -> dict:
+) -> dict[str, Any]:
     """Capture metric, unit, alias and species definitions in stable identity order."""
-    definitions = {}
+    definitions: dict[str, list[dict[str, object]]] = {}
     for model, rows in (
         (MeasurementType, metrics),
         (Unit, units),
@@ -163,7 +164,7 @@ def validate_pilot_catalogue(
     parts: Sequence[SpeciesPart],
     *,
     rate_units: Sequence[ScientificRateUnit | RateUnitPin] = (),
-) -> dict:
+) -> dict[str, Any]:
     """Check an explicit approval against its exact catalogue and conversion fixtures.
 
     Reviewer identity is a recorded operator assertion, not an authentication grant.
@@ -287,7 +288,7 @@ def validate_pilot_catalogue(
         for approved in plan.metrics:
             for rate in approved.rate_approvals or ():
                 error = rate_approval_error(rate, approved, pins[rate.output_unit_id], by_unit)
-                if error:
+                if error is not None:
                     issues.append(
                         CatalogueIssue(
                             error,

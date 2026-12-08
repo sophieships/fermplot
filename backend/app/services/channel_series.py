@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 import numpy as np
@@ -17,7 +18,15 @@ from app.core.quality import MeasurementQuality
 from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from app.services.acquisitions import source_cell_origin
+from app.services.acquisitions import (
+    ChannelSeriesKey,
+    SeriesEligibilityKey,
+    SeriesEligibilityOrder,
+    SeriesOrder,
+    SeriesQualityKey,
+    nulls_last,
+    source_cell_origin,
+)
 from app.services.channel_fetch import (
     EPOCH,
     MICROSECOND,
@@ -45,7 +54,7 @@ class ChannelSeriesIdentity:
     basis: str | None
 
     @property
-    def key(self) -> tuple:
+    def key(self) -> ChannelSeriesKey[str]:
         """Return the partition that separates one native series from another."""
         return (
             self.run_id,
@@ -108,7 +117,7 @@ class ChannelPoint:
     unavailable: bool
 
     @property
-    def observation_origin(self) -> dict:
+    def observation_origin(self) -> dict[str, str | int]:
         """Return the source coordinates of the point, stable across generations."""
         return source_cell_origin(self.data_source_id, self.row_index, self.column_name)
 
@@ -226,7 +235,7 @@ class ChannelSeriesRead:
 
     series: tuple[ChannelSeries, ...]
     quality_exclusions: tuple[ChannelQualityExclusion, ...]
-    eligibility_exclusions: tuple[dict, ...]
+    eligibility_exclusions: tuple[dict[str, Any], ...]
 
     def for_metrics(self, codes: Sequence[str]) -> ChannelSeriesRead:
         """Keep only the series and exclusions that belong to the selected metrics."""
@@ -245,7 +254,7 @@ class ChannelSeriesRead:
 @dataclass
 class _Gathered:
     identity: ChannelSeriesIdentity
-    order: tuple
+    order: SeriesOrder
     display_names: list[tuple[float, str]] = field(default_factory=list)
     sources: list[ChannelSource] = field(default_factory=list)
     parts: list[tuple[NDArray, ...]] = field(default_factory=list)
@@ -253,10 +262,6 @@ class _Gathered:
     eligible: bool = False
     non_numeric_count: int = 0
     plottable_count: int = 0
-
-
-def _nulls_last[T: (UUID, int, str)](value: T | None) -> tuple[bool, T | None]:
-    return (value is None, value)
 
 
 def point_reasons(stored: StoredChannel, unit_fingerprints: dict[str, str]) -> NDArray:
@@ -348,22 +353,21 @@ def read_channel_series(
         if qualities is None
         else [code for code, name in enumerate(CHANNEL_QUALITY_CODES) if name in qualities]
     )
-    acquisitions: dict[UUID, AcquisitionRead] = {}
-    gathered: dict[tuple, _Gathered] = {}
-    excluded: dict[tuple, int] = {}
-    ineligible: dict[tuple, int] = {}
-    ineligible_order: dict[tuple, tuple] = {}
+    descriptors: dict[UUID, AcquisitionRead] = {}
+    gathered: dict[ChannelSeriesKey[str], _Gathered] = {}
+    excluded: dict[SeriesQualityKey, int] = {}
+    ineligible: dict[SeriesEligibilityKey, int] = {}
+    ineligible_order: dict[SeriesEligibilityKey, SeriesEligibilityOrder]
+    ineligible_order = {}
 
     for stored in channels:
         channel = stored.channel
-        if channel.acquisition_id not in acquisitions:
-            acquisitions[channel.acquisition_id] = AcquisitionRead.model_validate(
-                stored.acquisition
-            )
+        if channel.acquisition_id not in descriptors:
+            descriptors[channel.acquisition_id] = AcquisitionRead.model_validate(stored.acquisition)
         identity = ChannelSeriesIdentity(
             run_id=str(channel.run_id),
             variable_name=stored.metric_code,
-            acquisition=acquisitions[channel.acquisition_id],
+            acquisition=descriptors[channel.acquisition_id],
             measurement_type_id=channel.measurement_type_id,
             measurement_type_version=channel.measurement_type_version,
             unit_id=channel.unit_id,
@@ -406,8 +410,8 @@ def read_channel_series(
                 channel.acquisition_id,
                 reason,
                 channel.measurement_type_id,
-                _nulls_last(channel.unit_id),
-                _nulls_last(stored.unit),
+                nulls_last(channel.unit_id),
+                nulls_last(stored.unit),
             )
         for code in np.unique(quality[admitted & ~selected]).tolist():
             group = (*key, CHANNEL_QUALITY_CODES[code])
@@ -423,9 +427,9 @@ def read_channel_series(
                     channel.run_id,
                     stored.metric_code_rank,
                     channel.acquisition_id,
-                    _nulls_last(channel.measurement_type_version),
-                    _nulls_last(channel.unit_id),
-                    _nulls_last(stored.unit),
+                    nulls_last(channel.measurement_type_version),
+                    nulls_last(channel.unit_id),
+                    nulls_last(stored.unit),
                 ),
             ),
         )
@@ -489,7 +493,7 @@ def read_channel_series(
                 key=lambda item: (
                     UUID(item[0][0]),
                     *item[0][1:3],
-                    *(_nulls_last(value) for value in item[0][3:6]),
+                    *(nulls_last(value) for value in item[0][3:6]),
                     item[0][6],
                 ),
             )

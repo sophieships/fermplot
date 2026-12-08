@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Collection
 from itertools import batched
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -31,15 +32,22 @@ from app.schemas.prepared_study import PreparedCondition
 from app.schemas.scientific_queries import SERIES_RUN_LIMIT, CompareCapture
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_input_pins import CatalogueUnits
+from app.services.artifact_preparation import ArtifactEvidence
+from app.services.artifact_response_evidence import ArtifactManifestFields
 from app.services.prepared_study import read_unit_conditions
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_queries import build_series_result
 from app.services.series_queries import PreparedSeriesRead
 
 
+class _SourceEvidenceFields(TypedDict):
+    data_source_id: UUID
+    sha256: str
+
+
 def _series_edges(
     db: Session, workspace_id: UUID, prepared: PreparedSeriesRead
-) -> tuple[list[dict], list[dict], CatalogueUnits]:
+) -> tuple[list[dict[str, Any]], list[_SourceEvidenceFields], CatalogueUnits]:
     """Pin every consumed run, its acquisitions and the sources those acquisitions parse.
 
     A pinned source always carries its retained checksum: a source-backed series whose
@@ -69,7 +77,7 @@ def _series_edges(
     catalogue_units = {
         str(metric_id): sorted(map(str, units)) for metric_id, units in metric_units.items()
     }
-    edges = [
+    edges: list[dict[str, Any]] = [
         {
             "edge_kind": ArtifactEdgeKind.RUN.value,
             "run_id": revision.run_id,
@@ -112,21 +120,19 @@ def _series_edges(
         .distinct()
         .order_by(DataSource.id)
     ).all()
-    if any(checksum is None for _, checksum in sources):
-        raise ArtifactPreparationError("artifact_source_unverified")
-    edges.extend(
-        {
-            "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
-            "data_source_id": source_id,
-            "source_sha256": checksum,
-        }
-        for source_id, checksum in sources
-    )
-    return (
-        edges,
-        [{"data_source_id": source_id, "sha256": checksum} for source_id, checksum in sources],
-        catalogue_units,
-    )
+    source_evidence: list[_SourceEvidenceFields] = []
+    for source_id, checksum in sources:
+        if checksum is None:
+            raise ArtifactPreparationError("artifact_source_unverified")
+        edges.append(
+            {
+                "edge_kind": ArtifactEdgeKind.DATA_SOURCE.value,
+                "data_source_id": source_id,
+                "source_sha256": checksum,
+            }
+        )
+        source_evidence.append({"data_source_id": source_id, "sha256": checksum})
+    return edges, source_evidence, catalogue_units
 
 
 def _run_condition(
@@ -203,7 +209,7 @@ def read_series_conditions(
 
 def prepare_timeseries(
     db: Session, actor: Principal, spec: TimeseriesSpec, expected_capture: CompareCapture | None
-) -> tuple[dict, list[dict], dict, dict]:
+) -> ArtifactEvidence:
     """Prepare sparse series evidence and the inputs it pins."""
     workspace_id = active_workspace(actor).id
     result, prepared = build_series_result(
@@ -263,7 +269,7 @@ def prepare_timeseries(
         phases=result.phases,
         compare_capture=capture,
     )
-    manifest = {
+    manifest: ArtifactManifestFields = {
         "manifest_kind": ArtifactManifestKind.SERIES_SELECTION.value,
         "selection": {
             "schema_version": 1,
@@ -287,7 +293,7 @@ def prepare_timeseries(
     }
     if capture is not None:
         manifest["selection"]["compare_capture"] = capture.model_dump(mode="json")
-    warnings = [
+    warnings: list[dict[str, object]] = [
         {"code": item.code, "message": item.message, "detail": item.detail}
         for item in result.diagnostics
     ]

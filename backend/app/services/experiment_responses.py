@@ -1,7 +1,8 @@
 """Atomic response definition authoring with immutable spec versions."""
 
+from collections.abc import Mapping
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -68,13 +69,13 @@ _NEW_DEFAULTS = {
 }
 
 
-def canonical_spec_digest(spec: dict) -> str:
+def canonical_spec_digest(spec: Mapping[str, object]) -> str:
     """Return the SHA-256 of an effective spec's canonical JSON."""
     return canonical_digest(spec, ASCII_COMPACT_FINITE)
 
 
 def check_response_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
     """Hide foreign or unknown response identities before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
@@ -82,11 +83,11 @@ def check_response_visibility(
     _visible_rows(db, ExperimentResponseDefinition, workspace_id, experiment_id, ids)
 
 
-def _definition_content(row: ExperimentResponseDefinition) -> dict:
+def _definition_content(row: ExperimentResponseDefinition) -> dict[str, Any]:
     return {field: _json_value(getattr(row, field)) for field in DEFINITION_FIELDS}
 
 
-def _validate_objective(index: int, content: dict) -> None:
+def _validate_objective(index: int, content: Mapping[str, Any]) -> None:
     objective = content["objective"]
     has_target = content["target_value"] is not None
     has_range = content["range_low"] is not None or content["range_high"] is not None
@@ -101,7 +102,7 @@ def _validate_objective(index: int, content: dict) -> None:
         _batch_error(f"/responses/{index}/range_low", "range_objective_mismatch")
 
 
-def _validate_spec_references(db: Session, index: int, spec: dict) -> None:
+def _validate_spec_references(db: Session, index: int, spec: Mapping[str, Any]) -> None:
     metric_id = UUID(spec["input"]["metric_id"])
     if db.get(MeasurementType, metric_id) is None:
         _batch_error(f"/responses/{index}/spec/input/metric_id", "metric_unknown")

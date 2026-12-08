@@ -29,6 +29,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.auth import Principal
+from app.services.acquisitions import ChannelSeriesKey
 from app.services.channel_fetch import fetch_stored_channels
 from app.services.channel_series import point_reasons
 from app.services.channel_windows import in_phase, phase_windows, within
@@ -173,8 +174,8 @@ def count_discovered_series(
         raise ValueError("Discovery ceilings and the point budget must be positive")
     workspace_id = active_workspace(actor).id
     unit_fingerprints = unit_evidence_fingerprints(db)
-    counts: dict[tuple, int] = {}
-    divided: dict[UUID, tuple[tuple, str]] = {}
+    counts: dict[ChannelSeriesKey[UUID], int] = {}
+    divided: dict[UUID, tuple[ChannelSeriesKey[UUID], str]] = {}
     for channel, code, unit, numbered, value_overridden in _discovery_channels(
         db,
         workspace_id,
@@ -199,7 +200,7 @@ def count_discovered_series(
             and (end_hours is None or channel.last_time_hours <= end_hours)
         )
         if whole and not value_overridden and not ineligibility.reviewed:
-            counts[key] = counts.get(key, 0) + (0 if ineligibility.reason else numbered)
+            counts[key] = counts.get(key, 0) + (0 if ineligibility.reason is not None else numbered)
         else:
             divided[channel.id] = (key, code)
 

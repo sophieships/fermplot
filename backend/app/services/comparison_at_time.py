@@ -7,6 +7,7 @@ from datetime import datetime
 from fractions import Fraction
 from math import inf, isfinite
 from operator import itemgetter
+from typing import Literal
 from uuid import UUID
 
 import numpy as np
@@ -31,9 +32,14 @@ from app.schemas.runs import (
     RunComparisonTimeResult,
 )
 from app.schemas.series import SeriesView
+from app.services.acquisitions import ChannelSeriesKey
 from app.services.assay_reads import assay_projection
 from app.services.channel_fetch import EPOCH, MICROSECOND
-from app.services.channel_series import ChannelSeries, ChannelSeriesIdentity, ChannelSeriesRead
+from app.services.channel_series import (
+    ChannelSeries,
+    ChannelSeriesIdentity,
+    ChannelSeriesRead,
+)
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import run_assay_ineligibility_reason
 
@@ -68,7 +74,7 @@ class _Readings:
 
 @dataclass
 class _TimedSeries:
-    acquisition_id: UUID
+    acquisition_id: UUID | None
     unit: str | None
     tolerance_hours: int
     assay_readings: list[tuple[float, float]] = field(default_factory=list)
@@ -105,13 +111,21 @@ class _TimedSeries:
             result.value = value
 
 
+type _ComparisonSeriesKey = (
+    tuple[Literal["measurements"], ChannelSeriesKey[str]]
+    | tuple[Literal["assay_results"], UUID | None, int | None, UUID | None, str | None]
+)
+
+
 class ComparisonAtTimes:
     """Collect eligible observations by native series and resolve the requested cells."""
 
     def __init__(self, columns: list[RunComparisonTimeRequest]) -> None:
         self.columns = columns
         self.metric_codes = {column.metric_code for column in columns}
-        self._series: dict[tuple[str, str], dict[tuple, _TimedSeries]] = defaultdict(dict)
+        self._series: dict[tuple[str, str], dict[_ComparisonSeriesKey, _TimedSeries]] = defaultdict(
+            dict
+        )
 
     def _register_channel(self, identity: ChannelSeriesIdentity) -> _TimedSeries:
         series = self._series[identity.run_id, identity.variable_name]
@@ -208,7 +222,7 @@ class ComparisonAtTimes:
         for row in rows:
             run_id = str(row.run_id)
             view = views[run_id]
-            key = (
+            key: _ComparisonSeriesKey = (
                 "assay_results",
                 row.acquisition_id,
                 row.measurement_type_version,
@@ -248,7 +262,23 @@ class ComparisonAtTimes:
         return cells
 
 
-def _eligible_assays(db: Session, run_ids: list[str]) -> Select:
+def _eligible_assays(
+    db: Session, run_ids: list[str]
+) -> Select[
+    tuple[
+        UUID,
+        UUID | None,
+        int | None,
+        UUID | None,
+        float | None,
+        str,
+        str | None,
+        str,
+        str,
+        float | None,
+        datetime | None,
+    ]
+]:
     return (
         select(
             AssayResult.run_id,

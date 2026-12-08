@@ -96,7 +96,7 @@ def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredenti
     )
 
 
-def audit_snapshot(summary: DelegatedCredentialSummary) -> dict:
+def audit_snapshot(summary: DelegatedCredentialSummary) -> dict[str, object]:
     """Describe a credential for an audit row: identity and ceiling, never the secret."""
     return {
         "fingerprint": summary.fingerprint,

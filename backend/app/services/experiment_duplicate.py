@@ -287,7 +287,7 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
     source_analysis_plan = current_analysis_plan(db, source)
     document = (
         analysis_plan_document(source_analysis_plan)
-        if source_analysis_plan
+        if source_analysis_plan is not None
         else AnalysisPlanV1(schema_version=1)
     )
     ensure_analysis_plan(

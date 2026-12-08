@@ -1059,7 +1059,7 @@ class IngestionPipeline:
                 .populate_existing()
                 .first()
             )
-            if existing:
+            if existing is not None:
                 mapping_cache[col_name] = existing
                 retained_mappings[col_name] = existing
                 continue
@@ -1233,7 +1233,9 @@ class IngestionPipeline:
             elif method == "fuzzy":
                 measurement_type = measurement_type_map.get(mapping.measurement_type_id)
                 resolution_status["ambiguous"][column_name] = {
-                    "selected": measurement_type.code if measurement_type else column_name,
+                    "selected": (
+                        measurement_type.code if measurement_type is not None else column_name
+                    ),
                     "candidates": list(mapping.candidates_json or []),
                 }
             elif method == "fallback":
@@ -1459,7 +1461,7 @@ class IngestionPipeline:
         self._db.flush()
 
         data_source = self._db.get(DataSource, data_source_id)
-        file_id = data_source.uploaded_file_id if data_source else None
+        file_id = data_source.uploaded_file_id if data_source is not None else None
 
         # A unit that did not resolve, and a unit on another dimension, never enter a
         # canonical plot row (docs/contracts/metric-identity.md, "Unit resolution").
@@ -1529,7 +1531,7 @@ class IngestionPipeline:
                     value_condition=norm.value_condition,
                     quality=norm.quality,
                     measurement_metadata={
-                        "variable_name": mt.code if mt else "",
+                        "variable_name": mt.code if mt is not None else "",
                         "variable_display_name": (
                             self._column_labels.get(raw.column_name, raw.column_name) if raw else ""
                         ),
@@ -1701,7 +1703,7 @@ class IngestionPipeline:
                 "source_row_number": row.row_number,
                 "source_field": row.source_field,
             }
-            if row.deviation_note:
+            if row.deviation_note is not None:
                 result_metadata["deviation_note"] = row.deviation_note
             if row.measured_at is not None:
                 result_metadata["measured_at"] = row.measured_at.isoformat()
@@ -1848,10 +1850,14 @@ class IngestionPipeline:
         """Resolve the best available source-file path for ingestion or reprocessing."""
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if uploaded_file is not None and uploaded_file.file_path:
+            if (
+                uploaded_file is not None
+                and (path := uploaded_file.file_path) is not None
+                and path != ""
+            ):
                 from app.api.endpoints.upload import resolve_upload_path
 
-                return str(resolve_upload_path(uploaded_file.file_path))
+                return str(resolve_upload_path(path))
 
         logger.warning(
             "UploadedFile %s has no durable path; falling back to job metadata",
@@ -1863,7 +1869,7 @@ class IngestionPipeline:
             .order_by(IngestionJob.created_at.desc())
             .first()
         )
-        if prev_job and prev_job.step_details and "intake" in prev_job.step_details:
+        if prev_job is not None and prev_job.step_details and "intake" in prev_job.step_details:
             file_path = prev_job.step_details["intake"].get("file_path")
             if file_path:
                 return file_path
@@ -2113,7 +2119,7 @@ class IngestionPipeline:
 
     def _find_completed_job(self, data_source: DataSource) -> IngestionJob | None:
         """Return existing completed job if checksum matches."""
-        if not data_source.checksum:
+        if data_source.checksum is None or data_source.checksum == "":
             return None
         return (
             self._db.query(IngestionJob)
@@ -2173,7 +2179,7 @@ class IngestionPipeline:
         error_detail: dict[str, Any] = {"step": step, "message": message}
         if code is not None:
             error_detail["code"] = code
-        if context:
+        if context is not None and context:
             error_detail.update(context)
         job.error_detail = error_detail
         self._db.flush()

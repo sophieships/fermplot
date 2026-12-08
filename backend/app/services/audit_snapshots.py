@@ -368,7 +368,7 @@ def restore_mapping_state(
         coerce_uuid(measurement_type_id) if measurement_type_id is not None else None
     )
     unit_id = snapshot.get("unit_id")
-    mapping.unit_id = coerce_uuid(unit_id) if unit_id else None
+    mapping.unit_id = coerce_uuid(unit_id) if unit_id is not None and unit_id != "" else None
     if "unit_resolution" in snapshot:
         mapping.unit_resolution = snapshot["unit_resolution"]
     elif not mapping_unit_state_fits(mapping.unit_resolution, mapping.unit_id):
@@ -458,7 +458,7 @@ def remap_audit_metadata(
         "mapping_id": str(mapping.id),
         "data_source_id": str(mapping.data_source_id),
         "column_name": mapping.column_name,
-        "run_ids": [str(data_source.run_id)] if data_source else [],
+        "run_ids": [str(data_source.run_id)] if data_source is not None else [],
         "reprocess_job_id": job_id,
         "reprocess_job_status": job_status,
         "affected_counts": {

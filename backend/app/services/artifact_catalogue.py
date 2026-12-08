@@ -1,5 +1,8 @@
 """Catalogue and listing scope of supported artifact kinds."""
 
+from typing import TypedDict
+
+from app.core.artifact_vocabulary import ArtifactKindName
 from app.models.domain import ArtifactKind
 from app.schemas.artifacts import (
     PAYLOAD_SCHEMA_BUILD,
@@ -32,7 +35,7 @@ def supports_async_preparation(kind: str) -> bool:
     return next(entry[4] for entry in KIND_REGISTRY if entry[0] == kind)
 
 
-def definition_scope(kind: str, spec: dict) -> ArtifactScope:
+def definition_scope(kind: str, spec: dict[str, object]) -> ArtifactScope:
     """Count what one stored definition names, for a listing to say what it covers."""
     model = next(entry[1] for entry in KIND_REGISTRY if entry[0] == kind)
     definition = model.model_validate(spec)
@@ -53,7 +56,7 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
         metrics = definition.query.metric_ids
         return ArtifactScope(
             run_count=len(definition.query.run_ids),
-            metric_count=len(metrics) if metrics else None,
+            metric_count=len(metrics) if metrics is not None and metrics else None,
             response_count=None,
             citation_count=None,
         )
@@ -68,14 +71,26 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
         else definition.query.response_ids
     )
     return ArtifactScope(
-        run_count=len(runs) if runs else None,
+        run_count=len(runs) if runs is not None else None,
         metric_count=None,
-        response_count=len(responses) if responses else None,
+        response_count=len(responses) if responses is not None else None,
         citation_count=None,
     )
 
 
-def kind_catalogue() -> list[dict]:
+class ArtifactKindEntry(TypedDict):
+    """Discovery data for one implemented artifact kind."""
+
+    kind: ArtifactKindName
+    title: str
+    renderer_profile: str
+    renderer_build: str
+    supports_async_preparation: bool
+    spec_schema: dict[str, object]
+    payload_schema: dict[str, object]
+
+
+def kind_catalogue() -> list[ArtifactKindEntry]:
     """Describe every implemented kind, its schemas and its preparation options."""
     return [
         {

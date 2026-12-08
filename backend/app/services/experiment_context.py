@@ -1,7 +1,7 @@
 """Coherent bounded authored context for immutable study completion evidence."""
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -32,7 +32,8 @@ from app.services.scientific_catalog import read_catalog_epoch
 PAGE_SIZE = 200
 
 type ContextRow = dict[str, Any]
-type ContextReader = Callable[[Select], list[ContextRow]]
+type ContextSelect = Select[tuple[Any, ...]]
+type ContextReader = Callable[[ContextSelect], list[ContextRow]]
 
 
 def context_json_value(value: object) -> object:
@@ -60,7 +61,7 @@ def _context_document(value: object) -> object:
     return context_json_value(value)
 
 
-def encoded_context(value: dict, *, maximum: int = CONTEXT_BYTES) -> bytes:
+def encoded_context(value: Mapping[str, object], *, maximum: int = CONTEXT_BYTES) -> bytes:
     """Serialize complete evidence, rejecting an oversized payload before publication."""
     encoded = canonical_bytes(_context_document(value), ASCII_SPACED)
     if len(encoded) > maximum:
@@ -68,7 +69,7 @@ def encoded_context(value: dict, *, maximum: int = CONTEXT_BYTES) -> bytes:
     return encoded
 
 
-def _pages(db: Session, statement: Select) -> Iterator[Sequence[RowMapping]]:
+def _pages(db: Session, statement: ContextSelect) -> Iterator[Sequence[RowMapping]]:
     offset = 0
     while True:
         rows = db.execute(statement.limit(PAGE_SIZE).offset(offset)).mappings().all()
@@ -82,7 +83,7 @@ def context_reader(db: Session) -> ContextReader:
     """Return a statement reader that charges every row to one cumulative context budget."""
     byte_count = 0
 
-    def read(statement: Select) -> list[ContextRow]:
+    def read(statement: ContextSelect) -> list[ContextRow]:
         nonlocal byte_count
         output = []
         for page in _pages(db, statement):
@@ -203,7 +204,7 @@ def study_context(
     return context
 
 
-def capture_experiment_context(db: Session, experiment: Experiment) -> dict:
+def capture_experiment_context(db: Session, experiment: Experiment) -> dict[str, Any]:
     """Freeze context and native unit definitions under the caller's experiment lock.
 
     Runs are locked in UUID order before reading their status and revision. Every SQL

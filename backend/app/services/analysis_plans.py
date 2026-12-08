@@ -121,9 +121,10 @@ def _stage_revision(
         )
         for item in document.factor_codings
     ]
+    targets = [] if targets is None else targets
     if codings or targets or effects_pins or limits:
         # Inserting the parent seals its child rows against further writes.
-        db.add_all([*codings, *(targets or []), *effects_pins, *limits])
+        db.add_all([*codings, *targets, *effects_pins, *limits])
         db.flush()
     db.add(row)
 
@@ -195,7 +196,7 @@ def read_analysis_plan_update(
         )
 
     validate_factor_codings(db, experiment, body.document)
-    before = analysis_plan_document(current) if current else _EMPTY_ANALYSIS_PLAN
+    before = analysis_plan_document(current) if current is not None else _EMPTY_ANALYSIS_PLAN
     target_values = body.document.equivalence_targets
     limits = body.document.response_limits
     ids = {item.response_id for item in (*target_values, *limits, *before.response_limits)}
@@ -206,11 +207,11 @@ def read_analysis_plan_update(
     )
     validate_response_limits(limits, responses)
     digest = canonical_digest(body.document.model_dump(mode="json"), ARTIFACT_V1)
-    pinned_id = current.convention_version_id if current else latest_convention.id
+    pinned_id = current.convention_version_id if current is not None else latest_convention.id
     new_convention_id = latest_convention.id if body.convention_version is not None else pinned_id
     before_digest = (
         current.document_digest
-        if current
+        if current is not None
         else canonical_digest(_EMPTY_ANALYSIS_PLAN.model_dump(mode="json"), ARTIFACT_V1)
     )
     if digest == before_digest and new_convention_id == pinned_id:
@@ -368,7 +369,11 @@ def _missing_declarations(
             [ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE]
         ),
     )
-    return ["primary_question"] if db.scalar(select(control.exists() & optimizing.exists())) else []
+    return (
+        ["primary_question"]
+        if db.scalar(select(control.exists() & optimizing.exists())) is True
+        else []
+    )
 
 
 def _revision_read(
@@ -380,7 +385,9 @@ def _revision_read(
 ) -> AnalysisPlanRevisionRead:
     document = analysis_plan_document(row)
     after = document.model_dump(mode="json")
-    before = analysis_plan_document(previous).model_dump(mode="json") if previous else {}
+    before = (
+        analysis_plan_document(previous).model_dump(mode="json") if previous is not None else {}
+    )
     fields = [
         AnalysisPlanFieldChange(
             path=f"/document/{key}", before=before.get(key), after=after.get(key)
@@ -412,8 +419,8 @@ def _revision_read(
         correction_evidence=row.correction_evidence,
         reason=row.reason,
         changed_fields=fields,
-        actor=change.actor_name if change else "system",
-        actor_principal_id=change.actor_principal_id if change else None,
+        actor=change.actor_name if change is not None else "system",
+        actor_principal_id=change.actor_principal_id if change is not None else None,
         created_at=row.created_at,
     )
 

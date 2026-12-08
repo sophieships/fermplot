@@ -55,7 +55,7 @@ def _rate(rate: RateScalarResult, doubling_time_hours: float | None) -> Suggesti
         n=rate.fit.n,
         standard_error=rate.fit.standard_error,
         outcome=rate.outcome.value,
-        reason=rate.reason.value if rate.reason else None,
+        reason=rate.reason.value if rate.reason is not None else None,
     )
 
 

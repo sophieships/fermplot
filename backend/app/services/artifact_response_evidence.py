@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any, TypedDict
 from uuid import UUID
 
 from app.models.domain import ArtifactEdgeKind, ArtifactManifestKind
@@ -10,6 +11,20 @@ from app.schemas.prepared_study import PreparedCell, PreparedRun, PreparedSelect
 from app.schemas.study_summary import ResponseSummary
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.study_summary import summary_exclusion
+
+
+class ArtifactManifestFields(TypedDict):
+    """Manifest fields shared by the artifact kinds."""
+
+    manifest_kind: str
+    selection: dict[str, Any]
+    catalog_fingerprint: str | None
+    catalogue_epoch: int | None
+    discovered_series_count: int | None
+    original_point_count: int | None
+    retained_point_count: int | None
+    reduction_algorithm: str | None
+    reduction_version: int | None
 
 
 @dataclass(frozen=True)
@@ -72,7 +87,7 @@ def frozen_cells(pinned: list[tuple[PreparedRun, PreparedCell]]) -> list[FrozenC
 
 def response_edges(
     experiment_id: UUID, pinned: list[tuple[PreparedRun, PreparedCell]]
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Pin the retained executions behind the selected cells."""
     edges = []
     for row, cell in pinned:
@@ -100,7 +115,7 @@ def response_edges(
     return edges
 
 
-def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict]:
+def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict[str, str | list[str]]]:
     """Name every cell that had no result, grouped by response in display order."""
     runs: dict[UUID, list[str]] = {}
     for cell in cells:
@@ -112,7 +127,7 @@ def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict]:
     ]
 
 
-def prepared_manifest(study: PreparedStudy, cells: list[FrozenCell]) -> dict:
+def prepared_manifest(study: PreparedStudy, cells: list[FrozenCell]) -> ArtifactManifestFields:
     """Record the resolved study selection and its cells without results."""
     return {
         "manifest_kind": ArtifactManifestKind.PREPARED_STUDY.value,

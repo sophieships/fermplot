@@ -82,7 +82,7 @@ def _target(experiment: Experiment, action: str, body: Mapping[str, object]) -> 
 
 def apply_transition(
     db: Session, experiment: Experiment, body: Mapping[str, object]
-) -> tuple[dict, dict]:
+) -> tuple[dict[str, object], dict[str, object]]:
     """Move a study by one table-listed action and return the fields before and after it."""
     action = str(body["action"])
     _assert_transition_allowed(experiment, action)
@@ -159,7 +159,7 @@ def _record_completion(
     body: Mapping[str, object],
     change_id: UUID,
     prepared: PreparedEffects | None,
-) -> dict:
+) -> dict[str, str]:
     db.flush()
     frozen_context = capture_experiment_context(db, experiment)
     prepared_manifest = freeze_completion_responses(db, experiment, frozen_context, body, prepared)
