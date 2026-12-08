@@ -65,3 +65,23 @@ def test_the_adapter_imports_without_a_database_url():
 
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == "ok"
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("userinfo", ["@", ":@"])
+def test_the_adapter_refuses_empty_userinfo_on_startup(userinfo: str):
+    completed = subprocess.run(
+        [sys.executable, "-m", "app.mcp"],
+        cwd=BACKEND,
+        env={**os.environ, **ENVIRONMENT, API_ORIGIN: f"https://{userinfo}api.example.test"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=15,
+    )
+
+    assert completed.returncode == 2, completed.stderr
+    assert completed.stderr.strip() == (
+        "fermplot mcp: FERMPLOT_API_ORIGIN must be an http(s) origin with no path, query or credentials"
+    )

@@ -31,8 +31,8 @@ def _origin(name: str, raw: str) -> str:
     if (
         parts.scheme not in ("http", "https")
         or not parts.netloc
-        or parts.username
-        or parts.password
+        or parts.username is not None
+        or parts.password is not None
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
