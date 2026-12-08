@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse as json } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
 import { run, study, summary } from '@/features/experiments/__tests__/study-results-fixtures';
+import { apiClient } from '../../client';
 import { studyResultsAPI } from '../study-results';
 
 const id = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -11,6 +12,26 @@ const mockFetch = vi.fn();
 beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch);
   mockFetch.mockReset();
+});
+
+it.each([
+  ['Effects', () => studyResultsAPI.effects(id)],
+  [
+    'prediction',
+    () => studyResultsAPI.effectsPrediction(id, { response_id: other, setting: [`${id}:2`] }),
+  ],
+])('gives the %s read a 90-second request timeout', async (_name, read) => {
+  mockFetch.mockResolvedValue(json({}));
+  const request = vi.spyOn(apiClient, 'request');
+  try {
+    await read();
+    expect(request).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ timeout: 90_000 })
+    );
+  } finally {
+    request.mockRestore();
+  }
 });
 
 describe('prepared study reads', () => {

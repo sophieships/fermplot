@@ -3,7 +3,7 @@
 import math
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from threading import Lock
 
@@ -15,7 +15,7 @@ from scipy.stats import chi, chi2, multivariate_t, norm, qmc, studentized_range,
 
 from app.core.digests import sha256_hex
 
-_COMPARISON_BUDGET = 3600
+_RESPONSE_COMPARISON_BUDGET = 3_600
 _INTEGRATION_LIMIT = 7
 _SIMULATION_DRAWS = 2**18
 _DRAW_CHUNK = 2**14
@@ -26,18 +26,10 @@ _UNIT_TOLERANCE = 1e-12
 type CriticalFamily = tuple[int | tuple[float, ...] | str, bool]
 type _CacheKey = tuple[CriticalFamily, int, float]
 type _FallbackValue = float | tuple[float, ...]
+type ComparisonValueCache = dict[_CacheKey, _FallbackValue]
 
 _fallback_cache: OrderedDict[_CacheKey, _FallbackValue] = OrderedDict()
 _cache_lock = Lock()
-
-
-@dataclass(slots=True)
-class ComparisonBudget:
-    """Work already admitted by one Effects read."""
-
-    remaining: int = _COMPARISON_BUDGET
-    families: set[_CacheKey] = field(default_factory=set)
-    values: dict[_CacheKey, _FallbackValue] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,19 +298,16 @@ def _product_cost(key: tuple[float, ...], df: int, one_sided: bool) -> int:
 class ComparisonCriticals:
     """Collect one response's families and compute their critical values after admission."""
 
-    def __init__(self, df: int, alpha: float, budget: ComparisonBudget | None = None) -> None:
+    def __init__(
+        self, df: int, alpha: float, value_cache: ComparisonValueCache | None = None
+    ) -> None:
         self.df = df
         self.alpha = alpha
-        self._budget = budget if budget is not None else ComparisonBudget()
+        self._values = value_cache if value_cache is not None else {}
         self._cost = 0
-        self._spent = 0
-        self._read_unbounded = False
-        self._admitted: set[_CacheKey] = set()
+        self._admitted: set[CriticalFamily] = set()
         self._fallback: dict[CriticalFamily, tuple[np.ndarray, bool]] = {}
         self._shared: dict[CriticalFamily, tuple[np.ndarray, list[int]]] = {}
-
-    def _key(self, family: CriticalFamily) -> _CacheKey:
-        return family, self.df, self.alpha
 
     def _read_value(
         self,
@@ -327,39 +316,26 @@ class ComparisonCriticals:
         *,
         fallback: bool = False,
     ) -> _FallbackValue:
-        key = self._key(family)
-        values = self._budget.values
-        if key not in values:
-            values[key] = _cached_fallback(key, compute) if fallback else compute()
-        return values[key]
+        key = family, self.df, self.alpha
+        if key not in self._values:
+            self._values[key] = _cached_fallback(key, compute) if fallback else compute()
+        return self._values[key]
 
     def _reserve(self, family: CriticalFamily, cost: int) -> bool:
-        key = self._key(family)
-        if key in self._admitted:
+        if family in self._admitted:
             return True
-        if self._cost + cost > _COMPARISON_BUDGET:
-            return False
-        charged = key not in self._budget.families
-        if charged and not self._read_unbounded and self._spent + cost > self._budget.remaining:
+        if self._cost + cost > _RESPONSE_COMPARISON_BUDGET:
             return False
         self._cost += cost
-        self._spent += cost if charged else 0
-        self._admitted.add(key)
+        self._admitted.add(family)
         return True
 
     def _fits_response(self, trial: Callable[[], bool]) -> bool:
-        state = self._cost, self._spent, set(self._admitted), dict(self._fallback)
-        self._read_unbounded = True
+        state = self._cost, set(self._admitted), dict(self._fallback)
         try:
             return trial()
         finally:
-            self._read_unbounded = False
-            self._cost, self._spent, self._admitted, self._fallback = state
-
-    def charge_response(self) -> None:
-        """Charge a response only after all its families have been admitted."""
-        self._budget.remaining -= self._spent
-        self._budget.families.update(self._admitted)
+            self._cost, self._admitted, self._fallback = state
 
     def admit_tukey(self, count: int) -> bool:
         """Reserve the studentized range calculation for this number of levels."""

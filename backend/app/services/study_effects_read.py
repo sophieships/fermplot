@@ -53,7 +53,7 @@ from app.services.study_effects import (
 from app.services.study_effects_candidates import report_candidates
 from app.services.study_effects_confirmations import confirmation_inputs, report_confirmations
 from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
-from app.services.study_effects_critical_values import ComparisonBudget
+from app.services.study_effects_critical_values import ComparisonValueCache
 from app.services.study_effects_design import CellBudgetExceeded
 from app.services.study_effects_matrix import Refusal
 from app.services.study_effects_payload import fit_payload, refusal_payload
@@ -194,7 +194,7 @@ def _response_effects(
     factors: Sequence[ActiveFactor],
     response_scale: EffectsScale,
     max_cells: int,
-    comparison_budget: ComparisonBudget,
+    comparison_values: ComparisonValueCache,
     plan: EffectsPlan | None,
     selection: StudyEffectsDesign | None,
     design_facts: Mapping[FactName, JsonValue],
@@ -332,7 +332,7 @@ def _response_effects(
             response.objective,
             plan.primary_question,
             has_response_limits=response.id in plan.response_limits,
-            budget=comparison_budget,
+            value_cache=comparison_values,
         ),
         equivalence=[
             EquivalenceContrast(target, factor_names.get(target.factor_id), after_results)
@@ -423,7 +423,7 @@ def study_effects(
         ).model_dump_json()
     )
     remaining_cells = PREPARED_BYTES // min_cell_bytes
-    comparison_budget = ComparisonBudget()
+    comparison_values: ComparisonValueCache = {}
     responses = {}
     predictors: dict[UUID, EffectsPredictor] = {}
     for item in study.responses:
@@ -435,7 +435,7 @@ def study_effects(
                 factors,
                 scales[item.id],
                 remaining_cells,
-                comparison_budget,
+                comparison_values,
                 plan,
                 selection,
                 facts,

@@ -18,8 +18,8 @@ from app.schemas.study_effects import (
     EffectsEquivalenceResult,
 )
 from app.services.study_effects_critical_values import (
-    ComparisonBudget,
     ComparisonCriticals,
+    ComparisonValueCache,
     CriticalFamily,
     HsuFamilies,
 )
@@ -73,7 +73,7 @@ class ComparisonPlan:
     objective: ResponseObjective | None = None
     primary_question: PrimaryQuestion | None = None
     has_response_limits: bool = False
-    budget: ComparisonBudget | None = None
+    value_cache: ComparisonValueCache | None = None
 
 
 def _control_correlation(fit: EffectsOLS, rows: np.ndarray, control: int) -> np.ndarray:
@@ -167,7 +167,7 @@ def fitted_margins(
     multipliers: dict[float, float] = {}
     control_first = plan.primary_question == "difference_from_control"
     optimizing = plan.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
-    criticals = ComparisonCriticals(fit.df, fit.test_level, plan.budget)
+    criticals = ComparisonCriticals(fit.df, fit.test_level, plan.value_cache)
     comparisons = []
 
     def compare(
@@ -258,7 +258,6 @@ def fitted_margins(
             )
         )
 
-    criticals.charge_response()
     for comparison in comparisons:
         factor, levels, rows = comparison.factor, comparison.levels, comparison.rows
         best, best_pair, control = comparison.best, comparison.best_pair, comparison.control
