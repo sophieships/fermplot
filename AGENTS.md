@@ -227,3 +227,6 @@ single-context: `GLOSSARY.md` at the root, `docs/glossary/` and `docs/adr/`
 (`docs/agents/domain.md`). Each fact has one home: a word in the glossary, a rule in its
 contract, the reason for a decision in its ADR, and how the parts connect in
 `docs/architecture.md` (`docs/README.md`).
+
+Every batch of `ready-for-agent` lanes carries one cleanup lane: a deletion or merge taken
+from the cleanup backlog, #659.
