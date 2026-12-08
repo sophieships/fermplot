@@ -1,0 +1,204 @@
+"""Build artifact evidence from prepared response cells."""
+
+from collections import Counter
+from dataclasses import dataclass
+from uuid import UUID
+
+from app.models.domain import ArtifactEdgeKind, ArtifactManifestKind
+from app.schemas.artifacts import KpiSpec
+from app.schemas.prepared_study import PreparedCell, PreparedRun, PreparedSelection, PreparedStudy
+from app.schemas.study_summary import ResponseSummary
+from app.services.artifact_errors import ArtifactPreparationError
+from app.services.study_summary import summary_exclusion
+
+
+@dataclass(frozen=True)
+class FrozenCell:
+    """One response cell as preparation saw it: its result, if any, and why it was stale."""
+
+    response_id: UUID
+    run_id: UUID
+    analysis_result_id: UUID | None
+    reasons: frozenset[str]
+
+
+def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
+    """Name the responses whose values decide which runs the page shows."""
+    deciding = {selection.sort_response_id}
+    for control in (selection.value_filter, selection.sort):
+        if control is not None and control.kind == "response":
+            deciding.add(control.response_id)
+    return {response_id for response_id in deciding if response_id is not None}
+
+
+def pinned_cells(
+    study: PreparedStudy, cohort: PreparedStudy, response_ids: set[UUID] | None
+) -> list[tuple[PreparedRun, PreparedCell]]:
+    """Return every cell the evidence depends on: the displayed ones, then the deciding ones.
+
+    A value filter or a response sort reads one response's cell on every candidate run,
+    and a run it leaves out today enters the page when that cell gets a value. Those
+    cells are pinned for the whole cohort, displayed or not.
+    """
+    pinned = [
+        (row, cell)
+        for row in study.rows
+        for cell in row.cells
+        if response_ids is None or cell.response_id in response_ids
+    ]
+    seen = {(row.id, cell.response_id) for row, cell in pinned}
+    deciding = _deciding_responses(study.selection)
+    pinned.extend(
+        (row, cell)
+        for row in cohort.rows
+        for cell in row.cells
+        if cell.response_id in deciding and (row.id, cell.response_id) not in seen
+    )
+    return pinned
+
+
+def frozen_cells(pinned: list[tuple[PreparedRun, PreparedCell]]) -> list[FrozenCell]:
+    """Freeze every pinned cell, computed or empty, with the matrix's own judgement."""
+    return [
+        FrozenCell(
+            response_id=cell.response_id,
+            run_id=row.id,
+            analysis_result_id=cell.analysis_result_id,
+            reasons=frozenset(cell.freshness_reasons),
+        )
+        for row, cell in pinned
+    ]
+
+
+def response_edges(
+    experiment_id: UUID, pinned: list[tuple[PreparedRun, PreparedCell]]
+) -> list[dict]:
+    """Pin the retained executions behind the selected cells."""
+    edges = []
+    for row, cell in pinned:
+        if (
+            cell.analysis_run_id is None
+            or cell.analysis_result_id is None
+            or cell.run_data_revision is None
+            or cell.catalogue_epoch is None
+        ):
+            continue
+        edges.append(
+            {
+                "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
+                "experiment_id": experiment_id,
+                "response_id": cell.response_id,
+                "spec_version_id": cell.spec_version_id,
+                "analysis_run_id": cell.analysis_run_id,
+                "analysis_result_id": cell.analysis_result_id,
+                "scientific_input_manifest_id": cell.input_manifest_id,
+                "run_id": row.id,
+                "data_revision": int(cell.run_data_revision),
+                "catalogue_epoch": int(cell.catalogue_epoch),
+            }
+        )
+    return edges
+
+
+def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict]:
+    """Name every cell that had no result, grouped by response in display order."""
+    runs: dict[UUID, list[str]] = {}
+    for cell in cells:
+        if cell.analysis_result_id is None:
+            runs.setdefault(cell.response_id, []).append(str(cell.run_id))
+    return [
+        {"response_id": str(response_id), "run_ids": run_ids}
+        for response_id, run_ids in runs.items()
+    ]
+
+
+def prepared_manifest(study: PreparedStudy, cells: list[FrozenCell]) -> dict:
+    """Record the resolved study selection and its cells without results."""
+    return {
+        "manifest_kind": ArtifactManifestKind.PREPARED_STUDY.value,
+        "selection": {
+            "schema_version": 1,
+            "experiment_id": str(study.experiment_id),
+            "selection": study.selection.model_dump(mode="json"),
+            "resolved_run_ids": [str(run_id) for run_id in study.resolved_run_ids],
+            "cohort_complete": study.cohort_complete,
+            "uncomputed_cells": _uncomputed_cells(cells),
+        },
+        "catalog_fingerprint": None,
+        "catalogue_epoch": int(study.catalogue_epoch),
+        "discovered_series_count": None,
+        "original_point_count": None,
+        "retained_point_count": None,
+        "reduction_algorithm": None,
+        "reduction_version": None,
+    }
+
+
+@dataclass(frozen=True)
+class KpiScope:
+    """The candidates, eligible entries and exclusions one declared KPI scope covers."""
+
+    candidate_count: int
+    entries: tuple[tuple[PreparedRun, PreparedCell], ...]
+    exclusions: dict[str, int]
+
+
+def kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> KpiScope:
+    """Return the KPI's candidates, eligible entries and exclusions by block and role."""
+    candidates, entries, excluded = 0, [], Counter()
+    for row in study.rows:
+        for cell in row.cells:
+            if cell.response_id != response_id:
+                continue
+            block = row.unit.block_label if row.unit is not None else None
+            role = row.unit.sample_role if row.unit is not None else None
+            if spec.block_label is not None and block != spec.block_label:
+                continue
+            if spec.sample_role is not None and role != spec.sample_role:
+                continue
+            candidates += 1
+            reason = summary_exclusion(row, cell)
+            if reason is None:
+                entries.append((row, cell))
+            else:
+                excluded[reason] += 1
+    return KpiScope(candidates, tuple(entries), dict(sorted(excluded.items())))
+
+
+_RANGE_FIELDS = {
+    "below_range_count": "below",
+    "within_range_count": "within",
+    "above_range_count": "above",
+}
+
+
+def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float | None:
+    """Read the named statistic out of the summary, or count the scope it is declared over.
+
+    Raises:
+        ArtifactPreparationError: The declared block is not one this study reports, or
+            the named range accounting is unavailable for it.
+    """
+    if spec.statistic == "candidate_count":
+        return float(scope.candidate_count)
+    if spec.statistic == "eligible_count":
+        return float(len(scope.entries))
+    cohort = (
+        summary.overall
+        if spec.block_label is None
+        else next((item for item in summary.blocks if item.block_label == spec.block_label), None)
+    )
+    if cohort is None:
+        raise ArtifactPreparationError("artifact_kpi_block_not_present")
+    if spec.statistic in _RANGE_FIELDS:
+        if cohort.range_counts is None:
+            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
+        return float(getattr(cohort.range_counts, _RANGE_FIELDS[spec.statistic]))
+    statistics = cohort.statistics
+    if spec.sample_role is not None:
+        roles = [item for item in cohort.roles if item.sample_role == spec.sample_role]
+        statistics = roles[0].statistics if roles else None
+    if statistics is None:
+        return None
+    value = getattr(statistics, spec.statistic)
+    return None if value is None else float(value)

@@ -186,7 +186,7 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     ]
     study = prepared_studies.study([titer, acetate], runs)
 
-    read = study_effects(study, (A, B), prepared_studies.raw(study), EFFECTS_PLAN)
+    read, _, _ = study_effects(study, (A, B), prepared_studies.raw(study), EFFECTS_PLAN)
 
     complete, incomplete = read.responses
     assert isinstance(complete.fit, EffectsFit) and isinstance(incomplete.fit, EffectsFit)
@@ -199,7 +199,7 @@ def test_responses_with_different_missing_values_use_the_same_model(prepared_stu
     assert [unit.run_ids for unit in incomplete.fit.left_out] == [[runs[0].id]]
 
     plan = replace(EFFECTS_PLAN, model="main_effects")
-    main = study_effects(study, (A, B), prepared_studies.raw(study), plan)
+    main, _, _ = study_effects(study, (A, B), prepared_studies.raw(study), plan)
 
     for result, df, correlations in zip(main.responses, (5, 4), ([], [1 / 6, 1 / 6]), strict=True):
         assert isinstance(result.fit, EffectsFit) and result.fit.model == "main_effects"
@@ -223,9 +223,8 @@ def test_one_lost_factorial_run_changes_only_its_responses_aliases(prepared_stud
     study = prepared_studies.study([titer, acetate], runs)
     plan = replace(EFFECTS_PLAN, model="main_effects")
 
-    complete, incomplete = study_effects(
-        study, (A, B, c), prepared_studies.raw(study), plan
-    ).responses
+    read, _, _ = study_effects(study, (A, B, c), prepared_studies.raw(study), plan)
+    complete, incomplete = read.responses
 
     assert isinstance(complete.fit, EffectsFit) and isinstance(incomplete.fit, EffectsFit)
     assert len(complete.fit.units) == 8
@@ -275,9 +274,10 @@ def test_composite_aliases_keep_the_factorial_center_when_an_axial_unit_has_no_r
             )
     study = prepared_studies.study([titer], runs)
     plan = replace(EFFECTS_PLAN, model="main_effects")
-    (response,) = study_effects(
+    read, _, _ = study_effects(
         study, factors, prepared_studies.raw(study), plan, planned_units=planned
-    ).responses
+    )
+    (response,) = read.responses
 
     assert isinstance(response.fit, EffectsFit) and response.fit.screening
     ab = next(term for term in response.fit.omitted_interactions if term.factors == ["A", "B"])

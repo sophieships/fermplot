@@ -369,12 +369,10 @@ def study_effects(
     *,
     planned_units: Sequence[StudyUnit] | None = None,
     unit_symbols: Mapping[UUID, str] | None = None,
-    consumed_runs: set[UUID] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
     response_ids: Collection[UUID] | None = None,
-    predictors: dict[UUID, EffectsPredictor] | None = None,
-) -> StudyEffectsRead:
-    """Fit each response of a complete prepared study on its declared scale.
+) -> tuple[StudyEffectsRead, dict[UUID, EffectsPredictor], frozenset[UUID]]:
+    """Return the Effects read, available predictors and runs used by the requested fits.
 
     Raises:
         ExperimentRefused: the cohort is incomplete, or the result exceeds the
@@ -412,8 +410,7 @@ def study_effects(
     remaining_cells = PREPARED_BYTES // min_cell_bytes
     comparison_budget = ComparisonBudget()
     responses = {}
-    if predictors is None:
-        predictors = {}
+    predictors: dict[UUID, EffectsPredictor] = {}
     for item in study.responses:
         try:
             response = _response_effects(
@@ -470,7 +467,8 @@ def study_effects(
         for identity, response in responses.items()
         if response_ids is None or identity in response_ids
     ]
-    if consumed_runs is not None and any(item.inputs_digest is not None for item in requested):
+    consumed_runs: set[UUID] = set()
+    if any(item.inputs_digest is not None for item in requested):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)
         consumed_runs.update(
             run.run_id
@@ -490,4 +488,4 @@ def study_effects(
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
-    return result
+    return result, predictors, frozenset(consumed_runs)

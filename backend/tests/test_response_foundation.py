@@ -184,13 +184,13 @@ def test_guard_refuses_after_stop_or_wall_deadline_without_touching_the_database
 
 
 def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
-    from app.api.endpoints.experiment_responses import _response_read
+    from app.api.experiment_response_payloads import response_read
     from app.main import app
     from app.models.domain import ExperimentResponseDefinition, ExperimentResponseSpecVersion
 
     spec = ScientificSpecV1.model_validate_json(json.dumps(SPEC))
     stored = spec.model_dump(mode="json")
-    response = _response_read(
+    response = response_read(
         ExperimentResponseDefinition(
             id=uuid4(),
             label="Titer",

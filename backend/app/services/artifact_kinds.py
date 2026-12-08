@@ -8,12 +8,10 @@ reaches an observation table, and neither recomputes a scalar.
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -34,14 +32,11 @@ from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ArtifactEdgeKind,
     ArtifactKind,
-    ArtifactManifestKind,
-    ArtifactMaterialization,
     Experiment,
     Run,
 )
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.artifacts import (
-    NARRATIVE_BYTES,
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
     ArtifactScope,
@@ -51,9 +46,6 @@ from app.schemas.artifacts import (
     KpiSpec,
     MarkdownPayload,
     MarkdownSpec,
-    NarrativeBlock,
-    NarrativeInline,
-    ResolvedCitation,
     ResponseTablePayload,
     ResponseTableSpec,
     SeriesPayload,
@@ -73,22 +65,22 @@ from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
 from app.schemas.study_effects import EffectsFit, StudyEffectsRead
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
 from app.services.artifact_errors import ArtifactPreparationError
+from app.services.artifact_markdown import inline_nodes, prepare_markdown
+from app.services.artifact_response_evidence import (
+    FrozenCell,
+    frozen_cells,
+    kpi_scope,
+    kpi_value,
+    pinned_cells,
+    prepared_manifest,
+    response_edges,
+)
 from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
 from app.services.effects_captures import capture_effects
 from app.services.scientific_queries import build_prepared_study_and_cohort
-from app.services.study_effects_queries import read_study_effects
-from app.services.study_summary import summarize_study, summary_exclusion
-
-
-@dataclass(frozen=True)
-class FrozenCell:
-    """One response cell as preparation saw it: its result, if any, and why it was stale."""
-
-    response_id: UUID
-    run_id: UUID
-    analysis_result_id: UUID | None
-    reasons: frozenset[str]
+from app.services.study_effects_inputs import fit_effects, load_effects_inputs
+from app.services.study_summary import summarize_study
 
 
 @dataclass(frozen=True)
@@ -187,54 +179,6 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     return revisions
 
 
-def _deciding_responses(selection: PreparedSelection) -> set[UUID]:
-    """Name the responses whose values decide which runs the page shows."""
-    deciding = {selection.sort_response_id}
-    for control in (selection.value_filter, selection.sort):
-        if control is not None and control.kind == "response":
-            deciding.add(control.response_id)
-    return {response_id for response_id in deciding if response_id is not None}
-
-
-def _pinned_cells(
-    study: PreparedStudy, cohort: PreparedStudy, response_ids: set[UUID] | None
-) -> list[tuple[PreparedRun, PreparedCell]]:
-    """Return every cell the evidence depends on: the displayed ones, then the deciding ones.
-
-    A value filter or a response sort reads one response's cell on every candidate run,
-    and a run it leaves out today enters the page when that cell gets a value. Those
-    cells are pinned for the whole cohort, displayed or not.
-    """
-    pinned = [
-        (row, cell)
-        for row in study.rows
-        for cell in row.cells
-        if response_ids is None or cell.response_id in response_ids
-    ]
-    seen = {(row.id, cell.response_id) for row, cell in pinned}
-    deciding = _deciding_responses(study.selection)
-    pinned.extend(
-        (row, cell)
-        for row in cohort.rows
-        for cell in row.cells
-        if cell.response_id in deciding and (row.id, cell.response_id) not in seen
-    )
-    return pinned
-
-
-def _frozen_cells(pinned: list[tuple[PreparedRun, PreparedCell]]) -> list[FrozenCell]:
-    """Freeze every pinned cell, computed or empty, with the matrix's own judgement."""
-    return [
-        FrozenCell(
-            response_id=cell.response_id,
-            run_id=row.id,
-            analysis_result_id=cell.analysis_result_id,
-            reasons=frozenset(cell.freshness_reasons),
-        )
-        for row, cell in pinned
-    ]
-
-
 def _prepared_edges(
     db: Session,
     workspace_id: UUID,
@@ -264,69 +208,7 @@ def _prepared_edges(
         }
         for run_id in revisions
     )
-    return edges + _response_edges(study.experiment_id, pinned)
-
-
-def _response_edges(
-    experiment_id: UUID, pinned: list[tuple[PreparedRun, PreparedCell]]
-) -> list[dict]:
-    edges = []
-    for row, cell in pinned:
-        if (
-            cell.analysis_run_id is None
-            or cell.analysis_result_id is None
-            or cell.run_data_revision is None
-            or cell.catalogue_epoch is None
-        ):
-            continue
-        edges.append(
-            {
-                "edge_kind": ArtifactEdgeKind.RESPONSE_RESULT.value,
-                "experiment_id": experiment_id,
-                "response_id": cell.response_id,
-                "spec_version_id": cell.spec_version_id,
-                "analysis_run_id": cell.analysis_run_id,
-                "analysis_result_id": cell.analysis_result_id,
-                "scientific_input_manifest_id": cell.input_manifest_id,
-                "run_id": row.id,
-                "data_revision": int(cell.run_data_revision),
-                "catalogue_epoch": int(cell.catalogue_epoch),
-            }
-        )
-    return edges
-
-
-def _uncomputed_cells(cells: list[FrozenCell]) -> list[dict]:
-    """Name every cell that had no result, grouped by response in display order."""
-    runs: dict[UUID, list[str]] = {}
-    for cell in cells:
-        if cell.analysis_result_id is None:
-            runs.setdefault(cell.response_id, []).append(str(cell.run_id))
-    return [
-        {"response_id": str(response_id), "run_ids": run_ids}
-        for response_id, run_ids in runs.items()
-    ]
-
-
-def _prepared_manifest(study: PreparedStudy, cells: list[FrozenCell]) -> dict:
-    return {
-        "manifest_kind": ArtifactManifestKind.PREPARED_STUDY.value,
-        "selection": {
-            "schema_version": 1,
-            "experiment_id": str(study.experiment_id),
-            "selection": study.selection.model_dump(mode="json"),
-            "resolved_run_ids": [str(run_id) for run_id in study.resolved_run_ids],
-            "cohort_complete": study.cohort_complete,
-            "uncomputed_cells": _uncomputed_cells(cells),
-        },
-        "catalog_fingerprint": None,
-        "catalogue_epoch": int(study.catalogue_epoch),
-        "discovered_series_count": None,
-        "original_point_count": None,
-        "retained_point_count": None,
-        "reduction_algorithm": None,
-        "reduction_version": None,
-    }
+    return edges + response_edges(study.experiment_id, pinned)
 
 
 def _prepare_response_table(
@@ -340,12 +222,12 @@ def _prepare_response_table(
         if not study.cohort_complete
         else []
     )
-    pinned = _pinned_cells(study, cohort, None)
-    cells = _frozen_cells(pinned)
+    pinned = pinned_cells(study, cohort, None)
+    cells = frozen_cells(pinned)
     return (
         payload.model_dump(mode="json"),
         _prepared_edges(db, workspace_id, study, pinned),
-        _prepared_manifest(study, cells),
+        prepared_manifest(study, cells),
         {"warnings": warnings, "cells": cells},
     )
 
@@ -360,84 +242,14 @@ def _summary_for(
     raise ArtifactPreparationError("artifact_response_not_selected")
 
 
-@dataclass(frozen=True)
-class _KpiScope:
-    """The candidates, eligible entries and exclusions one declared KPI scope covers."""
-
-    candidate_count: int
-    entries: tuple[tuple[PreparedRun, PreparedCell], ...]
-    exclusions: dict[str, int]
-
-
-def _kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> _KpiScope:
-    """Return the KPI's candidates, eligible entries and exclusions by block and role."""
-    candidates, entries, excluded = 0, [], Counter()
-    for row in study.rows:
-        for cell in row.cells:
-            if cell.response_id != response_id:
-                continue
-            block = row.unit.block_label if row.unit is not None else None
-            role = row.unit.sample_role if row.unit is not None else None
-            if spec.block_label is not None and block != spec.block_label:
-                continue
-            if spec.sample_role is not None and role != spec.sample_role:
-                continue
-            candidates += 1
-            reason = summary_exclusion(row, cell)
-            if reason is None:
-                entries.append((row, cell))
-            else:
-                excluded[reason] += 1
-    return _KpiScope(candidates, tuple(entries), dict(sorted(excluded.items())))
-
-
-_RANGE_FIELDS = {
-    "below_range_count": "below",
-    "within_range_count": "within",
-    "above_range_count": "above",
-}
-
-
-def _kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: _KpiScope) -> float | None:
-    """Read the named statistic out of the summary, or count the scope it is declared over.
-
-    Raises:
-        ArtifactPreparationError: The declared block is not one this study reports, or
-            the named range accounting is unavailable for it.
-    """
-    if spec.statistic == "candidate_count":
-        return float(scope.candidate_count)
-    if spec.statistic == "eligible_count":
-        return float(len(scope.entries))
-    cohort = (
-        summary.overall
-        if spec.block_label is None
-        else next((item for item in summary.blocks if item.block_label == spec.block_label), None)
-    )
-    if cohort is None:
-        raise ArtifactPreparationError("artifact_kpi_block_not_present")
-    if spec.statistic in _RANGE_FIELDS:
-        if cohort.range_counts is None:
-            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
-        return float(getattr(cohort.range_counts, _RANGE_FIELDS[spec.statistic]))
-    statistics = cohort.statistics
-    if spec.sample_role is not None:
-        roles = [item for item in cohort.roles if item.sample_role == spec.sample_role]
-        statistics = roles[0].statistics if roles else None
-    if statistics is None:
-        return None
-    value = getattr(statistics, spec.statistic)
-    return None if value is None else float(value)
-
-
 def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
     study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
-    scope = _kpi_scope(study, spec.response_id, spec)
-    value = _kpi_value(summary, spec, scope)
+    scope = kpi_scope(study, spec.response_id, spec)
+    value = kpi_value(summary, spec, scope)
     unit = summary.output_unit.symbol if summary.output_unit is not None else summary.balance_unit
     payload = KpiPayload(
         kind="kpi:v1",
@@ -467,9 +279,9 @@ def _prepare_kpi(
             for row, cell in scope.entries
         ],
     )
-    pinned = _pinned_cells(study, cohort, {spec.response_id})
-    cells = _frozen_cells(pinned)
-    manifest = _prepared_manifest(study, cells)
+    pinned = pinned_cells(study, cohort, {spec.response_id})
+    cells = frozen_cells(pinned)
+    manifest = prepared_manifest(study, cells)
     manifest["selection"]["response_id"] = str(spec.response_id)
     manifest["selection"]["statistic"] = spec.statistic
     manifest["selection"]["block_label"] = spec.block_label
@@ -487,10 +299,9 @@ def _prepare_effects(
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
     selection = PreparedSelection(response_ids=[spec.response_id])
-    consumed: set[UUID] = set()
-    effects, study = read_study_effects(
-        db, workspace_id, spec.experiment_id, selection, consumed_runs=consumed
-    )
+    inputs = load_effects_inputs(db, workspace_id, spec.experiment_id, selection)
+    fitted = fit_effects(inputs)
+    effects, study = fitted.effects, inputs.study
     (response,) = effects.responses
     if response.outcome == "withheld":
         raise Refusal(
@@ -516,11 +327,11 @@ def _prepare_effects(
     pinned = [
         (row, cell)
         for row in study.rows
-        if row.id in consumed
+        if row.id in fitted.consumed_runs
         for cell in row.cells
         if cell.response_id in response_ids
     ]
-    cells = _frozen_cells(pinned)
+    cells = frozen_cells(pinned)
     edges = [
         {
             "edge_kind": ArtifactEdgeKind.EFFECTS_CAPTURE.value,
@@ -532,12 +343,12 @@ def _prepare_effects(
             "experiment_id": study.experiment_id,
             "context_revision": int(study.context_revision),
         },
-        *_response_edges(study.experiment_id, pinned),
+        *response_edges(study.experiment_id, pinned),
     ]
     return (
         payload.model_dump(mode="json"),
         edges,
-        _prepared_manifest(
+        prepared_manifest(
             study.model_copy(update={"selection": selection})
             if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
             else study,
@@ -574,89 +385,6 @@ def bind_effects_capture(db: Session, prepared: PreparedArtifact) -> PreparedArt
     )
 
 
-def _prepare_markdown(
-    db: Session, actor: Principal, spec: MarkdownSpec
-) -> tuple[dict, list[dict], dict, dict]:
-    """Freeze every citation to the exact materialization the author wrote against."""
-    narrative_bytes = len(
-        canonical_bytes([block.model_dump(mode="json") for block in spec.blocks], ARTIFACT_V1)
-    )
-    if narrative_bytes > NARRATIVE_BYTES:
-        raise ArtifactPreparationError("artifact_narrative_too_large", status=413)
-    cited: list[UUID] = []
-    labels: dict[UUID, str | None] = {}
-    for block in spec.blocks:
-        for node in _inline_nodes(block):
-            if node.type == "citation" and node.materialization_id not in labels:
-                cited.append(node.materialization_id)
-                labels[node.materialization_id] = node.label
-    workspace_id = active_workspace(actor).id
-    rows = (
-        db.execute(
-            select(ArtifactMaterialization)
-            .where(
-                ArtifactMaterialization.id.in_(cited),
-                ArtifactMaterialization.workspace_id == workspace_id,
-            )
-            .order_by(ArtifactMaterialization.id)
-        )
-        .scalars()
-        .all()
-        if cited
-        else []
-    )
-    found = {row.id: row for row in rows}
-    if set(found) != set(cited):
-        raise HTTPException(404, detail={"code": "not_found"}, headers=NO_STORE)
-    citations = [
-        ResolvedCitation(
-            materialization_id=identity,
-            artifact_id=found[identity].artifact_id,
-            version_id=found[identity].version_id,
-            label=labels[identity],
-            payload_hash=found[identity].payload_hash,
-        )
-        for identity in cited
-    ]
-    payload = MarkdownPayload(
-        kind="markdown:v1",
-        blocks=list(spec.blocks),
-        citations=citations,
-        narrative_bytes=narrative_bytes,
-    )
-    edges = [
-        {
-            "edge_kind": ArtifactEdgeKind.MATERIALIZATION.value,
-            "materialization_id": citation.materialization_id,
-            "digest": citation.payload_hash,
-        }
-        for citation in citations
-    ]
-    manifest = {
-        "manifest_kind": ArtifactManifestKind.CITATIONS.value,
-        "selection": {
-            "schema_version": 1,
-            "cited_materialization_ids": [
-                str(citation.materialization_id) for citation in citations
-            ],
-        },
-        "catalog_fingerprint": None,
-        "catalogue_epoch": None,
-        "discovered_series_count": None,
-        "original_point_count": None,
-        "retained_point_count": None,
-        "reduction_algorithm": None,
-        "reduction_version": None,
-    }
-    return payload.model_dump(mode="json"), edges, manifest, {"warnings": []}
-
-
-def _inline_nodes(block: NarrativeBlock) -> list[NarrativeInline]:
-    if block.type == "list":
-        return [node for item in block.items for node in item]
-    return list(block.content)
-
-
 # The one place a kind's name, its two schemas and its preparation mode are declared.
 KIND_REGISTRY = (
     ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
@@ -680,7 +408,7 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
         cited = {
             node.materialization_id
             for block in definition.blocks
-            for node in _inline_nodes(block)
+            for node in inline_nodes(block)
             if node.type == "citation"
         }
         return ArtifactScope(
@@ -761,7 +489,7 @@ def prepare_artifact(
         case KpiSpec():
             payload, edges, manifest, extra = _prepare_kpi(db, actor, spec)
         case MarkdownSpec():
-            payload, edges, manifest, extra = _prepare_markdown(db, actor, spec)
+            payload, edges, manifest, extra = prepare_markdown(db, actor, spec)
         case EffectsSpec():
             payload, edges, manifest, extra = _prepare_effects(db, actor, spec)
     ordered = tuple({**edge, "ordinal": index} for index, edge in enumerate(edges))

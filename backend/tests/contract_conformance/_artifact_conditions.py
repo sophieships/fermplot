@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import Artifact, ArtifactMaterialization, Experiment, Run
 from app.schemas.artifacts import MarkdownSpec
-from app.services.artifact_kinds import _inline_nodes
+from app.services.artifact_markdown import inline_nodes
 from tests.artifact_fixtures import _created_artifact, _kpi_spec, _markdown_spec, _table_spec
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -63,7 +63,7 @@ def missing_artifact_target(case, response, study, identifiers):
                 cited = [
                     node.materialization_id
                     for block in definition.blocks
-                    for node in _inline_nodes(block)
+                    for node in inline_nodes(block)
                     if node.type == "citation"
                 ]
                 with Session(study.engine) as db:

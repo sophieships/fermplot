@@ -42,9 +42,10 @@ def blocked(prepared_studies, titer):
 
 def _entry(prepared_studies, titer, runs, factors=(DOSE,), scale=Scale.RAW):
     study = prepared_studies.study([titer], runs)
-    (entry,) = study_effects(
+    read, _, _ = study_effects(
         study, factors, {titer.id: prepared_studies.scale(scale)}, EFFECTS_PLAN
-    ).responses
+    )
+    (entry,) = read.responses
     return entry
 
 
@@ -352,7 +353,7 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
     ]
     study = prepared_studies.study([titer, acetate], runs)
 
-    read = study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
+    read, _, _ = study_effects(study, (DOSE,), prepared_studies.raw(study), EFFECTS_PLAN)
 
     assert (read.record_revision, read.context_revision, read.active_responses) == ("3", "2", 2)
     assert [(entry.label, entry.scale, entry.outcome) for entry in read.responses] == [

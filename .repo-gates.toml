@@ -5,7 +5,6 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 
 [file_size.ceilings]
 "Makefile" = 25574
-"backend/app/api/endpoints/experiment_responses.py" = 23766
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
 "backend/app/db/adapt_demo_studies.py" = 39578
@@ -20,7 +19,6 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "backend/app/models/responses.py" = 43489
 "backend/app/models/retained.py" = 25563
 "backend/app/schemas/runs.py" = 32360
-"backend/app/services/artifact_kinds.py" = 30767
 "backend/app/services/artifacts.py" = 42250
 "backend/app/services/boards.py" = 27969
 "backend/app/services/experiment_export.py" = 28322

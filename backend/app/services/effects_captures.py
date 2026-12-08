@@ -21,7 +21,7 @@ from app.schemas.study_effects import (
 from app.services.analysis_plans import current_analysis_plan
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.scientific_catalog import fence_catalog_epoch
-from app.services.study_effects_queries import read_study_effects
+from app.services.study_effects_inputs import fit_effects, load_effects_inputs
 
 
 def capture_effects(
@@ -100,9 +100,10 @@ def capture_revision_effects(
     ).all()
     active_plan(db, lock=True)
     selection = PreparedSelection(response_ids=ids)
-    effects, matrix = read_study_effects(db, experiment.workspace_id, experiment.id, selection)
-    assert matrix.catalogue_epoch is not None
-    fence_catalog_epoch(db, int(matrix.catalogue_epoch))
+    inputs = load_effects_inputs(db, experiment.workspace_id, experiment.id, selection)
+    effects = fit_effects(inputs).effects
+    assert inputs.study.catalogue_epoch is not None
+    fence_catalog_epoch(db, int(inputs.study.catalogue_epoch))
     retained = [
         response
         for response in effects.responses
