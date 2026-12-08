@@ -40,6 +40,7 @@ from app.services.channel_rules import Rules, refuse_stale, revision_rules, rule
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 from app.services.source_profile_examples import Example, read_example
+from app.services.source_profile_tables import queue_approved_tables
 from app.services.staged_source_files import visible_staged_file
 
 PROFILE_KIND = "source_profile"
@@ -389,6 +390,7 @@ def decide_revision(
         refuse_stale(db, rules)
         if approval_epoch != preview_epoch:
             _check_approval_preview(db, revision, approval, storage_root, rules)
+        queue_approved_tables(db, context, revision.id)
     approved_digest = approval.preview_digest if approval is not None else None
     revision.state = _REJECTED if approval is None else _APPROVED
     revision.decided_by = context.audit.actor_name

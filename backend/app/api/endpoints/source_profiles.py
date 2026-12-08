@@ -392,7 +392,7 @@ def get_source_profile_revision(
     responses={
         **_WRITE,
         **refusal_responses(403, "Only a person on their own session approves", _CODED),
-        **refusal_responses(413, "The example file is over a preview bound", PAST_BOUND),
+        **refusal_responses(413, "The example file exceeds a preview bound", PAST_BOUND),
     },
     dependencies=[Depends(require_workspace_technician)],
 )
@@ -413,6 +413,7 @@ def approve_source_profile_revision(
     again once the first copy expires. The server previews it again under the revision
     and refuses an approval whose digest differs or whose preview carries a refusal, and
     one whose channel rules pin a metric row or unit tree the catalogue no longer holds.
+    Approval queues a job to record exact table matches in unexpired staged files.
     """
     workspace_id = active_workspace(actor).id
     command = CommandRequest(

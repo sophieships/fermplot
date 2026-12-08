@@ -93,6 +93,14 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
             wall_deadline_seconds=600,
         ),
         "preview": PREVIEW_POLICY,
+        "source_profile_tables": FamilyPolicy(
+            max_attempts=3,
+            lease_seconds=60,
+            wall_deadline_seconds=600,
+            backoff_base_seconds=1,
+            backoff_factor=2,
+            backoff_cap_seconds=2,
+        ),
     }
 )
 

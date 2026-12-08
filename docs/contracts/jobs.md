@@ -13,8 +13,9 @@ A job is one piece of background work a command asked for. Every job is one row 
 `app/workers/job_loop.py` runs each kind on a worker thread. The kinds are artifact
 materialization ([artifacts](artifacts.md), "Typed asynchronous materialization"),
 scalar response jobs and response previews
-([scientific response jobs](scientific-response-jobs.md)), and ingestion
-([ingestion worker](ingestion-worker.md)).
+([scientific response jobs](scientific-response-jobs.md)), ingestion
+([ingestion worker](ingestion-worker.md)), and staged table matching after source profile
+approval ([source profiles](source-profiles.md#approving)).
 
 ## The row
 

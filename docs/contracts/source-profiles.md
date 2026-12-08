@@ -148,6 +148,19 @@ rechecks the digest if the catalog
 changed after preview validation and holds the validated catalog epoch through the
 approval commit.
 
+Approval queues one `source_profile_tables` job in the approval transaction. The job
+carries the approving principal and receipt, with the revision ID as its payload
+argument and dedupe key. It reads unexpired staged files in the revision's workspace
+within the preview limits of 5 MiB for delimited files and 3 MiB for workbooks. It
+records exact matches under the approved layout by sheet and fingerprint. The same
+table can be recorded once per file, so repeat scans preserve the matches. A layout
+refusal skips the file. If the revision is no longer approved on a live profile, the
+job succeeds without recording matches.
+
+Each workspace has one slot for these jobs. A claim has a 60-second lease renewed
+every 20 seconds and a 10-minute wall deadline. Unexpected errors, worker stops and
+lapsed leases retry up to three total attempts, with delays of one and two seconds.
+
 Only a person on their own session approves: a principal that is not a user on a session
 credential is `403 session_credential_required`, whatever its role, checked before the
 preview and again inside the command. The one null credential is the development persona
@@ -263,7 +276,7 @@ Each match names the sheet its revision's layout reads (`sheet`, null for a deli
 When two profiles match exactly, both are listed and a person chooses. A client applies an
 exact match by naming its revision in `source_profile_revision_id` on an upload, a batch
 or a split, the only ways a match reaches ingestion. A batch or a split takes a staged file
-under a revision when the file held, when it was staged, the table that revision reads: the
+under a revision when the file is recorded as holding the table that revision reads: the
 sheet its layout names, with the revision's fingerprint (`retained-scientific-inputs.md`,
 "Staged source files"). A workbook whose two sheets match two revisions is taken under
 either, and one in which only another sheet matches is not. The read under the revision
