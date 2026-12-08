@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates public-text metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits lint-string-refusals ci-doc-style
+.PHONY: hooks check-hooks gates public-text metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits lint-string-refusals lint-review-rules ci-doc-style
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -68,6 +68,9 @@ lint-session-commits:
 
 lint-string-refusals:
 	python3 scripts/check_string_refusals.py
+
+lint-review-rules:
+	python3 scripts/check_review_rules.py
 
 ci-doc-style:
 	python3 scripts/check_doc_style.py

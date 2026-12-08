@@ -90,6 +90,8 @@ help:
 	@echo "                             Python 3.9 or later (LAYOUT_SKELETON_OUT=PATH)"
 	@echo "  make metrics-ratchet       Fail if an architecture metric regressed against scripts/metrics-baseline.json"
 	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
+	@echo "  make lint-review-rules     Fail on a code form review kept correcting that"
+	@echo "                             scripts/review-rules-allowlist.txt does not list"
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"

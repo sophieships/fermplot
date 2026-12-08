@@ -227,6 +227,12 @@ file = "backend/session-commit-allowlist.txt"
 pattern = '^backend/app/\S+\.py::\S+$'
 removals_tighten = true
 
+[metrics.ignore_list.review_rules_allowlist]
+kind = "pattern"
+file = "scripts/review-rules-allowlist.txt"
+pattern = '^[a-z-]+ \S+::\S+$'
+removals_tighten = true
+
 [metrics.ignore_list.depcruise_ignores]
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"

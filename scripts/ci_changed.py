@@ -38,6 +38,8 @@ BACKEND_SCRIPTS = (
     "scripts/check_scientific_versions.py",
     "scripts/check_session_commits.py",
     "scripts/check_string_refusals.py",
+    "scripts/check_review_rules.py",
+    "scripts/review-rules-allowlist.txt",
     "scripts/check_type_baseline.py",
     "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",

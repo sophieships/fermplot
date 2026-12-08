@@ -208,7 +208,8 @@ experiment and revision names, and timestamp column defaults.
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
-  assert constants, enum values, model field lists or generated SQL text. A test that
+  assert constants, enum values, model field lists or generated SQL text.
+  `make lint-review-rules` rejects tests that compare a constant with a literal. A test that
   fails when a new field has no declared owner, such as
   `test_immutable_dataset_fields_have_declared_freshness_owners`, checks completeness
   and stays. Put shared
