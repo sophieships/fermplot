@@ -2,7 +2,7 @@
 
 **Status:** Pure module, experiment read and the experiment's Effects tab, 2026-11-16, on the terms
 accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
-request and stores nothing; no job or stored result calls the model.
+request. Effects captures retain the response and its model version.
 
 `backend/app/services/study_effects.py` fits one model to one response of one experiment and
 returns either the fit or a named refusal with no number. It is the one inferential method
@@ -651,8 +651,12 @@ factor is left out, its runs counted as `levels_missing`. A unit made up entirel
 points stays in when each of its categorical levels occurs in a unit that includes
 a non-center design point. Otherwise the read counts its runs as
 `centre_point_off_grid`. A numeric level can occur exclusively in center runs. The read supplies
-every other eligible unit with complete planned levels to the model. Each response reports
-the counts of left-out runs under `exclusions`.
+every other eligible unit with complete planned levels to the model. Cohort exclusions
+count runs. The `unexecuted` exclusion counts active treatment and control design units
+awaiting execution. They declare their planned blocks and levels and supply no response
+value. When the response cells are current and at least one unit has a value, the read
+refuses as `empty_cell` if a unit awaiting execution declares a block, level, or
+combination of levels with no fitted unit, for any model.
 
 The model derives levels from every admitted unit, including units without a response.
 It requires at least one fitted unit in each block and at each categorical level.
@@ -675,7 +679,9 @@ When no current cell has a value, the response is withheld as `no_current_values
 first and `factor_units_differ` second. It checks for active factors (`no_factors`),
 declared replicate kinds (`undeclared_replicates`), then whether the design can support
 explicitly requested interactions. For each response it checks
-`responses_not_current` and `no_current_values` before applying refusals based on response values.
+`responses_not_current` and `no_current_values`, followed by
+uncovered unexecuted settings, before fitting. When an unexecuted unit declares a
+setting, the read checks its coverage before returning a refusal for the requested interaction.
 
 **Choices.** Each response names the current analysis plan revision and its pinned
 convention version, including when the fit is refused or withheld. The choices cover the
@@ -714,6 +720,7 @@ Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its
 candidates. Version 17 adds the candidates, support, and block spread to the stored
 read. Version 15 and 16 captures retain their original contents.
+Version 21 includes units awaiting execution in the read's design.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output

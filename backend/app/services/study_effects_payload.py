@@ -151,6 +151,7 @@ def fit_payload(
                 reason=left.reason.value,
             )
             for left in effects.left_out
+            if runs[left.unit_id]
         ],
         outlier_test=_outlier_payload(effects.outlier_test, names),
         fit_checks=effects.fit_checks,

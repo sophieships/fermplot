@@ -437,6 +437,7 @@ function ResponsePanel({
   const exclusions = Object.entries(EXCLUSION_WORDS)
     .filter(([reason]) => response.exclusions[reason])
     .map(([reason, label]) => `${response.exclusions[reason]} ${label}`);
+  const unexecuted = response.exclusions.unexecuted ?? 0;
   return (
     <section
       aria-label={`Effects of ${response.label}`}
@@ -456,6 +457,11 @@ function ResponsePanel({
       {exclusions.length > 0 && (
         <p className="text-muted-foreground text-xs">
           Runs not in the model: {exclusions.join(', ')}
+        </p>
+      )}
+      {unexecuted > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {unexecuted} unexecuted {unexecuted === 1 ? 'unit' : 'units'}
         </p>
       )}
       <ResponseOutcome response={response} prediction={prediction} />

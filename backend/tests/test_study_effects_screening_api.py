@@ -93,4 +93,5 @@ def test_saturated_fraction_with_one_run_lost_keeps_the_refusal(study):
     response = study.effects()
 
     assert response["outcome"] == "refused"
-    assert response["refusal"]["reason"] == "no_residual_degrees_of_freedom"
+    assert response["refusal"]["reason"] == "empty_cell"
+    assert response["exclusions"] == {"unexecuted": 1}

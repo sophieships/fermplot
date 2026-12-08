@@ -27983,7 +27983,8 @@
                 "unclassified",
                 "validation",
                 "levels_missing",
-                "centre_point_off_grid"
+                "centre_point_off_grid",
+                "unexecuted"
               ]
             },
             "title": "Exclusions",

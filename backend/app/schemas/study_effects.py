@@ -23,7 +23,9 @@ from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
-EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
+EffectsExclusion = Literal[
+    CohortExclusion, "validation", "levels_missing", "centre_point_off_grid", "unexecuted"
+]
 EffectsRefusalReason = Literal[
     "analysis_plan_missing",
     "no_factors",

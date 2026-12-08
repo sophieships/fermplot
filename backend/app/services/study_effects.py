@@ -53,7 +53,7 @@ from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_screening import fit_screening, screening_basis
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
 
-STUDY_MODEL_VERSION = 20
+STUDY_MODEL_VERSION = 21
 
 
 class Scale(StrEnum):

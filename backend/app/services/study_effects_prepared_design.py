@@ -52,7 +52,7 @@ class EffectsRunSetting:
     @property
     def replicate_group(self) -> str | None:
         """Return the named preparation only for a grouped unit."""
-        return self.unit.replicate_group if self.unit.replicate_kind == "grouped" else None
+        return _replicate_group(self.unit)
 
     @property
     def replicates_declared(self) -> bool:
@@ -62,9 +62,7 @@ class EffectsRunSetting:
     @property
     def shape(self) -> UnitShape:
         """Return the block and exact levels a preparation must share."""
-        levels = self.conditions
-        point = tuple(level for level, _ in levels) if levels is not None else None
-        return self.unit.block_label, point
+        return _shape(self.unit, self.conditions)
 
 
 @dataclass(slots=True)
@@ -103,6 +101,15 @@ def _levels(unit: PreparedUnit, factors: Sequence[ActiveFactor]) -> PlannedLevel
     return tuple(levels)
 
 
+def _replicate_group(unit: PreparedUnit) -> str | None:
+    return unit.replicate_group if unit.replicate_kind == "grouped" else None
+
+
+def _shape(unit: PreparedUnit, levels: PlannedLevels | None) -> UnitShape:
+    point = tuple(level for level, _ in levels) if levels is not None else None
+    return unit.block_label, point
+
+
 def prepare_effects_design(
     runs: Sequence[PreparedRun],
     factors: Sequence[ActiveFactor],
@@ -111,10 +118,21 @@ def prepare_effects_design(
     codings: Mapping[UUID, FactorCoding],
     *,
     planned_units: Sequence[StudyUnit] | None = None,
+    unexecuted_units: Sequence[PreparedUnit] = (),
 ) -> PreparedEffectsDesign:
-    """Apply eligibility, replicate grouping and factor coding to the prepared runs."""
+    """Apply eligibility, replicate grouping and factor coding to the planned design."""
     design = PreparedEffectsDesign()
-    members: dict[tuple[str, str], list[EffectsRunSetting]] = {}
+    members: dict[tuple[str, str], list[tuple[PreparedUnit, PreparedRun | None]]] = {}
+
+    def add(unit: PreparedUnit, run: PreparedRun | None) -> None:
+        group = _replicate_group(unit)
+        key = ("group", group) if group is not None else ("unit", str(unit.id))
+        members.setdefault(key, []).append((unit, run))
+
+    if unexecuted_units:
+        design.exclusions["unexecuted"] = len(unexecuted_units)
+        for unit in unexecuted_units:
+            add(unit, None)
     for run in runs:
         reason = _exclusion(run)
         if reason is not None:
@@ -124,17 +142,15 @@ def prepare_effects_design(
                     EffectsRunSetting(run, run.unit, _levels(run.unit, factors))
                 )
         elif (unit := run.unit) is not None:
-            setting = EffectsRunSetting(run, unit, _levels(unit, factors))
-            group = setting.replicate_group
-            key = ("group", group) if group is not None else ("unit", str(unit.id))
-            members.setdefault(key, []).append(setting)
+            add(unit, run)
     units = []
     factor_units: list[set[UUID | None]] = [set() for _ in factors]
-    for (_, name), pairs in sorted(members.items()):
-        shapes = {item.shape for item in pairs}
-        for item in pairs:
-            if item.conditions is not None:
-                for seen, (_, unit_id) in zip(factor_units, item.conditions, strict=True):
+    for (kind, name), pairs in sorted(members.items()):
+        conditions = [(_levels(unit, factors), unit) for unit, _ in pairs]
+        shapes = {_shape(unit, levels) for levels, unit in conditions}
+        for levels, _ in conditions:
+            if levels is not None:
+                for seen, (_, unit_id) in zip(factor_units, levels, strict=True):
                     seen.add(unit_id)
         if len(shapes) > 1:
             design.refusal = design.refusal or EffectsRefusal(
@@ -142,20 +158,27 @@ def prepare_effects_design(
             )
             continue
         ((block, levels),) = shapes
+        executed = [run for _, run in pairs if run is not None]
         if levels is None:
-            design.exclusions["levels_missing"] += len(pairs)
+            if executed:
+                design.exclusions["levels_missing"] += len(executed)
             continue
-        unit_id, name = min((str(item.unit.id), item.run.name) for item in pairs)
+        unit_id, unit_name = min(
+            (str(unit.id), run.name if run is not None else unit.label or str(unit.id))
+            for unit, run in pairs
+        )
         units.append(
             EffectsDesignUnit(
                 unit_id=unit_id,
-                name=name,
-                runs=tuple(sorted((item.run for item in pairs), key=lambda run: run.id)),
+                name=unit_name,
+                runs=tuple(sorted(executed, key=lambda run: run.id)),
                 block=block,
                 levels=levels,
-                declared=pairs[0].replicates_declared,
-                center=all(item.unit.design_role == "center_point" for item in pairs),
-                replicate_group=pairs[0].replicate_group,
+                declared=(
+                    kind == "group" or not executed or pairs[0][0].replicate_kind == "independent"
+                ),
+                center=all(unit.design_role == "center_point" for unit, _ in pairs),
+                replicate_group=name if kind == "group" else None,
             )
         )
     if design.refusal is not None:
@@ -195,7 +218,7 @@ def prepare_effects_design(
     for unit in sorted(units, key=lambda unit: unit.unit_id):
         if admitted(unit, design.numeric_factors):
             design.units.append(unit)
-        else:
+        elif unit.runs:
             design.exclusions["centre_point_off_grid"] += len(unit.runs)
     undeclared = next((unit for unit in design.units if not unit.declared), None)
     if not factors:
@@ -212,6 +235,40 @@ def prepare_effects_design(
                 design.refusal = EffectsRefusal(reason="single_level_factor", factors=[factor.name])
                 break
     return design
+
+
+def unexecuted_cell(
+    units: Sequence[EffectsDesignUnit],
+    factors: Sequence[ActiveFactor],
+    values: Sequence[Sequence[float | None]],
+) -> EffectsRefusal | None:
+    """Report the first uncovered block, level or setting declared by an unexecuted unit."""
+    unexecuted = [unit for unit in units if not unit.runs]
+    if not unexecuted:
+        return None
+    fitted = [
+        unit
+        for unit, row in zip(units, values, strict=True)
+        if any(value is not None for value in row)
+    ]
+    blocks = {unit.block for unit in fitted}
+    points = {unit.levels for unit in fitted}
+    levels = [set(column) for column in zip(*(unit.levels for unit in fitted), strict=True)]
+    for unit in unexecuted:
+        if unit.block not in blocks:
+            return EffectsRefusal(reason="empty_cell", levels=[unit.block])
+        if unit.levels not in points:
+            for factor, level, seen in zip(factors, unit.levels, levels, strict=True):
+                if level not in seen:
+                    return EffectsRefusal(
+                        reason="empty_cell", factors=[factor.name], levels=[level]
+                    )
+            return EffectsRefusal(
+                reason="empty_cell",
+                factors=[factor.name for factor in factors],
+                levels=list(unit.levels),
+            )
+    return None
 
 
 def _model_units(units: Sequence[EffectsDesignUnit], names: Sequence[str]) -> list[StudyUnit]:

@@ -28,7 +28,7 @@ from app.models.domain import (
 from app.schemas.analysis_choice_records import PersonOrigin
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget, EffectsModel
-from app.schemas.prepared_study import PreparedSelection, PreparedStudy
+from app.schemas.prepared_study import PreparedSelection, PreparedStudy, PreparedUnit
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.services.analysis_plan_equivalence import planned_study_units
@@ -52,6 +52,7 @@ class EffectsInputs:
     scales: Mapping[UUID, EffectsScale]
     plan: EffectsPlan | None
     planned_units: tuple[StudyUnit, ...]
+    unexecuted_units: tuple[PreparedUnit, ...]
     unit_symbols: Mapping[UUID, str]
     control_levels: Mapping[UUID, str]
     response_ids: tuple[UUID, ...] | None
@@ -280,20 +281,17 @@ def load_effects_inputs(
         )
     )
     factors = tuple(active_factors(db, workspace_id, experiment_id))
+    planned, unexecuted = planned_study_units(
+        db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+    )
     return EffectsInputs(
         study=study,
         factors=factors,
         scales=scales,
         plan=plan,
-        planned_units=tuple(
-            sorted(
-                planned_study_units(
-                    db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
-                ),
-                key=attrgetter("unit_id"),
-            )
-        ),
-        unit_symbols=planned_unit_symbols(db, study.rows),
+        planned_units=tuple(sorted(planned, key=attrgetter("unit_id"))),
+        unexecuted_units=tuple(sorted(unexecuted, key=attrgetter("id"))),
+        unit_symbols=planned_unit_symbols(db, study.rows, unexecuted),
         control_levels=_control_levels(db, workspace_id, experiment_id),
         response_ids=tuple(requested) if requested is not None else None,
     )
@@ -307,6 +305,7 @@ def fit_effects(inputs: EffectsInputs) -> FittedEffects:
         inputs.scales,
         inputs.plan,
         planned_units=inputs.planned_units,
+        unexecuted_units=inputs.unexecuted_units,
         unit_symbols=inputs.unit_symbols,
         control_levels=inputs.control_levels,
         response_ids=inputs.response_ids,

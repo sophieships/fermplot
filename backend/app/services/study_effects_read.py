@@ -25,6 +25,7 @@ from app.schemas.analysis_plans import (
 from app.schemas.prepared_study import (
     PreparedResponse,
     PreparedStudy,
+    PreparedUnit,
 )
 from app.schemas.study_effects import (
     EffectsCell,
@@ -58,6 +59,7 @@ from app.services.study_effects_prepared_design import (
     PreparedEffectsDesign,
     prepare_effects_design,
     select_effects_model,
+    unexecuted_cell,
 )
 from app.services.study_summary import output_unit
 
@@ -289,7 +291,7 @@ def _response_effects(
     if units is None or design.refusal is not None:
         return entry(outcome="refused", refusal=design.refusal)
     assert selection is not None
-    if selection.interaction_refusal is not None:
+    if selection.interaction_refusal is not None and all(unit.runs for unit in units):
         return entry(outcome="refused", refusal=_refusal(selection.interaction_refusal, units))
     cells = [[(run, response_cell(run, response.id)) for run in unit.runs] for unit in units]
     not_current = [
@@ -309,6 +311,8 @@ def _response_effects(
     values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
+    if (empty := unexecuted_cell(units, factors, values)) is not None:
+        return entry(outcome="refused", refusal=empty)
     numeric = {factor.name for factor in factors if factor.kind == "numeric"}
     factor_names = {factor.id: factor.name for factor in factors}
     result = fit_effects_design(
@@ -368,6 +372,7 @@ def study_effects(
     plan: EffectsPlan | None,
     *,
     planned_units: Sequence[StudyUnit] | None = None,
+    unexecuted_units: Sequence[PreparedUnit] = (),
     unit_symbols: Mapping[UUID, str] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
     response_ids: Collection[UUID] | None = None,
@@ -387,7 +392,13 @@ def study_effects(
         else {}
     )
     design = prepare_effects_design(
-        study.rows, factors, unit_symbols or {}, model, codings, planned_units=planned_units
+        study.rows,
+        factors,
+        unit_symbols or {},
+        model,
+        codings,
+        planned_units=planned_units,
+        unexecuted_units=unexecuted_units,
     )
     selection = select_effects_model(design, factors, model) if plan is not None else None
     facts = _design_facts(study, design, factors, selection)

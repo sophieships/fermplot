@@ -1,6 +1,7 @@
 """Load the design and pinned plan for Effects suggestions."""
 
 from collections.abc import Sequence
+from itertools import chain
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -13,7 +14,7 @@ from app.schemas.analysis_plans import (
     EffectsFactorCodingSuggestion,
     EffectsModelSuggestion,
 )
-from app.schemas.prepared_study import PreparedRun, PreparedSelection
+from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedUnit
 from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
@@ -42,13 +43,14 @@ def active_factors(db: Session, workspace_id: UUID, experiment_id: UUID) -> list
     return [ActiveFactor(identity, name, version, kind) for identity, name, version, kind in rows]
 
 
-def planned_unit_symbols(db: Session, runs: Sequence[PreparedRun]) -> dict[UUID, str]:
+def planned_unit_symbols(
+    db: Session, runs: Sequence[PreparedRun], unexecuted: Sequence[PreparedUnit] = ()
+) -> dict[UUID, str]:
     """Resolve unit symbols for the prepared planned conditions."""
     ids = {
         item.unit_id
-        for run in runs
-        if run.unit is not None
-        for item in run.unit.conditions
+        for unit in chain((run.unit for run in runs if run.unit is not None), unexecuted)
+        for item in unit.conditions
         if item.kind == "planned" and item.unit_id is not None
     }
     if not ids:
@@ -81,15 +83,16 @@ def read_effects_suggestions(
             {item.factor_id: item.coding for item in revision.factor_codings} if revision else {}
         )
         runs = prepare_design_runs(db, workspace_id, rows)
+        planned, _ = planned_study_units(
+            db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
+        )
         model, numeric = effects_suggestions(
             runs,
             factors,
             planned_unit_symbols(db, runs),
             requested,
             codings,
-            planned_units=planned_study_units(
-                db, workspace_id, experiment_id, {factor.id: factor.name for factor in factors}
-            ),
+            planned_units=planned,
         )
     return model, [
         EffectsFactorCodingSuggestion(
