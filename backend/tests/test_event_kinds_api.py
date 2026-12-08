@@ -149,6 +149,7 @@ def test_corpus_adoption_recovers_the_mode_and_preserves_a_persons_clear(run_fac
 
         assert load("original-corpus").created == 1
         run = db.scalars(select(Run).where(Run.workspace_id == workspace.id)).one()
+        loaded = run.data_revision
         run.operation_mode = None
         run.operation_mode_origin = None
         db.commit()
@@ -161,12 +162,12 @@ def test_corpus_adoption_recovers_the_mode_and_preserves_a_persons_clear(run_fac
             "source": "corpus_manifest",
             "source_label": "fed_batch",
         }
-        assert run.data_revision == 2
+        assert run.data_revision == loaded + 1
         run_path = f"/api/runs/{run.id}"
 
         cleared = run_fact_client.put(
             f"{run_path}/operation-mode",
-            headers=_headers(run_path, 2, "clear-adopted-mode"),
+            headers=_headers(run_path, loaded + 1, "clear-adopted-mode"),
             json={"operation_mode": None},
         )
         assert cleared.status_code == 200, cleared.text
@@ -176,7 +177,7 @@ def test_corpus_adoption_recovers_the_mode_and_preserves_a_persons_clear(run_fac
         db.refresh(run)
         assert run.operation_mode is None
         assert run.operation_mode_origin["kind"] == "person"
-        assert run.data_revision == 3
+        assert run.data_revision == loaded + 2
 
 
 def _headers(run_path, revision, key):
