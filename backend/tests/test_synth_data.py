@@ -188,6 +188,7 @@ def test_company_history_organism_models_write_plausible_artifacts(
     assert truth["series_groups"]
     with artifact.csv_path.open() as handle:
         columns = next(csv.reader(handle))
+    assert "Vessel Volume (L)" in columns
     assert "Productivity (g/L/h)" not in columns
     assert "Yield (%)" not in columns
 
@@ -486,7 +487,7 @@ def test_resolved_temperature_shift_drives_cho_events_and_preserves_plan():
         ("pichia_methanol", "induction"),
         ("bacillus_secreted", "production_start"),
         ("penicillium_penicillin", "production_start"),
-        ("yeast_ethanol", None),
+        ("yeast_ethanol", "production_start"),
     ],
 )
 def test_family_production_events_describe_actual_transitions(model_key, expected_type):
@@ -497,12 +498,12 @@ def test_family_production_events_describe_actual_transitions(model_key, expecte
         for event in clean.events
         if event.event_type not in {"inoculation", "feed_start", "harvest"}
     ]
-    assert [event.event_type for event in transitions] == (
-        [expected_type] if expected_type is not None else []
-    )
-    if transitions:
-        assert transitions[0].time_hours == clean.recorded_conditions["production_start_h"]
-        assert clean.phases[-1].start_time_hours == transitions[0].time_hours
+    (transition,) = transitions
+    assert transition.event_type == expected_type
+    assert clean.phases[-1].start_time_hours == transition.time_hours
+    if model_key == "yeast_ethanol":
+        (feed,) = (event for event in clean.events if event.event_type == "feed_start")
+        assert transition.time_hours == feed.time_hours
 
 
 @pytest.mark.parametrize(

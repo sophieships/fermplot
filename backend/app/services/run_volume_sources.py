@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, MeasurementType, RunVolumeSource, TargetType
+from app.models.domain import AuditAction, MeasurementType, Run, RunVolumeSource, TargetType
 from app.schemas.run_volumes import (
     DensityFromConstant,
     DensityFromSeries,
@@ -22,6 +22,7 @@ from app.schemas.run_volumes import (
     RunVolumeSourceResponse,
 )
 from app.services.audit import stage_required_audit
+from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -188,34 +189,34 @@ def _same(row: RunVolumeSource, columns: dict[str, object]) -> bool:
     return all(getattr(row, name) == value for name, value in columns.items())
 
 
-def _result(
+def _publish_change(
     db: Session,
-    context: CommandContext,
-    run_id: UUID,
-    workspace_id: UUID,
-    data_revision: int,
+    run: Run,
+    audit: AuditContext,
     before: RunVolumeSource | None,
     after: RunVolumeSource | None,
-) -> CommandResult:
-    if before is not None or after is not None:
-        stage_required_audit(
-            db,
-            ctx=context.audit,
-            action=(
-                AuditAction.CREATE
-                if before is None
-                else AuditAction.DELETE
-                if after is None
-                else AuditAction.UPDATE
-            ),
-            target_type=TargetType.RUN_VOLUME_SOURCE,
-            target_id=str(run_id),
-            before=_evidence(before),
-            after=_evidence(after),
-            workspace_id=workspace_id,
-        )
-        (revision,) = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
-        data_revision = revision.data_revision
+) -> int:
+    stage_required_audit(
+        db,
+        ctx=audit,
+        action=(
+            AuditAction.CREATE
+            if before is None
+            else AuditAction.DELETE
+            if after is None
+            else AuditAction.UPDATE
+        ),
+        target_type=TargetType.RUN_VOLUME_SOURCE,
+        target_id=str(run.id),
+        before=_evidence(before),
+        after=_evidence(after),
+        workspace_id=run.workspace_id,
+    )
+    (revision,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+    return revision.data_revision
+
+
+def _result(run_id: UUID, data_revision: int) -> CommandResult:
     return CommandResult(
         status_code=200,
         result_kind="run",
@@ -228,23 +229,25 @@ def _result(
 def declare_volume_source(
     db: Session, context: CommandContext, run_id: UUID, declaration: RunVolumeSourceDeclare
 ) -> CommandResult:
-    """Declare where the run's working volume comes from, replacing a different declaration.
-
-    Declaring what the run already declares changes nothing. A different declaration
-    removes the old row and writes a new one, in one audit row and one revision.
-
-    Raises:
-        Refusal: ``volume_source_invalid``, naming the ``field``: a metric of the wrong
-            kind or none, a measured source with no reading or another with one, or a
-            weight over density source with no density, on a channel not stated as tared,
-            with a constant whose source is blank or a value whose range ends before it
-            starts.
-    """
+    """Declare the run's working volume and return its command result."""
     run = locked_run(db, context, run_id)
+    return _result(run.id, record_volume_source(db, run, declaration, context.audit))
+
+
+def record_volume_source(
+    db: Session, run: Run, declaration: RunVolumeSourceDeclare, audit: AuditContext
+) -> int:
+    """Validate and record the volume declaration for a locked or newly created run.
+
+    Return the data revision. A changed declaration writes one audit row and advances
+    the revision. An invalid declaration raises ``volume_source_invalid``.
+    """
+    if audit.principal_id is None:
+        raise ValueError("A volume declaration requires a principal")
     columns = _columns(db, declaration)
     existing = _declared(db, run.id, lock=True)
     if existing is not None and _same(existing, columns):
-        return _result(db, context, run.id, run.workspace_id, run.data_revision, None, None)
+        return run.data_revision
     if existing is not None:
         db.delete(existing)
         db.flush()
@@ -252,24 +255,25 @@ def declare_volume_source(
         id=uuid4(),
         workspace_id=run.workspace_id,
         run_id=run.id,
-        principal_id=context.actor.id,
-        actor_name=context.audit.actor_name,
+        principal_id=audit.principal_id,
+        actor_name=audit.actor_name,
         declared_at=transaction_now(db),
         **columns,
     )
     db.add(row)
     db.flush()
-    return _result(db, context, run.id, run.workspace_id, run.data_revision, existing, row)
+    return _publish_change(db, run, audit, existing, row)
 
 
 def remove_volume_source(db: Session, context: CommandContext, run_id: UUID) -> CommandResult:
     """Remove the run's declared volume source, so the run has no working volume."""
     run = locked_run(db, context, run_id)
     existing = _declared(db, run.id, lock=True)
-    if existing is not None:
-        db.delete(existing)
-        db.flush()
-    return _result(db, context, run.id, run.workspace_id, run.data_revision, existing, None)
+    if existing is None:
+        return _result(run.id, run.data_revision)
+    db.delete(existing)
+    db.flush()
+    return _result(run.id, _publish_change(db, run, context.audit, existing, None))
 
 
 def _reference(db: Session, metric_id: UUID) -> MetricReference:

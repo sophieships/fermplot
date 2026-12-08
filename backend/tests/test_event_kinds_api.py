@@ -58,6 +58,7 @@ def test_catalogs_are_global_and_ordered(run_fact_client, api_client, principal_
         "feed_start",
         "induction",
         "temperature_shift",
+        "production_start",
         "antifoam_addition",
         "foam_out",
         "contamination_detected",

@@ -67,10 +67,16 @@ preview and then full adopts the first 12 stable run keys and ends with 1,000 ru
 
 The loader never seeds metric definitions. It validates the target and artifacts, records a
 workspace-owned resumable ledger, creates runs/data sources, retains source CSV/truth files in the
-upload layout, ingests measurements, and materializes synthetic events and phases. A run's assay
-columns become an assay upload of their own: a second, `assay` source on the run, whose long CSV
-the loader writes beside the corpus CSV and ingests through the product assay path, so its samples
-and results sit on assay acquisitions and each generation writes one audit row. The time-series
+upload layout, and ingests measurements. Each run declares [working volume](contracts/run-volume.md)
+on the simulated `Vessel Volume (L)` channel. Development preview refresh can replace that
+declaration. A declaration changed by a person blocks refresh. The loader places the manifest's
+events and phases on the run clock. Each run has typed `inoculation` and `final_harvest` events
+and a timed production anchor. The anchor is `induction` for E. coli and Pichia,
+`temperature_shift` for CHO, and `production_start` for Bacillus, Penicillium, and yeast ethanol.
+Yeast ethanol uses feed start for both its production anchor and production phase boundary. A
+run's assay columns become an assay upload of their own: a second, `assay` source on the run,
+whose long CSV the loader writes beside the corpus CSV and ingests through the product assay path,
+so its samples and results sit on assay acquisitions and each generation writes one audit row. The time-series
 source retains the original CSV and records the transferred assay columns in its interpretation
 options. Ingestion and reprocessing skip those columns. An assay column without a usable unit,
 such as Foam Proxy, stays in the time-series source.

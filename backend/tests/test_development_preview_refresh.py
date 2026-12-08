@@ -20,7 +20,10 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
+from app.schemas.run_volumes import RunVolumeSourceDeclare
+from app.services.audit_context import AuditContext
 from app.services.retained_storage import RetainedStorageError
+from app.services.run_volume_sources import read_volume_source, record_volume_source
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_data import main
@@ -200,6 +203,23 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
         hand_id,
         new_run_id,
     }
+
+    metric_id = db.scalars(
+        select(MeasurementType.id).where(MeasurementType.code == "vessel_volume")
+    ).one()
+    record_volume_source(
+        db,
+        db.get_one(Run, new_run_id),
+        RunVolumeSourceDeclare(source="controller", metric_id=metric_id),
+        AuditContext(actor_name="Scientist", source="test", principal_id=COMPANY_SCIENTIST_USER_ID),
+    )
+    db.commit()
+    _preview_cli(monkeypatch, db, workspace, original, retained)
+    main()
+
+    assert "blocked by run_volume_sources" in capsys.readouterr().err
+    volume = read_volume_source(db, workspace.id, new_run_id).volume_source
+    assert volume is not None and volume.source == "controller"
 
 
 @pytest.mark.integration

@@ -127,6 +127,25 @@ def guarded_database(requires_postgres):
 
 
 @pytest.fixture
+def alternate_induction_label(guarded_database):
+    """Register a distinct source label for kind-based matching in this test database."""
+    label = "IPTG addition"
+    engine = create_engine(guarded_database.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE event_kinds SET aliases = array_append(aliases, :alias) "
+                    "WHERE code = 'induction'"
+                ),
+                {"alias": label.casefold()},
+            )
+    finally:
+        engine.dispose()
+    return label
+
+
+@pytest.fixture
 def pre_balance_manifest_schema(guarded_database):
     """Start a historical migration test before new plans could pin balance conventions."""
     from tests.migration_fixtures import _alembic

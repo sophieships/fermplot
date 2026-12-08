@@ -544,6 +544,11 @@
       "time_hours": 10.246
     },
     {
+      "description": "Production phase starts",
+      "event_type": "production_start",
+      "time_hours": 10.246
+    },
+    {
       "description": "Harvest",
       "event_type": "harvest",
       "time_hours": 60.0
