@@ -426,15 +426,29 @@ coordinate is within `10⁻⁹` coded units. Otherwise it reports “Within test
 Combination untested.” This same support rule constrains the search for a predicted
 optimum. [Montgomery, Peck, and Vining, section 3.9](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
 
+The canonical analysis and optimum search use the same ridge rule. A surface is
+a ridge when the largest curvature eigenvalue magnitude is at most `10⁻⁹` times
+the largest magnitude among all fitted coefficients, including the intercept.
+The coefficient scale gives a reference for roundoff even when every curvature
+direction contains only rounding residue, as with a linear or constant response.
+Changing raw response units scales the eigenvalues and coefficients by the same
+factor. A surface is also a ridge when any curvature eigenvalue magnitude is at
+most `10⁻⁹` times the largest eigenvalue magnitude.
+This comparison follows the numerical rank convention and absorbs rounding error
+in a weak curvature direction. The absolute eigenvalues of a symmetric matrix
+are its singular values.
+[Golub and Van Loan, *Matrix Computations*, fourth edition, section 5.4.1](https://epubs.siam.org/doi/book/10.1137/1.9781421407944).
+
 For a full-quadratic fit of a maximizing or minimizing response, the search
 optimizes the equal-weight block prediction over the response's fitted numeric
 ranges, subject to its leverage bound, for each fitted categorical combination.
 SciPy's SLSQP starts from each distinct fitted setting in the combination, the
-center of the tested box, and the stationary point when supported. A stationary
-point exists only when every curvature eigenvalue exceeds `10⁻⁹` in magnitude,
-the rule that classifies a ridge in the canonical analysis. The search
-checks feasibility again before choosing a setting. Settings whose objective
-values agree within `10⁻⁹` relative to the best are equivalent, and the search
+center of the tested box, and the stationary point when the surface has full
+numerical rank and the point is supported. The solver and the tie rule omit the
+constant term and divide the linear coefficients and curvature matrix entries by
+their largest magnitude in the cell. A zero objective stays zero.
+The search checks feasibility again before choosing a setting. It treats objective
+values within `10⁻⁹ × max(1, |best|)` of the best scaled value as equivalent and
 picks the lexicographically smallest of them in coded factor order, comparing
 coordinates within `10⁻⁶` coded units, the precision SLSQP reaches here. The result gives coded and natural
 settings, the pointwise prediction and its support, and whether the setting is

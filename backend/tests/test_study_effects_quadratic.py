@@ -183,17 +183,21 @@ def test_saturated_quadratic_checks_residual_df_before_aliased_squares():
     assert result.reason == "no_residual_degrees_of_freedom"
 
 
+@pytest.mark.parametrize("response_multiplier", [3600, 1 / 3600])
 @pytest.mark.parametrize(
     ("second_order", "classification"),
     [(-2.0, "saddle"), (2.0, "minimum"), (5e-10, "ridge")],
 )
-def test_constructed_surfaces_classify_the_fitted_curvature(second_order, classification):
+def test_constructed_surfaces_classify_curvature_in_either_response_unit(
+    second_order, classification, response_multiplier
+):
+    response_scale = 1e-10 * response_multiplier
     units = [
         StudyUnit(
             str(i),
             None,
-            {"A": str(a), "B": str(b)},
-            [4 + (a - 0.25) ** 2 + second_order * (b + 0.5) ** 2],
+            {"A": str(20 + 8 * a), "B": str(100 + 20 * b)},
+            [response_scale * (4 + (a - 0.25) ** 2 + second_order * (b + 0.5) ** 2)],
             True,
         )
         for i, (a, b) in enumerate(product((-1, 0, 1), repeat=2))
@@ -210,15 +214,63 @@ def test_constructed_surfaces_classify_the_fitted_curvature(second_order, classi
     )
 
     assert isinstance(result, StudyEffects)
-    assert result.cells[0].estimate == pytest.approx(
+    assert result.cells[0].estimate / response_scale == pytest.approx(
         4 + 2 / 3 + 0.25**2 + second_order * (2 / 3 + 0.5**2)
     )
     analysis = result.canonical_analysis
     assert analysis is not None and analysis.classification == classification
-    assert analysis.eigenvalues == pytest.approx(sorted([1, second_order]), abs=1e-12)
+    assert [value / response_scale for value in analysis.eigenvalues] == pytest.approx(
+        sorted([1, second_order]), abs=1e-12
+    )
     (surface,) = analysis.surfaces
     if classification == "ridge":
         assert surface.stationary_point is None
     else:
         assert surface.stationary_point is not None
         assert [item.coded for item in surface.stationary_point] == pytest.approx([0.25, -0.5])
+        assert [float(item.natural) for item in surface.stationary_point] == pytest.approx([22, 90])
+
+
+def test_zero_curvature_is_a_ridge():
+    inputs = _fixture("E")["inputs"]
+    for unit in inputs["units"]:
+        unit["response"] = 0.0
+    result = _fit(inputs, model="full_quadratic", numeric=True)
+
+    analysis = result.canonical_analysis
+    assert analysis is not None and analysis.classification == "ridge"
+    (surface,) = analysis.surfaces
+    assert surface.stationary_point is None
+
+
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("response_scale", "a_slope", "b_slope"),
+    [(1e-3, 3, -2), (1, 3, -2), (1e4, 3, -2), (1, 0, 0)],
+    ids=["linear-small", "linear", "linear-large", "constant"],
+)
+def test_affine_responses_have_no_canonical_stationary_point(response_scale, a_slope, b_slope):
+    levels = (-1, 0, 1)
+    inputs = {
+        "factors": [
+            {"name": name, "kind": "numeric", "levels": list(map(str, levels))}
+            for name in ("A", "B")
+        ],
+        "units": [
+            {
+                "id": str(i),
+                "block": None,
+                "levels": [str(a), str(b)],
+                "response": response_scale * (4 + a_slope * a + b_slope * b),
+            }
+            for i, (a, b) in enumerate(product(levels, repeat=2))
+        ],
+        "test_level": 0.05,
+        "power": 0.8,
+    }
+    result = _fit(inputs, model="full_quadratic", numeric=True, authored=True)
+
+    analysis = result.canonical_analysis
+    assert analysis is not None and analysis.classification == "ridge"
+    (surface,) = analysis.surfaces
+    assert surface.stationary_point is None
