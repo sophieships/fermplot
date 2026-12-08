@@ -357,7 +357,7 @@ def run_catalog_command[ResultT](
     )
 
 
-def command_receipt[ReceiptT: CommandReceiptRead](
+def command_receipt[ReceiptT: CommandReceiptRead[Any]](
     receipt: CommandReceipt, model: type[ReceiptT], *, result: BaseModel
 ) -> ReceiptT:
     """Build the named wire receipt around the lane's typed result projection."""
@@ -371,7 +371,7 @@ def command_receipt[ReceiptT: CommandReceiptRead](
     )
 
 
-def versioned_command_response[ReceiptT: CommandReceiptRead, ResultT: BaseModel](
+def versioned_command_response[ReceiptT: CommandReceiptRead[Any], ResultT: BaseModel](
     response: Response,
     outcome: CommandOutcome,
     model: type[ReceiptT],

@@ -6,6 +6,7 @@ import os
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -170,7 +171,7 @@ MULTIPART_PARSE_ERRORS = (
 )
 
 
-def _declare_body_parse_refusal(document: dict) -> None:
+def _declare_body_parse_refusal(document: dict[str, Any]) -> None:
     """Declare the 400 for a request body that does not parse on every operation with one.
 
     FastAPI answers one fixed detail. Starlette's form parser refuses a multipart body it
@@ -202,7 +203,7 @@ def _declare_body_parse_refusal(document: dict) -> None:
             )
 
 
-def _openapi() -> dict:
+def _openapi() -> dict[str, Any]:
     """Declare the body-parse refusal any route with a body can answer beside FastAPI's own."""
     document = app.openapi_schema
     if document is None:

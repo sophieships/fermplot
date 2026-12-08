@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
+from datetime import datetime
 from time import monotonic
 
 from sqlalchemy import Connection, Engine, select, update
@@ -29,7 +31,9 @@ SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
 _ENDED_STATEMENT_SQLSTATES = frozenset({"57014", "57P01"})
 
 
-def _write_backend(db: Session, claim: JobClaim, values: dict) -> bool:
+def _write_backend(
+    db: Session, claim: JobClaim, values: Mapping[str, int | datetime | str | None]
+) -> bool:
     bound_control_session(db)
     result = db.execute(
         update(Job)

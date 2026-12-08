@@ -61,12 +61,17 @@ def _refuse_clashes(
     db: Session, code: str, scientific_name: str | None, ncbi_taxonomy_id: int | None
 ) -> None:
     others = select(Organism).where(Organism.code != code)
-    if scientific_name is not None and db.scalar(
-        others.where(func.lower(Organism.scientific_name) == func.lower(scientific_name))
+    if (
+        scientific_name is not None
+        and db.scalar(
+            others.where(func.lower(Organism.scientific_name) == func.lower(scientific_name))
+        )
+        is not None
     ):
         raise Refusal(RefusalKind.CONFLICT, "organism_name_taken", scientific_name=scientific_name)
-    if ncbi_taxonomy_id is not None and db.scalar(
-        others.where(Organism.ncbi_taxonomy_id == ncbi_taxonomy_id)
+    if (
+        ncbi_taxonomy_id is not None
+        and db.scalar(others.where(Organism.ncbi_taxonomy_id == ncbi_taxonomy_id)) is not None
     ):
         raise Refusal(
             RefusalKind.CONFLICT, "organism_taxonomy_id_taken", ncbi_taxonomy_id=ncbi_taxonomy_id

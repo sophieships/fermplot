@@ -1,8 +1,7 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from datetime import datetime
-from typing import Annotated, Protocol, cast
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -11,6 +10,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy import (
     union_all,
 )
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from starlette.types import Receive, Scope, Send
 
@@ -46,7 +46,6 @@ from app.core.quality import (
     requested_quality_filter,
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
-from app.core.record_producers import OriginKind
 from app.core.release import running_release
 from app.core.run_status import RunStatusValue
 from app.db.database import (
@@ -198,34 +197,7 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-class _RunListRow(Protocol):
-    id: UUID
-    name: str
-    status: str
-    data_revision: int
-    timezone: str | None
-    origin_ts_utc: datetime | None
-    origin_kind: OriginKind | None
-    run_start_ts_utc: datetime | None
-    run_end_ts_utc: datetime | None
-    created_at: datetime
-    experiment_id: UUID | None
-    experiment_name: str | None
-    program: str | None
-    site: str | None
-    scale_l: float | None
-    organism: str | None
-    product: str | None
-    model_key: str | None
-    operation_mode: str | None
-    anomaly_profile: str | None
-    campaign: str | None
-    seed: int | None
-    tags: list[str] | None
-    duration_hours: float | None
-
-
-def _run_list_item_from_row(row: _RunListRow) -> RunListItem:
+def _run_list_item_from_row(row: Row[tuple[object, ...]]) -> RunListItem:
     return RunListItem(
         id=str(row.id),
         name=row.name,
@@ -528,7 +500,7 @@ def compare_runs(
         "catalog_fingerprint": catalog_fingerprint,
     }
     at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
-    metric_codes = tuple(comparison.metrics) if comparison.metrics else None
+    metric_codes = tuple(comparison.metrics) if comparison.metrics is not None else None
 
     with performance_phase("db_fetch") as phase:
         definitions = scientific_metric_definitions(db)

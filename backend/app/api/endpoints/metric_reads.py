@@ -44,7 +44,7 @@ METRIC_MISSING = refusal_responses(404, "No such metric", coded_refusal(METRIC_N
 def get_metric_or_404(code: str, db: Session) -> MeasurementType:
     """Retrieve metric by code or raise 404."""
     metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
-    if not metric:
+    if metric is None:
         raise Refusal(RefusalKind.NOT_FOUND, METRIC_NOT_FOUND)
     return metric
 
@@ -52,7 +52,7 @@ def get_metric_or_404(code: str, db: Session) -> MeasurementType:
 def get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
     """Retrieve metric by UUID or raise 404."""
     metric = db.query(MeasurementType).filter(MeasurementType.id == metric_id).first()
-    if not metric:
+    if metric is None:
         raise Refusal(RefusalKind.NOT_FOUND, METRIC_NOT_FOUND)
     return metric
 
@@ -148,15 +148,15 @@ def list_metrics(
     if not include_unreviewed:
         query = query.filter(MeasurementType.is_reviewed.is_(True))
 
-    if category:
+    if category not in (None, ""):
         query = query.filter(MeasurementType.measurement_category == category)
 
-    if quantity_kind:
+    if quantity_kind is not None:
         query = query.filter(MeasurementType.quantity_kind.in_(quantity_kind))
     if species is not None:
         query = query.filter(MeasurementType.species == species)
 
-    if search:
+    if search not in (None, ""):
         search_pattern = f"%{escape_like(search)}%"
         query = query.filter(
             (MeasurementType.name.ilike(search_pattern, escape="\\"))

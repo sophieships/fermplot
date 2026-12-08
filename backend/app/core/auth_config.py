@@ -38,10 +38,19 @@ def get_auth_mode() -> AuthMode:
         raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
 
 
+def extract_api_key(x_api_key: str | None, authorization: str | None) -> str | None:
+    """Extract an API key from either the dedicated header or Bearer auth."""
+    if x_api_key not in (None, ""):
+        return x_api_key
+    if authorization is not None and authorization.startswith("Bearer "):
+        return authorization[7:]
+    return None
+
+
 def verify_api_key(api_key: str) -> bool:
     """Verify API key against stored hash."""
     expected_hash = os.getenv("API_KEY_HASH")
-    if not expected_hash:
+    if expected_hash is None or expected_hash == "":
         if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
             logger.error(
                 "API_KEY_HASH is not configured while AUTH_MODE=api_key; "

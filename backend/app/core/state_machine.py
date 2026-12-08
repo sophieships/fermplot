@@ -24,7 +24,9 @@ class Move:
     source: str
     target: str
     actors: frozenset[str]
-    sets: Mapping[str, Callable[[type], Any]] = field(default_factory=lambda: MappingProxyType({}))
+    sets: Mapping[str, Callable[[type[object]], Any]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
     chosen: frozenset[str] = frozenset()
 
 
@@ -38,7 +40,7 @@ class Predicate:
         """Return whether ``state`` is in the set."""
         return state in self.states
 
-    def sql(self, column: InstrumentedAttribute) -> ColumnElement[bool]:
+    def sql(self, column: InstrumentedAttribute[str]) -> ColumnElement[bool]:
         """Return the SQL condition that ``column`` is in the set."""
         return column.in_(sorted(self.states))
 
@@ -101,7 +103,7 @@ def _declared_move(
 def transition(
     db: Session,
     machine: StateMachine,
-    column: InstrumentedAttribute,
+    column: InstrumentedAttribute[str],
     *,
     where: ColumnElement[bool],
     source: str,
@@ -140,7 +142,7 @@ def transition(
 def move_locked(
     row: object,
     machine: StateMachine,
-    column: InstrumentedAttribute,
+    column: InstrumentedAttribute[str],
     *,
     target: str,
     actor: str,
@@ -171,7 +173,7 @@ class GuardedColumn:
     """A column whose ORM writes one machine judges."""
 
     machine: StateMachine
-    column: InstrumentedAttribute
+    column: InstrumentedAttribute[str]
 
 
 _GUARDED: dict[str, GuardedColumn] = {}
@@ -182,7 +184,7 @@ def guarded_columns() -> tuple[GuardedColumn, ...]:
     return tuple(_GUARDED.values())
 
 
-def guard_state_column(column: InstrumentedAttribute, machine: StateMachine) -> None:
+def guard_state_column(column: InstrumentedAttribute[str], machine: StateMachine) -> None:
     """Refuse, before flush, an ORM write of ``column`` that makes an undeclared move.
 
     The move is judged from the value the row was loaded with, so several writes before

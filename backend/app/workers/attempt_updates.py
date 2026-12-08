@@ -63,7 +63,7 @@ def stop_registered_backend(db: Session, row: RegisteredBackend, *, terminate: b
     return result is None or (terminate and result is True)
 
 
-def name_backend(connection: Connection, application_name: str) -> dict:
+def name_backend(connection: Connection, application_name: str) -> dict[str, int | datetime | str]:
     """Name the scientific connection and return the backend columns that identify it."""
     connection.execute(
         text("SELECT set_config('application_name', :name, false)"),

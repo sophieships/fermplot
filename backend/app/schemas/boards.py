@@ -157,7 +157,7 @@ class BoardRead(Closed):
     record_revision: int = Field(ge=1)
     item_count: int = Field(ge=0, le=BOARD_ITEM_LIMIT)
     template: BoardTemplateProvenance | None
-    template_bindings: dict | None
+    template_bindings: dict[str, object] | None
     creator: ArtifactAttribution
     authorship: Literal["human", "agent"]
     created_at: datetime

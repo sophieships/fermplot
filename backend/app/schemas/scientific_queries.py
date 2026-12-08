@@ -309,7 +309,7 @@ class QueryDiagnostic(Closed, ResponseModel):
 
     code: str
     message: str
-    detail: dict = Field(default_factory=dict)
+    detail: dict[str, object] = Field(default_factory=dict)
 
 
 class QueryRevision(Closed):

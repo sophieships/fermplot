@@ -20,7 +20,7 @@ def _validate_sub_metric_codes_unique(
     v: Optional[list["SubMetricInput"]],
 ) -> Optional[list["SubMetricInput"]]:
     """Validate sub-metric codes are unique within the list."""
-    if v:
+    if v is not None:
         codes = [sm.code for sm in v]
         if len(codes) != len(set(codes)):
             raise ValueError("Sub-metric codes must be unique")

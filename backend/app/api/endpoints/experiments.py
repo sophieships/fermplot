@@ -146,7 +146,7 @@ def list_experiments(
     """List workspace experiments, newest first, with their run counts."""
     response.headers.update(NO_STORE)
     query = scope_workspace_query(db.query(Experiment), Experiment.workspace_id, actor)
-    if status:
+    if status is not None:
         query = query.filter(Experiment.status.in_(status))
     if search is not None:
         pattern = f"%{escape_like(search)}%"

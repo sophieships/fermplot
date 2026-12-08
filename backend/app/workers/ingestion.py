@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, exists, select, text, update
@@ -398,7 +399,7 @@ def processed_row_count(step_details: Mapping[str, object] | None) -> int | None
     )
 
 
-def _step(details: Mapping[str, object], name: str) -> dict:
+def _step(details: Mapping[str, object], name: str) -> dict[str, Any]:
     """Return one pipeline step's recorded details, or an empty mapping when it has none."""
     step = details.get(name)
     return step if isinstance(step, dict) else {}
@@ -530,7 +531,7 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "ingest":
-                if not payload.file_path or not payload.run_id:
+                if payload.file_path in (None, "") or payload.run_id in (None, ""):
                     raise WorkerPayloadError(
                         f"Ingestion job {job.id} has incomplete ingest payload"
                     )
@@ -545,7 +546,7 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "assay":
-                if not payload.file_path or not payload.run_id:
+                if payload.file_path in (None, "") or payload.run_id in (None, ""):
                     raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete assay payload")
                 pipeline.run_assay(
                     file_path=payload.file_path,
@@ -807,7 +808,7 @@ class IngestionWorker:
         parse = _step(details, "parse")
         normalize = _step(details, "normalize")
         assay = _step(details, "assay_ingest")
-        existing_metadata = (
+        existing_metadata: dict[str, Any] = (
             dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
         )
         variables = parse.get("variables")
@@ -823,7 +824,7 @@ class IngestionWorker:
         columns = parse.get("original_columns") or assay.get("original_columns")
         if not isinstance(columns, list):
             columns = existing_metadata.get("original_columns", [])
-        resolution_status = normalize.get("resolution_status")
+        resolution_status: dict[str, Any] | None = normalize.get("resolution_status")
         if not isinstance(resolution_status, dict):
             resolution_status = existing_metadata.get("resolution_status") or {
                 "resolved": [],
@@ -929,7 +930,11 @@ class IngestionWorker:
         payload: WorkerJobPayload,
         ctx: AuditContext,
     ) -> CurationAction:
-        if not payload.mapping_id or not payload.reason or not payload.measurement_type_code:
+        if (
+            payload.mapping_id in (None, "")
+            or payload.reason in (None, "")
+            or payload.measurement_type_code in (None, "")
+        ):
             raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete remap payload")
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
@@ -963,7 +968,7 @@ class IngestionWorker:
         payload: WorkerJobPayload,
         ctx: AuditContext,
     ) -> CurationAction:
-        if not payload.action_id or not payload.reason:
+        if payload.action_id in (None, "") or payload.reason in (None, ""):
             raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete reverse-remap payload")
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:

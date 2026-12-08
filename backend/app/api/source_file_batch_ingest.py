@@ -124,7 +124,10 @@ def _place(
         )
         if run is None:
             raise NotVisible()
-        if find_duplicate_datasource(db, str(run.id), staged.checksum, interpretation.fingerprint):
+        if (
+            find_duplicate_datasource(db, str(run.id), staged.checksum, interpretation.fingerprint)
+            is not None
+        ):
             raise Refusal(RefusalKind.CONFLICT, "source_already_in_run")
         if run.timezone is None and interpretation.timezone is not None:
             run.timezone = interpretation.timezone

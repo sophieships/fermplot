@@ -31,8 +31,8 @@ def _origin(name: str, raw: str) -> str:
     if (
         parts.scheme not in ("http", "https")
         or not parts.netloc
-        or parts.username
-        or parts.password
+        or parts.username is not None
+        or parts.password is not None
         or parts.path not in ("", "/")
         or parts.query
         or parts.fragment
@@ -117,7 +117,7 @@ class AdapterSettings:
             AdapterConfigurationError: A required variable is missing, an origin is not a
                 bare origin, the workspace is not a UUID, or the timeout is not positive.
         """
-        missing = [name for name in (API_ORIGIN, WORKSPACE_ID) if not environ.get(name)]
+        missing = [name for name in (API_ORIGIN, WORKSPACE_ID) if environ.get(name) in (None, "")]
         if missing:
             raise AdapterConfigurationError(f"missing environment: {', '.join(missing)}")
         try:
@@ -127,7 +127,7 @@ class AdapterSettings:
         api_origin = _origin(API_ORIGIN, environ[API_ORIGIN].strip())
         app_origin = (
             _origin(APP_ORIGIN, environ[APP_ORIGIN].strip())
-            if environ.get(APP_ORIGIN)
+            if environ.get(APP_ORIGIN) not in (None, "")
             else api_origin
         )
         timeout_seconds = env_float(

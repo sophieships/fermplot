@@ -144,7 +144,7 @@ def _resolve_effective_timezone(
 ) -> str | None:
     """Validate and return only the timezone explicitly declared for this upload."""
     del db, run
-    if requested_timezone:
+    if requested_timezone is not None:
         try:
             validate_iana_timezone(requested_timezone)
         except ValueError as exc:
@@ -350,7 +350,7 @@ def upload_file(
     ambr_request = None
     if is_ambr:
         ambr_request = parse_ambr_options(ambr_options)
-        if not timezone:
+        if timezone is None:
             raise coded_refusal(
                 AmbrRefusal(
                     "ambr_timezone_required",
@@ -394,7 +394,7 @@ def upload_file(
     workspace_id = active_workspace(actor).id
     file_id = str(uuid.uuid4() if staged_source is None else staged_source.id)
     staged_file_id = None if staged_source is None else staged_source.id
-    existing_run = get_run_or_404(db, run_id) if run_id else None
+    existing_run = get_run_or_404(db, run_id) if run_id is not None else None
     if existing_run is not None and existing_run.workspace_id != workspace_id:
         raise workspace_not_found()
     target_run_id = None if existing_run is None else existing_run.id

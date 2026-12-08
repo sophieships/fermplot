@@ -129,7 +129,7 @@ def login(
         user = find_user_by_email(db, credentials.email)
         # Verified even when no account matched: verify_password does the same work
         # against a dummy hash, so response timing does not reveal which emails exist.
-        verified_hash = user.password_hash if user else None
+        verified_hash = user.password_hash if user is not None else None
         verified = verify_password(credentials.password, verified_hash)
         if user is None or not verified or not user.is_active:
             # Keyed on the limiter's own key, not the socket peer: behind nginx every
@@ -228,7 +228,7 @@ def refresh_session(
     """
     require_session_mode()
     raw_token = request.cookies.get(JWT_REFRESH_COOKIE)
-    if not raw_token:
+    if raw_token is None or raw_token == "":
         logger.warning("Refresh refused: the request carried no refresh cookie")
         return refused_refresh()
 

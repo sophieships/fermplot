@@ -625,7 +625,7 @@ class CSVProcessor:
                 existing = (
                     self.db.query(MeasurementType).filter(MeasurementType.code == new_code).first()
                 )
-                if existing:
+                if existing is not None:
                     return (existing.code, "resolved", None)
                 logger.error(
                     f"Data integrity issue: metric {new_code} not found after IntegrityError"

@@ -100,11 +100,11 @@ def active_workspace(principal: Principal) -> WorkspaceAccess:
     return _active_workspace(principal)
 
 
-def scope_workspace_query(
-    query: Query,
+def scope_workspace_query[RowT](
+    query: Query[RowT],
     workspace_column: Any,
     principal: Principal,
-) -> Query:
+) -> Query[RowT]:
     """Constrain a direct-owner query to the authorized active workspace and resource grant."""
     reject_system_principal(principal)
     scoped = query.filter(workspace_column == active_workspace(principal).id)
@@ -158,7 +158,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
     elif principal.credential_type == "api_key":
         if (
             principal.principal_type != "service"
-            or not principal.api_key_hash
+            or principal.api_key_hash in (None, "")
             or identity.api_key_hash != principal.api_key_hash
         ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})

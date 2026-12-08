@@ -87,11 +87,11 @@ class TemplatePreviewItem(Closed, ResponseModel):
     item_key: str
     kind: ArtifactKindName
     title: str
-    payload: dict | None
+    payload: dict[str, object] | None
     payload_bytes: int = Field(ge=1)
     definition_hash: Digest | None = None
     input_vector_hash: Digest | None = None
-    warnings: list[dict]
+    warnings: list[dict[str, object]]
     cites: list[str]
 
 

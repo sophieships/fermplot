@@ -261,11 +261,11 @@ def resource_denied_error() -> HTTPException:
     )
 
 
-def restrict_delegated_resources(
-    query: Query,
+def restrict_delegated_resources[RowT](
+    query: Query[RowT],
     workspace_column: InstrumentedAttribute[UUID],
     principal: Principal,
-) -> Query:
+) -> Query[RowT]:
     """Narrow an already workspace-scoped query to a fixed-run credential's allow-list.
 
     Anything the allow-list cannot express by run lineage is refused rather than

@@ -28,7 +28,7 @@ router = APIRouter()
 
 
 def _apply_filters(
-    query: SAQuery,
+    query: SAQuery[AuditLog],
     *,
     actor: str | None,
     action: AuditAction | None,
@@ -36,15 +36,15 @@ def _apply_filters(
     target_id: str | None,
     from_date: datetime | None,
     to_date: datetime | None,
-) -> SAQuery:
+) -> SAQuery[AuditLog]:
     """Apply exact-match and date filters to an audit query."""
-    if actor:
+    if actor not in (None, ""):
         query = query.filter(AuditLog.actor == actor)
-    if action:
+    if action is not None:
         query = query.filter(AuditLog.action == action)
-    if target_type:
+    if target_type is not None:
         query = query.filter(AuditLog.target_type == TargetType(target_type).value)
-    if target_id:
+    if target_id not in (None, ""):
         query = query.filter(AuditLog.target_id == target_id)
     if from_date:
         query = query.filter(AuditLog.event_time >= from_date)

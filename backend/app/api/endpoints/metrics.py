@@ -78,11 +78,11 @@ def _generate_code(
     """Generate a stable metric code from display_name and qualifier fields."""
     code_parts = [_slugify_code_part(display_name)]
 
-    if method:
+    if method not in (None, ""):
         method_slug = _slugify_code_part(method)
         if method_slug:
             code_parts.append(f"method_{method_slug}")
-    if basis:
+    if basis not in (None, ""):
         basis_slug = _slugify_code_part(basis)
         if basis_slug:
             code_parts.append(f"basis_{basis_slug}")
@@ -90,7 +90,7 @@ def _generate_code(
         wavelength_slug = _slugify_code_part(format(wavelength, "g"))
         if wavelength_slug:
             code_parts.append(f"wavelength_{wavelength_slug}")
-    if assay_type:
+    if assay_type not in (None, ""):
         assay_type_slug = _slugify_code_part(assay_type)
         if assay_type_slug:
             code_parts.append(f"assay_type_{assay_type_slug}")
@@ -171,7 +171,7 @@ def _require_gas_canonical_unit(
         return
     with db.no_autoflush:
         unit = db.get(Unit, default_unit_id) if default_unit_id is not None else None
-        if problem := canonical_unit_problem(quantity_kind, unit):
+        if (problem := canonical_unit_problem(quantity_kind, unit)) is not None:
             raise Refusal(RefusalKind.INVALID, problem, field="default_unit_id")
 
 
@@ -375,7 +375,7 @@ def create_metric(
     duplicate = f"Metric with code '{code}' already exists"
 
     def stage() -> MetricResponse:
-        if db.query(MeasurementType).filter(MeasurementType.code == code).first():
+        if db.query(MeasurementType).filter(MeasurementType.code == code).first() is not None:
             raise Refusal(RefusalKind.CONFLICT, _CODE_TAKEN, message=duplicate)
         _require_catalogue_species(db, metric_data.species, metric_data.reported_as)
         _require_catalogue_unit(db, metric_data.default_unit_id)
