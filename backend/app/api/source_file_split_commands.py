@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from fastapi import Request, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
@@ -21,8 +21,6 @@ from app.api.upload_files import (
 from app.api.upload_sources import (
     attach_to_existing_run,
     create_run_and_datasource,
-    find_duplicate_datasource,
-    find_reinterpreted_source,
     get_run_or_404,
     queue_ingestion,
     stage_upload_audits,
@@ -32,7 +30,7 @@ from app.core.commands import apply_receipt_headers
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.source_interpretation import SourceInterpretation
 from app.core.study_limits import PLANNING_LIMITS
-from app.kernel.refusals import BatchRefusal
+from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.models.domain import (
     Experiment,
     ExperimentDesignUnit,
@@ -53,6 +51,7 @@ from app.services.command_receipts import (
     CommandRequest,
     CommandResult,
     ExperimentResultReference,
+    advisory_lock_key,
 )
 from app.services.experiments import (
     assert_experiment_revision,
@@ -60,12 +59,13 @@ from app.services.experiments import (
     visible_experiment,
 )
 from app.services.source_profiles import approved_revision
-from app.services.staged_source_files import claim_staged_file
+from app.services.staged_source_files import claim_staged_file, ingested_duplicate
 from app.services.upload_destination import check_destination_visibility
 
 SPLIT_OPERATION = "source_files.split"
 SPLIT_RESULT_KIND = "source_file_split"
 SPLIT_INVALID = "source_file_split_invalid"
+SPLIT_DUPLICATE = "source_file_duplicate"
 
 
 @dataclass(frozen=True)
@@ -185,7 +185,7 @@ def taken_names(db: Session, workspace_id: uuid.UUID, names: set[str]) -> set[st
 
 
 def _problems(
-    db: Session, workspace_id: uuid.UUID, plan: SplitPlan, locked: Locked, checksum: str
+    db: Session, workspace_id: uuid.UUID, plan: SplitPlan, locked: Locked
 ) -> list[dict[str, str]]:
     names = {row.new_run_name.strip() for row in plan.rows if row.new_run_name is not None}
     taken = taken_names(db, workspace_id, names)
@@ -193,8 +193,7 @@ def _problems(
     seen: set[tuple[str, object]] = set()
 
     def first(row: SplitRow) -> str | None:
-        interpretation = plan.interpretations.get(row.series)
-        if interpretation is None:
+        if row.series not in plan.interpretations:
             return "series_not_in_file"
         if ("series", row.series) in seen:
             return "series_repeated"
@@ -203,11 +202,6 @@ def _problems(
             if ("run", row.run_id) in seen:
                 return "run_repeated"
             seen.add(("run", row.run_id))
-            fingerprint = interpretation.fingerprint
-            if find_duplicate_datasource(db, str(row.run_id), checksum, fingerprint) is not None:
-                return "source_already_in_run"
-            if find_reinterpreted_source(db, row.run_id, checksum, fingerprint) is not None:
-                return "source_interpretation_conflict"
             return None
         if row.destination is not None:
             if ("unit", row.destination.unit_id) in seen:
@@ -273,10 +267,22 @@ def queue_split(
 
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
+        if claimed is not None:
+            db.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"),
+                {"key": advisory_lock_key(SPLIT_OPERATION, workspace_id, claimed.sha256)},
+            )
+            duplicate = ingested_duplicate(db, claimed)
+            if duplicate is not None:
+                raise Refusal(
+                    RefusalKind.CONFLICT,
+                    SPLIT_DUPLICATE,
+                    ingested_source=duplicate.model_dump(mode="json"),
+                )
         if staged.source_profile_revision_id is not None:
             approved_revision(db, workspace_id, staged.source_profile_revision_id, hold=True)
         locked = lock_places(db, workspace_id, plan.rows, plan.etags)
-        problems = _problems(db, workspace_id, plan, locked, staged.checksum)
+        problems = _problems(db, workspace_id, plan, locked)
         if problems:
             raise BatchRefusal(SPLIT_INVALID, problems, error_total=len(problems))
         if claimed is not None:

@@ -19,6 +19,7 @@ from app.models.domain import (
 )
 from app.services.retained_storage import reserve_retained_upload
 from tests.layout_profile_fixtures import HOURS, document, value
+from tests.source_file_split_fixtures import _plate, _split, _staged
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
 from tests.upload_fixtures import (
     PLAIN_CSV,
@@ -192,6 +193,30 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
         assert (refused.status_code, refused.json()) == NOT_FOUND
     assert owner_read.status_code == 200, owner_read.text
     assert [entry["series"] for entry in owner_read.json()["series"]] == ["A02"]
+
+
+def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(two_workspaces, client):
+    acting_as, owner_key, _, other_run = two_workspaces
+    content = _plate(["A01", "A02"])
+    other = acting_as(OTHER_KEY)
+    foreign_file = _staged(client, content, headers=other, filename="foreign.csv")
+    foreign = _split(client, foreign_file, [{"series": "A01", "run_id": other_run}], headers=other)
+    assert foreign.status_code == 202, foreign.text
+
+    owner = acting_as(owner_key)
+    local_file = _staged(client, content, headers=owner, filename="local.csv")
+    copied_file = _staged(client, content, headers=owner, filename="copy.csv")
+    own = _split(
+        client, local_file, [{"series": "A01", "new_run_name": "Owner A01"}], headers=owner
+    )
+    assert own.status_code == 202, own.text
+    refused = _split(
+        client, copied_file, [{"series": "A02", "new_run_name": "Copy A02"}], headers=owner
+    )
+    assert refused.status_code == 409, refused.text
+    source = refused.json()["detail"]["ingested_source"]
+    assert source["name"] == "local.csv"
+    assert source["run_id"] != other_run
 
 
 def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_workspaces, tmp_path):

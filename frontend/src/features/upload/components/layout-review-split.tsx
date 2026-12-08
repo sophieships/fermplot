@@ -18,7 +18,7 @@ import {
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { type LayoutSplit, type SplitRecovery, useLayoutSplit } from '../hooks/use-layout-split';
-import type { SplitPlace, SplitRow } from '../lib/layout-split';
+import { SPLIT_DUPLICATE_MESSAGE, type SplitPlace, type SplitRow } from '../lib/layout-split';
 import { LayoutRefusalAlert } from './layout-review-preview';
 import { SplitOutcome } from './layout-review-split-outcome';
 import { type SplitPicking, SplitPlaceDialog } from './layout-review-split-place';
@@ -112,7 +112,15 @@ function SplitRowCells({
   );
 }
 
-function SplitTable({ split, stem }: { split: LayoutSplit; stem: string }) {
+function SplitTable({
+  split,
+  stem,
+  duplicateReasonId,
+}: {
+  split: LayoutSplit;
+  stem: string;
+  duplicateReasonId?: string;
+}) {
   const id = useId();
   const [picking, setPicking] = useState<SplitPicking | null>(null);
   const { rows, problems, refused, submitting } = split;
@@ -123,7 +131,7 @@ function SplitTable({ split, stem }: { split: LayoutSplit; stem: string }) {
       : problems.size > 0 || Object.keys(refused).length > 0
         ? 'Fix the marked rows.'
         : null;
-  const shown = submitting ? null : reason;
+  const shown = submitting || duplicateReasonId ? null : reason;
   return (
     <>
       <div className="flex justify-end">
@@ -168,8 +176,8 @@ function SplitTable({ split, stem }: { split: LayoutSplit; stem: string }) {
         <Button
           type="button"
           size="lg"
-          disabled={submitting || reason !== null}
-          aria-describedby={shown ? `${id}-reason` : undefined}
+          disabled={submitting || duplicateReasonId !== undefined || reason !== null}
+          aria-describedby={duplicateReasonId ?? (shown ? `${id}-reason` : undefined)}
           onClick={() => void split.submit()}
         >
           {submitting ? 'Splitting…' : `Split into ${chosen} run${chosen === 1 ? '' : 's'}`}
@@ -210,7 +218,11 @@ export function LayoutReviewSplit({
 }) {
   const split = useLayoutSplit(stagedId, profile, timezone, recovery);
   const { detail, listing } = split;
-  const duplicate = detail.data?.ingested_source;
+  const duplicateReasonId = useId();
+  const duplicate =
+    split.splitId === null &&
+    (split.duplicateRefusal !== null || detail.data?.duplicate === 'ingested');
+  const source = split.duplicateRefusal ?? detail.data?.ingested_source;
   return (
     <section aria-labelledby="layout-split-heading" className="mt-6 space-y-5">
       <div className="flex flex-wrap items-center gap-3">
@@ -229,35 +241,6 @@ export function LayoutReviewSplit({
           </Button>
         )}
       </div>
-      {split.splitId === null && detail.data?.duplicate === 'ingested' && (
-        <Alert variant="warning">
-          <AlertDescription layout="stack">
-            <p>
-              This file matches an ingested source
-              {duplicate ? (
-                <>
-                  {' '}
-                  <Link
-                    to="/runs/$id"
-                    params={{ id: duplicate.run_id }}
-                    search={{ tab: 'mappings' }}
-                    hash={`data-source-${duplicate.id}`}
-                    className="font-medium underline underline-offset-4 [overflow-wrap:anywhere]"
-                  >
-                    {duplicate.name}
-                  </Link>
-                </>
-              ) : null}
-              .
-            </p>
-          </AlertDescription>
-        </Alert>
-      )}
-      {split.error && (
-        <Alert variant="error">
-          <AlertDescription>{split.error}</AlertDescription>
-        </Alert>
-      )}
       {split.splitId !== null ? (
         <SplitOutcome outcome={split.outcome} />
       ) : detail.isError ? (
@@ -269,7 +252,38 @@ export function LayoutReviewSplit({
       ) : listing.data.refusal ? (
         <LayoutRefusalAlert title="This file cannot be split" refusal={listing.data.refusal} />
       ) : (
-        <SplitTable split={split} stem={stem} />
+        <SplitTable
+          split={split}
+          stem={stem}
+          duplicateReasonId={duplicate ? duplicateReasonId : undefined}
+        />
+      )}
+      {(duplicate || split.error) && (
+        <Alert variant={split.error ? 'error' : 'warning'}>
+          <AlertDescription layout={duplicate ? 'stack' : undefined}>
+            {split.error && !split.duplicateRefusal && <p>{split.error}</p>}
+            {duplicate && (
+              <p id={duplicateReasonId}>
+                {SPLIT_DUPLICATE_MESSAGE}
+                {source && (
+                  <>
+                    {' '}
+                    <Link
+                      to="/runs/$id"
+                      params={{ id: source.run_id }}
+                      search={{ tab: 'mappings' }}
+                      hash={`data-source-${source.id}`}
+                      className="font-medium underline underline-offset-4 [overflow-wrap:anywhere]"
+                    >
+                      {source.name}
+                    </Link>
+                  </>
+                )}
+                .
+              </p>
+            )}
+          </AlertDescription>
+        </Alert>
       )}
     </section>
   );

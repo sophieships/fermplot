@@ -3,6 +3,7 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { REJECTION_MESSAGES } from './upload-destination';
 
 export const SPLIT_OPERATION = 'source_files.split';
+export const SPLIT_DUPLICATE_MESSAGE = 'This file matches an ingested source';
 
 export interface ChosenRun {
   id: string;
@@ -37,8 +38,6 @@ export const SPLIT_ROW_MESSAGES: Readonly<Record<string, string>> = {
   run_name_repeated: 'Another row names this new run.',
   run_name_taken: 'A run already has this name.',
   run_name_invalid: 'Name the new run.',
-  source_already_in_run: 'This run already holds this series of the file.',
-  source_interpretation_conflict: 'This run already reads this file under another layout.',
 };
 
 function isRecord(value: unknown): value is LayoutFields {

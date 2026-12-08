@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
@@ -11,6 +11,7 @@ import {
   splitReceipt,
   stagedReceipt,
 } from '@/lib/api/endpoints/__tests__/source-file-fixtures';
+import { APIError } from '@/lib/api/errors';
 import FileUpload from '../file-upload';
 import { DAY_FIRST, readings, STAGED, semicolon } from './layout-review-fixtures';
 
@@ -227,14 +228,15 @@ it('clears an uncertain staging hold after its receipt is recovered', async () =
   expect(tab.size).toBe(0);
 });
 
-it('shows the original source before any split and still allows submission', async () => {
+it('shows the original source and disables a new split of its staged duplicate', async () => {
   mockSplitLayout();
   sourceFiles.get.mockResolvedValue({
     duplicate: 'ingested',
     ingested_source: { id: original.id, name: original.name, run_id: STAGED },
   });
   await openLayout(file());
-  fireEvent.click(await screen.findByRole('button', { name: 'Split into runs' }));
+  const split = await screen.findByRole('button', { name: 'Split into runs' });
+  await act(async () => fireEvent.click(split));
 
   expect(await screen.findByText(/This file matches an ingested source/)).toBeVisible();
   expect(screen.getByRole('link', { name: original.name })).toHaveAttribute(
@@ -242,6 +244,34 @@ it('shows the original source before any split and still allows submission', asy
     `/runs/${STAGED}?tab=mappings#data-source-${original.id}`
   );
   fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
-  expect(screen.getByRole('button', { name: 'Split into 1 run' })).toBeEnabled();
+  const submit = screen.getByRole('button', { name: 'Split into 1 run' });
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAccessibleDescription(
+    /This file matches an ingested source Original plate\.csv/
+  );
   expect(sourceFiles.split).not.toHaveBeenCalled();
+});
+
+it('shows the source and its run link when the server refuses a split from a stale page', async () => {
+  mockSplitLayout();
+  sourceFiles.split.mockRejectedValue(
+    new APIError(409, 'Conflict', {
+      detail: {
+        code: 'source_file_duplicate',
+        ingested_source: { ...original, run_id: STAGED },
+      },
+    })
+  );
+  await openLayout(file());
+  const split = await screen.findByRole('button', { name: 'Split into runs' });
+  await act(async () => fireEvent.click(split));
+  fireEvent.click(await screen.findByRole('button', { name: 'New run for each empty row' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Split into 1 run' }));
+
+  const refusal = within(await screen.findByRole('alert'));
+  expect(refusal.getByText(/This file matches an ingested source/)).toBeVisible();
+  expect(refusal.getByRole('link', { name: original.name })).toHaveAttribute(
+    'href',
+    `/runs/${STAGED}?tab=mappings#data-source-${original.id}`
+  );
 });

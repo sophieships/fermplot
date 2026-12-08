@@ -29,6 +29,7 @@ export type SourceFileSeries = Schemas['SourceFileSeriesRead'];
 export type SourceFileSplit = Schemas['SourceFileSplitRead'];
 export type SourceFileSplitReceipt = Schemas['SourceFileSplitReceiptRead'];
 export type StagedSourceFile = Schemas['SourceFileRead'];
+export type IngestedSource = Schemas['IngestedSourceRead'];
 export type StagedSourceFilePage = Schemas['SourceFilePage'];
 export type SourceFileBatch = Schemas['SourceFileBatchRead'];
 export type BatchFile = Schemas['BatchFileRead'];
