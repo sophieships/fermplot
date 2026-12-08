@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
-from collections import Counter
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,7 +54,7 @@ from app.services.retained_snapshot import (
 )
 from app.services.retained_storage import RetainedStorageError, storage_transaction
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_methods import Observation, evaluate, version_digest
+from app.services.scientific_methods import evaluate, version_digest
 from app.services.scientific_rate_units import log_chain_compatible, matching_rate_approval
 
 
@@ -94,7 +93,7 @@ PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
 
 
-RESOLVER_VERSION = 11
+RESOLVER_VERSION = 12
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -262,25 +261,12 @@ def _stream_scalar_snapshot(
     )
     window = resolve_window(db, run, acquisition, spec.selection.window)
     unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
-    counts = Counter()
-    selected_count = 0
-
-    def observations() -> Iterator[Observation]:
-        nonlocal selected_count
-        for record in inputs.records(
-            RecordContext(acquisition, unresolved, spec, units, run, checkpoint)
-        ):
-            selected_count += 1
-            if selected_count > budget.row_limit:
-                raise RetainedStorageError("retained_observation_limit")
-            if writer is not None:
-                writer.append(record)
-            if record.exclusion:
-                counts[record.exclusion] += 1
-            else:
-                yield retained_records._observation(record)
-
-    records = observations()
+    stream = retained_records.ScalarObservationStream(spec, window)
+    records = stream.observations(
+        inputs.records(RecordContext(acquisition, unresolved, spec, units, run, checkpoint)),
+        limit=budget.row_limit,
+        writer=writer,
+    )
     result = evaluate(
         spec,
         retained_records._input(
@@ -291,7 +277,7 @@ def _stream_scalar_snapshot(
         pass
     if writer is not None:
         writer.flush()
-    if sum(counts.values()) + result.accounting.total != selected_count:
+    if sum(stream.exclusions.values()) + result.accounting.total != stream.selected_count:
         raise RetainedStorageError("retained_accounting_mismatch")
     context = ScalarSnapshotContext(
         workspace_id=workspace_id,
@@ -336,8 +322,9 @@ def _stream_scalar_snapshot(
         eligible_acquisition_count=acq_count,
         output_unit_reason=unit_reason,
         window=window,
-        selected_count=selected_count,
-        resolver_exclusions=dict(counts),
+        selected_count=stream.selected_count,
+        resolver_exclusions=dict(stream.exclusions),
+        censoring_bounds=stream.censoring_bounds(),
         result=RetainedScalarResult.from_result(result),
         runtime_python=platform.python_version(),
         runtime_implementation=platform.python_implementation(),

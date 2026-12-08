@@ -39,6 +39,7 @@ from app.schemas.retained_inputs import (
     RetainedRateContext,
     RetainedUnit,
     RetainedWindow,
+    ScalarCensoringBounds,
 )
 from app.schemas.scientific_specs import MethodName, SpecOutput
 
@@ -343,6 +344,9 @@ class PreparedEvidence(ClosedStrict):
     window: RetainedWindow
     selected_count: int = Field(ge=0, le=25_000_000)
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
+    censoring_bounds: ScalarCensoringBounds | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 RefreshStatus = Literal["current", "needed", "queued", "running", "failed", "cancelled"]

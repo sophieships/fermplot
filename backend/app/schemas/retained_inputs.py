@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal, Self
@@ -10,6 +9,7 @@ from uuid import UUID
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 
+from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.catalogue_readiness import (
@@ -20,6 +20,7 @@ from app.schemas.catalogue_readiness import (
 )
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
+from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import (
     ScalarMethodName,
     ScientificSpecV1,
@@ -86,55 +87,6 @@ class _RetainedModel(ClosedStrict):
         return value
 
 
-class RetainedNumber(_RetainedModel):
-    """An exact binary64 value or an explicit absent/non-finite storage marker."""
-
-    kind: Literal["finite", "null", "nan", "positive_infinity", "negative_infinity", "overflow"]
-    hexadecimal: str | None = None
-
-    @model_validator(mode="after")
-    def _exact_number(self) -> Self:
-        if self.kind == "finite":
-            hexadecimal = self._finite_hexadecimal()
-            value = float.fromhex(hexadecimal)
-            if not math.isfinite(value) or value.hex() != hexadecimal:
-                raise ValueError("retained finite numbers require canonical binary64 hexadecimal")
-        elif self.hexadecimal is not None:
-            raise ValueError("storage markers cannot carry a finite value")
-        return self
-
-    def _finite_hexadecimal(self) -> str:
-        hexadecimal = self.hexadecimal
-        if hexadecimal is None or len(hexadecimal) > 32:
-            raise ValueError("finite retained numbers require bounded hexadecimal values")
-        return hexadecimal
-
-    @classmethod
-    def encode(cls, value: float | None) -> RetainedNumber:
-        """Preserve exact finite values, negative zero and missing/non-finite markers."""
-        if value is None:
-            return cls(kind="null")
-        if isinstance(value, bool):
-            raise ValueError("booleans are not scientific numbers")
-        if math.isnan(value):
-            return cls(kind="nan")
-        if math.isinf(value):
-            return cls(kind="positive_infinity" if value > 0 else "negative_infinity")
-        return cls(kind="finite", hexadecimal=float(value).hex())
-
-    def decode(self) -> float | None:
-        """Reconstruct the exact retained binary64 value without decimal conversion."""
-        if self.kind == "finite":
-            return float.fromhex(self._finite_hexadecimal())
-        return {
-            "null": None,
-            "nan": math.nan,
-            "positive_infinity": math.inf,
-            "negative_infinity": -math.inf,
-            "overflow": math.inf,
-        }[self.kind]
-
-
 class RetainedObservation(_RetainedModel):
     """One complete selected-domain observation, including primary exclusion evidence.
 
@@ -174,7 +126,8 @@ class RetainedObservation(_RetainedModel):
     titer_partner: TiterPartner | None = Field(default=None, exclude_if=lambda value: value is None)
     input_key: str | None = Field(default=None, exclude_if=lambda v: v is None)
     sample_code: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    censoring: Literal["left"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    censoring: Censoring | None = Field(default=None, exclude_if=lambda v: v is None)
+    censoring_limit: RetainedNumber | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _output_requires_resolution(self) -> Self:
@@ -437,6 +390,15 @@ class RetainedScalarResult(_RetainedModel, ResponseModel):
         return cls.model_validate(asdict(result))
 
 
+class ScalarCensoringBounds(_RetainedModel):
+    """Selected censored observations and their limiting values in the evaluation basis."""
+
+    left_count: int = Field(ge=0)
+    largest_left_limit: FiniteFloat | None
+    right_count: int = Field(ge=0)
+    smallest_right_limit: FiniteFloat | None
+
+
 class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     """Detached scientific identities, interpretation and result from one input snapshot."""
 
@@ -460,6 +422,9 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
     window: RetainedWindow
     selected_count: int = Field(ge=0, le=25_000_000)
     resolver_exclusions: dict[ResolverReason, Annotated[int, Field(ge=0)]]
+    censoring_bounds: ScalarCensoringBounds | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     result: RetainedScalarResult
     choices: list[ChoiceRecord] | None = Field(default=None, exclude_if=lambda v: v is None)
     runtime_python: str

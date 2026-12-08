@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.quantity_kinds import PAIRED_TITER_PARTNER_UNITS, TITER_MASS_CONCENTRATION_UNIT
 from app.models.domain import Acquisition, AssayResult, MeasurementType, Run, Sample
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval
-from app.schemas.retained_inputs import RetainedNumber, RetainedObservation
+from app.schemas.retained_inputs import RetainedObservation
+from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput, TiterPartner
 from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import (
@@ -369,12 +370,7 @@ class AssayInputs:
                     value=row.value,
                     native=row.native_time,
                     timestamp=row.timestamp,
-                    censored=row.censoring is not None,
-                    censoring="left"
-                    if isinstance(context.spec, RetainedInputView)
-                    and context.spec.allow_left_censored
-                    and row.censoring == "left"
-                    else None,
+                    censoring=row.censoring,
                     sample_code=row.sample_code if self._balance else None,
                     titer_partner=self._partner_evidence(row, context),
                     assay_result_id=row.assay_result_id,

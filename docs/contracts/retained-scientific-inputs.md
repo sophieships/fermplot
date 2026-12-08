@@ -28,11 +28,12 @@ A scalar attempt estimates, inside its extraction snapshot and before its first 
 most its chunks can store. Its records take at most 64 KiB, plus 1,536 bytes per
 observation and 256 per provenance record, plus six times the PostgreSQL text bytes of what
 varies between records (per point, a channel's column name, unit resolution, unit evidence
-and unit review; an assay result's proof, method and unit resolution; each source, upload,
-acquisition, mapping and curation row whole). An observation's fixed fields encode to at
-most 1,375 bytes and a provenance record's to 203, and one byte of PostgreSQL text becomes
-at most six canonical ASCII bytes, so this is never smaller than the records the attempt
-writes. zlib stores a chunk of `n` bytes of records in at most
+and unit review; an assay result's proof, method, unit resolution and any retained sample
+code; each source, upload, acquisition, mapping and curation row whole). An observation's
+fixed fields encode to at most 1,436 bytes and a provenance record's to 203, including each
+record's newline. One byte of PostgreSQL text becomes at most six canonical ASCII bytes,
+so the estimate covers the records the attempt writes. zlib stores a chunk of `n` bytes of
+records in at most
 `n + (n >> 12) + (n >> 14) + (n >> 25) + 13` bytes (its `compressBound`), so the estimate
 adds that overhead over all the records, with 13 bytes for each of up to 512 chunks, and
 the reservation covers even records zlib cannot compress.
@@ -228,6 +229,9 @@ A measured observation is one source cell of one ingestion generation. Its recor
 the ingestion job, and its `source_cell` origin names the data source, column and row
 index. An assay observation is named by its assay result. No record names a measurement
 row; `RetainedObservation` is schema version 2.
+For a scalar assay excluded as `result_censored`, the record carries its direction
+in `censoring` and its converted `censoring_limit` as a `RetainedNumber`. Replay
+uses these records to reconstruct the manifest's directional counts and bounds.
 
 Retained execution reads a run's measured observations from its `measurement_channels`
 rows through the channel reader (`services/channel_fetch.py`), after point overrides, and

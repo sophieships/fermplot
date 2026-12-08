@@ -621,6 +621,12 @@
       },
       "selected_count": 9,
       "resolver_exclusions": {},
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
       "result": {
         "run_id": "run:preview-0002",
         "method": "max:v1",
@@ -789,6 +795,12 @@
       },
       "selected_count": 9,
       "resolver_exclusions": {},
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
       "result": {
         "run_id": "run:preview-0002",
         "method": "sample_mean:v1",
@@ -950,6 +962,12 @@
       },
       "selected_count": 9,
       "resolver_exclusions": {},
+      "censoring_bounds": {
+        "left_count": 0,
+        "largest_left_limit": null,
+        "right_count": 0,
+        "smallest_right_limit": null
+      },
       "result": {
         "run_id": "run:preview-0002",
         "method": "last:v1",
@@ -1093,7 +1111,13 @@
             "evidence": {}
           },
           "selected_count": 9,
-          "resolver_exclusions": {}
+          "resolver_exclusions": {},
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
         }
       },
       "product-mean": {
@@ -1156,7 +1180,13 @@
             "evidence": {}
           },
           "selected_count": 9,
-          "resolver_exclusions": {}
+          "resolver_exclusions": {},
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
         }
       },
       "product-last": {
@@ -1229,7 +1259,13 @@
             "evidence": {}
           },
           "selected_count": 9,
-          "resolver_exclusions": {}
+          "resolver_exclusions": {},
+          "censoring_bounds": {
+            "left_count": 0,
+            "largest_left_limit": null,
+            "right_count": 0,
+            "smallest_right_limit": null
+          }
         }
       }
     },

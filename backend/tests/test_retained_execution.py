@@ -55,7 +55,8 @@ from app.models.domain import (
     User,
 )
 from app.schemas.analysis_results import AnalysisResultRead
-from app.schemas.retained_inputs import RetainedNumber, RetainedObservation, RetainedProvenance
+from app.schemas.retained_inputs import RetainedObservation, RetainedProvenance
+from app.schemas.retained_numbers import RetainedNumber
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
 from app.services import (

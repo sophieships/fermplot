@@ -492,15 +492,9 @@ class _Last:
 
 
 class _EventValue:
-    def __init__(self, parameters: EventValueParameters, event_time_hours: float) -> None:
+    def __init__(self, event_time_hours: float) -> None:
         self.event_time_hours = event_time_hours
-        # Exact bounds keep rounded subtraction from deciding inclusion at an event edge.
         self.event_time = Fraction(event_time_hours)
-        tolerance = Fraction(parameters.tolerance_hours)
-        self.bounds = (
-            self.event_time if parameters.selection == "next" else self.event_time - tolerance,
-            self.event_time if parameters.selection == "prior" else self.event_time + tolerance,
-        )
         self.best = _Best()
 
     def observe(self, observation: Observation, _value: float, time: float) -> None:
@@ -563,10 +557,9 @@ def _rate_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) ->
 
 
 def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -> _Reducer:
-    calculation = spec.calculation
-    if calculation.method != "event_value:v1" or event is None:
+    if spec.calculation.method != "event_value:v1" or event is None:
         raise ValueError("event_value:v1 requires event parameters and a resolved instant")
-    return _EventValue(calculation.parameters, event.time_hours)
+    return _EventValue(event.time_hours)
 
 
 METHOD_REGISTRY: Mapping[ScalarMethodName, MethodDefinition] = {
@@ -725,13 +718,21 @@ def _input_context(
     return acquisition.acquisition_id, instance
 
 
-def _window_bounds(
-    window: Window, instance: ResolvedInterval | ResolvedEventInstant | None, reducer: _Reducer
+def selection_bounds(
+    spec: ScientificSpecV1, instance: ResolvedInterval | ResolvedEventInstant | Unresolved | None
 ) -> tuple[Fraction, Fraction] | None:
-    if isinstance(reducer, _EventValue):
-        return reducer.bounds
+    """Return the exact inclusive time bounds of a resolved selection."""
+    if isinstance(instance, ResolvedEventInstant) and spec.calculation.method == "event_value:v1":
+        event = Fraction(instance.time_hours)
+        parameters = spec.calculation.parameters
+        tolerance = Fraction(parameters.tolerance_hours)
+        return (
+            event if parameters.selection == "next" else event - tolerance,
+            event if parameters.selection == "prior" else event + tolerance,
+        )
     if isinstance(instance, ResolvedInterval):
         return Fraction(instance.start_hours), Fraction(instance.end_hours)
+    window = spec.selection.window
     if window.kind == "interval":
         return Fraction(window.start_hours), Fraction(window.end_hours)
     return None
@@ -781,7 +782,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
     reducer = definition.reducer(
         spec, instance if isinstance(instance, ResolvedEventInstant) else None
     )
-    bounds = _window_bounds(window, instance, reducer)
+    bounds = selection_bounds(spec, instance)
     untimed = reducer if bounds is None and isinstance(reducer, (_Extremum, _SampleMean)) else None
     rate = reducer if isinstance(reducer, RateFit) else None
     log_fit = rate is not None and rate.logarithmic

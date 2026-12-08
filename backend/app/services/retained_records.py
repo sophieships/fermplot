@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +17,13 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.domain import Acquisition, CurationAction, DataSource, MetricMapping, UploadedFile
-from app.schemas.retained_inputs import RetainedObservation, RetainedProvenance, RetainedWindow
+from app.schemas.retained_inputs import (
+    ResolverReason,
+    RetainedObservation,
+    RetainedProvenance,
+    RetainedWindow,
+    ScalarCensoringBounds,
+)
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead
 from app.services.retained_assays import AssayInputs
@@ -30,6 +37,7 @@ from app.services.retained_input_files import (
 from app.services.retained_publication import _ChunkWriter
 from app.services.retained_snapshot import bounded_json
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
+from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import (
     Observation,
     ReasonCode,
@@ -38,6 +46,7 @@ from app.services.scientific_methods import (
     ResolvedInterval,
     RunEvaluationInput,
     Unresolved,
+    selection_bounds,
 )
 
 
@@ -307,3 +316,80 @@ def _observation(record: RetainedObservation) -> Observation:
         titer_partner=record.titer_partner,
         time_hours=native if native is not None and math.isfinite(native) else None,
     )
+
+
+@dataclass(slots=True)
+class _DirectionalLimits:
+    count: int = 0
+    bound: float | None = None
+
+    def add(self, limit: float | None, extreme: Callable[[float, float], float]) -> None:
+        if not self.count:
+            self.bound = limit
+        elif self.bound is not None:
+            self.bound = None if limit is None else extreme(self.bound, limit)
+        self.count += 1
+
+
+class ScalarObservationStream:
+    """Account for resolver exclusions and selected censoring during scalar evaluation."""
+
+    def __init__(self, spec: ScientificSpecV1, window: RetainedWindow) -> None:
+        self.selected_count = 0
+        self.exclusions: Counter[ResolverReason] = Counter()
+        self._assays = spec.input.source_kind == "assay_results"
+        self._quality = spec.selection.quality
+        self._bounds = selection_bounds(spec, resolved_window_instance(window))
+        self._left = _DirectionalLimits()
+        self._right = _DirectionalLimits()
+
+    def observations(
+        self,
+        records: Iterable[RetainedObservation],
+        *,
+        limit: int,
+        writer: _ChunkWriter | None = None,
+    ) -> Iterator[Observation]:
+        """Keep excluded observations out of the reducer and retain their evidence."""
+        for record in records:
+            self.selected_count += 1
+            if self.selected_count > limit:
+                raise RetainedStorageError("retained_observation_limit")
+            if writer is not None:
+                writer.append(record)
+            if record.exclusion is None:
+                yield _observation(record)
+            else:
+                self.exclusions[record.exclusion] += 1
+                if record.exclusion == RESULT_CENSORED:
+                    self._add_censored(record)
+
+    def _add_censored(self, record: RetainedObservation) -> None:
+        if record.quality not in self._quality:
+            return
+        time = record.evaluation_time_hours.decode()
+        if self._bounds is not None and (
+            time is None
+            or not math.isfinite(time)
+            or not self._bounds[0] <= time <= self._bounds[1]
+        ):
+            return
+        if record.censoring is None or record.censoring_limit is None:
+            raise RetainedStorageError("retained_censoring_missing")
+        number = record.censoring_limit
+        limit = number.decode() if number.kind == "finite" else None
+        if record.censoring == "left":
+            self._left.add(limit, max)
+        else:
+            self._right.add(limit, min)
+
+    def censoring_bounds(self) -> ScalarCensoringBounds | None:
+        """Return selected counts and bounds for a scalar assay input."""
+        if not self._assays:
+            return None
+        return ScalarCensoringBounds(
+            left_count=self._left.count,
+            largest_left_limit=self._left.bound,
+            right_count=self._right.count,
+            smallest_right_limit=self._right.bound,
+        )
