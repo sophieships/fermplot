@@ -1,22 +1,6 @@
 {
   "version": 0,
   "files": {
-    "app/api/upload_commands.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 54,
-        "endColumn": 71,
-        "lineCount": 1
-      }
-    ],
-    "app/api/upload_destination_commands.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 32,
-        "lineCount": 1
-      }
-    ],
     "tests/artifact_fixtures.py": [
       {
         "rule": "missing-union-attribute",
@@ -15084,12 +15068,6 @@
         "rule": "not-subscriptable",
         "startColumn": 34,
         "endColumn": 90,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 15,
-        "endColumn": 58,
         "lineCount": 1
       },
       {

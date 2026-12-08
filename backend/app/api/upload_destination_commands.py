@@ -122,10 +122,13 @@ def _accepted(
     response: Response, outcome: CommandOutcome, destination: UploadDestination
 ) -> UploadDestinationAccepted:
     receipt = outcome.receipt
+    job_id = receipt.result_id
+    if job_id is None:
+        raise ValueError(f"Destination upload receipt {receipt.id} names no job")
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)
     return UploadDestinationAccepted(
         receipt_id=receipt.id,
-        job_id=receipt.result_id,
+        job_id=job_id,
         destination=destination,
         expected_record_revision=str(receipt.result_record_revision),
         expected_context_revision=str(receipt.result_context_revision),
