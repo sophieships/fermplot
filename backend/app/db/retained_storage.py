@@ -8,10 +8,10 @@ from pathlib import Path
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db._files import read_bounded_text, write_private_text
+from app.db.engines import create_utc_engine
 from app.db.transaction_budget import transaction_budget
 from app.schemas.retained_storage_configuration import RetainedStoragePlan
 from app.services.retained_storage import retained_file_exclusion
@@ -98,7 +98,7 @@ def main() -> int:
     if plan is not None and plan.workspace_id != args.workspace:
         parser.error("Plan workspace differs from the explicit workspace")
 
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         if plan is None:
             with engine.connect() as connection:

@@ -17,10 +17,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
-from sqlalchemy import create_engine
-
 from app.core.digests import ASCII_COMPACT_STR, canonical_bytes
 from app.db.database import engine as application_engine
+from app.db.engines import create_utc_engine
 from app.db.routing_guard import without_libpq_routing_environment
 from app.db.test_database import validate_test_database_environment
 from app.services.retained_execution import PREVIEW_ROW_LIMIT, prepare_scalar_preview
@@ -193,7 +192,7 @@ def main() -> int:
     ):
         root = Path(temporary).resolve()
         migrate(config)
-        engine = create_engine(config.database_url)
+        engine = create_utc_engine(config.database_url)
         try:
             catalogue = seed_catalogue(engine)
             with engine.connect() as connection:

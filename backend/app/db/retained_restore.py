@@ -7,7 +7,6 @@ import tempfile
 from pathlib import Path
 from time import monotonic
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
@@ -15,6 +14,7 @@ from app.core.clock import utc_now
 from app.core.digests import sha256_hex
 from app.db._files import read_bounded_text, write_private_text
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
+from app.db.engines import create_utc_engine
 from app.db.retained_backup import (
     MAX_WINDOW_SECONDS,
     deadline_checkpoint,
@@ -216,7 +216,7 @@ def restore_bundle(
                 error=RetainedRestoreError,
                 container_name=container_name,
             )
-    engine = create_engine(config.migration_database_url)
+    engine = create_utc_engine(config.migration_database_url)
     try:
         with retained_file_exclusion(root, whole_volume=True):
             count, total = restore_files(

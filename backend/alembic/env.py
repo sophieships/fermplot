@@ -8,7 +8,7 @@ from logging.config import fileConfig
 from pathlib import Path
 
 from alembic.script import ScriptDirectory
-from sqlalchemy import engine_from_config, inspect, pool, text
+from sqlalchemy import inspect, pool, text
 
 from alembic import context
 
@@ -21,6 +21,7 @@ import app.models.analysis_conventions  # noqa: E402,F401
 import app.models.analysis_plans  # noqa: E402,F401
 import app.models.domain  # noqa: E402,F401
 import app.models.settings  # noqa: E402,F401
+from app.db.engines import create_utc_engine  # noqa: E402
 from app.models.base import Base  # noqa: E402
 
 config = context.config
@@ -88,9 +89,8 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in online mode using a live database connection."""
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section),
-        prefix="sqlalchemy.",
+    connectable = create_utc_engine(
+        config.get_main_option("sqlalchemy.url"),
         poolclass=pool.NullPool,
     )
 

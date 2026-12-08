@@ -17,7 +17,6 @@ from app.workers.engine import (
     WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS,
     WORKER_STATEMENT_TIMEOUT_MS,
     create_worker_engine,
-    worker_session_options,
 )
 
 WORKER_DATABASE_URL = "postgresql+psycopg://test:test@localhost:5532/test"
@@ -68,20 +67,13 @@ def test_worker_engine_reads_the_pool_environment(monkeypatch: pytest.MonkeyPatc
         POOL_TIMEOUT="7",
     ) as (module, fake_engine, captured):
         assert module.create_worker_engine(WORKER_DATABASE_URL) is fake_engine
-        assert captured == {
-            "url": WORKER_DATABASE_URL,
-            "kwargs": {
-                "pool_size": 3,
-                "max_overflow": 4,
-                "pool_timeout": 7,
-                "pool_pre_ping": True,
-                "hide_parameters": True,
-                "connect_args": {
-                    "options": worker_session_options(),
-                    "application_name": WORKER_APPLICATION_NAME,
-                },
-            },
-        }
+        assert captured["url"] == WORKER_DATABASE_URL
+        settings = captured["kwargs"]
+        assert settings["pool_size"] == 3
+        assert settings["max_overflow"] == 4
+        assert settings["pool_timeout"] == 7
+        assert settings["pool_pre_ping"] is True
+        assert settings["hide_parameters"] is True
 
 
 def test_worker_engine_defaults_without_pool_environment(monkeypatch: pytest.MonkeyPatch):
@@ -147,7 +139,12 @@ def test_main_runs_the_purge_the_sweep_and_the_job_threads_until_stopped(
 def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
     engine = create_worker_engine(guarded_database.database_url)
     settings = text("SELECT name, setting FROM pg_settings WHERE name = ANY(:names) ORDER BY name")
-    names = ["idle_in_transaction_session_timeout", "lock_timeout", "statement_timeout"]
+    names = [
+        "application_name",
+        "idle_in_transaction_session_timeout",
+        "lock_timeout",
+        "statement_timeout",
+    ]
     try:
         with Session(engine) as db:
             worker_values = {
@@ -163,6 +160,7 @@ def test_worker_sessions_carry_the_role_timeouts(guarded_database) -> None:
     finally:
         api_engine.dispose()
 
+    assert worker_values["application_name"] == WORKER_APPLICATION_NAME
     assert worker_values["idle_in_transaction_session_timeout"] == str(
         WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS
     )

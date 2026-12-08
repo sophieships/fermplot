@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_SPACED, Sha256Stream, canonical_bytes, sha256_hex
 from app.core.gas_references import MOLAR_FLOW_ROOT
 from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.db.engines import create_utc_engine
 from app.models.domain import (
     AssayResult,
     AuditAction,
@@ -350,7 +351,7 @@ def main() -> None:
     if not database_url:
         parser.error("MIGRATION_DATABASE_URL is required")
     plan = CanonicalUnitPlan.model_validate_json(args.plan.read_text())
-    engine = create_engine(database_url, isolation_level="REPEATABLE READ")
+    engine = create_utc_engine(database_url, isolation_level="REPEATABLE READ")
     try:
         report = None
         if args.apply and args.fill:

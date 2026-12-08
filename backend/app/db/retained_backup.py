@@ -12,12 +12,13 @@ from time import monotonic
 from typing import cast
 from uuid import UUID, uuid4
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
+from app.db.engines import create_utc_engine
 from app.db.retained_client import MAX_WINDOW_SECONDS, request_client
 from app.db.transaction_budget import transaction_budget
 from app.services.retained_backup import (
@@ -190,7 +191,7 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     staging = output.parent / f".{output.name}.staging-{backup_id}"
     staging.mkdir(mode=0o700)
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         manifest = _bundle(
             engine,

@@ -16,10 +16,11 @@ import os
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
+from app.db.engines import create_utc_engine
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     ActivePilotCataloguePlan,
@@ -274,7 +275,7 @@ def main() -> int:
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
     if not database_url:
         parser.error("MIGRATION_DATABASE_URL is required")
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         with Session(engine) as db:
             with transaction_budget(

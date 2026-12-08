@@ -11,8 +11,9 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import inspect, text
 
+from app.db.engines import create_utc_engine
 from app.db.test_database import (
     TestDatabaseConfig,
     TestDatabaseSafetyError,
@@ -221,7 +222,7 @@ def _prepare_database(
 
 
 def _database_baseline(database_url: str) -> DatabaseBaseline:
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         table_names = sorted(inspect(engine).get_table_names(schema="public"))
         with engine.connect() as connection:

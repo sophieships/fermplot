@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
 from app.db.database import (
@@ -11,6 +10,7 @@ from app.db.database import (
     POOL_SIZE,
     POOL_TIMEOUT,
 )
+from app.db.engines import create_utc_engine
 
 WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 
@@ -25,17 +25,9 @@ WORKER_STATEMENT_TIMEOUT_MS = 1_800_000
 WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS = 900_000
 
 
-def worker_session_options() -> str:
-    """Return the libpq options applied to the worker engine's pooled sessions."""
-    return (
-        f"-c statement_timeout={WORKER_STATEMENT_TIMEOUT_MS}"
-        f" -c idle_in_transaction_session_timeout={WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
-    )
-
-
 def create_worker_engine(database_url: str | None = None) -> Engine:
     """Create an engine whose sessions carry the worker role's statement guards."""
-    return create_engine(
+    return create_utc_engine(
         database_url or DATABASE_URL,
         pool_size=POOL_SIZE,
         max_overflow=POOL_MAX_OVERFLOW,
@@ -44,8 +36,9 @@ def create_worker_engine(database_url: str | None = None) -> Engine:
         # Without this a DBAPI error logs every bound value, including whole
         # measurement rows from a bulk insert.
         hide_parameters=True,
-        connect_args={
-            "options": worker_session_options(),
-            "application_name": WORKER_APPLICATION_NAME,
-        },
+        connect_args={"application_name": WORKER_APPLICATION_NAME},
+        options=(
+            f"-c statement_timeout={WORKER_STATEMENT_TIMEOUT_MS}"
+            f" -c idle_in_transaction_session_timeout={WORKER_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
+        ),
     )

@@ -19,11 +19,12 @@ from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 import psycopg
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.db.engines import create_utc_engine
 from app.db.routing_guard import without_libpq_routing_environment
 from app.db.seeds.runner import seed_metrics
 from app.db.test_database import (
@@ -222,7 +223,7 @@ def main() -> int:
     config = validate_test_database_environment()
     logging.basicConfig(level=logging.ERROR)
     with without_libpq_routing_environment():
-        engine = create_engine(config.database_url)
+        engine = create_utc_engine(config.database_url)
         try:
             with Session(engine) as db, redirect_stdout(sys.stderr):
                 seed_metrics(db)

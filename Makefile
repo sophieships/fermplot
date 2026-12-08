@@ -210,6 +210,7 @@ ci-backend-docstyle:
 	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
 	$(RUFF_FORMAT) --check app/ tests/ scripts/ alembic/
 	$(RUFF_CHECK) --config ruff-clock.toml app/
+	$(RUFF_CHECK) --config ruff-engines.toml app/ tests/ scripts/ alembic/
 	$(TY_CHECK)
 	python3 scripts/check_type_baseline.py
 

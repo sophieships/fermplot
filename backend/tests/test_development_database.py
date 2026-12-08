@@ -321,7 +321,7 @@ def test_preflight_trusts_only_the_retained_schema_on_the_measured_volume(
             )
     inspected = []
     monkeypatch.setattr(development_database, "_target_database_exists", lambda config: True)
-    monkeypatch.setattr(development_database, "create_engine", lambda url: engine)
+    monkeypatch.setattr(development_database, "create_utc_engine", lambda url: engine)
     monkeypatch.setattr(
         development_database, "assert_no_retained_evidence", lambda db: inspected.append(db)
     )
@@ -337,7 +337,7 @@ def test_preflight_trusts_only_the_retained_schema_on_the_measured_volume(
 def test_preflight_has_nothing_to_inspect_when_the_database_is_absent(monkeypatch, tmp_path):
     monkeypatch.setattr(development_database, "_target_database_exists", lambda config: False)
     monkeypatch.setattr(
-        development_database, "create_engine", lambda url: pytest.fail("connected to nothing")
+        development_database, "create_utc_engine", lambda url: pytest.fail("connected to nothing")
     )
 
     refuse_pinned_development_database(_config(None), tmp_path)
