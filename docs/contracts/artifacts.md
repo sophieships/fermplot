@@ -413,11 +413,10 @@ successful materialization.
 
 **The public shape.** The request routes read `state`, `attempt_count`, `failure_code`,
 `cancel_requested_at` and `finished_at` from the job. `control_revision` is the job's
-revision plus one. Cancelling a `queued` request ends it at once; cancelling a `running`
-one marks the job, and its claim ends `cancelled` at its next heartbeat. The codes
-`worker_stopped` and `busy_contention` retry, as a lapsed lease does, within three
-attempts and with no delay. A request with a cancellation ends `cancelled` whatever code
-its claim ended with, so a stop signal alone never cancels a request.
+revision plus one, and `etag` is `"artifact_request:<id>:<control_revision>"`. The cancel
+route follows the [shared job rule](jobs.md#cancellation). The codes `worker_stopped` and
+`busy_contention` retry, as a lapsed lease does, within three attempts and with no delay.
+A stop signal alone never cancels a request.
 
 **One shared allowance.** A claim takes a slot from the same
 `scientific_preparation_admissions` pool the typed queries, the response preview and the

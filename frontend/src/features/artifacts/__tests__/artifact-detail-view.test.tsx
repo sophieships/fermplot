@@ -511,18 +511,37 @@ describe('artifact history and preparation', () => {
     expect(within(row).getByText('Current')).toBeInTheDocument();
   });
 
-  it('rediscovers a running preparation and offers to cancel it', async () => {
+  it('cancels a rediscovered preparation with its displayed revision', async () => {
     vi.mocked(artifactsAPI.requests).mockResolvedValue({
       schema_version: 1,
       items: [requestRead()],
       next_cursor: null,
+    });
+    vi.mocked(artifactsAPI.cancelRequest).mockResolvedValue({
+      receipt_id: ids.manifest,
+      operation: 'artifacts.cancel_materialization',
+      idempotency_key: 'cancel-key',
+      status_code: 200,
+      committed_at: '2026-09-02T00:00:00Z',
+      result: {
+        kind: 'artifact_request',
+        id: ids.request,
+        record_revision: null,
+        context_revision: null,
+        control_revision: '3',
+      },
     });
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(artifactsAPI.cancelRequest).toHaveBeenCalledWith(
+      ids.request,
+      expect.any(String),
+      `"artifact_request:${ids.request}:2"`
+    );
   });
 
   it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {

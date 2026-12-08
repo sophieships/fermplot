@@ -3180,6 +3180,10 @@
             "title": "Created At",
             "type": "string"
           },
+          "etag": {
+            "title": "Etag",
+            "type": "string"
+          },
           "failure_code": {
             "anyOf": [
               {
@@ -3258,6 +3262,7 @@
           "attempt_count",
           "materialization_id",
           "control_revision",
+          "etag",
           "cancel_requested_at",
           "created_at",
           "finished_at"
@@ -18625,7 +18630,8 @@
           "kind": {
             "enum": [
               "response_job_batch",
-              "response_job"
+              "response_job",
+              "artifact_request"
             ],
             "title": "Kind",
             "type": "string"
@@ -49738,7 +49744,7 @@
     },
     "/api/artifact-materialization-requests/{request_id}/cancel": {
       "post": {
-        "description": "Request cancellation; a running attempt publishes nothing once it is cancelled.",
+        "description": "Cancel a materialization job at its expected control revision.",
         "operationId": "cancel_artifact_materialization_request",
         "parameters": [
           {
@@ -49749,6 +49755,22 @@
               "format": "uuid",
               "title": "Request Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
             }
           },
           {
@@ -49821,7 +49843,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ArtifactReceiptRead"
+                  "$ref": "#/components/schemas/JobCommandReceiptRead"
                 }
               }
             },
@@ -49891,6 +49913,45 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match does not name the current job control revision"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -49907,6 +49968,37 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match is required"
           }
         },
         "summary": "Post Artifact Request Cancel",
@@ -71699,7 +71791,7 @@
     },
     "/api/response-jobs/{job_id}/cancel": {
       "post": {
-        "description": "Cancel a job at its expected control revision; a terminal job is a successful no-op.",
+        "description": "Cancel a response job at its expected control revision.",
         "operationId": "cancel_response_job",
         "parameters": [
           {
@@ -71868,6 +71960,45 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_failed",
+                              "type": "string"
+                            },
+                            "current_record_revision": {
+                              "type": "string"
+                            },
+                            "etag": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "current_record_revision",
+                            "etag"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match does not name the current job control revision"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -71884,6 +72015,37 @@
               }
             },
             "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "precondition_required",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "If-Match is required"
           }
         },
         "summary": "Post Cancel",

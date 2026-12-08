@@ -1,7 +1,7 @@
 """A stop signal retries an artifact request unless the request was cancelled."""
 
 from threading import Event
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -12,6 +12,7 @@ from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _timeseries_spec,
+    cancel_request,
     claim_materialization,
     materialize,
     release_materialization,
@@ -27,11 +28,7 @@ def _released_request(series_study, *, cancel: bool, code: str | None = None):
     claim = claim_materialization(series_study.engine)
     assert claim is not None
     if cancel:
-        cancelled = series_study.client.post(
-            f"/api/artifact-materialization-requests/{request_id}/cancel",
-            headers={"Idempotency-Key": str(uuid4())},
-        )
-        assert cancelled.status_code == 200, cancelled.text
+        cancel_request(series_study, request_id)
     if code is None:
         stop = Event()
         stop.set()

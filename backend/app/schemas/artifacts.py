@@ -605,6 +605,7 @@ class ArtifactRequestRead(Closed):
     attempt_count: int = Field(ge=0, le=3)
     materialization_id: UUID | None
     control_revision: int = Field(ge=1)
+    etag: str
     cancel_requested_at: datetime | None
     created_at: datetime
     finished_at: datetime | None

@@ -4,12 +4,11 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import Job
-from tests.artifact_fixtures import release_materialization
+from tests.artifact_fixtures import cancel_request, release_materialization
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _refused
 from tests.response_fixtures import _queued_jobs, claimed_job, release_claim
 from tests.response_fixtures import responses as responses
-from tests.test_attempt_stamps_clock import _cancel as cancel_request
 from tests.test_attempt_stamps_clock import _claim as claim_request
 from tests.test_attempt_stamps_clock import _queued_request
 from tests.test_response_finish_clock import _cancel as cancel_job

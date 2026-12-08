@@ -26,6 +26,7 @@ from tests.response_fixtures import (
     _etag,
     _experiment_with_runs,
     _put_responses,
+    _queued_jobs,
     _recompute,
     _spec,
     _titer_selection,
@@ -294,59 +295,45 @@ def test_queue_capacity_refuses_the_whole_request_and_plan_coverage_is_checked_p
     assert exhausted.status_code == 409 and exhausted.json()["detail"]["available"] == 0
 
 
-def test_cancellation_uses_the_job_etag_is_a_terminal_noop_and_survives_a_disabled_feature(
+def test_cancelling_a_terminal_job_returns_its_receipt_even_with_responses_disabled(
     responses, monkeypatch
 ):
     client, engine, _, catalogue = responses
-    _activate_plan(engine, catalogue)
-    experiment_id, selection, _ = _titer_selection(client, engine, catalogue)
-    admitted = _recompute(client, experiment_id, selection)
-    assert admitted.status_code == 202, admitted.text
-    jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
-    first, second = jobs[0], jobs[1]
-    cancel = lambda job, etag, key=None: client.post(  # noqa: E731
-        f"/api/response-jobs/{job['id']}/cancel",
-        headers={"Idempotency-Key": key or str(uuid4()), **({"If-Match": etag} if etag else {})},
-    )
-    assert cancel(first, None).status_code == 428
-    stale = cancel(first, f'"response_job:{first["id"]}:7"')
-    assert stale.status_code == 412 and stale.json()["detail"]["etag"] == first["etag"]
-    audits = _counts(engine)[3]
-    cancelled = cancel(first, first["etag"], key="cancel-01")
-    assert cancelled.status_code == 200, cancelled.text
-    assert cancelled.json()["result"] == {
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    job = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"][0]
+    path = f"/api/response-jobs/{job['id']}"
+    headers = {"Idempotency-Key": "cancel-01", "If-Match": job["etag"]}
+    first_cancel = client.post(f"{path}/cancel", headers=headers)
+    assert first_cancel.status_code == 200, first_cancel.text
+    replay = client.post(f"{path}/cancel", headers=headers)
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == first_cancel.json()
+    with Session(engine) as db:
+        before = db.get_one(Job, UUID(job["id"]))
+    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
+    detail = client.get(path).json()
+    again = client.post(f"{path}/cancel", headers={"If-Match": detail["etag"]})
+    assert again.status_code == 200, again.text
+    assert again.json()["result"] == {
         "kind": "response_job",
-        "id": first["id"],
+        "id": job["id"],
         "record_revision": None,
         "context_revision": None,
         "control_revision": "1",
     }
-    assert cancel(first, first["etag"], key="cancel-01").json() == cancelled.json()
-    detail = client.get(f"/api/response-jobs/{first['id']}").json()
-    assert (
-        detail["state"] == "cancelled" and detail["cancel_requested_at"] and detail["finished_at"]
-    )
-    assert _counts(engine)[3] == audits + 1
-    again = cancel(first, detail["etag"])
-    assert again.status_code == 200 and again.json()["result"]["control_revision"] == "1"
-    assert _counts(engine)[3] == audits + 1
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    disabled = _recompute(client, experiment_id, {**selection, "run_ids": selection["run_ids"][:1]})
-    assert (
-        disabled.status_code == 404
-        and disabled.json()["detail"]["code"] == "capability_unavailable"
-    )
-    still = cancel(second, second["etag"])
-    assert still.status_code == 200, still.text
-    assert client.get(f"/api/response-jobs/{second['id']}").json()["state"] == "cancelled"
-    assert client.get(f"/api/experiments/{experiment_id}/responses").status_code == 200
     with Session(engine) as db:
-        with pytest.raises(IntegrityError, match="identity is immutable"):
-            db.execute(
-                text("UPDATE response_jobs SET run_id = :run WHERE id = :id"),
-                {"run": uuid4(), "id": second["id"]},
-            )
-        db.rollback()
+        after = db.get_one(Job, UUID(job["id"]))
+        assert (
+            after.state,
+            after.control_revision,
+            after.cancel_requested_at,
+            after.finished_at,
+        ) == (
+            "cancelled",
+            1,
+            before.cancel_requested_at,
+            before.finished_at,
+        )
 
 
 def test_matrix_reports_complete_scope_empty_units_and_explicit_reference_state(

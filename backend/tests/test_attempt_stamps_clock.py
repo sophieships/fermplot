@@ -1,6 +1,6 @@
 """Materialization and preview jobs stamp their finish and cancel on the database clock."""
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy.orm import Session
@@ -11,6 +11,7 @@ from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _timeseries_spec,
+    cancel_request,
     materialize,
     release_materialization,
 )
@@ -29,14 +30,6 @@ def _queued_request(study) -> UUID:
     accepted = _async_refresh(study, artifact_id)
     assert accepted.status_code == 202, accepted.text
     return UUID(accepted.json()["result"]["id"])
-
-
-def _cancel(study, request_id):
-    cancelled = study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": str(uuid4())},
-    )
-    assert cancelled.status_code == 200, cancelled.text
 
 
 def _job(engine, job_id):
@@ -78,8 +71,8 @@ def test_cancelled_materializations_stamp_the_database_clock(series_study, monke
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        _cancel(series_study, queued)
-        _cancel(series_study, claim.job_id)
+        cancel_request(series_study, queued)
+        cancel_request(series_study, claim.job_id)
     after = database_clock(engine)
 
     unclaimed = _job(engine, queued)

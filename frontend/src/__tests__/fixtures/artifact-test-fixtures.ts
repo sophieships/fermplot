@@ -194,6 +194,7 @@ export function requestRead(overrides: Partial<ArtifactRequestRead> = {}): Artif
     attempt_count: 1,
     materialization_id: null,
     control_revision: 2,
+    etag: `"artifact_request:${ids.request}:2"`,
     cancel_requested_at: null,
     created_at: '2026-09-02T00:00:00Z',
     finished_at: null,

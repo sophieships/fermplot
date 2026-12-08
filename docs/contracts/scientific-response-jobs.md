@@ -290,12 +290,7 @@ database. The job ETag is `"response_job:<id>:<control_revision>"`. The control 
 advances once when an update changes state, records a cancel request or does both.
 Heartbeats leave it unchanged.
 
-`POST /api/response-jobs/{job_id}/cancel` needs that ETag (`428` without it, `412` when it
-differs). The [shared key](conventions.md#idempotency-keys-2026-11-22) is optional. A queued job
-becomes `cancelled` at once. A running job records the request, so its next heartbeat
-and its publishing transaction refuse. A
-terminal job, or one with a cancel request, gives a successful reference-only no-op
-without an audit entry.
+`POST /api/response-jobs/{job_id}/cancel` follows the [shared job rule](jobs.md#cancellation).
 
 Cancellation is the one response command that runs while the `responses` capability is
 off. `response_job.cancel` is in `UNGATED_OPERATIONS` (`app/services/command_receipts.py`).

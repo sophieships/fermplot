@@ -16,6 +16,7 @@ from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _timeseries_spec,
+    cancel_request,
 )
 from tests.artifact_fixtures import (
     series_study as series_study,
@@ -38,11 +39,7 @@ def test_a_refresh_and_its_cancel_under_one_key_each_leave_an_audit_row(series_s
     accepted = _async_refresh(series_study, artifact_id, key=key)
     assert accepted.status_code == 202, accepted.text
     request_id = accepted.json()["result"]["id"]
-    cancelled = series_study.client.post(
-        f"/api/artifact-materialization-requests/{request_id}/cancel",
-        headers={"Idempotency-Key": key},
-    )
-    assert cancelled.status_code == 200, cancelled.text
+    cancel_request(series_study, request_id, key=key)
 
     with Session(series_study.engine) as db:
         actions = db.scalars(

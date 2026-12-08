@@ -15,7 +15,14 @@ from app.models.domain import Job, Workspace
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.experiments import create_experiment
-from app.services.jobs import JobAlreadyLive, NewJob, enqueue, enqueue_many, request_cancel
+from app.services.jobs import (
+    JobAlreadyLive,
+    NewJob,
+    enqueue,
+    enqueue_many,
+    request_cancel,
+    visible_job,
+)
 from app.workers import job_backends, job_kinds, job_queue
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobRefused
@@ -95,7 +102,9 @@ def _stored(engine, job_id):
 
 
 def _cancel(engine, actor, job_id):
-    _call(engine, request_cancel, actor.active_workspace.id, job_id)
+    with Session(engine) as db:
+        request_cancel(db, visible_job(db, actor.active_workspace.id, job_id, lock=True))
+        db.commit()
     return _stored(engine, job_id)
 
 
