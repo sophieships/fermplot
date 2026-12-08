@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StudyResponseClosureCards } from '@/features/runs/components/closure-distribution-card';
 import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggestion-card';
 import {
   ANALYSIS_READ_DENIED,
@@ -123,7 +124,7 @@ function AnalysisHistory({ runId, olderThan }: { runId: string; olderThan?: stri
     );
   }
 
-  return (
+  const content = (
     <>
       {historyBody}
       {historyTotal !== undefined && (
@@ -136,6 +137,16 @@ function AnalysisHistory({ runId, olderThan }: { runId: string; olderThan?: stri
         />
       )}
     </>
+  );
+  if (olderThan) return content;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Analysis runs</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">{content}</CardContent>
+    </Card>
   );
 }
 
@@ -150,6 +161,7 @@ export function AnalysisTab({
   dataRevision,
   catalogFingerprint,
 }: AnalysisTabProps): React.ReactElement {
+  const latest = useRunAnalysisRuns(runId, ANALYSIS_RUN_PAGE_SIZE, 0, { group_responses: true });
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
       <GrowthSuggestionCard
@@ -158,14 +170,11 @@ export function AnalysisTab({
         catalogFingerprint={catalogFingerprint}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Analysis runs</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <AnalysisHistory runId={runId} />
-        </CardContent>
-      </Card>
+      {!latest.isError &&
+        latest.data?.analysis_runs.map((analysis) => (
+          <StudyResponseClosureCards key={analysis.id} analysis={analysis} />
+        ))}
+      <AnalysisHistory runId={runId} />
     </div>
   );
 }

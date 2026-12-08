@@ -9,19 +9,20 @@ import { useWhileCurrent } from '@/hooks/use-matching-preview';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { ResponsePreview } from '@/lib/api/endpoints/response-preview';
-import { type BalanceRole, balanceRoleLabel, isBalanceRole } from '@/lib/balance-role-labels';
+import {
+  type BalanceRole,
+  balanceRoleLabel,
+  closureEntryMetric,
+  closureSpeciesName,
+  isBalanceRole,
+} from '@/lib/balance-role-labels';
 import { balanceDisplay, reasonLabel, scalarDisplay } from '@/lib/results-display';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import type { ResponsePreviewState } from '../hooks/use-response-preview';
 import { INPUT_PAGE_SIZE, runLabel, useResponseInputRuns } from '../hooks/use-run-instances';
 import { type BalanceDraft, buildBalanceSpec } from '../lib/balance-drafts';
-import {
-  type ClosureCatalog,
-  closureEntryMetric,
-  closureEntryMetricIds,
-  closureSpeciesName,
-} from '../lib/closure-drafts';
+import { type ClosureCatalog, closureEntryMetricIds } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
 import {
   ACCOUNTING_LABELS,
@@ -182,13 +183,15 @@ export function ResponsePreviewControl(
   const roleLabel = (key: string) => balanceRoleLabel(key, speciesNames);
   const display =
     balance && balanceResult
-      ? balanceDisplay({
-          ...balanceResult,
-          unit: balance.option.unit,
-          basis: balance.option.basis,
-          role: role ? roleLabel(role) : null,
-          missing_terms: [],
-        })
+      ? balanceDisplay(
+          {
+            ...balanceResult,
+            unit: balance.option.unit,
+            basis: balance.option.basis,
+            missing_terms: [],
+          },
+          roleLabel
+        )
       : null;
   const roleOutcome =
     display &&

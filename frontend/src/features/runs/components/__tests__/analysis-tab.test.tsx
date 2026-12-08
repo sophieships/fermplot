@@ -9,6 +9,7 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { APIError } from '@/lib/api/errors';
 import { AnalysisTab } from '../analysis-tab';
+import { analysisRun, carbonLedger, studyClosure } from './analysis-tab-fixtures';
 import { fixtureSuggestedGrowth, SUGGESTION_RUN_ID as runId } from './growth-suggestion-fixtures';
 
 vi.mock(
@@ -34,26 +35,6 @@ const { analysisAPI } = await import('@/lib/api/endpoints/analysis');
 const { runsAPI } = await import('@/lib/api/endpoints/runs');
 
 const listRuns = vi.mocked(analysisAPI.list);
-
-function analysisRun(overrides: Partial<AnalysisRunListItem> = {}): AnalysisRunListItem {
-  return {
-    id: 'analysis-1',
-    run_id: runId,
-    analysis_type: 'growth_rate',
-    method_version: 'growth_rate.v2',
-    input_query: null,
-    parameters: null,
-    study_response: null,
-    older_execution_count: 0,
-    results: [],
-    quality_filter: ['good', 'suspect'],
-    warnings: null,
-    status: 'completed',
-    created_at: '2026-08-10T09:00:00Z',
-    created_by: 'scientist',
-    ...overrides,
-  };
-}
 
 function runsResponse(analysisRuns: AnalysisRunListItem[]) {
   return {
@@ -98,6 +79,48 @@ describe('AnalysisTab', () => {
     await renderTab();
 
     expect(await screen.findByText('No analysis runs recorded yet.')).toBeInTheDocument();
+  });
+
+  it('shows the latest retained closure and its completion time above the execution history', async () => {
+    const latest = {
+      ...studyClosure('Carbon recovery', { closure: carbonLedger }),
+      older_execution_count: 1,
+    };
+    const older = {
+      ...studyClosure('Carbon recovery', { value: 0.8, closure: carbonLedger }),
+      id: 'older-closure',
+      created_at: '2026-08-09T09:00:00Z',
+    };
+    listRuns.mockImplementation(async (params) =>
+      runsResponse(params?.older_than ? [older] : [latest])
+    );
+
+    await renderTab();
+
+    const card = await screen.findByRole('region', { name: /Carbon recovery/ });
+    expect(within(card).getByText('0.9833 mol/mol')).toBeVisible();
+    expect(within(card).getByText(/10 Aug 2026/)).toHaveAttribute(
+      'datetime',
+      '2026-08-10T09:00:00Z'
+    );
+    const history = screen.getByTestId('analysis-run-history');
+    await userEvent.click(within(history).getByRole('button', { name: '1 older execution' }));
+    expect(
+      await within(history).findByText('Carbon recovery · Element closure · 0.8 mol/mol')
+    ).toBeVisible();
+    expect(screen.getAllByRole('region', { name: /Carbon recovery/ })).toEqual([card]);
+  });
+
+  it('shows the mass ratio in grams per gram in the analysis runs list', async () => {
+    listRuns.mockResolvedValue(
+      runsResponse([
+        studyClosure('Mass recovery', { method: 'mass_closure:v1', basis: 'g/g', value: 1.012 }),
+      ])
+    );
+    await renderTab();
+
+    const history = await screen.findByTestId('analysis-run-history');
+    expect(within(history).getByText('Mass recovery · Mass closure · 1.012 g/g')).toBeVisible();
   });
 
   it('shows a neutral badge for a new analysis status', async () => {
@@ -291,18 +314,21 @@ describe('AnalysisTab', () => {
     ).toBeInTheDocument();
   });
 
-  it('pages the analysis history by offset', async () => {
-    const firstPage = Array.from({ length: 20 }, (_, index) =>
-      analysisRun({ id: `analysis-${index + 1}` })
-    );
+  it('pages the analysis history by offset while keeping the latest closure cards', async () => {
+    const firstPage = [
+      studyClosure('Carbon recovery', { closure: carbonLedger }),
+      ...Array.from({ length: 19 }, (_, index) => analysisRun({ id: `analysis-${index + 1}` })),
+    ];
+    const laterPage = studyClosure('Another response', { closure: carbonLedger });
     listRuns.mockImplementation(async (params) =>
       params?.offset === 20
-        ? { ...runsResponse([analysisRun({ id: 'analysis-21' })]), total: 21, offset: 20 }
+        ? { ...runsResponse([laterPage]), total: 21, offset: 20 }
         : { ...runsResponse(firstPage), total: 21, has_more: true }
     );
     await renderTab();
 
     const pages = await screen.findByRole('navigation', { name: 'Analysis run pages' });
+    const card = screen.getByRole('region', { name: /Carbon recovery/ });
     expect(within(pages).getByText('Page 1 of 2')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')
@@ -319,5 +345,8 @@ describe('AnalysisTab', () => {
     expect(
       within(screen.getByTestId('analysis-run-history')).getAllByRole('listitem')
     ).toHaveLength(1);
+    expect(card).toBeVisible();
+    expect(within(card).getByText('0.9833 mol/mol')).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Another response/ })).not.toBeInTheDocument();
   });
 });

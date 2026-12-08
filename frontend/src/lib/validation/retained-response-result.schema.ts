@@ -142,7 +142,7 @@ export const RetainedScalarResultSchema = z
 
 const EvidenceRecordSchema = z.record(z.string(), JsonValueSchema);
 
-const RetainedBalanceResultSchema = z
+export const RetainedBalanceResultSchema = z
   .strictObject({
     schema_version: z.literal(2),
     run_id: UuidSchema,

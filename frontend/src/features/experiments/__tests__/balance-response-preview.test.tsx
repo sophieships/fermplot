@@ -135,7 +135,7 @@ it('shows a missing outcome and its reason under the concentration field', async
   );
   await user.click(previewButton());
   expect(await roleField('Concentration').findByRole('status')).toHaveTextContent(
-    'Concentration — No value · the repeated readings disagree'
+    'Concentration — No value · The repeated readings disagree'
   );
 });
 
@@ -183,7 +183,7 @@ it('shows an invalid role outcome under Delivered', async () => {
   );
   await user.click(previewButton());
   expect(await roleField('Delivered').findByRole('status')).toHaveTextContent(
-    'Delivered — Incompatible · the input does not meet the requirements for this role'
+    'Delivered — Incompatible · The input does not meet the requirements for this role'
   );
 });
 
