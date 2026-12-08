@@ -90,5 +90,4 @@ def test_ivcd_requires_a_sample_at_time_zero():
         IVCD: points(0, 0),
     }
     derive_observations(series, observation_aliases("cho_fed_batch"))
-    assert series[IVCD][0].value is None
-    assert series[IVCD][1].value is None
+    assert [point.value for point in series[IVCD]] == [None]
