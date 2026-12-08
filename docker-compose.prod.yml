@@ -112,6 +112,9 @@ services:
     cpu_shares: ${CPU_SHARES:-1024}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
+    # The worker talks only to Postgres, so its network has no gateway to instance metadata.
+    networks: !override
+      - worker_network
 
   frontend:
     image: ghcr.io/sophieships/fermplot/frontend:${IMAGE_TAG:-latest}
@@ -177,7 +180,10 @@ services:
     logging: *logging
     networks:
       - fermplot_network
+      - worker_network
 
 networks:
   frontend_network:
+    internal: true
+  worker_network:
     internal: true

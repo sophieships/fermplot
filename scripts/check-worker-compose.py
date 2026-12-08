@@ -169,6 +169,13 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         if not _object(networks[name], f"{name} network").get("internal")
     )
     assert not routed, f"the frontend reaches the internet and instance metadata via {routed}"
+    worker_networks = set(worker.get("networks") or {})
+    with_backend = sorted(worker_networks & set(backend.get("networks") or {}))
+    assert not with_backend, f"the worker shares {with_backend} with the backend"
+    routed = sorted(
+        name for name in worker_networks if not config["networks"][name].get("internal")
+    )
+    assert not routed, f"the worker reaches the internet and instance metadata via {routed}"
     assert worker.get("mem_limit") and worker.get("memswap_limit") == worker.get("mem_limit"), (
         "an unbounded worker lets one scientific job take the host's memory"
     )

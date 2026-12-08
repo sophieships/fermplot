@@ -107,6 +107,15 @@ is attached, `sudo systemctl start docker` mounts it and starts the stack.
 Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
 root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
 
+The metadata hop limit of 2 (`infra/alpha/main.tf`) gives the backend the instance role
+for SES. The worker and frontend sit on `internal` networks with no gateway, so neither
+reaches the metadata service or the internet; `make ci-compose` enforces this. After a
+deploy that changes networks, check all three:
+
+1. From the worker, `docker exec fermplot-worker python -c "import urllib.request as u; u.urlopen(u.Request('http://169.254.169.254/latest/api/token', method='PUT', headers={'X-aws-ec2-metadata-token-ttl-seconds': '60'}), timeout=5)"` fails with a timeout or a network-unreachable error; a token or an HTTP error means the worker can reach the instance role.
+2. From the backend, `docker exec fermplot-backend python -c "import boto3; print(boto3.client('sts', region_name='us-east-1').get_caller_identity()['Arn'])"` prints the `fermplot-alpha-backup` assumed-role ARN.
+3. A reset requested at `/forgot-password` for an account you can read arrives.
+
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
 `~/.local/state/fermplot-alpha-infra/terraform.tfstate`; losing it orphans the resources.
