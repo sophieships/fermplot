@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { components } from '@/lib/api/generated/openapi';
 import { CountSchema, DigestSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schema';
 
@@ -147,8 +146,14 @@ export function balanceOutcomeMatchesPayload({
   outcome,
   value,
   bounds,
-}: Pick<components['schemas']['RetainedBalanceResult'], 'outcome' | 'value' | 'bounds'>) {
-  return (outcome === 'value') === (value !== null) && (outcome === 'bounded') === (bounds !== null);
+}: {
+  outcome: string;
+  value: number | null;
+  bounds: unknown;
+}) {
+  return (
+    (outcome === 'value') === (value !== null) && (outcome === 'bounded') === (bounds !== null)
+  );
 }
 
 export const RetainedBalanceResultSchema = z
