@@ -75,6 +75,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "staged_sources",
         "corpus",
         "source_profiles",
+        "source_profile_scan",
         "source_file_splits",
         "source_file_batches",
         "command_receipts",

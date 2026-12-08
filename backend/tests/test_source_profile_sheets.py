@@ -4,7 +4,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -250,19 +250,17 @@ def test_retiring_a_profile_before_its_approval_job_skips_the_scan(splitting):
         assert db.scalars(select(Job)).one().state == "succeeded"
 
 
-def test_an_unexpected_match_error_requeues_the_job_without_recording_tables(
-    splitting, monkeypatch
-):
+def test_a_database_error_requeues_the_job_without_recording_tables(splitting, monkeypatch):
     client, engine = splitting
     _, revision_id, file_id, url, body = _cp1252_revision(client)
     approved = client.post(url, headers=keyed({}), json=body)
     assert approved.status_code == 200, approved.text
     before = _table_ids(engine)
 
-    def unreadable(*_):
-        raise OSError("reading staged bytes failed")
+    def database_failure(db, **_):
+        db.execute(text("SELECT 1 / 0"))
 
-    monkeypatch.setattr(source_profile_tables, "read_candidate", unreadable)
+    monkeypatch.setattr(source_profile_tables, "read_candidate", database_failure)
     assert _approved_tables_loop(engine).run_once()
 
     assert _table_ids(engine) == before

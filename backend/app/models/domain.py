@@ -553,6 +553,7 @@ from app.models.source_file_batches import (
     SourceFileBatchFile as SourceFileBatchFile,
 )
 from app.models.source_file_splits import SourceFileSplitSeries as SourceFileSplitSeries
+from app.models.source_profile_scan import SourceProfileScanProgress as SourceProfileScanProgress
 from app.models.source_profiles import (
     ChannelIgnoreReason as ChannelIgnoreReason,
 )

@@ -40,6 +40,7 @@ class FamilyPolicy:
         backoff_base_seconds: Delay after the first failed attempt.
         backoff_factor: What each later failed attempt multiplies the delay by.
         backoff_cap_seconds: The longest delay.
+        retry_wall_deadline: Whether a passed wall deadline can start another attempt.
     """
 
     max_attempts: int
@@ -50,6 +51,7 @@ class FamilyPolicy:
     backoff_base_seconds: int = 0
     backoff_factor: int = 1
     backoff_cap_seconds: int = 0
+    retry_wall_deadline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -100,6 +102,7 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType(
             backoff_base_seconds=1,
             backoff_factor=2,
             backoff_cap_seconds=2,
+            retry_wall_deadline=True,
         ),
     }
 )
