@@ -1,25 +1,97 @@
-"""Read a prediction from an experiment's current Effects fit."""
+"""Read an experiment's current Effects fits and predictions."""
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import private_refusals
-from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
+from app.api.command_routes import batch_validation_route, private_refusals
+from app.api.refusals import (
+    TEXT,
+    coded_refusal,
+    coded_validation_responses,
+    refusal_responses,
+    validation_responses,
+)
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
-from app.db.database import get_scientific_db
+from app.db.database import get_db, scientific_read_session
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
+from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
-from app.services.study_effects_inputs import fit_effects, load_effects_inputs, predict_effects
+from app.services.study_effects_inputs import (
+    EffectsInputs,
+    fit_effects,
+    load_effects_inputs,
+    predict_effects,
+)
 
-router = APIRouter()
+router = APIRouter(route_class=batch_validation_route("response_validation_failed"))
+_prediction_router = APIRouter()
+
+
+def _load_effects_snapshot(
+    db: Session, actor: Principal, experiment_id: UUID, selection: PreparedSelection
+) -> EffectsInputs:
+    bind = db.get_bind()
+    db.close()  # Authorization leaves a transaction open on the request session.
+    with scientific_read_session(bind) as snapshot:
+        return load_effects_inputs(snapshot, active_workspace(actor).id, experiment_id, selection)
 
 
 @router.get(
+    "/experiments/{experiment_id}/effects",
+    response_model=StudyEffectsRead,
+    operation_id="get_experiment_effects",
+    dependencies=[Depends(require_workspace_viewer)],
+    responses={
+        **refusal_responses(
+            404,
+            "The study or a selected response is not in the active workspace",
+            coded_refusal("not_found"),
+        ),
+        **refusal_responses(
+            409,
+            "The study's cohort cannot be read whole",
+            coded_refusal("prepared_cohort_incomplete"),
+            coded_refusal("prepared_cohort_over_capacity"),
+        ),
+        **refusal_responses(
+            413,
+            "The effects are over the prepared-payload bound",
+            coded_refusal("prepared_payload_too_large"),
+        ),
+        **coded_validation_responses("invalid_effects_selection"),
+    },
+)
+@limiter.limit(DATA_LIMIT)
+def get_experiment_effects(
+    request: Request,
+    response: Response,
+    experiment_id: UUID,
+    response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> StudyEffectsRead:
+    """Fit the study effects model to each selected response, every active one by default."""
+    response.headers.update(NO_STORE)
+    try:
+        selection = PreparedSelection(response_ids=response_ids)
+    except ValidationError as exc:
+        raise HTTPException(
+            422,
+            detail={"code": "invalid_effects_selection"},
+            headers=NO_STORE,
+        ) from exc
+    with private_refusals():
+        inputs = _load_effects_snapshot(db, actor, experiment_id, selection)
+        return fit_effects(inputs).effects
+
+
+@_prediction_router.get(
     "/experiments/{experiment_id}/effects/prediction",
     response_model=EffectsPredictionRead,
     operation_id="get_experiment_effects_prediction",
@@ -59,15 +131,15 @@ def get_experiment_effects_prediction(
     ),
     block: str | None = None,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_scientific_db),
+    db: Session = Depends(get_db),
 ) -> EffectsPredictionRead:
     """Predict one response at the supplied factor values."""
     response.headers.update(NO_STORE)
     with private_refusals():
-        inputs = load_effects_inputs(
-            db,
-            active_workspace(actor).id,
-            experiment_id,
-            PreparedSelection(response_ids=[response_id]),
+        inputs = _load_effects_snapshot(
+            db, actor, experiment_id, PreparedSelection(response_ids=[response_id])
         )
         return predict_effects(fit_effects(inputs), inputs, response_id, setting, block)
+
+
+router.include_router(_prediction_router)

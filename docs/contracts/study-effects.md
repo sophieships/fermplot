@@ -356,11 +356,10 @@ construction and interpretation. [Edwards and Hsu (1983), *Journal of the Americ
 Statistical Association* 78:965–971](https://doi.org/10.1080/01621459.1983.10477047)
 develops simultaneous bounds from comparisons with each level as control.
 
-The read has one comparison budget of 3,600 units, which keeps its critical-value work
-well inside the 10-second limit of the scientific read transaction on slower hardware. A
-response's families may cost at most 3,600 units, counting families it shares with
-earlier responses. The read admits responses in response order and charges each distinct
-family once against the shared budget. A family is a set of loadings or a
+The read has one comparison budget of 3,600 units. A response's families may cost at
+most 3,600 units, counting families it shares with earlier responses. The read admits
+responses in response order and charges each distinct family once against the shared
+budget. A family is a set of loadings or a
 matrix digest, a Tukey–Kramer level count, or a shared Hsu simulation, each with its
 residual degrees of freedom, test level, and sidedness. A response whose families exceed
 its own limit or what the read has left returns `comparison_family_too_large` before
@@ -581,10 +580,12 @@ one level per factor, a nonnumeric value or a nontext level raises `ValueError`.
 ## The experiment read
 
 `GET /api/experiments/{experiment_id}/effects` fits the model to every active response of
-the experiment, or to the `response_ids` given, each on its declared scale. It is a workspace
-viewer read of one snapshot, answered `no-store`; an experiment or response outside the active
-workspace is a `404`. A cohort that cannot be read whole is a `409` and a result over the prepared
-payload bound a `413`, as for the summary. The result carries the experiment's
+the experiment, or to the `response_ids` given, each on its declared scale. This read
+and the prediction read (`/effects/prediction`) load their inputs in a scientific read
+snapshot and close it before fitting. The read
+requires workspace viewer access and answers `no-store`. An experiment or response outside
+the active workspace is a `404`. A cohort that cannot be read whole is a `409` and a result
+over the prepared payload bound a `413`, as for the summary. The result carries the experiment's
 `record_revision` and `context_revision`, the model version, the number of active
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
