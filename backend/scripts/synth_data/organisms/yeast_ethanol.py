@@ -615,7 +615,13 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
             "clean_trajectory_carbon_audit": {k: round(v, 6) for k, v in audit.items()},
         },
         phases=default_phases(recipe, production_start_h=feed_start, feed_start_h=feed_start),
-        events=default_events(recipe, feed_start_h=feed_start, production_start_h=None),
+        events=default_events(
+            recipe,
+            feed_start_h=feed_start,
+            production_start_h=feed_start,
+            production_event_type="production_start",
+            production_description="Production phase starts",
+        ),
         series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, ASSAY_METRICS),
         sample_times_h=result.sample_times_h,
         planned_conditions={
