@@ -820,7 +820,8 @@ The `preview` job holds a null receipt ID. Its subject `response_previews` share
 job ID and holds the queued request and bounded payload.
 
 For a version 2 request the same route returns `200` with the resolved input snapshot
-and the balance outcome. It publishes nothing. The response editor previews balance drafts.
+and a `RetainedBalanceResult` with the evaluator's outcome and evidence. The preview
+uses the same result schema as a published balance and publishes nothing.
 
 The caller needs scientist authority, the `responses` capability and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or

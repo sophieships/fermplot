@@ -7,6 +7,7 @@ import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 export type ResponsePreview = components['schemas']['ResponsePreview'];
+export type BalanceResponsePreview = components['schemas']['BalanceResponsePreview'];
 export type ScalarSourceEvidence = ResponsePreview['sources'][number];
 type BalancePreviewRequest = components['schemas']['BalancePreviewRequest'];
 export type ResponsePreviewRequest = {

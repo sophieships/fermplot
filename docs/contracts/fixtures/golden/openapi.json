@@ -5137,11 +5137,7 @@
             "type": "string"
           },
           "result": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Result",
-            "type": "object"
+            "$ref": "#/components/schemas/RetainedBalanceResult"
           },
           "snapshot": {
             "$ref": "#/components/schemas/BalanceSnapshotContext"

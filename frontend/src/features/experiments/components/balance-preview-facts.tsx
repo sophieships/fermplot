@@ -1,7 +1,7 @@
+import type { BalanceResponsePreview } from '@/lib/api/endpoints/response-preview';
 import { countLabel } from '@/lib/count-label';
 import { formatMeasurement } from '@/lib/format-measurement';
 import type { CellDisplay } from '@/lib/results-display';
-import type { BalancePreviewResult } from '@/lib/validation/balance-preview-result.schema';
 
 export function BalancePreviewFacts({
   result,
@@ -9,7 +9,7 @@ export function BalancePreviewFacts({
   unit,
   roleLabel,
 }: {
-  result: BalancePreviewResult;
+  result: BalanceResponsePreview['result'];
   display: CellDisplay | null;
   unit: string;
   roleLabel: (role: string) => string;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { components } from '@/lib/api/generated/openapi';
 import { CountSchema, DigestSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { MethodNameSchema, TiterBasisSchema } from './experiment-responses.schema';
 
@@ -142,6 +143,14 @@ export const RetainedScalarResultSchema = z
 
 const EvidenceRecordSchema = z.record(z.string(), JsonValueSchema);
 
+export function balanceOutcomeMatchesPayload({
+  outcome,
+  value,
+  bounds,
+}: Pick<components['schemas']['RetainedBalanceResult'], 'outcome' | 'value' | 'bounds'>) {
+  return (outcome === 'value') === (value !== null) && (outcome === 'bounded') === (bounds !== null);
+}
+
 export const RetainedBalanceResultSchema = z
   .strictObject({
     schema_version: z.literal(2),
@@ -239,11 +248,7 @@ export const RetainedBalanceResultSchema = z
     mass_closure: EvidenceRecordSchema.nullable(),
     gas: EvidenceRecordSchema.nullable(),
   })
-  .refine(
-    ({ outcome, value, bounds }) =>
-      (outcome === 'value') === (value !== null) && (outcome === 'bounded') === (bounds !== null),
-    'The balance outcome must match its value or bounds.'
-  );
+  .refine(balanceOutcomeMatchesPayload, 'The balance outcome must match its value or bounds.');
 
 export const RetainedResponseResultSchema = z.union([
   RetainedBalanceResultSchema,

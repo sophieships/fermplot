@@ -7,7 +7,7 @@ import { testQueryWrapper } from '@/__tests__/query-client';
 import type { components } from '@/lib/api/generated/openapi';
 import { ExperimentResponses } from '../components/experiment-responses';
 import { balanceOptions, glucose, storedBalance } from './balance-response-fixtures';
-import { experiment, ids } from './study-results-fixtures';
+import { balanceResult, experiment, ids } from './study-results-fixtures';
 
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
@@ -26,22 +26,16 @@ const resultPanel = () => screen.findByRole('region', { name: 'Preview result' }
 const roleField = (name: string) => within(screen.getByRole('group', { name }));
 type Result = components['schemas']['BalanceResponsePreview']['result'];
 
-function valueResult(overrides: Result = {}): Result {
-  return {
+function valueResult(overrides: Partial<Result> = {}): Result {
+  return balanceResult({
     method: 'net_formation:v1',
-    outcome: 'value',
+    unit: 'g',
+    basis: null,
     value: 12.5,
-    reason: null,
-    role: null,
-    time_hours: null,
-    bounds: null,
     actual_start_hours: 1.5,
     actual_end_hours: 12,
-    fit: null,
-    interval_withheld: 'not_propagated_through_balance',
-    repeat_disagreements: {},
     ...overrides,
-  };
+  });
 }
 
 async function openEditor(result: Result) {
@@ -93,7 +87,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('posts the balance draft and shows its value, method unit, span and repeat disagreements', async () => {
   const { user, post } = await openEditor(
-    valueResult({ repeat_disagreements: { concentration: [{ time_hours: 2, level: 'samples' }] } })
+    valueResult({
+      repeat_disagreements: {
+        concentration: [
+          {
+            time_hours: 2,
+            level: 'samples',
+            readings: [],
+            relative_spread: 0.2,
+            threshold: 0.1,
+            withheld: false,
+          },
+        ],
+      },
+    })
   );
   await user.click(previewButton());
   const panel = await resultPanel();
@@ -139,14 +146,25 @@ it('shows a missing outcome and its reason under the concentration field', async
   );
 });
 
-it.each([null, 'not_propagated_through_balance'])(
+it.each([null, 'not_propagated_through_balance'] as const)(
   'respects a growth fit’s uncertainty evidence when interval_withheld is %s',
   async (interval_withheld) => {
     const { user } = await openEditor(
       valueResult({
         method: 'growth_rate_on_amounts:v1',
+        unit: '1/h',
         value: 0.16,
-        fit: { standard_error: 0.027, degrees_of_freedom: 3 },
+        fit: {
+          n: 5,
+          r_squared: 0.92,
+          r_squared_reason: null,
+          actual_start_hours: 1.5,
+          actual_end_hours: 12,
+          standard_error: 0.027,
+          degrees_of_freedom: 3,
+          residual_autocorrelation: 0.15,
+          standard_error_reason: null,
+        },
         interval_withheld,
       })
     );
@@ -195,8 +213,8 @@ it('clears the preview when the balance specification changes', async () => {
   expect(screen.queryByRole('region', { name: 'Preview result' })).not.toBeInTheDocument();
 });
 
-it('refuses to render a malformed balance result', async () => {
-  const { user, preview } = await openEditor(valueResult({ value: '12.5' }));
+it('refuses to render a value outcome without a point value', async () => {
+  const { user, preview } = await openEditor(valueResult({ value: null }));
   await user.click(previewButton());
   expect(await preview.findByRole('alert')).toHaveTextContent('The preview returned no result.');
   expect(screen.queryByRole('region', { name: 'Preview result' })).not.toBeInTheDocument();
