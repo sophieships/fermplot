@@ -32,7 +32,7 @@ import {
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { textareaClass } from '@/lib/textarea-class';
-import type { DataRevision } from '@/lib/validation/common.schema';
+import { type DataRevision, DatetimeSchema } from '@/lib/validation/common.schema';
 import { WithdrawalKindSchema } from '@/lib/validation/samples.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useSampleCommand } from '../hooks/use-sample-command';
@@ -173,6 +173,10 @@ export function AssayCorrectionDialog({
         setFormError('Enter a corrected time, withdrawal volume, or withdrawal kind.');
         return;
       }
+      if (timestamp && !DatetimeSchema.safeParse(timestamp).success) {
+        setFormError('Enter an ISO 8601 timestamp with a UTC offset, such as Z or -08:00.');
+        return;
+      }
       receipt = await command.correctSample(
         id,
         {
@@ -275,7 +279,7 @@ export function AssayCorrectionDialog({
                     />
                   </Label>
                   <Label className="grid">
-                    Collection timestamp (ISO 8601)
+                    Collection timestamp (ISO 8601 with offset)
                     <Input name="timestamp" placeholder={sample?.sample_ts_utc ?? undefined} />
                   </Label>
                   <Label className="grid">

@@ -21,7 +21,7 @@ from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
 from app.schemas.retained_inputs import RetainedProvenance
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
-from app.schemas.samples import AssayResultCreateRequest, SampleCreateRequest
+from app.schemas.samples import AssayResultCreateRequest, SampleCorrectRequest, SampleCreateRequest
 from app.schemas.scientific_queries import SeriesQuery
 
 IDENTITY = UUID("00000000-0000-4000-8000-000000000001")
@@ -61,6 +61,7 @@ TIMESTAMP_FIELDS = [
     (ProcessPhaseUpdate, {}, "start_ts_utc"),
     (ProcessPhaseUpdate, {}, "end_ts_utc"),
     (SampleCreateRequest, SAMPLE, "sample_ts_utc"),
+    (SampleCorrectRequest, {"reason": "Checked collection log"}, "sample_ts_utc"),
     (RunEventCreate, {"event_type": "note"}, "event_ts_utc"),
     (RunUpdate, {}, "origin_ts_utc"),
 ]
@@ -86,6 +87,16 @@ def test_body_timestamps_take_iso_strings_only(model, body, field):
     for value in (30, 0.0, True, "30", "0.0", "1700000000"):
         with pytest.raises(ValidationError, match="ISO 8601 string"):
             model.model_validate({**body, field: value})
+
+
+@pytest.mark.parametrize("model,body,field", TIMESTAMP_FIELDS, ids=map(_field_id, TIMESTAMP_FIELDS))
+def test_body_instants_require_an_offset_and_normalize_to_utc(model, body, field):
+    with pytest.raises(ValidationError, match=f"{field} must include a UTC offset") as refused:
+        model.model_validate({**body, field: "2026-03-08T04:00:00"})
+    assert refused.value.errors()[0]["loc"] == (field,)
+
+    parsed = model.model_validate({**body, field: "2026-03-08T04:00:00-08:00"})
+    assert parsed.model_dump(mode="json")[field] == "2026-03-08T12:00:00Z"
 
 
 @pytest.mark.parametrize(

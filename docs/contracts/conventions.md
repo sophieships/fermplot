@@ -229,6 +229,11 @@ Python mode, where strict mode also refuses a well-formed string UUID or timesta
 and multipart fields arrive as strings and keep lax parsing. A field declared as an
 integer is not covered yet and still reads `true` as `1`.
 
+Run origin, event, phase bound, and sample instants in JSON requests require an explicit
+UTC offset, such as `Z` or `-08:00`. The API returns `422` naming the field if its instant
+lacks an offset. It normalizes accepted instants to UTC before storage. An event's
+`timezone` records the source time zone for display.
+
 ## Vocabulary (2026-09-11)
 
 **Experiment** names one `experiments` row (`Experiment` in

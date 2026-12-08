@@ -10,7 +10,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 from app.core.quality import MeasurementQuality
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.choice_coverage import NotAChoice
-from app.schemas.common import Closed, FiniteNumber, ResponseModel, Revision, TimestampText
+from app.schemas.common import Closed, FiniteNumber, InstantText, ResponseModel, Revision
 from app.schemas.sample_storage import StorageCondition
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
@@ -74,7 +74,7 @@ class SampleCreateRequest(BaseModel):
     sample_code: str = Field(..., min_length=1, max_length=100)
     sample_name: Optional[str] = Field(None, max_length=255)
     sample_time_hours: Optional[FiniteNumber] = None
-    sample_ts_utc: Optional[TimestampText] = None
+    sample_ts_utc: Optional[InstantText] = None
     sample_ts_raw: Optional[str] = Field(None, max_length=100)
     timezone: Optional[str] = Field(None, max_length=64)
     time_source: str = Field(default="manual", min_length=1, max_length=20)
@@ -223,7 +223,7 @@ class SampleCorrectRequest(CorrectionRequest):
     """Correct the time anchor, withdrawal, or storage condition."""
 
     sample_time_hours: FiniteNumber | None = None
-    sample_ts_utc: TimestampText | None = None
+    sample_ts_utc: InstantText | None = None
     volume_ml: FiniteNumber | None = Field(default=None, gt=0)
     withdrawal_kind: WithdrawalKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None

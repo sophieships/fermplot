@@ -68,7 +68,7 @@ describe('AssayCorrectionDialog', () => {
     expect(assayResultsAPI.create).not.toHaveBeenCalled();
   });
 
-  it('corrects the withdrawal for a selected sample without creating one', async () => {
+  it('corrects the withdrawal and offset-bearing timestamp for a selected sample', async () => {
     Element.prototype.hasPointerCapture = vi.fn(() => false);
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
@@ -99,13 +99,27 @@ describe('AssayCorrectionDialog', () => {
       within(dialog).getByLabelText('Withdrawal kind'),
       'partial_harvest'
     );
+    const timestamp = within(dialog).getByLabelText('Collection timestamp (ISO 8601 with offset)');
+    await userEvent.type(timestamp, '2026-03-08T04:00:00');
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Checked collection log');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    expect(
+      await within(dialog).findByText(/enter an ISO 8601 timestamp with a UTC offset/i)
+    ).toBeInTheDocument();
+    expect(samplesAPI.correct).not.toHaveBeenCalled();
+
+    await userEvent.type(timestamp, '-08:00');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => expect(changed).toHaveBeenCalledWith('5'));
     expect(samplesAPI.correct).toHaveBeenCalledWith(
       's2',
-      { volume_ml: 25, withdrawal_kind: 'partial_harvest', reason: 'Checked collection log' },
+      {
+        sample_ts_utc: '2026-03-08T04:00:00-08:00',
+        volume_ml: 25,
+        withdrawal_kind: 'partial_harvest',
+        reason: 'Checked collection log',
+      },
       expect.any(String),
       { runId: sample.run_id, revision: '4' }
     );
