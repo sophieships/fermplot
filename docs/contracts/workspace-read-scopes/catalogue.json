@@ -2,7 +2,6 @@
   "GET /api/metrics": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/metrics/{code}": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/metrics/{code}/history": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
-  "POST /api/metrics/resolve": {"scope": "global", "owner": "metric catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/organisms": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/organisms/{organism_code}": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},
   "GET /api/organisms/{organism_code}/dry-weight-factors": {"scope": "global", "owner": "organism catalog", "access_path": "authenticated_global", "permission": "authenticated", "hidden_behavior": {"semantics": "authenticated_global"}},

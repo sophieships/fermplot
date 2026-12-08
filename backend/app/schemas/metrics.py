@@ -219,24 +219,3 @@ class MetricListResponse(OffsetPage):
     paging_after = "metrics"
     metrics: list[MetricListItem]
     total: int = Field(..., ge=0)
-
-
-class MetricResolveRequest(BaseModel):
-    """Request to resolve column names to metrics."""
-
-    column_names: list[str]
-
-
-class AmbiguousMetricResolution(ResponseModel):
-    """Ambiguous resolution with full metric objects (for metrics API)."""
-
-    selected: Optional[MetricResponse] = None
-    candidates: list[MetricResponse]
-
-
-class MetricResolveResponse(BaseModel):
-    """Response for metric resolution request."""
-
-    resolved: dict[str, MetricResponse]
-    unresolved: list[str]
-    ambiguous: dict[str, AmbiguousMetricResolution]

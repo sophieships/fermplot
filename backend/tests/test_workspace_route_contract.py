@@ -94,7 +94,6 @@ def test_every_read_operation_has_one_scope_classification():
         if method == "get"
     } | {
         # POST paths that read: the body carries the selection, and nothing is written.
-        "POST /api/metrics/resolve",
         "POST /api/upload/file-kind",
         "POST /api/runs/compare",
         "POST /api/experiments/{experiment_id}/responses/preview",

@@ -323,16 +323,8 @@ def test_a_mapping_edit_cannot_give_gas_flow_an_assumed_unit(
     assert curated_codes(run_id) == {"glucose"}
 
 
-@pytest.mark.parametrize(
-    ("review", "confirmed", "method"),
-    [
-        ({"confirm": True}, True, "exact"),
-        ({"resolution_method": "manual"}, False, "manual"),
-    ],
-    ids=["confirmed", "manual"],
-)
 def test_reprocess_keeps_the_metric_and_requires_review_of_a_previously_inferred_flow_unit(
-    gas_flow_ingest_env, client, review, confirmed, method
+    gas_flow_ingest_env, client
 ):
     with SessionLocal() as db:
         metric = db.scalars(
@@ -354,16 +346,13 @@ def test_reprocess_keeps_the_metric_and_requires_review_of_a_previously_inferred
     assert stored_unit_values(run_id, "airflow_lpm") == ({"mol/h"}, [1.0])
     response = client.patch(
         f"/api/metric-mappings/{mapping.id}",
-        json=review,
+        json={"confirm": True},
         headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
     )
     assert response.status_code == 200, response.text
     reviewed = mapping_for(run_id, "Airflow")
     assert (reviewed.unit_resolution, reviewed.unit_origin) == ("absent_default", "metric_default")
-    assert (reviewed.is_confirmed, reviewed.resolution_method) == (
-        confirmed,
-        method,
-    )
+    assert (reviewed.is_confirmed, reviewed.resolution_method) == (True, "exact")
     with SessionLocal() as db:
         db.get_one(MeasurementType, mapping.measurement_type_id).quantity_kind = "inlet_gas_flow"
         db.commit()
@@ -373,7 +362,7 @@ def test_reprocess_keeps_the_metric_and_requires_review_of_a_previously_inferred
     retained = mapping_for(run_id, "Airflow")
     assert retained.id == mapping.id
     assert retained.measurement_type_id == mapping.measurement_type_id
-    assert (retained.is_confirmed, retained.resolution_method) == (confirmed, method)
+    assert (retained.is_confirmed, retained.resolution_method) == (True, "exact")
     assert (retained.unit_resolution, retained.unit_id, retained.unit_origin) == (
         "explicit_unresolved",
         None,

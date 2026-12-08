@@ -125,7 +125,7 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
-| `RATE_LIMIT_QUERY` | `20/minute` | `/metrics/resolve`, source-profile and source-file preview reads |
+| `RATE_LIMIT_QUERY` | `20/minute` | Source-profile and source-file preview reads |
 
 ## Errors
 
@@ -279,7 +279,6 @@ is `409 scientific_catalogue_changed` with `Retry-After: 1`.
 | `GET`/`PUT`/`DELETE` | `/api/metrics/{code}` | Detail with sub-metrics; update; soft-delete (inactive) |
 | `GET` | `/api/metrics/{code}/history` | `MetricRevision` history |
 | `POST` | `/api/metrics/{code}/review` | Mark reviewed |
-| `POST` | `/api/metrics/resolve` | Resolve CSV column headers to metrics; the upload page calls it before uploading |
 | `GET`/`PUT` | `/api/metric-types/{id}/quality-rules` | Ingestion quality rules; `PUT` audits and writes a revision |
 | `GET`, `GET`/`PUT` | `/api/units`, `/api/units/{unit_id}` | Units and conversion metadata |
 
@@ -300,7 +299,8 @@ versioning rules: `docs/contracts/metric-identity.md`.
 `GET /api/runs/{run_id}/metric-mappings`, `GET /api/data-sources/{id}/metric-mappings`,
 `PATCH /api/metric-mappings/{id}` (choose an existing `MeasurementType.code` and `Unit`),
 `POST /api/metric-mappings/{id}/confirm`. Both writes take a technician; the update
-needs `Idempotency-Key`. Confirmed mappings survive reprocessing.
+needs `Idempotency-Key` and returns `422` for unknown body fields. Confirmed mappings
+survive reprocessing.
 
 `PUT /api/data-sources/{id}/clock-alignment` with `{"kind": "run_zero"}` declares that
 an elapsed-time-only source starts at the run's zero; `DELETE` withdraws it. Both take

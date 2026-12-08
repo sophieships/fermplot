@@ -95,7 +95,6 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
         {
             "measurement_type_code": "glucose",
             "unit_symbol": "g/L",
-            "candidates": [],
             "confirm": True,
         },
     )
@@ -108,7 +107,7 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
     assert body["resolution_method"] == "manual"
     assert body["unit_resolution"] == "resolved"
     assert body["is_confirmed"] is True
-    assert body["candidates"] == []
+    assert [candidate["code"] for candidate in body["candidates"]] == ["od_600", "glucose"]
     row = _row(mapping_id)
     assert (
         row["measurement_type_id"],
@@ -117,7 +116,7 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
         row["resolution_method"],
         row["candidates_json"],
         row["is_confirmed"],
-    ) == (glucose, grams_per_liter, "resolved", "manual", [], True)
+    ) == (glucose, grams_per_liter, "resolved", "manual", ["od_600", "glucose"], True)
     (receipt,) = _receipts("metric_mapping.update")
     assert (receipt.status_code, receipt.result_kind, receipt.result_id) == (
         200,
@@ -249,8 +248,6 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
         {
             "measurement_type_code": "od_600",
             "unit_symbol": "g/L",
-            "confidence": 100.0,
-            "candidates": [],
         },
     )
 
@@ -262,16 +259,7 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
     assert len(_receipts("metric_mapping.update")) == 1
 
 
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        ({"measurement_type_code": "glucose"}, ("manual", "glucose")),
-        ({"resolution_method": "unresolved"}, ("unresolved", None)),
-    ],
-)
-def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(
-    client, headers, body, expected
-):
+def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(client, headers):
     mapping_id = seed_mapping(
         measurement_type_id=None,
         resolution_method="profile",
@@ -280,11 +268,11 @@ def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(
         ignore_reason="setpoint",
     )
 
-    response = _patch(client, headers, mapping_id, body)
+    response = _patch(client, headers, mapping_id, {"measurement_type_code": "glucose"})
 
     assert response.status_code == 200, response.text
     read = response.json()
-    assert (read["resolution_method"], (read["current_metric"] or {}).get("code")) == expected
+    assert (read["resolution_method"], read["current_metric"]["code"]) == ("manual", "glucose")
     assert (read["ignore_reason"], _row(mapping_id)["ignore_reason"]) == (None, None)
     (audit,) = _audits(mapping_id)
     assert (audit.before_json["ignore_reason"], audit.after_json["ignore_reason"]) == (
@@ -293,13 +281,19 @@ def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(
     )
 
 
-def test_an_edit_cannot_name_the_profile_method(client, headers):
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("candidates", ["glucose"]), ("resolution_method", "manual"), ("confidence", 100.0)],
+)
+def test_mapping_patch_refuses_removed_fields(client, headers, field, value):
     mapping_id = seed_mapping()
     before = _row(mapping_id)
 
-    response = _patch(client, headers, mapping_id, {"resolution_method": "profile"})
+    response = _patch(client, headers, mapping_id, {field: value})
 
     assert response.status_code == 422, response.text
+    (detail,) = response.json()["detail"]
+    assert (detail["loc"], detail["type"]) == (["body", field], "extra_forbidden")
     assert _row(mapping_id) == before
 
 
@@ -364,8 +358,8 @@ def test_update_refusals_write_nothing(client, headers, case, detail):
     body = {
         "unknown_metric": {"measurement_type_code": "no_such_metric"},
         "inactive_metric": {"measurement_type_code": _inactive_metric()},
-        "unknown_unit_id": {"unit_id": str(missing_unit), "confidence": 99.0},
-        "unknown_unit_symbol": {"unit_symbol": "no-such-unit", "candidates": []},
+        "unknown_unit_id": {"unit_id": str(missing_unit)},
+        "unknown_unit_symbol": {"unit_symbol": "no-such-unit"},
         "confirm_unresolved": {"unit_symbol": "g/L", "confirm": True},
     }[case]
     if case == "unknown_unit_id":
@@ -466,7 +460,7 @@ def test_an_update_without_an_idempotency_key_is_refused(client, headers):
 
     response = client.patch(
         f"/api/metric-mappings/{mapping_id}",
-        json={"measurement_type_code": "glucose", "resolution_method": "exact"},
+        json={"measurement_type_code": "glucose"},
         headers=headers,
     )
 

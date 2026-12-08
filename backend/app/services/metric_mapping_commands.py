@@ -2,7 +2,6 @@
 
 from uuid import UUID
 
-from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found
@@ -203,24 +202,6 @@ def _apply_identity(
     return True, False
 
 
-def _apply_review_fields(
-    mapping: MetricMapping, payload: MetricMappingUpdate, identity_changed: bool
-) -> bool:
-    changed = False
-    method = "manual" if identity_changed else payload.resolution_method
-    if method is not MISSING and mapping.resolution_method != method:
-        mapping.resolution_method = method
-        mapping.ignore_reason = None
-        changed = True
-    if payload.confidence is not MISSING and mapping.confidence != payload.confidence:
-        mapping.confidence = payload.confidence
-        changed = True
-    if payload.candidates is not None and payload.candidates != candidate_codes(mapping):
-        mapping.candidates_json = payload.candidates
-        changed = True
-    return changed
-
-
 def update_mapping(
     db: Session, context: CommandContext, mapping_id: UUID, payload: MetricMappingUpdate
 ) -> CommandResult:
@@ -235,11 +216,10 @@ def update_mapping(
     mapping = _locked_mapping(db, context, mapping_id)
     before = _snapshot(db, mapping)
     identity_changed, unit_declared = _apply_identity(db, mapping, payload)
-    changed = (
-        _apply_review_fields(mapping, payload, identity_changed)
-        or identity_changed
-        or unit_declared
-    )
+    if identity_changed and mapping.resolution_method != "manual":
+        mapping.resolution_method = "manual"
+        mapping.ignore_reason = None
+    changed = identity_changed or unit_declared
     if payload.confirm and mapping.measurement_type_id is None:
         raise Refusal(RefusalKind.INVALID, "mapping_unresolved", message=UNRESOLVED_CONFIRMATION)
     if payload.confirm and not mapping.is_confirmed:

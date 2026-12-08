@@ -37,7 +37,6 @@
   "GET /api/metrics": "authenticated",
   "GET /api/metrics/{code}": "authenticated",
   "GET /api/metrics/{code}/history": "authenticated",
-  "POST /api/metrics/resolve": "authenticated",
   "POST /api/metrics": "platform_admin",
   "PUT /api/metrics/{code}": "platform_admin",
   "DELETE /api/metrics/{code}": "platform_admin",

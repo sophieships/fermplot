@@ -4,23 +4,22 @@ from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import ChannelIgnoreReason, UnitResolutionState
-from app.schemas.common import ResponseModel, StrictNumber
+from app.schemas.common import ResponseModel
 from app.schemas.source_profile_matches import SourceProfileReference
 
-MappingReviewMethod = Literal[
+MappingResolutionMethod = Literal[
     "exact",
     "fuzzy",
     "auto_created",
     "manual",
     "fallback",
     "unresolved",
+    "profile",
 ]
-MappingResolutionMethod = Literal[MappingReviewMethod, "profile"]
 MappingConfirmationState = Literal["all", "confirmed", "unconfirmed"]
 
 
@@ -133,25 +132,13 @@ class MetricMappingListResponse(OffsetPage):
 class MetricMappingUpdate(BaseModel):
     """Manual mapping metadata update."""
 
+    model_config = ConfigDict(extra="forbid")
+
     measurement_type_code: Optional[str] = Field(None, min_length=1)
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(None, min_length=1)
     clear_unit: bool = False
-    resolution_method: MappingReviewMethod | MISSING = MISSING
-    confidence: StrictNumber | MISSING = Field(MISSING, ge=0, le=100)
-    candidates: Optional[list[str]] = None
     confirm: bool = False
-
-    @field_validator("candidates")
-    @classmethod
-    def candidate_codes_must_be_unique(cls, value: Optional[list[str]]) -> Optional[list[str]]:
-        """Reject duplicate candidate metric codes."""
-        if value is None:
-            return value
-        stripped = [candidate.strip() for candidate in value if candidate.strip()]
-        if len(stripped) != len(set(stripped)):
-            raise ValueError("candidate codes must be unique")
-        return stripped
 
     @model_validator(mode="after")
     def check_unit_selector(self) -> "MetricMappingUpdate":

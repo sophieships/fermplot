@@ -718,34 +718,6 @@
         "title": "AllWindow",
         "type": "object"
       },
-      "AmbiguousMetricResolution": {
-        "description": "Ambiguous resolution with full metric objects (for metrics API).",
-        "properties": {
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/MetricResponse"
-            },
-            "title": "Candidates",
-            "type": "array"
-          },
-          "selected": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MetricResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "selected",
-          "candidates"
-        ],
-        "title": "AmbiguousMetricResolution",
-        "type": "object"
-      },
       "AmbiguousResolution": {
         "description": "Ambiguous metric resolution with selected and candidate codes.",
         "properties": {
@@ -20899,32 +20871,13 @@
         "type": "object"
       },
       "MetricMappingUpdate": {
+        "additionalProperties": false,
         "description": "Manual mapping metadata update.",
         "properties": {
-          "candidates": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Candidates"
-          },
           "clear_unit": {
             "default": false,
             "title": "Clear Unit",
             "type": "boolean"
-          },
-          "confidence": {
-            "ge": 0,
-            "le": 100,
-            "title": "Confidence",
-            "type": "number"
           },
           "confirm": {
             "default": false,
@@ -20942,18 +20895,6 @@
               }
             ],
             "title": "Measurement Type Code"
-          },
-          "resolution_method": {
-            "enum": [
-              "exact",
-              "fuzzy",
-              "auto_created",
-              "manual",
-              "fallback",
-              "unresolved"
-            ],
-            "title": "Resolution Method",
-            "type": "string"
           },
           "unit_id": {
             "anyOf": [
@@ -21087,56 +21028,6 @@
           "reason"
         ],
         "title": "MetricRemapRequest",
-        "type": "object"
-      },
-      "MetricResolveRequest": {
-        "description": "Request to resolve column names to metrics.",
-        "properties": {
-          "column_names": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Column Names",
-            "type": "array"
-          }
-        },
-        "required": [
-          "column_names"
-        ],
-        "title": "MetricResolveRequest",
-        "type": "object"
-      },
-      "MetricResolveResponse": {
-        "description": "Response for metric resolution request.",
-        "properties": {
-          "ambiguous": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/AmbiguousMetricResolution"
-            },
-            "title": "Ambiguous",
-            "type": "object"
-          },
-          "resolved": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/MetricResponse"
-            },
-            "title": "Resolved",
-            "type": "object"
-          },
-          "unresolved": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Unresolved",
-            "type": "array"
-          }
-        },
-        "required": [
-          "resolved",
-          "unresolved",
-          "ambiguous"
-        ],
-        "title": "MetricResolveResponse",
         "type": "object"
       },
       "MetricResponse": {
@@ -69558,92 +69449,6 @@
           }
         },
         "summary": "Create Metric",
-        "tags": [
-          "metrics"
-        ]
-      }
-    },
-    "/api/metrics/resolve": {
-      "post": {
-        "description": "Resolve CSV column names to canonical metric definitions.",
-        "operationId": "resolve_metrics_api_metrics_resolve_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MetricResolveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MetricResolveResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BodyParseError"
-                }
-              }
-            },
-            "description": "The request body cannot be parsed"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnprocessableContent"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Resolve Metrics",
         "tags": [
           "metrics"
         ]

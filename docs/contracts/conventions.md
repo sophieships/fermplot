@@ -196,9 +196,8 @@ record such a change are not objects for this rule; the state check or `If-Match
 repeat from applying twice. A command that does both is a creating command.
 
 Four cases require the key for commands that create nothing. A metric mapping
-update is one: it records a changed metric as
-`manual`, and a repeat, which finds the metric already set, stores the method the request
-names. Clock-alignment declare and withdraw name the data
+update is one because a late retry could overwrite a newer metric or unit choice.
+Clock-alignment declare and withdraw name the data
 source and not the alignment, so a late repeat of a declaration inserts a new alignment
 after a withdrawal, and a late repeat of a withdrawal removes a declaration made after
 it. Sample or assay correction is the fourth case: a correction to the current value

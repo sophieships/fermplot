@@ -10,7 +10,7 @@ from app.main import cors_origins
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
 # A mutating route on a router that never declared the origin dependency.
-UNSAFE_ROUTE = "/api/metrics/resolve"
+UNSAFE_ROUTE = "/api/metrics"
 
 
 @pytest.fixture
@@ -50,18 +50,18 @@ def test_a_blank_origin_is_refused_even_with_a_trusted_referer(client: TestClien
     [
         pytest.param(
             {"Referer": "https://example.test/invite/accept?token=abc123"},
-            "Refused a request to /api/metrics/resolve: cross-origin request",
+            "Refused a request to /api/metrics: cross-origin request",
             id="cross-origin-referer",
         ),
         pytest.param(
             {"Referer": "/invite/accept?token=abc123"},
-            "Refused a request to /api/metrics/resolve: "
+            "Refused a request to /api/metrics: "
             "it declared a browsing context with no readable origin",
             id="unreadable-referer",
         ),
         pytest.param(
             {"Origin": "https://abc123.example"},
-            "Refused a request to /api/metrics/resolve: cross-origin request",
+            "Refused a request to /api/metrics: cross-origin request",
             id="cross-origin-header",
         ),
     ],
