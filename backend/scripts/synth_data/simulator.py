@@ -32,7 +32,7 @@ from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.sensors import sample_offline, sample_online
-from scripts.synth_data.truth_writer import write_truth
+from scripts.synth_data.truth_writer import specific_rate_truth, write_truth
 
 
 def simulate_recipe(
@@ -47,6 +47,7 @@ def simulate_recipe(
     clean = get_simulator(recipe.model_key)(recipe)
     groups = _series_groups(clean)
     series = _sample_series(clean, recipe, groups)
+    rate_truth = specific_rate_truth(clean.rows, series)
     expected_flags = apply_pathologies(series, recipe.pathologies)
     derive_observations(series, observation_aliases(recipe.model_key))
     slug = _safe_slug(recipe.name)
@@ -73,7 +74,7 @@ def simulate_recipe(
         "tags": recipe.tags,
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
-        "balance": {**clean.balance, "element_closure": closure},
+        "balance": {**clean.balance, "element_closure": closure, "specific_rates": rate_truth},
         "planned_conditions": clean.planned_conditions,
         "recorded_conditions": clean.recorded_conditions,
         "signatures": clean.signatures,
