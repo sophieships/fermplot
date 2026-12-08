@@ -163,7 +163,9 @@ experiment and revision names, and timestamp column defaults.
   database (`docs/pre-v0-1-migration-policy.md`).
 - Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
   (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
-  (`services/retained_execution.py`) for input resolution. The version is what marks
+  (`services/retained_execution.py`) for scalar input resolution,
+  `BALANCE_RESOLVER_VERSION` (`services/retained_balance.py`) for balance input
+  resolution. The version is what marks
   stored results stale (`docs/contracts/scientific-specifications.md`).
 - A spec or pull request that adds or changes a computed number names the published
   method or standard it follows, cites it in the contract, and adds a reference case where
