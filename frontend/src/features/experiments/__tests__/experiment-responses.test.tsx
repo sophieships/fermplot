@@ -90,6 +90,7 @@ const definition: ResponseDefinition = {
   range_high: null,
   is_primary: true,
   analysis_scale: 'raw',
+  quantity: null,
   retired_at: null,
   active_spec: {
     id: 'dddddddd-1111-4222-8333-444444444444',

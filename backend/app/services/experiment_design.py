@@ -95,10 +95,13 @@ def check_design_visibility(
         )
 
 
-def _batch_error(pointer: str, code: str, *, kind: RefusalKind = RefusalKind.INVALID) -> NoReturn:
-    raise BatchRefusal(
-        "design_validation_failed", [{"pointer": pointer, "code": code}], error_total=1, kind=kind
-    )
+def _batch_error(
+    pointer: str, code: str, *, kind: RefusalKind = RefusalKind.INVALID, message: str | None = None
+) -> NoReturn:
+    issue = {"pointer": pointer, "code": code}
+    if message is not None:
+        issue["message"] = message
+    raise BatchRefusal("design_validation_failed", [issue], error_total=1, kind=kind)
 
 
 def _unique_ids(items: Sequence[Mapping[str, object]], field: str) -> None:

@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
@@ -103,6 +104,7 @@ beforeEach(() => {
     },
     facts: {},
     labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
+    response_authoring: responseAuthoring,
   });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: { responses: [], total: 0, limit: 20, offset: 0 },

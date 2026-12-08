@@ -14,6 +14,7 @@ from app.core.analysis_choice_types import (
 )
 from app.schemas.analysis_choice_records import RegisteredChoiceKey
 from app.schemas.common import Closed
+from app.schemas.response_templates import ResponseAuthoringRead
 
 
 class DefaultRuleRead(Closed):
@@ -76,11 +77,12 @@ class ChoiceLabelsRead(Closed):
 
 
 class AnalysisChoicesRead(Closed):
-    """The full register and the vocabulary its rules can read."""
+    """The choice register, its vocabulary and defaults for response authoring."""
 
     choices: dict[RegisteredChoiceKey, AnalysisChoiceRead]
     facts: dict[FactName, FactClass]
     labels: ChoiceLabelsRead
+    response_authoring: ResponseAuthoringRead
 
 
 CHOICE_LABELS = ChoiceLabelsRead(

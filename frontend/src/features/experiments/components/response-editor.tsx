@@ -22,6 +22,7 @@ import {
   SCALE_LABELS,
 } from '../lib/response-drafts';
 import { changeScalarMethod, type MetricChoice } from '../lib/response-spec-drafts';
+import type { EventToleranceDefaults } from '../lib/response-window-drafts';
 import { BalanceSpecFields } from './balance-spec-fields';
 import { ResponseMethodSelect } from './response-method-select';
 import { ResponsePreviewControl } from './response-preview';
@@ -32,6 +33,7 @@ export function ResponseEditor({
   drafts,
   metrics,
   units,
+  toleranceDefaults,
   disabled,
   onChange,
   onDenied,
@@ -45,6 +47,7 @@ export function ResponseEditor({
   drafts: ResponseDraft[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
+  toleranceDefaults?: EventToleranceDefaults;
   disabled: boolean;
   onChange: (drafts: ResponseDraft[]) => void;
   onDenied: () => void;
@@ -281,7 +284,8 @@ export function ResponseEditor({
                                       spec: changeScalarMethod(
                                         draft.spec,
                                         MethodNameSchema.parse(value),
-                                        metrics.find(({ id }) => id === draft.spec.metricId)
+                                        metrics.find(({ id }) => id === draft.spec.metricId),
+                                        toleranceDefaults
                                       ),
                                     });
                                 }}
@@ -300,6 +304,9 @@ export function ResponseEditor({
                       draft={draft.spec}
                       metrics={metrics}
                       units={units}
+                      toleranceDefaults={toleranceDefaults}
+                      namedQuantity={Boolean(draft.quantity)}
+                      fixedBasis={Boolean(draft.original?.quantity)}
                       disabled={disabled}
                       onChange={(spec) => update(draft.key, { spec })}
                       balances={{ methods: balanceMethods, onSelect: chooseBalance }}

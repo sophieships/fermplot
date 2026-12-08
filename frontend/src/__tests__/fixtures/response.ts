@@ -1,4 +1,5 @@
 import { ids, spec } from '@/features/experiments/__tests__/study-results-fixtures';
+import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';
 import type { components } from '@/lib/api/generated/openapi';
 
@@ -12,6 +13,7 @@ const definition: ResponseDefinition = {
   range_high: null,
   is_primary: true,
   analysis_scale: 'raw',
+  quantity: null,
   retired_at: null,
   active_spec: {
     id: ids.specVersion,
@@ -23,6 +25,29 @@ const definition: ResponseDefinition = {
     output_unit_id: ids.unit,
     output_dimensionless: false,
     created_at: '2026-09-05T00:00:00Z',
+  },
+};
+
+export const responseAuthoring: ResponseAuthoring = {
+  templates: [
+    {
+      quantity: 'harvest_titer',
+      label: 'Product at harvest',
+      method: 'event_value:v1',
+      window: {
+        kind: 'event',
+        event: { policy: 'unique_event_kind:v1', event_kind: 'final_harvest' },
+      },
+      selection: 'prior',
+      tolerance_rule: 'event_value_tolerance_by_source:v1',
+      source_kind: 'assay_results',
+      titer_basis: 'concentration',
+    },
+  ],
+  event_tolerance: {
+    rule: 'event_value_tolerance_by_source:v1',
+    assay_results: { default_hours: 6, metric_hours: {} },
+    measurements: { default_hours: 2, metric_hours: { titer: 0.5 } },
   },
 };
 

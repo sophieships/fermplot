@@ -12,7 +12,8 @@ import {
 import {
   type BindingDraft,
   buildWindow,
-  eventToleranceHours,
+  defaultEventTolerance,
+  type EventToleranceDefaults,
   hours,
   type WindowDraft,
   windowDraft,
@@ -137,16 +138,14 @@ export function specDraft(spec?: ScientificSpecV1): SpecDraft {
 export function changeScalarMethod(
   draft: SpecDraft,
   method: MethodName,
-  metric?: MetricChoice
+  metric?: MetricChoice,
+  toleranceDefaults?: EventToleranceDefaults
 ): SpecDraft {
   return {
     ...draft,
     method,
-    ...(method === 'event_value:v1' && !draft.toleranceHours
-      ? {
-          defaultTolerance: true,
-          toleranceHours: eventToleranceHours(draft.sourceKind, metric?.code),
-        }
+    ...(method === 'event_value:v1' && !draft.toleranceHours && toleranceDefaults
+      ? defaultEventTolerance(toleranceDefaults, draft.sourceKind, metric?.code)
       : {}),
     titerBasis: method === 'rate:v1' ? '' : draft.titerBasis,
     rateFit:
@@ -206,8 +205,8 @@ export function buildSpec(
       parameters: {
         selection: draft.eventSelection,
         tolerance_hours: tolerance,
-        ...(draft.defaultTolerance && draft.eventSelection !== 'exact'
-          ? { tolerance_rule: 'event_value_tolerance_by_source:v1' as const }
+        ...(draft.toleranceRule && draft.eventSelection !== 'exact'
+          ? { tolerance_rule: draft.toleranceRule }
           : {}),
       },
     };

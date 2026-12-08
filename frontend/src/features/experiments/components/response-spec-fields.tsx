@@ -13,6 +13,7 @@ import {
   rateFitLabel,
   type SpecDraft,
 } from '../lib/response-spec-drafts';
+import type { EventToleranceDefaults } from '../lib/response-window-drafts';
 import { ResponseBindingsEditor } from './response-bindings-editor';
 import { ResponseMethodSelect } from './response-method-select';
 import { ResponseMetricFields } from './response-metric-fields';
@@ -24,6 +25,9 @@ export function ResponseSpecFields({
   draft,
   metrics,
   units,
+  toleranceDefaults,
+  namedQuantity = false,
+  fixedBasis = false,
   disabled,
   onChange,
   balances,
@@ -33,6 +37,9 @@ export function ResponseSpecFields({
   draft: SpecDraft;
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
+  toleranceDefaults?: EventToleranceDefaults;
+  namedQuantity?: boolean;
+  fixedBasis?: boolean;
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
   balances?: {
@@ -79,7 +86,8 @@ export function ResponseSpecFields({
   const setMethod = (value: string) => {
     const balance = balances?.methods.find(({ method }) => method === value);
     if (balance) balances?.onSelect(balance);
-    else onChange(changeScalarMethod(draft, MethodNameSchema.parse(value), metric));
+    else
+      onChange(changeScalarMethod(draft, MethodNameSchema.parse(value), metric, toleranceDefaults));
   };
   return (
     <div className="space-y-4">
@@ -89,7 +97,7 @@ export function ResponseSpecFields({
           value={draft.method}
           rateAvailable={rateChoices.length > 0}
           balanceMethods={balances?.methods}
-          disabled={disabled}
+          disabled={disabled || namedQuantity}
           onChange={setMethod}
         />
         <ResponseMetricFields
@@ -98,7 +106,9 @@ export function ResponseSpecFields({
           metric={metric}
           selectedMetric={selectedMetric}
           massUnitId={massUnit?.id}
-          disabled={disabled}
+          toleranceDefaults={toleranceDefaults}
+          fixedBasis={fixedBasis}
+          disabled={disabled || (namedQuantity && !toleranceDefaults)}
           onChange={onChange}
         />
         {isRate && (
@@ -248,7 +258,8 @@ export function ResponseSpecFields({
         }
         sourceKind={draft.sourceKind}
         metricCode={metric?.code}
-        disabled={disabled}
+        toleranceDefaults={toleranceDefaults}
+        disabled={disabled || namedQuantity}
         onChange={(patch) => onChange({ ...draft, ...patch })}
       />
     </div>

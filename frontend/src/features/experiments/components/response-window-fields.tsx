@@ -6,8 +6,9 @@ import {
 } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
+  defaultEventTolerance,
   EVENT_SELECTION_LABELS,
-  eventToleranceHours,
+  type EventToleranceDefaults,
   type WindowDraft,
   type WindowKind,
 } from '../lib/response-window-drafts';
@@ -29,6 +30,7 @@ export function ResponseWindowFields({
   allowed,
   sourceKind,
   metricCode,
+  toleranceDefaults,
   disabled,
   onChange,
 }: {
@@ -38,6 +40,7 @@ export function ResponseWindowFields({
   allowed: readonly WindowKind[];
   sourceKind: SourceKind;
   metricCode?: string;
+  toleranceDefaults?: EventToleranceDefaults;
   disabled: boolean;
   onChange: (patch: Partial<WindowDraft>) => void;
 }) {
@@ -152,10 +155,9 @@ export function ResponseWindowFields({
                   onChange({
                     eventSelection,
                     ...(eventSelection !== 'exact' &&
-                      !draft.toleranceHours && {
-                        defaultTolerance: true,
-                        toleranceHours: eventToleranceHours(sourceKind, metricCode),
-                      }),
+                      !draft.toleranceHours &&
+                      toleranceDefaults &&
+                      defaultEventTolerance(toleranceDefaults, sourceKind, metricCode)),
                   });
                 }}
               >
@@ -169,7 +171,7 @@ export function ResponseWindowFields({
             <div>
               <Label htmlFor={`${id}-tolerance`}>
                 Tolerance (hours, inclusive)
-                {draft.defaultTolerance && draft.eventSelection !== 'exact' && ' · Default'}
+                {draft.toleranceRule && draft.eventSelection !== 'exact' && ' · Default'}
               </Label>
               <Input
                 id={`${id}-tolerance`}
@@ -179,7 +181,7 @@ export function ResponseWindowFields({
                 onChange={(event) =>
                   onChange({
                     toleranceHours: event.target.value,
-                    defaultTolerance: false,
+                    toleranceRule: undefined,
                   })
                 }
               />

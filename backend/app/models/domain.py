@@ -449,6 +449,9 @@ from app.models.reports import (
 from app.models.reports import (
     ReportPublicationItem as ReportPublicationItem,
 )
+from app.models.response_definitions import (
+    ExperimentResponseDefinition as ExperimentResponseDefinition,
+)
 from app.models.response_spec_metrics import (
     ExperimentResponseSpecMetric as ExperimentResponseSpecMetric,
 )
@@ -457,9 +460,6 @@ from app.models.responses import (
 )
 from app.models.responses import (
     ActivePilotCataloguePlan as ActivePilotCataloguePlan,
-)
-from app.models.responses import (
-    ExperimentResponseDefinition as ExperimentResponseDefinition,
 )
 from app.models.responses import (
     ExperimentResponseResult as ExperimentResponseResult,

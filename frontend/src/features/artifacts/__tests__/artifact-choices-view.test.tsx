@@ -8,6 +8,7 @@ import {
   materializationRead,
   versionedDetail,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { renderAt } from '@/__tests__/memory-router';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
@@ -60,6 +61,7 @@ function choiceEvidence(resultId: string): ArtifactChoiceEvidence {
     },
     facts: {},
     labels: { kinds: {}, levels: { response: 'Response' }, affects: {}, facts: {} },
+    response_authoring: responseAuthoring,
   });
   return {
     choices: [

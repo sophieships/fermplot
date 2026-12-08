@@ -13,6 +13,7 @@ from app.core.authorization import workspace_not_found
 from app.core.choice_records import person_origin
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
+from app.core.response_quantities import ResponseQuantity
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.kernel.refusals import BatchRefusal, RefusalKind
 from app.models.domain import (
@@ -26,6 +27,7 @@ from app.models.domain import (
 )
 from app.models.run_events import EventKind
 from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
+from app.schemas.response_templates import quantity_issue
 from app.schemas.scientific_specs import (
     EventSelector,
     ScientificSpecV1,
@@ -57,6 +59,7 @@ DEFINITION_FIELDS = (
     "range_high",
     "is_primary",
     "analysis_scale",
+    "quantity",
 )
 CONTEXT_FIELDS = frozenset({"objective", "target_value", "range_low", "range_high", "is_primary"})
 _NEW_DEFAULTS = {
@@ -66,6 +69,7 @@ _NEW_DEFAULTS = {
     "range_high": None,
     "is_primary": False,
     "analysis_scale": Scale.RAW.value,
+    "quantity": None,
 }
 
 
@@ -136,6 +140,7 @@ def event_window_authoring_issue(
                 return {
                     "pointer": f"{spec_pointer}/calculation/parameters/tolerance_hours",
                     "code": "event_tolerance_default_mismatch",
+                    "message": "Use the default tolerance for the selected source and metric.",
                 }
     for key, selector in event_selectors(window):
         issue = _event_selector_issue(
@@ -214,6 +219,12 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         content = {**old, **{field: item[field] for field in DEFINITION_FIELDS if field in item}}
         if previous is not None and content["analysis_scale"] != old["analysis_scale"]:
             _batch_error(f"/responses/{index}/analysis_scale", "response_scale_immutable")
+        if previous is not None and content["quantity"] != old["quantity"]:
+            _batch_error(
+                f"/responses/{index}/quantity",
+                "response_quantity_immutable",
+                message="An existing response keeps its named quantity.",
+            )
         _validate_objective(index, content)
         # The command body is the unset-excluded request; the stored spec is the effective
         # specification with every default applied.
@@ -222,14 +233,26 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         spec_pointer = f"/responses/{index}/spec"
         if item.get("spec") is not None:
             parsed = RESPONSE_SPEC.validate_python(item["spec"])
+            quantity = cast(ResponseQuantity | None, content["quantity"])
+            declared_basis = (
+                previous.spec["input"]["titer_basis"]
+                if previous is not None and quantity is not None
+                else None
+            )
+            issue = quantity_issue(quantity, parsed, spec_pointer, declared_basis)
+            if issue is not None:
+                raise BatchRefusal("design_validation_failed", [issue], error_total=1)
             if isinstance(parsed, ScientificSpecV1):
                 if (pointer := dimensionless_pointer(parsed)) is not None:
                     _batch_error(f"{spec_pointer}{pointer}", "dimensionless_unsupported")
             else:
                 metrics = balance_response_metrics(db, parsed, spec_pointer)
                 balance_identity = balance_output(db, parsed, spec_pointer)
-            issue = event_window_authoring_issue(db, context.workspace_id, parsed, spec_pointer)
-            if issue is not None:
+            if (
+                issue := event_window_authoring_issue(
+                    db, context.workspace_id, parsed, spec_pointer
+                )
+            ) is not None:
                 raise BatchRefusal("design_validation_failed", [issue], error_total=1)
             spec = parsed.model_dump(mode="json")
         else:

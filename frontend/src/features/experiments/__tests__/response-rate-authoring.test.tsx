@@ -3,13 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { selectedMetricFixture } from '@/__tests__/fixtures/response';
+import { responseAuthoring, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { ResponseSpecFields } from '../components/response-spec-fields';
-import { harvestTiterDraft } from '../lib/response-drafts';
 import { buildSpec, type SpecDraft, specDraft } from '../lib/response-spec-drafts';
 import { ids } from './study-results-fixtures';
 
@@ -86,6 +85,7 @@ function RateFields({
       experimentId={ids.experiment}
       id="rate"
       draft={value}
+      toleranceDefaults={responseAuthoring.event_tolerance}
       metrics={[{ ...selectedMetric, rate_choices: rateChoices }]}
       units={[
         {
@@ -267,24 +267,14 @@ describe('Response metric discovery', () => {
   });
 });
 
-it.each([
-  ['temperature', String(1 / 6)],
-  ['do', String(1 / 6)],
-  ['ph', String(1 / 6)],
-  ['product_concentration', '1'],
-])('updates the shown harvest tolerance for an online %s metric', async (code, hours) => {
+it('lets a custom event response replace the served default tolerance', async () => {
   const user = userEvent.setup();
-  vi.mocked(responseInputAPI.metrics).mockResolvedValue({
-    metrics: [{ ...selectedMetric, code }],
-    catalogue_epoch: '9',
-  });
-  void renderWithProviders(<RateFields initial={harvestTiterDraft(1).spec} />);
-  await screen.findByText(new RegExp(`\\(${code}\\)`));
-  expect(screen.getByLabelText('Tolerance (hours, inclusive) · Default')).toHaveValue('4');
-  await user.selectOptions(screen.getByLabelText('Source'), 'measurements');
+  await renderWithProviders(<RateFields />);
+  await screen.findByText('Titer (titer) · Inactive');
+  await user.selectOptions(screen.getByLabelText('Calculation'), 'event_value:v1');
   const tolerance = screen.getByLabelText('Tolerance (hours, inclusive) · Default');
-  expect(tolerance).toHaveValue(hours);
+  expect(tolerance).toHaveValue('0.5');
   await user.clear(tolerance);
-  await user.type(tolerance, '2');
-  expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('2');
+  await user.type(tolerance, '3');
+  expect(screen.getByLabelText('Tolerance (hours, inclusive)')).toHaveValue('3');
 });

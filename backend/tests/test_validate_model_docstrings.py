@@ -56,6 +56,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "experiments",
         "runs",
         "responses",
+        "response_definitions",
         "response_spec_metrics",
         "retained",
         "retained_balance",

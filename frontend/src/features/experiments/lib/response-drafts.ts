@@ -1,3 +1,4 @@
+import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type {
   BalanceMethodOption,
   ScientificSpecV2Input,
@@ -26,7 +27,7 @@ import {
   sameSpec,
   specDraft,
 } from './response-spec-drafts';
-import { eventToleranceHours } from './response-window-drafts';
+import { defaultEventTolerance, windowDraft } from './response-window-drafts';
 
 export const RESPONSE_CAPACITY = 12;
 export const RESPONSE_PAGE_SIZE = 20;
@@ -54,6 +55,7 @@ export type ResponseDraft = {
   rangeHigh: string;
   isPrimary: boolean;
   analysisScale: AnalysisScale;
+  quantity?: NonNullable<ResponseDefinition['quantity']>;
   spec: SpecDraft;
   balance: BalanceDraft | null;
   retire: boolean;
@@ -72,27 +74,32 @@ export function responseDraft(definition?: ResponseDefinition, position = 1): Re
     rangeHigh: definition?.range_high ?? '',
     isPrimary: definition?.is_primary ?? false,
     analysisScale: definition?.analysis_scale ?? 'raw',
+    quantity: definition?.quantity ?? undefined,
     spec: specDraft(spec?.schema_version === 1 ? spec : undefined),
     balance: spec?.schema_version === 2 ? balanceDraft(spec) : null,
     retire: false,
   };
 }
 
-export function harvestTiterDraft(position: number): ResponseDraft {
+export function namedResponseDraft(
+  template: ResponseAuthoring['templates'][number],
+  tolerance: ResponseAuthoring['event_tolerance'],
+  position: number
+): ResponseDraft {
   const draft = responseDraft(undefined, position);
   return {
     ...draft,
-    label: 'Harvest titer',
+    label: template.label,
+    quantity: template.quantity,
     spec: {
       ...draft.spec,
-      method: 'event_value:v1',
-      sourceKind: 'assay_results',
-      titerBasis: 'concentration',
-      windowKind: 'event',
-      event: { ...draft.spec.event, kind: 'final_harvest' },
-      eventSelection: 'prior',
-      defaultTolerance: true,
-      toleranceHours: eventToleranceHours('assay_results'),
+      ...windowDraft(template.window),
+      method: template.method,
+      sourceKind: template.source_kind,
+      titerBasis: template.titer_basis,
+      eventSelection: template.selection,
+      ...defaultEventTolerance(tolerance, template.source_kind),
+      toleranceRule: template.tolerance_rule,
     },
   };
 }
@@ -272,6 +279,7 @@ export function prepareResponses(
       rows.push({
         ...values,
         analysis_scale: draft.analysisScale,
+        ...(draft.quantity ? { quantity: draft.quantity } : {}),
         spec,
       });
     }

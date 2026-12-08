@@ -6532,6 +6532,18 @@
                 "title": "Position",
                 "type": "integer"
               },
+              "quantity": {
+                "anyOf": [
+                  {
+                    "const": "harvest_titer",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Quantity"
+              },
               "range_high": {
                 "anyOf": [
                   {

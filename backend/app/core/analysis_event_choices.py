@@ -1,6 +1,7 @@
 """Analysis choices for run events and comparisons."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Literal
 
 from app.core.analysis_choice_types import (
@@ -48,11 +49,24 @@ _LEGACY = "RunComparisonRequest"
 _TYPED = "SeriesQuery"
 
 
+@dataclass(frozen=True)
+class SourceTolerance:
+    """Default event match hours for one observation source and its per-metric exceptions."""
+
+    default_hours: float
+    metric_hours: Mapping[str, float]
+
+
+EVENT_VALUE_TOLERANCES: Mapping[str, SourceTolerance] = {
+    "assay_results": SourceTolerance(4.0, {}),
+    "measurements": SourceTolerance(1.0, {"do": 1 / 6, "ph": 1 / 6, "temperature": 1 / 6}),
+}
+
+
 def event_value_tolerance_by_source(source_kind: str, metric_code: str) -> float:
     """Return hours for an event match on the selected observation source."""
-    if source_kind == "assay_results":
-        return 4.0
-    return 1 / 6 if metric_code in {"do", "ph", "temperature"} else 1.0
+    tolerance = EVENT_VALUE_TOLERANCES[source_kind]
+    return tolerance.metric_hours.get(metric_code, tolerance.default_hours)
 
 
 EVENT_CHOICES: Mapping[EventChoiceKey, ChoiceEntry] = {
