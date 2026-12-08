@@ -105,11 +105,11 @@ the new executable by absolute path so cron cannot find the distribution's
 client first:
 
 ```bash
-sudo FERMPLOT_BACKUP_AWS=/usr/local/bin/aws /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh
+sudo FERMPLOT_BACKUP_AWS=/usr/local/bin/aws /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh --suffix tls-check
 ```
 
-Run the manual backup at an agreed time. If that day's key already exists, the
-job creates a new version. Check the upload and heartbeat, then use [CloudTrail
+Run the manual backup at an agreed time. Use a fresh suffix for each attempt.
+Check the upload and heartbeat, then use [CloudTrail
 S3 data events](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingEncryptionInTransit.PQ-TLS.html#Verifying-hybrid-post-quantum-TLS-with-AWS-CloudTrail)
 scoped to the backup prefix. Match the successful `PutObject` or multipart
 upload events to that run and require `tlsDetails.keyExchange` to be

@@ -165,8 +165,13 @@ a `migration` release. Before that deploy:
 2. Read the revision for anything that locks `measurements` for long: a plain
    `CREATE INDEX` on a populated `measurements` blocks writes for minutes. Build such indexes
    with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
-3. Take a backup (i) when the data must survive the loss of the box. The copy below is on
-   the same volume as the database.
+3. When the data must survive the loss of the box, take an S3 dump on the deploy host.
+   Use a unique suffix for each dump. The script never overwrites the nightly key.
+   The database copy below is on the same volume as the database.
+
+   ```bash
+   sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh --suffix pre-0157
+   ```
 
 Then deploy from the Mac:
 
