@@ -46,7 +46,7 @@ def record_curation_action(
         "action_type": action_type,
         "run_ids": sorted({str(point.run_id) for point in points}),
     }
-    if audit_metadata_extra:
+    if audit_metadata_extra is not None and audit_metadata_extra:
         audit_target_metadata.update(dict(audit_metadata_extra))
     action = CurationAction(
         workspace_id=workspace_id,

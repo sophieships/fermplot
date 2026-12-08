@@ -170,7 +170,9 @@ def write_generation_channels(
     channels = []
     for segment_id, points in segments.items():
         points.sort(key=_row)
-        zone = next((point.timezone for point, _ in points if point.timezone), None)
+        zone = next(
+            (point.timezone for point, _ in points if point.timezone not in (None, "")), None
+        )
         constants = _channel_constants(*points[0], zone)
         for point in points[1:]:
             varying = [

@@ -194,7 +194,12 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 unit = db.query(Unit).filter(Unit.id == content["unit_id"]).first()
                 if unit is None or unit.base_unit_id is not None:
                     _batch_error(f"/factors/{index}/unit_id", "canonical_unit_required")
-        elif content["unit_id"] is not None or content["dimensionless"] or not content["levels"]:
+        elif (
+            content["unit_id"] is not None
+            or content["dimensionless"] is True
+            or content["levels"] is None
+            or content["levels"] == []
+        ):
             _batch_error(f"/factors/{index}", "categorical_levels_required")
         position = item.get("position", row.position if row is not None else None)
         if previous is None:
@@ -261,7 +266,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
                 workspace_id=context.workspace_id,
                 experiment_id=experiment_id,
                 factor_id=row.id,
-                version=old_version.version + 1 if old_version else 1,
+                version=old_version.version + 1 if old_version is not None else 1,
                 change_id=change_id,
                 **{
                     **content,

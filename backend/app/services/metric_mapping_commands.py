@@ -267,7 +267,7 @@ def confirm_mapping(
         before = _snapshot(db, mapping)
         mapping.is_confirmed = True
         after = _snapshot(db, mapping)
-        if note:
+        if note is not None and note != "":
             after["note"] = note
         _stage_audit(db, context, AuditAction.REVIEW, mapping, before, after)
     return CommandResult(200, "metric_mapping", mapping.id, None, None)

@@ -95,10 +95,13 @@ def catalogue_scope_pins(
     edge: ArtifactDependency | FrozenEdge, units: dict[UUID, CatalogueUnits]
 ) -> Iterator[tuple[CatalogueScope, str]]:
     """Pair each pinned digest with the metric and frozen unit IDs it scopes."""
-    if edge.edge_kind != "run" or not edge.catalogue_scopes:
+    if edge.edge_kind != "run":
+        return
+    scopes = edge.catalogue_scopes
+    if scopes is None or not scopes:
         return
     seeds = edge.catalogue_units if isinstance(edge, FrozenEdge) else units.get(edge.manifest_id)
-    for metric_id, digest in edge.catalogue_scopes.items():
+    for metric_id, digest in scopes.items():
         yield (metric_id, tuple((seeds or {}).get(metric_id, ()))), digest
 
 

@@ -200,7 +200,7 @@ def count_discovered_series(
             and (end_hours is None or channel.last_time_hours <= end_hours)
         )
         if whole and not value_overridden and not ineligibility.reviewed:
-            counts[key] = counts.get(key, 0) + (0 if ineligibility.reason else numbered)
+            counts[key] = counts.get(key, 0) + (0 if ineligibility.reason is not None else numbered)
         else:
             divided[channel.id] = (key, code)
 

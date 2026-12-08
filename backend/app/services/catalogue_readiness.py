@@ -288,7 +288,7 @@ def validate_pilot_catalogue(
         for approved in plan.metrics:
             for rate in approved.rate_approvals or ():
                 error = rate_approval_error(rate, approved, pins[rate.output_unit_id], by_unit)
-                if error:
+                if error is not None:
                     issues.append(
                         CatalogueIssue(
                             error,

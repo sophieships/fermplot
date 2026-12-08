@@ -180,10 +180,11 @@ def _unique_workspace_slug(db: Session, name: str) -> str:
 
 
 def _workspace_name_for(request: AccessRequest, workspace_name: str | None) -> str:
-    if workspace_name and workspace_name.strip():
+    if workspace_name is not None and workspace_name.strip():
         return workspace_name.strip()
-    if request.organization and request.organization.strip():
-        return request.organization.strip()
+    organization = request.organization
+    if organization is not None and organization.strip():
+        return organization.strip()
     suffix = "'s Lab"
     # Truncate the name, not the suffix, so the result fits Workspace.name.
     return f"{request.display_name[: MAX_WORKSPACE_NAME_LENGTH - len(suffix)].rstrip()}{suffix}"

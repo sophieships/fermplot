@@ -237,7 +237,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         old_value = {
             "experiment_id": source_id,
             "unit_id": str(previous.id) if previous else None,
-            "binding_id": str(old.id) if old else None,
+            "binding_id": str(old.id) if old is not None else None,
         }
         for parent_id in cast(set[str], {source_id, destination_id} - {None}):
             before[parent_id]["bindings"][str(run.id)] = old_value
