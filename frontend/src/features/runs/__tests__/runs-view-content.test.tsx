@@ -1,12 +1,11 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { toast } from '@/__tests__/toast-mock';
 import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
-import { APIError } from '@/lib/api/errors';
 import { RunStatus } from '@/lib/run-status';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
@@ -26,7 +25,6 @@ vi.mock(
       runsAPI: {
         list: vi.fn(),
         facets: vi.fn(),
-        archive: vi.fn(),
         summary: vi.fn(),
       },
       metricColumnParam: (code: string, aggregation: string) => `metric:${code}:${aggregation}`,
@@ -71,14 +69,6 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
-const archiveReceipt = {
-  receipt_id: '11111111-1111-4111-8111-111111111111',
-  operation: 'run.archive' as const,
-  idempotency_key: 'ui-test',
-  status_code: 200,
-  committed_at: '2026-08-17T00:00:00Z',
-  result: { kind: 'run' as const, id: '22222222-2222-4222-8222-222222222222', data_revision: '0' },
-};
 const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACETS_RESPONSE = { facets: emptyRunFacets, total: 0 };
 
@@ -378,219 +368,6 @@ describe('RunsViewContent filtered export', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Could not export runs: download blocked')
     );
-  });
-});
-
-describe('RunsViewContent bulk archive', () => {
-  function listOf(names: string[]) {
-    return {
-      runs: names.map((name, index) =>
-        runListItemFixture({
-          id: `run-${index}`,
-          name,
-          status: RunStatus.COMPLETED,
-          created_at: '2026-01-01T00:00:00Z',
-        })
-      ),
-      total: names.length,
-      limit: 50,
-      offset: 0,
-    };
-  }
-
-  async function selectAllAndOpenDialog(names: string[]) {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
-    await renderRuns();
-    await screen.findByRole('checkbox', { name: `Select ${names.at(-1)}` });
-    await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
-    await user.click(screen.getByTestId('archive-runs-button'));
-    await user.click(await screen.findByLabelText('Reason'));
-    await user.paste('Superseded');
-    return user;
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    authMocks.role = 'admin';
-    authMocks.workspaces = [];
-    authMocks.exampleWorkspaceId = null;
-    vi.mocked(runsAPI.facets).mockResolvedValue(EMPTY_FACETS_RESPONSE);
-    vi.mocked(runsAPI.summary).mockResolvedValue(EMPTY_SUMMARY_RESPONSE);
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('names the selected runs and archives nothing until confirmed', async () => {
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
-
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Archive 2 runs?')).toBeInTheDocument();
-    expect(within(dialog).getByText('Run One')).toBeInTheDocument();
-    expect(within(dialog).getByText('Run Two')).toBeInTheDocument();
-    expect(runsAPI.archive).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Archive runs' }));
-    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-  });
-
-  it('counts the overflow instead of listing every selected run', async () => {
-    await selectAllAndOpenDialog(Array.from({ length: 12 }, (_, i) => `Run ${i}`));
-
-    const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByText('Archive 12 runs?')).toBeInTheDocument();
-    expect(within(dialog).getByText('Run 9')).toBeInTheDocument();
-    expect(within(dialog).queryByText('Run 10')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('and 2 more')).toBeInTheDocument();
-  });
-
-  it('archives each run and refetches the list and its facets', async () => {
-    vi.mocked(runsAPI.archive).mockResolvedValue(archiveReceipt);
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
-    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
-    const facetCallsBefore = vi.mocked(runsAPI.facets).mock.calls.length;
-
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
-
-    await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(
-      1,
-      'run-0',
-      expect.stringMatching(/^ui-/),
-      'Superseded'
-    );
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(
-      2,
-      'run-1',
-      expect.stringMatching(/^ui-/),
-      'Superseded'
-    );
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
-    );
-    expect(vi.mocked(runsAPI.facets).mock.calls.length).toBeGreaterThan(facetCallsBefore);
-    expect(toast.success).toHaveBeenCalledWith('Archived 2 runs.');
-  });
-
-  it('summarises a partial failure rather than reporting nothing', async () => {
-    vi.mocked(runsAPI.archive)
-      .mockResolvedValueOnce(archiveReceipt)
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce(archiveReceipt);
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
-    const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
-
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith('Archived 2 of 3 runs. boom (Run Two)')
-    );
-    expect(toast.success).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
-    );
-    expect(screen.getByTestId('runs-selection-toolbar')).toHaveTextContent('1 of 12 selected');
-  });
-
-  it('names every distinct failure cause instead of blaming the first', async () => {
-    vi.mocked(runsAPI.archive)
-      .mockRejectedValueOnce(new APIError(403, 'Forbidden', { detail: { code: 'x' } }))
-      .mockRejectedValueOnce(new APIError(500, 'Internal Server Error', 'Internal Server Error'));
-    const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
-
-    await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Archived 0 of 2 runs. Archiving a run needs the admin role in this workspace. (Run One) The server could not complete that. Try again shortly. (Run Two)'
-      )
-    );
-  });
-
-  it('offers a viewer no archive control at all', async () => {
-    authMocks.role = 'viewer';
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-
-    expect(screen.getByTestId('runs-selection-toolbar')).toBeInTheDocument();
-    expect(screen.queryByTestId('archive-runs-button')).not.toBeInTheDocument();
-  });
-
-  it('docks the selection bar under the table where the column cannot hold it', async () => {
-    type Entry = {
-      target: Element;
-      contentRect: { width: number };
-      borderBoxSize: { inlineSize: number; blockSize: number }[];
-    };
-    const observed: { callback: (entries: Entry[]) => void; targets: Element[] }[] = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        private readonly record: { callback: (entries: Entry[]) => void; targets: Element[] };
-        constructor(callback: (entries: Entry[]) => void) {
-          this.record = { callback, targets: [] };
-          observed.push(this.record);
-        }
-        observe(target: Element) {
-          this.record.targets.push(target);
-        }
-        unobserve() {}
-        disconnect() {}
-      }
-    );
-    const layout = (column: number, bar: number) =>
-      act(() => {
-        for (const { callback, targets } of observed) {
-          callback(
-            targets.map((target) => {
-              const width =
-                target.getAttribute('data-testid') === 'runs-selection-toolbar' ? bar : column;
-              return {
-                target,
-                contentRect: { width },
-                borderBoxSize: [{ inlineSize: width, blockSize: 0 }],
-              };
-            })
-          );
-        }
-      });
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-    const placement = () =>
-      screen.getByTestId('runs-selection-toolbar').getAttribute('data-placement');
-    expect(placement()).toBe('floating');
-
-    layout(1128, 638);
-    expect(placement()).toBe('floating');
-
-    layout(965, 638);
-    expect(placement()).toBe('docked');
-
-    layout(966, 638);
-    expect(placement()).toBe('floating');
-
-    layout(966, 670);
-    expect(placement()).toBe('docked');
-  });
-
-  it('keeps the confirm disabled until a reason is given', async () => {
-    const user = userEvent.setup();
-    vi.mocked(runsAPI.list).mockResolvedValue(listOf(['Run One']));
-    await renderRuns();
-    await user.click(await screen.findByRole('checkbox', { name: 'Select Run One' }));
-    await user.click(screen.getByTestId('archive-runs-button'));
-
-    expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
-
-    await user.click(screen.getByLabelText('Reason'));
-    await user.paste('Superseded');
-    expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });
 

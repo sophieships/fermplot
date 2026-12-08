@@ -14,7 +14,7 @@ import type { RunUpdate } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { invalidateRunListings } from '../lib/run-listings';
-import { commandRefusal } from '../lib/run-write';
+import { commandRefusal, runArchiveSignature } from '../lib/run-write';
 
 /**
  * Runs one run command at a time and answers its receipt. The run record is refetched
@@ -49,8 +49,6 @@ export function useRunCommand(runId: string, permissionDenied: string) {
         runsAPI.updateOperationMode(runId, body, revision, key)
       ),
     archive: (reason: string) =>
-      send(commandSignature('run.archive', [runId, reason]), (key) =>
-        runsAPI.archive(runId, key, reason)
-      ),
+      send(runArchiveSignature(runId, reason), (key) => runsAPI.archive(runId, key, reason)),
   };
 }
