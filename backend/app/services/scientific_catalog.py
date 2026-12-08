@@ -3,13 +3,14 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
-from typing import get_args
+from typing import TypedDict, get_args
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, RowMapping, func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
+from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
@@ -60,6 +61,23 @@ _UNIT_FIELDS = (
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
+
+
+class _UnitTreeRow(TypedDict):
+    id: UUID
+    symbol: str
+    unit_type: str
+    conversion_factor_numerator: int | None
+    conversion_factor_denominator: int | None
+    conversion_offset_numerator: int | None
+    conversion_offset_denominator: int | None
+    base_unit_id: UUID | None
+
+
+class _MetricDefinition(TypedDict):
+    code: str
+    measurement_category: MeasurementCategoryType | None
+    analysis_role: str | None
 
 
 def harvest_titer_metric() -> ColumnElement[bool]:
@@ -186,10 +204,19 @@ def _adopting_metrics(db: Session) -> dict[str, str]:
     }
 
 
-def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
+def _conversion_trees(db: Session) -> dict[UUID, list[_UnitTreeRow]]:
     """Map each unit's id to the rows of every unit that shares its conversion root."""
     rows = [
-        dict(row)
+        _UnitTreeRow(
+            id=row["id"],
+            symbol=row["symbol"],
+            unit_type=row["unit_type"],
+            conversion_factor_numerator=row["conversion_factor_numerator"],
+            conversion_factor_denominator=row["conversion_factor_denominator"],
+            conversion_offset_numerator=row["conversion_offset_numerator"],
+            conversion_offset_denominator=row["conversion_offset_denominator"],
+            base_unit_id=row["base_unit_id"],
+        )
         for row in db.execute(
             select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
         )
@@ -206,7 +233,7 @@ def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
     return {unit_id: trees[root] for unit_id, root in roots.items()}
 
 
-def _root_symbol(tree: list[dict]) -> str:
+def _root_symbol(tree: list[_UnitTreeRow]) -> str:
     return next(row["symbol"] for row in tree if row["base_unit_id"] is None)
 
 
@@ -226,10 +253,10 @@ def metric_row_fingerprints(db: Session) -> dict[str, str]:
 
 
 def _through_species(
-    metric: dict,
+    metric: dict[str, object],
     row: RowMapping,
-    units: list[dict],
-    paired_units: list[dict],
+    units: list[_UnitTreeRow],
+    paired_units: list[_UnitTreeRow],
     formulas: Formulas,
     species_rows: dict[str, Species],
 ) -> str | None:
@@ -360,7 +387,7 @@ def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     ).scalar_one()
 
 
-def scientific_metric_definitions(db: Session) -> list[dict]:
+def scientific_metric_definitions(db: Session) -> list[_MetricDefinition]:
     """Read the catalog classification that controls scientific chart rendering."""
     rows = (
         db.execute(
@@ -373,4 +400,11 @@ def scientific_metric_definitions(db: Session) -> list[dict]:
         .mappings()
         .all()
     )
-    return [dict(row) for row in rows]
+    return [
+        _MetricDefinition(
+            code=row["code"],
+            measurement_category=row["measurement_category"],
+            analysis_role=row["analysis_role"],
+        )
+        for row in rows
+    ]

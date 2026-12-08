@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from functools import cached_property, lru_cache
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -52,7 +53,7 @@ class BalanceRunInputs:
 class ResponsePlanAdmission:
     """Check the active plan against authored inputs and the run channels they use."""
 
-    def __init__(self, db: Session, plan: dict) -> None:
+    def __init__(self, db: Session, plan: dict[str, Any]) -> None:
         self.plan = plan
         self.approved = {UUID(entry["metric_id"]) for entry in plan["metrics"]}
         self.balance = BalanceRunInputs(db)

@@ -311,7 +311,7 @@ class ResponseCatalogue:
         }
 
 
-def _approval_content(approval: PilotMetricApproval) -> dict:
+def _approval_content(approval: PilotMetricApproval) -> dict[str, object]:
     content = approval.model_dump(mode="json", exclude={"rate_approvals"})
     content["source_unit_ids"] = sorted(content["source_unit_ids"])
     content["conversions"] = sorted(

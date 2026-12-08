@@ -302,7 +302,7 @@ def measure(
     return measurement
 
 
-def plan_template(measurement: RetainedStorageMeasurement) -> dict:
+def plan_template(measurement: RetainedStorageMeasurement) -> dict[str, object]:
     """A plan pre-filled with the reviewed state; the operator supplies the three choices."""
     return {
         "schema_version": 1,

@@ -33,7 +33,7 @@ class ChannelLineage:
     source: DataSource
     uploaded: UploadedFile | None
     reasons: NDArray
-    reviews: tuple[dict, ...]
+    reviews: tuple[dict[str, object], ...]
     review_of: NDArray[np.intp]
 
 

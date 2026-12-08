@@ -66,6 +66,7 @@ SERIES_REDUCTION_ALGORITHM = "minmax"
 SERIES_REDUCTION_VERSION = 1
 
 SeriesAlignment = Literal["relative", "absolute"]
+_SeriesKey = tuple[str, UUID, UUID, int | None, UUID | None, str | None]
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,7 @@ class PreparedSeries:
     variable_display_name: str
     unit: str | None
     source_unit_ids: frozenset[UUID]
-    observation_origins: tuple[dict, ...]
+    observation_origins: tuple[dict[str, str | int], ...]
     times: tuple[float, ...]
     source_time_hours: tuple[float, ...]
     timestamps: tuple[datetime | None, ...]
@@ -203,8 +204,8 @@ class PreparedSeriesRead:
     missing_series: tuple[PreparedMissingSeries, ...]
     metrics: tuple[PreparedSeriesMetric, ...]
     diagnostics: tuple[SeriesDiagnostic, ...]
-    quality_exclusions: tuple[dict, ...]
-    eligibility_exclusions: tuple[dict, ...]
+    quality_exclusions: tuple[dict[str, SeriesDescriptor | str | int | None], ...]
+    eligibility_exclusions: tuple[dict[str, UUID | str | int | None], ...]
     discovered_series_count: int
     runs_with_observations: frozenset[str]
     hydrated_measurement_count: int
@@ -231,7 +232,7 @@ def _diagnostic(code: AnalysisWarningCode, message: str, **detail: JsonValue) ->
     return SeriesDiagnostic(**analysis_warning_snapshot(code=code, message=message, detail=detail))
 
 
-def _series_sort_key(key: tuple) -> tuple:
+def _series_sort_key(key: _SeriesKey) -> tuple[tuple[bool, UUID | int | str | None], ...]:
     """Order native series by their own identity types, so version 2 precedes version 10."""
     return tuple((value is None, value) for value in key[1:])
 
@@ -262,7 +263,7 @@ def resolve_series_scope(
 
 def _quality_exclusion_payload(
     exclusion: ChannelQualityExclusion, catalog_fingerprint: str, view: SeriesView
-) -> dict:
+) -> dict[str, SeriesDescriptor | str | int | None]:
     """Attach the consumed snapshot identity to one quality-excluded native series."""
     identity = exclusion.identity
     return {
@@ -611,7 +612,7 @@ def prepare_series(
         )
 
     series: list[PreparedSeries] = []
-    excluded_series: dict[tuple, RunComparisonMissingReason] = {}
+    excluded_series: dict[_SeriesKey, RunComparisonMissingReason] = {}
     # A series query that names its metrics gets them back in that order: a saved comparison is
     # drawn in the order the reader chose, not in alphabetical order of the stored codes.
     metric_order = (

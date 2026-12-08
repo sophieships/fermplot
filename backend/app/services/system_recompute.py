@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from functools import partial
 from itertools import groupby
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -96,7 +97,7 @@ def _generation(db: Session, plan: PilotCatalogueRegistration | None) -> Recompu
     )
 
 
-def _older_code(generation: RecomputeGeneration, previous: dict | None) -> bool:
+def _older_code(generation: RecomputeGeneration, previous: dict[str, Any] | None) -> bool:
     return previous is not None and (
         generation.evaluator_version < previous["evaluator_version"]
         or generation.resolver_version < previous["resolver_version"]

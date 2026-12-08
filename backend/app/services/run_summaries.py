@@ -71,7 +71,9 @@ def parse_summary_columns(
     return parsed
 
 
-def summary_quality_counts(db: Session, actor: Principal, run_ids: list) -> dict:
+def summary_quality_counts(
+    db: Session, actor: Principal, run_ids: list[UUID]
+) -> dict[str, dict[str, int]]:
     """Stored point counts per run and quality, after point overrides.
 
     A channel's sparse quality array is counted where it is stored. Only a channel with an
@@ -144,7 +146,9 @@ def summary_quality_counts(db: Session, actor: Principal, run_ids: list) -> dict
     return counts
 
 
-def summary_mappings_to_review(db: Session, actor: Principal, run_ids: list) -> dict:
+def summary_mappings_to_review(
+    db: Session, actor: Principal, run_ids: list[UUID]
+) -> dict[str, int]:
     """Unconfirmed metric mappings per run, across every data source the run has."""
     rows = (
         scope_workspace_query(
@@ -163,7 +167,7 @@ def summary_mappings_to_review(db: Session, actor: Principal, run_ids: list) -> 
         .group_by(DataSource.run_id)
         .all()
     )
-    return {str(row.run_id): row.count for row in rows}
+    return {str(run_id): count for run_id, count in rows}
 
 
 @dataclass(frozen=True)
@@ -232,7 +236,7 @@ def _summary(eligible: list[ChannelSeries], excluded: int) -> MetricSummary:
 
 
 def summary_metric_aggregates(
-    db: Session, actor: Principal, run_ids: list, codes: list[str]
+    db: Session, actor: Principal, run_ids: list[UUID], codes: list[str]
 ) -> dict[tuple[str, str], MetricSummary]:
     """Summarise every requested metric of every run that holds a point of it, in one read."""
     if not codes:
@@ -250,7 +254,7 @@ def summary_metric_aggregates(
     return {key: _summary(items, excluded.get(key, 0)) for key, items in eligible.items()}
 
 
-def summary_metric_names(db: Session, codes: list[str]) -> dict:
+def summary_metric_names(db: Session, codes: list[str]) -> dict[str, str]:
     """Display names for requested codes, in one reference query."""
     if not codes:
         return {}

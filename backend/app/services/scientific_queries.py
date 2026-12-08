@@ -1,6 +1,7 @@
 """Bounded typed scientific queries over the shared series and prepared study services."""
 
 from dataclasses import dataclass
+from typing import TypedDict
 from uuid import UUID
 
 from fastapi import HTTPException, Response
@@ -86,7 +87,13 @@ class QueryRefused(Refusal):
         self.refusals = refusals
 
 
-def _timeouts() -> dict:
+class _QueryTimeouts(TypedDict):
+    statement_timeout_ms: int
+    transaction_timeout_ms: int
+    lock_timeout_ms: int
+
+
+def _timeouts() -> _QueryTimeouts:
     return {
         "statement_timeout_ms": SCIENTIFIC_STATEMENT_TIMEOUT_MS,
         "transaction_timeout_ms": SCIENTIFIC_READ_TIMEOUT_MS,

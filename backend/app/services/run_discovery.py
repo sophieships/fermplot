@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -33,7 +33,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
 from sqlalchemy.orm import Query, Session
-from sqlalchemy.sql.elements import Case, TypeCoerce
+from sqlalchemy.sql.elements import Case, TypeCoerce, UnaryExpression
 from sqlalchemy.types import TypeEngine
 
 from app.core.authorization import scope_workspace_query
@@ -346,7 +346,9 @@ DEFAULT_RUN_SORT: RunSortField = "created_at"
 DEFAULT_RUN_SORT_ORDER: RunSortOrder = "desc"
 
 
-def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
+def run_sort_criteria(
+    sort: RunSortField, order: RunSortOrder
+) -> list[UnaryExpression[object] | UnaryExpression[UUID]]:
     """ORDER BY for the run list: the requested field, then `id DESC` as the tiebreaker.
 
     The tiebreaker is required: paging is offset-based, so ties must keep a stable order
@@ -475,7 +477,7 @@ def _canonical_job_step_details(
     db: Session,
     actor: Principal,
     run_id: str,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Read the step details of the completed job behind each data source's rows.
 
     Ingestion records its per-run summaries on the job, so a warning costs one small
@@ -502,7 +504,7 @@ def _canonical_job_step_details(
     return [step_details or {} for (step_details,) in canonical_jobs]
 
 
-def _duplicate_time_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
+def _duplicate_time_warnings(job_details: Sequence[dict[str, Any]]) -> list[RunDataWarning]:
     """Warn when curated rows of one metric share a relative time."""
     duplicate_rows = 0
     detail: list[RunDataDuplicateTime] = []
@@ -526,7 +528,7 @@ def _duplicate_time_warnings(job_details: Sequence[dict]) -> list[RunDataWarning
     ]
 
 
-def _unresolved_unit_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
+def _unresolved_unit_warnings(job_details: Sequence[dict[str, Any]]) -> list[RunDataWarning]:
     """Warn about columns whose unit the pipeline could not use.
 
     A symbol that resolved to nothing and a unit on another dimension are both
