@@ -1,7 +1,7 @@
 """Channel rules: pinning them to the catalogue, finding stale pins, binding a channel by one."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -67,6 +67,10 @@ def _metric_rules(rules: Rules) -> dict[str, MetricRule]:
     return {name: rule for name, rule in rules.items() if isinstance(rule, MetricRule)}
 
 
+def _catalog_fingerprints(db: Session) -> tuple[dict[str, str], dict[str, str]]:
+    return metric_row_fingerprints(db), unit_tree_fingerprints(db)
+
+
 def rule_binding_problem(
     channel: str, metric: MeasurementType, unit: Unit | None, units: UnitResolver
 ) -> GasProblem | None:
@@ -91,7 +95,7 @@ def pin_rules(
     metric_rules = _metric_rules(rules)
     if not metric_rules:
         return dict(rules)
-    metric_pins, unit_pins = metric_row_fingerprints(db), unit_tree_fingerprints(db)
+    metric_pins, unit_pins = _catalog_fingerprints(db)
     active = {
         metric.id: metric
         for metric in db.scalars(select(MeasurementType).where(MeasurementType.is_active.is_(True)))
@@ -132,15 +136,9 @@ def pin_rules(
     return pinned
 
 
-def stale_rules(db: Session, rules: Rules) -> list[dict[str, Any]]:
-    """List each metric rule whose metric row or unit tree is no longer the one it pins.
-
-    A rule that names no unit can be stale only in its metric, and lists a null ``unit_id``.
-    """
-    metric_rules = _metric_rules(rules)
-    if not metric_rules:
-        return []
-    metrics, units = metric_row_fingerprints(db), unit_tree_fingerprints(db)
+def _stale_metric_rules(
+    metric_rules: Mapping[str, MetricRule], metrics: Mapping[str, str], units: Mapping[str, str]
+) -> list[dict[str, Any]]:
     stale = []
     for name, rule in sorted(metric_rules.items()):
         unit_id = None if rule.unit_id is None else str(rule.unit_id)
@@ -157,6 +155,35 @@ def stale_rules(db: Session, rules: Rules) -> list[dict[str, Any]]:
                     "stale": changed,
                 }
             )
+    return stale
+
+
+def stale_rules(db: Session, rules: Rules) -> list[dict[str, Any]]:
+    """List each metric rule whose metric row or unit tree is no longer the one it pins.
+
+    A rule that names no unit can be stale only in its metric, and lists a null ``unit_id``.
+    """
+    metric_rules = _metric_rules(rules)
+    if not metric_rules:
+        return []
+    return _stale_metric_rules(metric_rules, *_catalog_fingerprints(db))
+
+
+def stale_rules_by_revision(
+    db: Session, revisions: Iterable[SourceProfileRevision]
+) -> dict[UUID, list[dict[str, Any]]]:
+    """Return the stale rules keyed by revision, using one set of catalog fingerprints."""
+    rules_by_revision = {
+        revision.id: _metric_rules(revision_rules(revision)) for revision in revisions
+    }
+    if not any(rules_by_revision.values()):
+        return {}
+    metrics, units = _catalog_fingerprints(db)
+    stale = {}
+    for revision_id, rules in rules_by_revision.items():
+        changed = _stale_metric_rules(rules, metrics, units)
+        if changed:
+            stale[revision_id] = changed
     return stale
 
 

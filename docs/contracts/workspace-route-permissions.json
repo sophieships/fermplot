@@ -106,6 +106,7 @@
   "GET /api/source-profiles/{profile_id}": "workspace_viewer",
   "POST /api/source-profiles/{profile_id}/revisions": "workspace_technician",
   "GET /api/source-profiles/{profile_id}/revisions/{revision_id}": "workspace_viewer",
+  "GET /api/source-profiles/{profile_id}/revisions/{revision_id}/sources": "workspace_viewer",
   "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/approve": "workspace_technician",
   "POST /api/source-profiles/{profile_id}/revisions/{revision_id}/reject": "workspace_technician",
   "POST /api/source-profiles/{profile_id}/retire": "workspace_technician",

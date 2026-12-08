@@ -17,6 +17,7 @@ from tests.contract_conformance._harness import (
     check_case,
     operations,
     registered,
+    schema,
     settings,
 )
 from tests.layout_profile_fixtures import CONTROLLER_GERMAN
@@ -147,6 +148,30 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+@pytest.mark.parametrize("missing,expected", [(False, 200), (True, 404)])
+def test_pin_revision_sources(upload_environment, series_study, ids, missing, expected):
+    client = upload_environment
+    created = _propose(client, {}, _staged_source(client))
+    assert created.status_code == 201, created.text
+    profile = created.json()["result"]["id"]
+    revision = _profile(client, {}, profile)["revisions"][0]["id"]
+    identifiers = ids(series_study, profile_id=profile, revision_id=revision)
+    path = "/api/source-profiles/{profile_id}/revisions/{revision_id}/sources"
+    parameters = {name: identifiers[name][missing] for name in ("profile_id", "revision_id")}
+    case = schema[path]["get"].Case(
+        path_parameters=parameters, headers=authorized_headers(series_study.actor)
+    )
+
+    response = check_case(case, client)
+
+    assert response.status_code == expected, response.text
+    assert response.json() == (
+        {"detail": {"code": "not_found"}}
+        if missing
+        else {"data_sources": [], "total": 0, "limit": 100, "offset": 0}
+    )
 
 
 @pytest.mark.parametrize(

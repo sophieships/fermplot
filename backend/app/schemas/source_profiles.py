@@ -6,9 +6,10 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
+from app.core.listing import OffsetPage
 from app.core.sample_order import SampleOrder
 from app.core.timezone import validate_iana_timezone
-from app.schemas.channel_rules import ChannelRules
+from app.schemas.channel_rules import ChannelRules, StaleChannelRule
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
 from app.schemas.experiments import Name
@@ -75,7 +76,14 @@ class SourceProfileRevisionSummary(Closed):
     approved_preview_digest: Digest | None
 
 
-class SourceProfileRevisionRead(SourceProfileRevisionSummary):
+class SourceProfileRevisionStatus(SourceProfileRevisionSummary):
+    """A revision with its stale rules and the count of sources pinned to its rules."""
+
+    stale_rules: list[StaleChannelRule]
+    pinned_source_count: int
+
+
+class SourceProfileRevisionRead(SourceProfileRevisionStatus):
     """One revision with the layout and the pinned channel rules its body holds."""
 
     profile_id: UUID
@@ -96,7 +104,7 @@ class SourceProfileSummary(Closed):
     latest_approved_revision_id: UUID | None
 
 
-class SourceProfileRevisionEntry(SourceProfileRevisionSummary):
+class SourceProfileRevisionEntry(SourceProfileRevisionStatus):
     """A revision as a profile read lists it, with the data sources uploaded under it."""
 
     source_count: int
@@ -114,6 +122,22 @@ class SourceProfilePage(Closed, ResponseModel):
     schema_version: Literal[1] = 1
     items: list[SourceProfileSummary]
     next_cursor: str | None
+
+
+class SourceProfilePinnedSource(Closed):
+    """A source pinned to a revision's rules with its run and file names."""
+
+    id: UUID
+    run_id: UUID
+    run_name: str
+    filename: str | None
+
+
+class SourceProfilePinnedSourcePage(OffsetPage):
+    """A page of sources pinned to a revision's rules, oldest first."""
+
+    paging_after = "data_sources"
+    data_sources: list[SourceProfilePinnedSource]
 
 
 class SourceProfileResultRead(Closed):

@@ -14,6 +14,7 @@ from app.models.domain import (
     DataSourceOriginProvenance,
     Run,
     SourceClockAlignment,
+    SourceProfileRevision,
     TargetType,
     UploadedFile,
 )
@@ -23,6 +24,7 @@ from app.schemas.clock_alignment import (
     RunDataSourceRead,
 )
 from app.services.audit import stage_required_audit
+from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.source_profile_references import source_profile_references
@@ -66,6 +68,22 @@ def list_run_data_sources(
         .offset(offset)
     ).all()
     profiles = source_profile_references(db, (source for source, _, _ in rows))
+    pins = {
+        source.channel_rules_revision_id
+        for source, _, _ in rows
+        if source.channel_rules_revision_id is not None
+    }
+    revisions = (
+        db.scalars(
+            select(SourceProfileRevision).where(
+                SourceProfileRevision.workspace_id == workspace_id,
+                SourceProfileRevision.id.in_(pins),
+            )
+        )
+        if pins
+        else ()
+    )
+    stale_pins = stale_rules_by_revision(db, revisions)
     return RunDataSourceListResponse(
         run_id=run_id,
         data_sources=[
@@ -87,6 +105,8 @@ def list_run_data_sources(
                     )
                 ),
                 source_profile=profiles.get(source.id),
+                channel_rules_revision_id=source.channel_rules_revision_id,
+                rules_stale=source.channel_rules_revision_id in stale_pins,
             )
             for source, filename, alignment in rows
         ],

@@ -52,6 +52,15 @@ ChannelName = Annotated[str, StringConstraints(min_length=1, max_length=CHANNEL_
 ChannelRules = Annotated[dict[ChannelName, ChannelRule], Field(max_length=CHANNEL_RULES_MAX)]
 
 
+class StaleChannelRule(Closed):
+    """A channel rule whose metric or unit pin has changed."""
+
+    channel: ChannelName
+    metric_id: UUID
+    unit_id: UUID | None
+    stale: list[Literal["metric", "unit"]]
+
+
 class ChannelRulesApply(Closed):
     """The newer approved revision of the source's profile whose channel rules it applies."""
 
