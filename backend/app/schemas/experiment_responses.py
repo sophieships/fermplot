@@ -131,7 +131,8 @@ class ResponseUpsert(BaseModel):
 
 
 def _response_batch_schema(schema: dict[str, JsonValue]) -> None:
-    # The required responses field occupies the only property slot.
+    # Same bodies as additionalProperties: false, which makes the conformance generator negate
+    # the response item schema, and that negation cannot be canonicalised (#565).
     del schema["additionalProperties"]
     schema["maxProperties"] = 1
 
