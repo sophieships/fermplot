@@ -134,6 +134,44 @@ describe('rename from run detail', () => {
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A renamed');
   });
 
+  it('sends a fresh key when a lost rename is repeated after a later receipt', async () => {
+    state.update
+      .mockImplementationOnce(async (id, body) => {
+        await applyUpdate(id, body);
+        throw new TypeError('Connection lost');
+      })
+      .mockImplementation(applyUpdate);
+    await renderPage(runUrl);
+    const user = await openActionsMenu();
+    const submitName = async (name: string) => {
+      const field = await screen.findByLabelText('Name');
+      await user.clear(field);
+      await user.type(field, name);
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await submitName('First name');
+    await screen.findByText(/The result could not be confirmed/);
+    await submitName('Second name');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('run-detail-title')).toHaveTextContent('Second name');
+
+    await user.click(screen.getByTestId('run-actions-menu'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
+    await submitName('First name');
+    await waitFor(() =>
+      expect(screen.getByTestId('run-detail-title')).toHaveTextContent('First name')
+    );
+
+    expect(state.update.mock.calls.map(([, body]) => body.name)).toEqual([
+      'First name',
+      'Second name',
+      'First name',
+    ]);
+    expect(new Set(state.update.mock.calls.map(([, , key]) => key)).size).toBe(3);
+  });
+
   it('marks cached run listings in this workspace stale', async () => {
     state.update.mockImplementation(applyUpdate);
     const client = clientWithCachedRunListing();

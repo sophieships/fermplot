@@ -60,6 +60,7 @@ export function usePlainUpload() {
   const { run, error } = useReceiptCommand<FileUploadOutcome>({
     invalidate: [],
     refusal: plainUploadRefusal,
+    independentAttempts: true,
   });
 
   function upload(file: File, fileKind: UploadFileKind, timezone: string) {

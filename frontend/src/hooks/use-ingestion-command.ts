@@ -26,6 +26,7 @@ export function useIngestionCommand() {
   const { run, ...command } = useReceiptCommand<IngestionAcceptedResponse>({
     invalidate: [],
     refusal: ingestionRefusal,
+    independentAttempts: true,
   });
 
   return {

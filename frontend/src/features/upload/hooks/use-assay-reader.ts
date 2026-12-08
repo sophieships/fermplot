@@ -34,6 +34,7 @@ export function useAssayReader(file: File, reader: AssayReaderName) {
   const stage = useReceiptCommand<StagedSourceFileReceipt>({
     invalidate: [],
     refusal: plainUploadRefusal,
+    independentAttempts: true,
   });
   const stagedId = stage.receipt?.result.id ?? null;
   const staged = useRef(false);

@@ -336,7 +336,7 @@ describe('artifact commands', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
   });
 
-  it('keeps a lost command key for that command and no other', async () => {
+  it('sends a fresh refresh key after an archive receipt settles the lost command', async () => {
     const receipt = {
       receipt_id: ids.request,
       operation: 'artifacts.archive' as const,
@@ -357,12 +357,12 @@ describe('artifact commands', () => {
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(await screen.findByText(/it will not be applied twice/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(artifactsAPI.archive).toHaveBeenCalled());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Artifact archived'));
     await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() => expect(artifactsAPI.refresh).toHaveBeenCalledTimes(2));
 
-    const [lost, replayed] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[2]);
-    expect(replayed).toBe(lost);
+    const [lost, repeated] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[2]);
+    expect(repeated).not.toBe(lost);
     expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
   });
 
