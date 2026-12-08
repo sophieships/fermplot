@@ -703,8 +703,8 @@ ECOLI_SCALE_UP = StudySpec(
     description=(
         "Two runs at each of 2, 15, 250 and 2,000 L (8 runs) with the frozen induction "
         "recipe (30 C, 0.5 mM IPTG). 2 L and 15 L at Redwood City PD, 250 L at Basel "
-        "Pilot, 2,000 L at Durham GMP. Peak OUR and the DO minimum show how close each "
-        "vessel runs to its transfer limit; DO must stay above 20 %."
+        "Pilot, 2,000 L at Durham GMP. Compare the derived OUR traces alongside the minimum "
+        "DO at each scale. DO must stay above 20 %."
     ),
     factors=(
         FactorSpec(
@@ -729,10 +729,9 @@ ECOLI_SCALE_UP = StudySpec(
             is_primary=True,
             source_kind="assay_results",
         ),
-        _response("Peak OUR", 2, "our", "mmol/L*hr", "max:v1"),
         _response(
             "Min DO",
-            3,
+            2,
             "do",
             "%",
             "min:v1",
