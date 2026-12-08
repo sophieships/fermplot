@@ -197,6 +197,44 @@ describe('AnalysisTab', () => {
     expect(await within(history).findByText(/Last observation · 2\.4 g\/L/)).toBeVisible();
   });
 
+  it.each([
+    ['event_missing', 'The named event was not recorded for this run'],
+    ['no_candidate_within_tolerance', 'No observation fell within the event tolerance'],
+  ])('shows the missing harvest response reason %s', async (reason, message) => {
+    const execution = analysisRun({
+      analysis_type: 'scientific_scalar',
+      method_version: 'event_value:v1',
+      study_response: {
+        experiment_id: 'ffffffff-1111-4222-8333-444444444444',
+        experiment_name: 'Harvest study',
+        response_id: 'ffffffff-1111-4222-8333-444444444445',
+        response_label: 'Titer at harvest',
+      },
+      results: [
+        {
+          id: 'harvest-result',
+          analysis_run_id: 'analysis-1',
+          result_type: 'scientific_scalar',
+          created_at: '2026-08-10T09:00:00Z',
+          measurement_type_id: null,
+          variable_code: null,
+          variable_display_name: 'Product concentration',
+          scalar_outputs: { outcome: 'missing', reason, value: null, unit: 'g/L' },
+          series_outputs: null,
+          window_outputs: null,
+          warnings: null,
+        },
+      ],
+    });
+    listRuns.mockResolvedValue(runsResponse([execution]));
+    await renderTab();
+
+    const history = await screen.findByTestId('analysis-run-history');
+    expect(history).toHaveTextContent(
+      `Titer at harvest · Value at an event · Missing · ${message}`
+    );
+  });
+
   it('shows the metric and scalar value for a growth-rate analysis', async () => {
     listRuns.mockResolvedValue(
       runsResponse([

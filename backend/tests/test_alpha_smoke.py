@@ -223,7 +223,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
             28,
             ["Titer at harvest", "Max acetate", "Max DCW"],
         ),
-        "feed": ("FP-310 bolus feed × temperature-shift DoE", 11, ["Titer at day 14"]),
+        "feed": ("FP-310 bolus feed × temperature-shift DoE", 11, ["Titer at harvest"]),
         "campaign": (
             "FP-411 2,000 L manufacturing campaign 2026",
             24,

@@ -10,9 +10,11 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.core.quality import SelectableQuality
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.schemas.run_facts import CatalogCode
+from app.schemas.scientific_specs import EventSelection, EventToleranceRule
 
 STUDIES_SCHEMA_VERSION = 1
 SIDECAR_FILENAME = "studies.json"
@@ -134,8 +136,17 @@ class EventWindow(_Closed):
 
     kind: Literal["event"]
     event_kind: CatalogCode
-    selection: Literal["exact", "prior", "next", "nearest"] = "nearest"
-    tolerance_hours: float = 0.0
+    selection: EventSelection = "nearest"
+    tolerance_hours: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    tolerance_rule: EventToleranceRule | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def _one_tolerance(self) -> EventWindow:
+        if self.tolerance_rule is not None and self.tolerance_hours is not None:
+            raise ValueError("event window takes either a tolerance rule or tolerance_hours")
+        return self
 
 
 ResponseWindow = Annotated[
@@ -215,12 +226,16 @@ class StudyResponse(_Closed):
                 "event": {"policy": "unique_event_kind:v1", "event_kind": self.window.event_kind},
             }
         calculation: dict[str, Any] = {"method": self.method, "parameters": {}}
-        if self.method == "event_value:v1":
-            assert self.window.kind == "event"
-            calculation["parameters"] = {
-                "selection": self.window.selection,
-                "tolerance_hours": self.window.tolerance_hours,
-            }
+        if self.window.kind == "event":
+            parameters: dict[str, Any] = {"selection": self.window.selection}
+            if self.window.tolerance_rule is None:
+                parameters["tolerance_hours"] = self.window.tolerance_hours or 0.0
+            else:
+                parameters["tolerance_hours"] = event_value_tolerance_by_source(
+                    self.source_kind, self.metric_code
+                )
+                parameters["tolerance_rule"] = self.window.tolerance_rule
+            calculation["parameters"] = parameters
         return {
             "schema_version": 1,
             "input": {

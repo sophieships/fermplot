@@ -29,6 +29,13 @@ from scripts.synth_data.models import PathologySpec
 
 ConditionValue = float | int | str
 
+HARVEST_WINDOW = {
+    "kind": "event",
+    "event_kind": "final_harvest",
+    "selection": "prior",
+    "tolerance_rule": "event_value_tolerance_by_source:v1",
+}
+
 
 def weekday(day: int) -> int:
     """Move a Saturday or Sunday offset to the following Monday (day 0 is a Monday)."""
@@ -255,8 +262,9 @@ ECOLI_INDUCTION_DOE = StudySpec(
             1,
             "product_concentration",
             "g/L",
-            "last:v1",
+            "event_value:v1",
             source_kind="assay_results",
+            window=HARVEST_WINDOW,
             objective="maximize",
             is_primary=True,
         ),
@@ -346,11 +354,12 @@ CHO_FEED_DOE = StudySpec(
     units=_cho_feed_units(),
     responses=(
         _response(
-            "Titer at day 14",
+            "Titer at harvest",
             1,
             "product_concentration",
             "g/L",
-            "last:v1",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
             objective="maximize",
             is_primary=True,
         ),
@@ -444,7 +453,8 @@ PICHIA_METHANOL = StudySpec(
             1,
             "product_concentration",
             "g/L",
-            "last:v1",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
             objective="maximize",
             is_primary=True,
         ),
@@ -630,7 +640,14 @@ BACILLUS_MEDIUM_PH = StudySpec(
             objective="maximize",
             is_primary=True,
         ),
-        _response("Titer at harvest", 2, "product_concentration", "g/L", "last:v1"),
+        _response(
+            "Titer at harvest",
+            2,
+            "product_concentration",
+            "g/L",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
+        ),
     ),
 )
 
@@ -706,7 +723,8 @@ ECOLI_SCALE_UP = StudySpec(
             1,
             "product_concentration",
             "g/L",
-            "last:v1",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
             objective="maximize",
             is_primary=True,
             source_kind="assay_results",
@@ -805,7 +823,8 @@ CHO_CAMPAIGN = StudySpec(
             1,
             "product_concentration",
             "g/L",
-            "last:v1",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
             objective="within_range",
             is_primary=True,
             range_low=3.0,
@@ -884,7 +903,8 @@ PENICILLIN_GOLDEN = StudySpec(
             1,
             "penicillin_conc",
             "g/L",
-            "last:v1",
+            "event_value:v1",
+            window=HARVEST_WINDOW,
             objective="within_range",
             is_primary=True,
             range_low=18.0,

@@ -357,9 +357,15 @@ partner evidence, and the retained observations carry the complete record.
 
 ### Harvest titer
 
-The Harvest titer template uses `event_value:v1` with `prior` and selects the
-single `final_harvest` event. A continuous run returns `harvest_continuous_run`.
-Assay selection uses the sample's draw time. The tolerance boundary is inclusive.
+Organisation convention [D9](https://github.com/sophieships/fermplot/issues/337) defines
+harvest titer as the last eligible product concentration at or before harvest. D9 also
+names a supernatant or broth basis, which responses do not record yet. The Harvest titer template and demo
+responses named for harvest use `event_value:v1` with `prior` and select the single
+`final_harvest` event. Assay selection uses the sample's draw time. D9 allows up to
+4 hours for product assays and 1 hour for product readings, including the boundary.
+An absent harvest gives `event_missing`. If eligible observations exist but none fall
+within the window, the result gives `no_candidate_within_tolerance`. A continuous run
+returns `harvest_continuous_run`. “Product, last reading” uses `last:v1` across the run.
 
 The rule `event_value_tolerance_by_source` v1 sets the draft to 4 hours for assay
 results, 10 minutes for DO, pH and temperature time series, or 1 hour for other
