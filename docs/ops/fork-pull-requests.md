@@ -17,6 +17,8 @@ anyone read the code.
 - GitHub gives a fork's run a read-only token and no secrets. `Cancel superseded CI
   runs` skips a fork, and `Public text` runs the patterns without
   `REPO_GATES_PRIVATE_TERMS`.
+- Every `actions/checkout` sets `persist-credentials: false`, so code from the checkout
+  cannot read the job's token from the repository's git configuration.
 - A label starts the `Merge train` workflow through `pull_request`, and its job skips a
   pull request whose head is in another repository, so a `queue` label on a fork pull
   request runs no train. The train runs only on this repository's events, with the
