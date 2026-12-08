@@ -90,6 +90,7 @@ class ClosureSpec:
 
     def __init__(self, run: CorpusRun, element: Element) -> None:
         self.metrics = ScoringMetrics()
+        self.columns: set[str] = set()
         self.species: dict[str, SpeciesIdentity] = {
             code: SpeciesIdentity(formula, "not_known") for code, formula in _GAS_SPECIES.items()
         }
@@ -98,6 +99,7 @@ class ClosureSpec:
         inputs = {}
         if SAMPLED_VOLUME in run.channels:
             sampled = run.channels[SAMPLED_VOLUME]
+            self.columns.add(SAMPLED_VOLUME)
             inputs["sampled_volume"] = self.metrics.add(
                 "cumulative_volume_withdrawn", None, sampled
             )
@@ -106,17 +108,22 @@ class ClosureSpec:
             readings = run.channels.get(column)
             if readings is None or not readings.values:
                 continue
+            self.columns.add(column)
             formula = _run_biomass(run) if formula is None else formula
             self.species[code] = SpeciesIdentity(formula, "not_known")
             scale = mass_from_amount(formula, 1 / MMOL_PER_MOL) if molar else 1.0
             entry = {"concentration": self.metrics.add("concentration", code, readings, scale)}
-            delivered = run.channels.get(_DELIVERED_COLUMNS.get(code, ""))
-            if delivered is not None:
+            delivery_column = _DELIVERED_COLUMNS.get(code)
+            if delivery_column is not None and delivery_column in run.channels:
+                self.columns.add(delivery_column)
                 kind = "cumulative_amount_delivered"
-                entry["delivered"] = self.metrics.add(kind, code, delivered, GRAMS_PER_KG)
+                entry["delivered"] = self.metrics.add(
+                    kind, code, run.channels[delivery_column], GRAMS_PER_KG
+                )
             entries.append(SpeciesEntry(inputs=entry))
         gas = None
         if OUR in run.channels and CER in run.channels:
+            self.columns.update((OUR, CER))
             gas = RatesGas(
                 form="rates",
                 oxygen_uptake=self.metrics.rate(

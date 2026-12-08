@@ -65,6 +65,8 @@ from scripts.analysis_scoring.corpus import (
     truth_window,
 )
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
+from scripts.synth_data.observations import observation_aliases
+from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.chemistry import biomass
 
 _SERIES_BASIS = SpecOutput(unit_id=SERIES)
@@ -190,22 +192,28 @@ def biomass_yield(run: CorpusRun) -> RunScore:
 
 
 def _closure(run: CorpusRun, element: Element) -> RunScore:
-    block = run.truth.get("balance", {}).get("element_closure", {}).get(element)
-    if block is None or block["expected"]["closure"] is None:
+    truth = run.truth.get("balance", {}).get("element_closure", {})
+    if truth.get(element) is None:
         return None
-    result = ClosureSpec(run, element).evaluate()
+    spec = ClosureSpec(run, element)
+    aliases = observation_aliases(run.model_key)
+    columns = spec.columns | {alias for alias, assay in aliases.items() if assay in spec.columns}
+    reference = expected_closure(truth, columns)[element]["expected"]["closure"]
+    if reference is None or reference == 0:
+        return None
+    result = spec.evaluate()
     if result.outcome is not Outcome.VALUE or result.value is None:
         return Refused(str(result.reason))
-    return Measured(result.value, block["expected"]["closure"])
+    return Measured(result.value, reference)
 
 
 def carbon_closure(run: CorpusRun) -> RunScore:
-    """``closure:v1`` of carbon over the run, against the truth's expected carbon closure."""
+    """``closure:v1`` of carbon over the run, against the truth for the same columns."""
     return _closure(run, "carbon")
 
 
 def electron_closure(run: CorpusRun) -> RunScore:
-    """``closure:v1`` of electrons over the run against the truth's expected closure."""
+    """``closure:v1`` of electrons over the run, against the truth for the same columns."""
     return _closure(run, "electrons")
 
 

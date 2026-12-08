@@ -62,24 +62,74 @@
   },
   "mass_closure": {"median": 0.002, "p95": 0.005},
   "carbon_closure": {
-    "median": 0.05,
-    "p95": 0.18,
+    "median": 0.02,
+    "p95": 0.085,
     "overrides": {
+      "bacillus_secreted": {
+        "median": 0.02,
+        "p95": 0.05,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
       "cho_fed_batch": {
-        "median": 0.13,
-        "p95": 0.20,
-        "reason": "The product protein and the amino acids other than glutamine carry carbon and electrons that no catalogue formula covers, so the closure reads them as absent; median 9.6% and p95 14.1% on the holdout."
+        "median": 0.015,
+        "p95": 0.04,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.02,
+        "p95": 0.04,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.025,
+        "p95": 0.055,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "pichia_methanol": {
+        "median": 0.045,
+        "p95": 0.085,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.035,
+        "p95": 0.075,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
       }
     }
   },
   "electron_closure": {
-    "median": 0.05,
-    "p95": 0.18,
+    "median": 0.02,
+    "p95": 0.09,
     "overrides": {
+      "bacillus_secreted": {
+        "median": 0.045,
+        "p95": 0.09,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
       "cho_fed_batch": {
-        "median": 0.13,
-        "p95": 0.20,
-        "reason": "The product protein and the amino acids other than glutamine carry carbon and electrons that no catalogue formula covers, so the closure reads them as absent; median 9.6% and p95 13.2% on the holdout."
+        "median": 0.015,
+        "p95": 0.04,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.02,
+        "p95": 0.045,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.025,
+        "p95": 0.05,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "pichia_methanol": {
+        "median": 0.02,
+        "p95": 0.06,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.045,
+        "p95": 0.10,
+        "reason": "The limits use closure truth for the spec's inventory, delivery, sampling and gas inputs on the eight alpha_studies corpora listed in docs/evidence/2026-12-07-closure-scoring-matched-reference.md."
       }
     }
   },
