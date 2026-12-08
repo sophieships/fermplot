@@ -100,11 +100,11 @@ def active_workspace(principal: Principal) -> WorkspaceAccess:
     return _active_workspace(principal)
 
 
-def scope_workspace_query(
-    query: Query,
+def scope_workspace_query[RowT](
+    query: Query[RowT],
     workspace_column: Any,
     principal: Principal,
-) -> Query:
+) -> Query[RowT]:
     """Constrain a direct-owner query to the authorized active workspace and resource grant."""
     reject_system_principal(principal)
     scoped = query.filter(workspace_column == active_workspace(principal).id)

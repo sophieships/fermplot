@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Protocol, Self
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -266,7 +267,11 @@ def _metadata_tags() -> Case[list[str] | None]:
     return _metadata_tags_expression(Run.run_metadata)
 
 
-def apply_run_discovery_filters[Statement: Query[object] | Select[tuple[object, ...]]](
+class _Filterable(Protocol):
+    def filter(self, *criteria: ColumnElement[bool]) -> Self: ...
+
+
+def apply_run_discovery_filters[Statement: _Filterable](
     query: Statement,
     filters: RunDiscoveryFilters,
 ) -> Statement:

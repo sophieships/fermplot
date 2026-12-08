@@ -27,14 +27,14 @@ class SettingResponse(ResponseModel):
     """Response model for a single setting."""
 
     key: str
-    value: str | int | float | bool | dict | list
+    value: str | int | float | bool | dict[str, object] | list[object]
     description: str | None = None
 
 
 class SettingUpdate(BaseModel):
     """Request model for updating a setting."""
 
-    value: str | JsonInteger | float | bool | dict | list
+    value: str | JsonInteger | float | bool | dict[str, object] | list[object]
 
 
 @router.get("/settings/{key}", response_model=SettingResponse, responses=_SETTING_MISSING)
@@ -119,7 +119,7 @@ def get_default_timezone(
     request: Request,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-) -> dict:
+) -> dict[str, object]:
     """Get the default timezone for data imports."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
     if not setting:

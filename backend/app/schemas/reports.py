@@ -113,7 +113,7 @@ class ReportPublicationDetail(Closed, ResponseModel):
 
     schema_version: Literal[1] = 1
     publication: ReportPublicationRead
-    manifest: dict
+    manifest: dict[str, object]
 
 
 class ReportPublicationPage(Closed, ResponseModel):

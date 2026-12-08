@@ -12,10 +12,10 @@ def complete_ingestion_artifacts(
     db: Session,
     run: Run,
     uploaded_file: UploadedFile | None,
-    existing_metadata: dict,
+    existing_metadata: dict[str, object],
     rows_processed: int,
-    result: dict,
-    resolution_status: dict,
+    result: dict[str, object],
+    resolution_status: dict[str, object],
     ctx: AuditContext,
 ) -> None:
     """Publish completed upload metadata and promote a draft run."""

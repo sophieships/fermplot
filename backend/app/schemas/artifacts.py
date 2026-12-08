@@ -403,8 +403,8 @@ class ArtifactKindRead(Closed, ResponseModel):
     renderer_profile: str
     renderer_build: str
     supports_async_preparation: bool
-    spec_schema: dict
-    payload_schema: dict
+    spec_schema: dict[str, object]
+    payload_schema: dict[str, object]
 
 
 class ArtifactKindsRead(Closed, ResponseModel):
@@ -466,7 +466,7 @@ class ArtifactManifestRead(Closed, ResponseModel):
     manifest_kind: ArtifactManifestKindName
     schema_version: Literal[1] = 1
     root_sha256: Digest
-    selection: dict
+    selection: dict[str, object]
     catalog_fingerprint: str | None
     catalogue_epoch: int | None
     discovered_series_count: int | None
@@ -483,12 +483,12 @@ class ArtifactMaterializationRead(Closed):
     id: UUID
     artifact_id: UUID
     version_id: UUID
-    payload: dict
+    payload: dict[str, object]
     payload_bytes: int = Field(ge=1)
     payload_hash: Digest
     presentation_hash: Digest
     input_vector_hash: Digest
-    warnings: list[dict]
+    warnings: list[dict[str, object]]
     renderer_profile: str
     renderer_build: str
     captured_at: datetime
@@ -565,9 +565,9 @@ class ArtifactPreviewRead(Closed, ResponseModel):
     kind: ArtifactKindName
     definition_hash: Digest
     input_vector_hash: Digest
-    payload: dict
+    payload: dict[str, object]
     payload_bytes: int = Field(ge=1)
-    warnings: list[dict]
+    warnings: list[dict[str, object]]
     renderer_profile: str
     renderer_build: str
     captured_at: datetime

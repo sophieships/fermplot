@@ -32,7 +32,15 @@ class ObservationReadiness(BaseModel):
     evidence_digest: Digest
 
     @property
-    def identity(self) -> tuple:
+    def identity(
+        self,
+    ) -> tuple[
+        Literal["measurement", "assay", "assay_projection"],
+        UUID | None,
+        UUID | None,
+        str | None,
+        int | None,
+    ]:
         """Return what tells this observation from every other one of its kind."""
         return (self.kind, self.observation_id, self.source_id, self.column_name, self.row_index)
 

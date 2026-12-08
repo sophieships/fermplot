@@ -169,7 +169,7 @@ def canonical_digest(value: Any, profile: Profile) -> str:
     return sha256_hex(canonical_bytes(value, profile))
 
 
-def canonical_object(value: Any, profile: Profile) -> dict:
+def canonical_object(value: Any, profile: Profile) -> dict[str, object]:
     """Return ``value`` as the canonical JSON object a database column stores.
 
     Raises:

@@ -1,10 +1,11 @@
 """Endpoints for persisted analysis runs."""
 
-from typing import NamedTuple
+from typing import NamedTuple, overload
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query as DbQuery
 from sqlalchemy.orm import Session
 
@@ -152,7 +153,21 @@ def _analysis_run_read(
     )
 
 
-def _response_history_query(query: DbQuery, older_than: UUID | None) -> DbQuery:
+@overload
+def _response_history_query(
+    query: DbQuery[AnalysisRun], older_than: UUID
+) -> DbQuery[AnalysisRun]: ...
+
+
+@overload
+def _response_history_query(
+    query: DbQuery[AnalysisRun], older_than: None
+) -> DbQuery[Row[tuple[AnalysisRun, int]]]: ...
+
+
+def _response_history_query(
+    query: DbQuery[AnalysisRun], older_than: UUID | None
+) -> DbQuery[AnalysisRun] | DbQuery[Row[tuple[AnalysisRun, int]]]:
     partition = (AnalysisRun.run_id, ResponseJob.response_id)
     ranked = (
         query.outerjoin(ResponseJob, _RESPONSE_EXECUTION)
@@ -206,14 +221,18 @@ def list_analysis_runs(
     )
     if run_id is not None:
         query = query.filter(AnalysisRun.run_id == run_id)
-    if group_responses or older_than is not None:
-        query = _response_history_query(query, older_than)
-    total = query.count()
-    page = query.order_by(*_EXECUTION_ORDER).offset(offset).limit(limit).all()
-    runs = [row[0] for row in page] if group_responses and older_than is None else page
-    counts = (
-        {run.id: count for run, count in page} if group_responses and older_than is None else {}
-    )
+    if group_responses and older_than is None:
+        grouped = _response_history_query(query, None)
+        total = grouped.count()
+        page = grouped.order_by(*_EXECUTION_ORDER).offset(offset).limit(limit).all()
+        runs = [run for run, _count in page]
+        counts = {run.id: count for run, count in page}
+    else:
+        if older_than is not None:
+            query = _response_history_query(query, older_than)
+        total = query.count()
+        runs = query.order_by(*_EXECUTION_ORDER).offset(offset).limit(limit).all()
+        counts = {}
     labels = _retained_labels(db, runs)
     return AnalysisRunListResponse(
         analysis_runs=[

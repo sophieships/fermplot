@@ -1,6 +1,7 @@
 """Upload response bodies for queued work, duplicates and stored parse metadata."""
 
 import logging
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -22,7 +23,7 @@ from app.services.source_profile_references import source_profile_references
 logger = logging.getLogger(__name__)
 
 
-def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
+def _build_resolution_status(raw_status: dict[str, Any]) -> ResolutionStatus:
     """Build ResolutionStatus from processor result."""
     ambiguous_map = {
         col: AmbiguousResolution(selected=data["selected"], candidates=data["candidates"])
@@ -37,7 +38,7 @@ def _build_resolution_status(raw_status: dict) -> ResolutionStatus:
     )
 
 
-def _build_time_ranges(pre_result: dict) -> dict[str, list[float]]:
+def _build_time_ranges(pre_result: dict[str, Any]) -> dict[str, list[float]]:
     """Build response time ranges from parse_to_raw metadata."""
     metadata = pre_result.get("metadata", {})
     time_ranges: dict[str, list[float]] = {}
@@ -66,7 +67,7 @@ def _build_time_ranges(pre_result: dict) -> dict[str, list[float]]:
     return time_ranges
 
 
-def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatus:
+def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> ResolutionStatus:
     """Build response resolution status from stored parse metadata."""
     raw_status = pre_result.get("metadata", {}).get("resolution_status")
     if isinstance(raw_status, dict):
@@ -151,7 +152,7 @@ def accepted_upload_response(
 
 def _load_response_data(
     uploaded_file: UploadedFile | None,
-    pre_result: dict | None,
+    pre_result: dict[str, Any] | None,
     db: Session,
 ) -> tuple[int, list[str], dict[str, list[float]], ResolutionStatus]:
     """Build response fields from fresh parse results or stored upload metadata."""
@@ -223,7 +224,7 @@ def _build_upload_response(
     db: Session,
     fallback_filename: str,
     data_revision: int,
-    pre_result: dict | None = None,
+    pre_result: dict[str, Any] | None = None,
     job_id: str | None = None,
     is_duplicate: bool = False,
 ) -> FileUploadResponse:

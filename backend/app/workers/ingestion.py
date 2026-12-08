@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from functools import partial
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, exists, select, text, update
@@ -398,7 +399,7 @@ def processed_row_count(step_details: Mapping[str, object] | None) -> int | None
     )
 
 
-def _step(details: Mapping[str, object], name: str) -> dict:
+def _step(details: Mapping[str, object], name: str) -> dict[str, Any]:
     """Return one pipeline step's recorded details, or an empty mapping when it has none."""
     step = details.get(name)
     return step if isinstance(step, dict) else {}
@@ -807,7 +808,7 @@ class IngestionWorker:
         parse = _step(details, "parse")
         normalize = _step(details, "normalize")
         assay = _step(details, "assay_ingest")
-        existing_metadata = (
+        existing_metadata: dict[str, Any] = (
             dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
         )
         variables = parse.get("variables")
@@ -823,7 +824,7 @@ class IngestionWorker:
         columns = parse.get("original_columns") or assay.get("original_columns")
         if not isinstance(columns, list):
             columns = existing_metadata.get("original_columns", [])
-        resolution_status = normalize.get("resolution_status")
+        resolution_status: dict[str, Any] | None = normalize.get("resolution_status")
         if not isinstance(resolution_status, dict):
             resolution_status = existing_metadata.get("resolution_status") or {
                 "resolved": [],

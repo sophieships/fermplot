@@ -1,10 +1,12 @@
 """Recent workspace activity for the dashboard, with bulk loads collapsed into one event."""
 
 from collections.abc import Iterable
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
 from app.core.authorization import require_workspace_viewer, scope_workspace_query
@@ -21,9 +23,9 @@ BURST_GAP = timedelta(minutes=5)
 SCAN_BATCH = 500
 
 
-def _bursts(
+def _bursts[RunIdT: UUID | None](
     kind: Literal["runs", "analyses"],
-    rows: Iterable,
+    rows: Iterable[Row[tuple[RunIdT, str, datetime]]],
     limit: int,
 ) -> list[ActivityEvent]:
     """Group rows (newest first) whose neighbours are at most BURST_GAP apart.

@@ -93,7 +93,7 @@ class PilotCatalogueRegistration(Base):
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    approved_catalogue: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    approved_catalogue: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     reviewer: Mapped[str] = mapped_column(String(255), nullable=False)
     reviewed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     operator_actor: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -153,8 +153,8 @@ class SystemRecomputeState(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
-    swept_generation: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
-    sweeping_generation: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    swept_generation: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    sweeping_generation: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     status: Mapped[RecomputeState] = mapped_column(Text)
     blocked_reason: Mapped[str | None] = mapped_column(Text)
     progress: Mapped[dict[str, dict[str, int]]] = mapped_column(

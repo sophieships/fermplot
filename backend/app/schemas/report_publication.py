@@ -48,7 +48,7 @@ class ManifestWarning(Closed):
     code: str = Field(min_length=1, max_length=64)
     message: str = Field(min_length=1, max_length=500)
     item_key: str | None = Field(default=None, pattern=ITEM_KEY_PATTERN)
-    detail: dict = Field(default_factory=dict)
+    detail: dict[str, object] = Field(default_factory=dict)
 
 
 class ManifestCitation(Closed):
@@ -325,7 +325,7 @@ class PublicationManifest(Closed):
         return self
 
 
-def parse_manifest(document: bytes | str | dict) -> PublicationManifest:
+def parse_manifest(document: bytes | str | dict[str, object]) -> PublicationManifest:
     """Validate a stored or transported manifest.
 
     The frozen payloads are strict JSON models, as the artifact service reads them from

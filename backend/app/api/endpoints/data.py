@@ -1,6 +1,7 @@
 """Endpoint for reviewing a run's stored points."""
 
 import math
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -47,7 +48,7 @@ def visible_run(db: Session, actor: Principal, run_id: str) -> Run:
 def _channel_points(
     stored: StoredChannel,
     automatic_quality: list[int] | None,
-    flag_detail: dict | None,
+    flag_detail: dict[str, Any] | None,
 ) -> list[StoredPointRead]:
     channel = stored.channel
     points = []
