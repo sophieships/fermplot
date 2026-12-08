@@ -30,6 +30,11 @@ WRITERS=(backend worker)
 mode="${1:-}"
 release_archive=""
 restart_nginx=no
+approved_kind="${FERMPLOT_APPROVED_DEPLOY_KIND:-}"
+case "$approved_kind" in
+    "" | code-only | migration) ;;
+    *) echo "deploy.sh: approved deploy kind must be code-only or migration" >&2; exit 1 ;;
+esac
 case "$mode" in
     "" | --image-generation) ;;
     --apply-release)
@@ -70,9 +75,13 @@ env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
 }
 
-# The image entrypoint would migrate and seed; these runs must only read or migrate.
+# The image entrypoint would migrate and seed. Compose can also recreate db during a probe.
 alembic() {
-    compose run --rm -T --entrypoint python backend -m alembic "$@"
+    local no_deps=""
+    if [ "$mode" = --classify ] || [ "$approved_kind" = code-only ]; then
+        no_deps=--no-deps
+    fi
+    compose run --rm -T ${no_deps:+"$no_deps"} --entrypoint python backend -m alembic "$@"
 }
 
 revision() {
@@ -350,6 +359,10 @@ current="$(revision current)"
 echo "Image head: $head; alembic current: ${current:-none}"
 
 if [ "$head" != "$current" ]; then
+    if [ "$approved_kind" = code-only ]; then
+        echo "Refusing to migrate: ${IMAGE_TAG:-this image} was approved as code-only. Nothing was stopped. Run alpha-deploy.sh --allow-migration ${IMAGE_TAG:-<image-tag>} after the migration is approved." >&2
+        exit 1
+    fi
     copy=""
     if [ -n "$current" ]; then
         database="$(env_value POSTGRES_DB)"

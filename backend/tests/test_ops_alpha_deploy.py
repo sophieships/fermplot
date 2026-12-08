@@ -9,6 +9,7 @@ import pytest
 from tests.ops_host_fixtures import (
     OLD_COPY,
     STACK,
+    UPGRADE,
     Releases,
     add_copy,
     calls,
@@ -359,3 +360,21 @@ def test_a_lock_taken_after_classification_prevents_live_file_replacement(releas
     assert image_tag(releases.host) == releases.live
     assert not any(call.startswith(("stop", "up")) for call in calls(releases.host))
     assert "Could not take the deploy lock" in completed.stderr
+
+
+def test_a_code_only_alpha_deploy_refuses_to_migrate_after_the_stamp_changes(releases: Releases):
+    state = releases.host / "state"
+    (state / f"head-{releases.new}").write_text("rev_02")
+    (state / "current").write_text("rev_02")
+    (state / "revision-before-detached").write_text("rev_01")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert (
+        f"alpha-deploy.sh --allow-migration {releases.new}" in completed.stdout + completed.stderr
+    )
+    assert not any(call.startswith("stop") for call in calls(releases.host))
+    assert UPGRADE not in calls(releases.host)
+    assert current(releases.host) == "rev_01"
+    assert image_tag(releases.host) == releases.live

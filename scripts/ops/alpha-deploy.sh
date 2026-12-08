@@ -299,6 +299,7 @@ case "$kind" in
         ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac
+forward_env="${forward_env:+$forward_env }FERMPLOT_APPROVED_DEPLOY_KIND=$kind"
 stage_compose "$previous_commit" "$BACK_COMPOSE" || refuse "The Compose files for $previous did not reach $HOST."
 if [ -n "$resumed_kind" ]; then
     previous_images="$(recorded_images "$previous")" || refuse "the log has no registry digests for $previous."
@@ -367,7 +368,7 @@ fi
 echo "alpha-deploy: $problem; going back to $previous." >&2
 rolled_back=failed
 status=0
-release "$commit" "$previous_commit" "$previous" back "$back_env" || status=$?
+release "$commit" "$previous_commit" "$previous" back "$back_env FERMPLOT_APPROVED_DEPLOY_KIND=code-only" || status=$?
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     rolled_back=still-running
 elif [ "$status" -eq 0 ]; then

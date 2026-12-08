@@ -21,7 +21,7 @@ scripts/ops/alpha-deploy.sh sha-<short>
    a staging directory under `.alpha-deploy/`. The box classifies, deploys and goes back
    with these files, not with the files of the tag. Thus an old tag cannot bring an old
    `deploy.sh`.
-3. It stages the Compose files of the target commit in `.alpha-deploy/` and asks
+3. It stages the Compose files of the target commit in the same staging directory and asks
    the box for the kind of the release. When deploying a different tag recorded
    in the log, it classifies and deploys the recorded digests. It stops here, with the
    stack, the tag and the deploy files on the box unchanged, when the kind is `rebuild`
@@ -32,7 +32,11 @@ scripts/ops/alpha-deploy.sh sha-<short>
 4. It sends the deploy files of the tag's commit to the staging directory. The archive
    comes from git and excludes `.env.prod`.
 5. It runs `deploy.sh` detached from ssh. On the box, `deploy.sh` takes the deploy lock,
-   installs the staged files and sets `IMAGE_TAG` in `.env.prod`. The log is
+   installs the staged files, sets `IMAGE_TAG` in `.env.prod`, then compares the image's
+   migration head with the database's revision. A deploy approved as `code-only` refuses
+   when they differ, before stopping anything. The new files and tag are then in place
+   with the old containers still running, and the deploy goes back ("After a failure").
+   The log is
    `~/alpha-deploy-<time>-<process id>-forward.log`.
 6. `deploy.sh` restarts the compose nginx under the lock when an nginx file differs
    between the two commits.
@@ -72,7 +76,8 @@ previous tag using the recorded digests and the database as it is at that moment
 
 - If the kind is `code-only`, it copies the previous commit's deploy files back, sets the
   previous tag, points that tag at the digests from step 3, deploys it without a pull and
-  runs the smoke check again. Thus the build that ran before starts again. It exits with
+  runs the smoke check again. The return deploy also requires `code-only` under the lock.
+  Thus the build that ran before starts again. It exits with
   an error in all cases. The last message says if the previous tag is live and passes.
 - If the release is a `migration` release and the previous tag is `behind`, the database
   is already migrated, and the previous code cannot run on it. Nothing goes back.
