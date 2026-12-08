@@ -15,7 +15,6 @@ from app.schemas.experiment_design import FactorUpsert, UnitUpsert
 from app.schemas.experiment_moves import MoveCommandReceiptRead
 from app.schemas.experiment_responses import JobCommandReceiptRead, ResponseUpsert
 from app.schemas.experiments import CommandReceiptRead, ExperimentPatch
-from app.schemas.metric_mappings import MetricMappingUpdate
 from app.schemas.metrics import MetricCreate, MetricUpdate
 from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
@@ -50,7 +49,6 @@ NUMBER_FIELDS = [
     (MetricUpdate, {}, "wavelength"),
     (MetricUpdate, {}, "validation_min"),
     (MetricUpdate, {}, "validation_max"),
-    (MetricMappingUpdate, {}, "confidence"),
     (EditValueRequest, EDIT, "value_numeric"),
     (SeriesQuery, SERIES, "start_hours"),
     (SeriesQuery, SERIES, "end_hours"),
@@ -121,7 +119,6 @@ def test_body_instants_require_an_offset_and_normalize_to_utc(model, body, field
             {"id": IDENTITY},
             ("label", "position", "objective", "is_primary", "spec"),
         ),
-        (MetricMappingUpdate, {}, ("resolution_method", "confidence")),
     ],
 )
 def test_update_fields_allow_omission_and_refuse_explicit_null(model, body, fields):

@@ -627,11 +627,11 @@ A reprocess keeps mappings that a person confirmed, mappings with `resolution_me
 resolves those channels again.
 
 - An edit that changes the metric or the unit records `resolution_method = 'manual'`
-  (`update_mapping`, `services/metric_mapping_commands.py`). It ignores any method that
-  the request names. Neither the web client nor the local MCP adapter sends one.
+  (`update_mapping`, `services/metric_mapping_commands.py`).
 - An edit that names a unit records `resolved` and that unit's operator origin. When
-  the metric and unit IDs stay the same, the edit keeps the metric's resolution method
-  unless the request names another method.
+  the metric and unit IDs stay the same, the edit keeps the metric's resolution method.
+- `PATCH /api/metric-mappings/{id}` accepts `measurement_type_code`, `unit_id`,
+  `unit_symbol`, `clear_unit`, and `confirm`. Unknown fields return `422`.
 - An edit can name only an active metric and a unit of the catalog.
 - fermPlot refuses to confirm a mapping with no metric (`422 mapping_unresolved`).
 

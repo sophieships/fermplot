@@ -340,26 +340,6 @@ class TestMetricsEndpointsWithMocks:
         assert response.status_code == 422
         assert message in response.text
 
-    def test_resolve_metrics_separates_known_and_unknown_columns(self):
-        from app.api.endpoints.metric_reads import resolve_metrics
-        from app.schemas.metrics import MetricResolveRequest
-        from app.services.metric_resolver import ResolveResult
-
-        metric = self._create_mock_metric("ph_online", "Online pH")
-        with patch("app.api.endpoints.metric_reads.MetricResolver") as resolver:
-            resolver.return_value.resolve.side_effect = [
-                ResolveResult(metric=metric, confidence=100.0, candidates=[(metric, 100.0)]),
-                ResolveResult(metric=None, confidence=0.0, candidates=[]),
-            ]
-            result = resolve_metrics(
-                request=self.request(),
-                resolve_request=MetricResolveRequest(column_names=["pH", "unknown_column"]),
-                db=MagicMock(),
-            )
-        assert list(result.resolved) == ["pH"]
-        assert result.resolved["pH"].code == "ph_online"
-        assert result.unresolved == ["unknown_column"]
-
 
 class TestSubMetricSchemas:
     """Unit tests for sub-metric schema validators."""

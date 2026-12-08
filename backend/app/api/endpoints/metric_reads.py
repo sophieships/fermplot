@@ -1,4 +1,4 @@
-"""Endpoints that read and resolve metric catalog definitions."""
+"""Endpoints that read metric catalog definitions."""
 
 import logging
 from typing import Annotated, Optional
@@ -15,17 +15,14 @@ from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
 from app.core.quantity_kinds import QuantityKind
-from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
-    AmbiguousMetricResolution,
     MetricListItem,
     MetricListResponse,
-    MetricResolveRequest,
-    MetricResolveResponse,
     MetricResponse,
     MetricRevisionRead,
     QualityRuleConfigList,
@@ -33,7 +30,6 @@ from app.schemas.metrics import (
 )
 from app.schemas.species import SpeciesCode
 from app.services.command_transactions import is_command_busy_error
-from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -239,42 +235,3 @@ def get_metric_quality_rules(
     """Get quality-rule configuration for a metric type."""
     metric = get_metric_by_id_or_404(metric_id, db)
     return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
-
-
-@router.post(
-    "/metrics/resolve",
-    response_model=MetricResolveResponse,
-    response_model_by_alias=False,
-    dependencies=[Depends(require_auth)],
-)
-@limiter.limit(QUERY_LIMIT)
-def resolve_metrics(
-    request: Request,
-    resolve_request: MetricResolveRequest,
-    db: Session = Depends(get_db),
-) -> MetricResolveResponse:
-    """Resolve CSV column names to canonical metric definitions."""
-    resolver = MetricResolver(db)
-
-    resolved = {}
-    unresolved = []
-    ambiguous = {}
-
-    for column_name in resolve_request.column_names:
-        result = resolver.resolve(column_name)
-
-        if result.metric is not None:
-            resolved[column_name] = MetricResponse.model_validate(result.metric)
-        elif len(result.candidates) > 1:
-            ambiguous[column_name] = AmbiguousMetricResolution(
-                selected=None,
-                candidates=[MetricResponse.model_validate(c[0]) for c in result.candidates],
-            )
-        else:
-            unresolved.append(column_name)
-
-    return MetricResolveResponse(
-        resolved=resolved,
-        unresolved=unresolved,
-        ambiguous=ambiguous,
-    )

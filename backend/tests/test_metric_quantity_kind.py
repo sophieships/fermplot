@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import Unit
+from app.services.metric_resolver import MetricResolver
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.registry import SIMULATORS
 from tests.factories.catalogue_metrics import catalog_state, create_metric
@@ -416,39 +417,7 @@ def test_create_stores_the_classification_and_an_edit_records_the_old_values(cli
     ]
 
 
-def _resolved_codes(client, columns: list[str]) -> dict[str, str]:
-    response = client.post("/api/metrics/resolve", json={"column_names": columns})
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert (body["unresolved"], body["ambiguous"]) == ([], {})
-    return {column: metric["code"] for column, metric in body["resolved"].items()}
-
-
-def test_vessel_mass_headers_resolve_to_product_and_cumulative_headers_stay_unresolved(
-    seeded, client
-):
-    response = client.post(
-        "/api/metrics/resolve",
-        json={
-            "column_names": [
-                "Cumulative Product Mass (kg)",
-                "Cumulative Product [kg]",
-                "Product (kg)",
-                "Product Mass in Vessel (kg)",
-            ],
-        },
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["unresolved"] == ["Cumulative Product Mass (kg)", "Cumulative Product [kg]"]
-    assert body["ambiguous"] == {}
-    assert {header: metric["code"] for header, metric in body["resolved"].items()} == {
-        "Product (kg)": "product",
-        "Product Mass in Vessel (kg)": "product",
-    }
-
-
-def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(seeded, client):
+def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(seeded):
     columns = sorted(
         {
             column
@@ -459,4 +428,8 @@ def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(
         }
     )
 
-    assert set(_resolved_codes(client, columns)) == set(columns)
+    with SessionLocal() as db:
+        resolver = MetricResolver(db)
+        unresolved = [column for column in columns if resolver.resolve(column).metric is None]
+
+    assert unresolved == []
