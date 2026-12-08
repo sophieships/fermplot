@@ -230,7 +230,9 @@ describe('AnalysisTab', () => {
     await renderTab();
 
     const history = await screen.findByTestId('analysis-run-history');
-    expect(history).toHaveTextContent(`Titer at harvest · Value at an event · Missing · ${message}`);
+    expect(history).toHaveTextContent(
+      `Titer at harvest · Value at an event · Missing · ${message}`
+    );
   });
 
   it('shows the metric and scalar value for a growth-rate analysis', async () => {
