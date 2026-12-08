@@ -3,6 +3,7 @@
 import json
 import os
 import secrets
+import signal
 import socket
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from uuid import uuid4
 
 from app.db.bootstrap_admin import bootstrap_admin
 from app.db.seed_demo_corpus import DemoSeedApi, UrllibTransport, select_workspace
-from app.db.test_database import apply_test_database_environment
+from app.db.test_database import apply_test_database_environment, run_forwarding_signals
 
 
 def run() -> int:
@@ -65,14 +66,28 @@ def run() -> int:
         )
         with subprocess.Popen([sys.executable, "-m", "app.workers"], env=env) as worker:
             try:
-                return subprocess.run(
+                return run_playwright(
                     ["node", "node_modules/@playwright/test/cli.js", "test"],
                     cwd=Path(__file__).resolve().parents[2] / "frontend",
                     env=env,
-                    check=False,
-                ).returncode
+                )
             finally:
                 worker.terminate()
+
+
+def run_playwright(
+    command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None
+) -> int:
+    """Run the Playwright runner so that SIGINT or SIGTERM stops its web servers."""
+    # The runner stops its detached web servers only on SIGINT; a SIGTERM sent to its process
+    # group would kill it and leave them running, so it gets its own session.
+    return run_forwarding_signals(
+        command,
+        translate={signal.SIGTERM: signal.SIGINT},
+        cwd=cwd,
+        env=env,
+        start_new_session=True,
+    )
 
 
 def upload(workspace: str, filenames: list[str]) -> None:

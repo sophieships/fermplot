@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -379,12 +380,54 @@ def run_guarded(
         child = config.child_environment(environ)
         child["FERMPLOT_TEST_DATABASE_OWNER"] = os.environ["FERMPLOT_TEST_DATABASE_OWNER"]
         # A killed guard must leave its lease alive until the direct child exits.
-        completed = subprocess.run(
-            list(command), env=child, cwd=cwd, pass_fds=(ownership.fileno(),), check=False
+        returncode = run_forwarding_signals(
+            command, env=child, cwd=cwd, pass_fds=(ownership.fileno(),)
         )
-        if reset and completed.returncode == 0:
+        if reset and returncode == 0:
             prune_sibling_databases(config)
-        return completed.returncode
+        return returncode
+
+
+def run_forwarding_signals(
+    command: Sequence[str],
+    *,
+    translate: Mapping[int, int] | None = None,
+    env: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
+    pass_fds: Sequence[int] = (),
+    start_new_session: bool = False,
+) -> int:
+    """Run a child and pass it the first SIGINT or SIGTERM, then wait for it to exit."""
+    received: list[int] = []
+    delivered = False
+    process: subprocess.Popen[bytes] | None = None
+
+    def deliver() -> None:
+        nonlocal delivered
+        if process is not None and received and not delivered:
+            delivered = True
+            process.send_signal(received[0])
+
+    def forward(signum: int, _frame: object) -> None:
+        if not received:
+            received.append((translate or {}).get(signum, signum))
+        deliver()
+
+    previous = {sig: signal.signal(sig, forward) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        child = subprocess.Popen(
+            list(command),
+            env=env,
+            cwd=cwd,
+            pass_fds=pass_fds,
+            start_new_session=start_new_session,
+        )
+        process = child
+        deliver()
+        return child.wait()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def apply_test_database_environment(
