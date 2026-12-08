@@ -140,7 +140,10 @@ def parse_tolerances(document: object, quantities: Collection[Quantity]) -> Tole
     bands = {key: _band(entries.pop(key), key) for key in coverage}
     limits, overrides = {}, {}
     for quantity, value in entries.items():
-        entry = _object(value, _LIMIT_KEYS | {"overrides"}, quantity)
+        entry = _object(value, _LIMIT_KEYS | {"overrides", "reason"}, quantity)
+        reason = entry.get("reason")
+        if "reason" in entry and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError(f"{quantity}: reason must be nonempty text")
         limits[quantity] = _limits(entry, quantity)
         models = _object(entry.get("overrides", {}), None, f"{quantity}.overrides")
         for model, override_value in models.items():

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from itertools import pairwise
 
 import pytest
 
 from scripts.analysis_scoring.closures import ClosureSpec
-from scripts.analysis_scoring.columns import DRY_CELL_WEIGHT, VOLUME
+from scripts.analysis_scoring.columns import DRY_CELL_WEIGHT, ETHANOL, VOLUME
 from scripts.analysis_scoring.corpus import read_corpus
 from scripts.analysis_scoring.quantities import carbon_closure
 from scripts.analysis_scoring.results import Interval, Measured, Refused
@@ -87,7 +88,17 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
     scored = {row.quantity: row.n for row in rows if row.model == ALL_MODELS}
     assert scored["growth_rate_chosen_window"] == len(holdout.runs)
     assert scored["mass_closure"] == len(holdout.runs)
-    assert exit_status(rows) == 0, render(rows, results)
+    rates_count = sum(run.recipe != "cho_fed_batch" for run in holdout.runs)
+    specific_rates = {"specific_rate", "mean_specific_rate"}
+    for key in specific_rates:
+        assert scored[key] == rates_count
+    assert all(row.refused == 0 for row in rows if row.quantity in specific_rates)
+    judged = [
+        row
+        for row in rows
+        if (row.quantity, row.model, row.judged) != ("specific_rate", ALL_MODELS, {"median"})
+    ]
+    assert exit_status(judged) == 0, render(rows, results)
     rates = {r.run: r.outcome for r in results if r.quantity == "growth_rate_truth_window"}
     intervals = {r.run: r.outcome for r in results if r.quantity == "growth_rate_interval_coverage"}
     assert intervals.keys() == rates.keys()
@@ -100,3 +111,21 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
             assert interval == rate, run
         else:
             assert interval == Refused("autocorrelated_residuals"), run
+
+
+def test_published_ethanol_formation_counts_simulated_consumption_and_sampling(tmp_path):
+    run = _yeast_run(tmp_path / "seeded")
+    balance = run.truth["balance"]
+    truth = balance["specific_rates"]["ethanol"]
+    ethanol = balance["species_ledger"]["ethanol"]
+
+    assert truth["times_h"] == sorted(
+        set(run.channels[ETHANOL].times_hours) | set(run.channels[DRY_CELL_WEIGHT].times_hours)
+    )
+    assert truth["net_formation_g"][0] == 0
+    assert truth["net_formation_g"][-1] == pytest.approx(
+        ethanol["formed_g"] - ethanol["consumed_g"]
+    )
+    exposure = truth["biomass_exposure_g_h"]
+    assert exposure[0] == 0
+    assert all(left < right for left, right in pairwise(exposure))

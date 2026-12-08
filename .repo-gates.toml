@@ -86,7 +86,6 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "backend/tests/test_study_planning_commands.py" = 65007
 "backend/tests/test_study_planning_destination_upload.py" = 31063
 "backend/tests/test_study_planning_migration.py" = 25969
-"backend/tests/test_synth_data.py" = 35374
 "backend/tests/test_synth_numerics.py" = 27366
 "backend/tests/test_test_database_safety.py" = 25204
 "backend/tests/test_workspace_invariants.py" = 47264

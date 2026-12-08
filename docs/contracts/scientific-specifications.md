@@ -427,8 +427,8 @@ The window is `all`, `interval`, `phase` or `event_span`, as for `rate:v1`.
 `selection.quality` applies to every input. All balance methods require
 `max_bracket_gap_hours`, a finite non-negative
 number with no default: the widest online segment, two consecutive readings of one
-input, that a value or an integral may interpolate across (`contracts/reactor-balance.md`,
-"Clocks").
+input, that a value or an integral may interpolate across. See the
+[balance clock rules](reactor-balance-clocks.md#reading-times).
 
 `evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
 one `RunEvaluationInput` per role, the metric identities, the run facts and their channels.

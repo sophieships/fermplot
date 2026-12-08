@@ -56,6 +56,80 @@
     "p95": 0.12
   },
   "net_formation": {"median": 0.05, "p95": 0.12},
+  "specific_rate": {
+    "median": 0.02,
+    "p95": 0.195,
+    "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md.",
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.16,
+        "p95": 0.505,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "ecoli_glucose_baseline": {
+        "median": 0.025,
+        "p95": 0.055,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.02,
+        "p95": 0.04,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.04,
+        "p95": 0.09,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "pichia_methanol": {
+        "median": 0.025,
+        "p95": 0.055,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.025,
+        "p95": 0.08,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      }
+    }
+  },
+  "mean_specific_rate": {
+    "median": 0.025,
+    "p95": 0.135,
+    "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md.",
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.12,
+        "p95": 0.31,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "ecoli_glucose_baseline": {
+        "median": 0.03,
+        "p95": 0.06,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.02,
+        "p95": 0.04,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.055,
+        "p95": 0.16,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "pichia_methanol": {
+        "median": 0.045,
+        "p95": 0.13,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.055,
+        "p95": 0.145,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+      }
+    }
+  },
   "ethanol_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12

@@ -198,6 +198,10 @@ def test_a_statistic_is_judged_only_on_a_row_with_enough_runs():
             "p95 must be a number",
         ),
         (
+            {"minimum_runs": EVERY_ROW, "growth": {"median": 0.1, "p95": 0.2, "reason": " "}},
+            "reason must be nonempty text",
+        ),
+        (
             {"minimum_runs": EVERY_ROW, "growth": {"median": 0.0, "p95": 0.2}},
             "median must be positive",
         ),
