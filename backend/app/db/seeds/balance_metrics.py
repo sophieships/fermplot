@@ -1,5 +1,24 @@
 """Seeded metrics for the gas, bottle and density channels a reactor balance reads."""
 
+from typing import NotRequired, TypedDict
+
+
+class SeedMetric(TypedDict):
+    """Keyword arguments for a seeded measurement type."""
+
+    code: str
+    name: str
+    description: str
+    measurement_category: str
+    is_timeseries: bool
+    alternative_names: list[str]
+    analysis_role: NotRequired[str]
+    quantity_kind: NotRequired[str]
+    species: NotRequired[str | None]
+    valid_range_min: NotRequired[float | None]
+    valid_range_max: NotRequired[float]
+    quality_rules: NotRequired[list[dict[str, object]]]
+
 
 def _metric(
     code: str,
@@ -8,8 +27,8 @@ def _metric(
     names: list[str],
     kind: str,
     species: str | None = None,
-    **fields,
-) -> dict:
+    **fields: str | float | None,
+) -> SeedMetric:
     return {
         "code": code,
         "name": name,
@@ -25,12 +44,18 @@ def _metric(
 
 
 def _fraction(
-    code: str, name: str, description: str, names: list[str], kind: str, species: str, **fields
-) -> dict:
+    code: str,
+    name: str,
+    description: str,
+    names: list[str],
+    kind: str,
+    species: str,
+    **fields: str | float | None,
+) -> SeedMetric:
     return _metric(code, name, description, names, kind, species, valid_range_max=100, **fields)
 
 
-BALANCE_METRICS: list[dict] = [
+BALANCE_METRICS: list[SeedMetric] = [
     _metric(
         "airflow_lpm",
         "Air flow rate",

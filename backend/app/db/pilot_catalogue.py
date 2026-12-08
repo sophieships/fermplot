@@ -22,7 +22,7 @@ from app.services.pilot_catalogue_plans import PlanRegistrationError, register_p
 from app.services.scientific_rate_units import load_rate_units
 
 
-def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict:
+def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict[str, object]:
     with engine.connect() as connection:
         connection = connection.execution_options(
             isolation_level="REPEATABLE READ", postgresql_readonly=True
@@ -44,7 +44,9 @@ def _inspect(engine: Engine, plan: PilotCataloguePlan | None) -> dict:
     return report
 
 
-def _register(engine: Engine, plan: PilotCataloguePlan, *, actor: str, activate: bool) -> dict:
+def _register(
+    engine: Engine, plan: PilotCataloguePlan, *, actor: str, activate: bool
+) -> dict[str, object]:
     with Session(engine) as db:
         with transaction_budget(
             db.connection(), timeout_ms=15_000, statement_timeout_ms=5_000, lock_timeout_ms=2_000

@@ -102,7 +102,7 @@ def adopt_canonical_units(
     actor: str,
     apply: bool = False,
     fill: bool = False,
-) -> dict:
+) -> dict[str, object]:
     """Stage one catalog/backfill transaction, refusing loss of numeric assay visibility.
 
     The caller commits on success. Reported values, sample and source identities, and
@@ -188,7 +188,7 @@ def adopt_canonical_units(
             )
         db.flush()
         fingerprints = unit_evidence_fingerprints(db)
-    counts: Counter = Counter()
+    counts: Counter[str] = Counter()
     changed_runs = 0
     query = (
         select(AssayResult, Run.workspace_id)

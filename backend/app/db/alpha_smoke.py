@@ -203,7 +203,7 @@ class Smoke:
             self.refuse("study summary", "the demo workspace has no study")
         self._study_summary(studies["experiments"][0]["id"])
 
-    def _studies_page(self, *, limit: int, offset: int) -> dict:
+    def _studies_page(self, *, limit: int, offset: int) -> dict[str, Any]:
         return self.call(
             "GET /api/experiments",
             "GET",
@@ -283,7 +283,7 @@ class Smoke:
     def _check_current(
         self,
         name: str,
-        status: dict,
+        status: dict[str, Any],
         expected: dict[str, str],
         other_problems: list[str] | None = None,
     ) -> None:
@@ -326,7 +326,7 @@ class Smoke:
         else:
             self.refuse("pilot plan state", f"answered pilot_plan={state!r}")
 
-    def _system_recompute(self, recompute: dict) -> None:
+    def _system_recompute(self, recompute: dict[str, object]) -> None:
         state = recompute["status"]
         detail = (
             f"{state}, {recompute['pending_experiments']} pending experiments, "
@@ -336,8 +336,8 @@ class Smoke:
             detail += f" ({recompute['blocked_reason']})"
         self.results.append(CheckResult("system recompute", 0.0, state == "settled", detail))
 
-    def _lead_overlay(self) -> dict:
-        oldest: dict | None = None
+    def _lead_overlay(self) -> dict[str, Any]:
+        oldest: dict[str, str] | None = None
         cursor: str | None = None
         while True:
             page = self.call(

@@ -1,12 +1,13 @@
 """Write the demo lead board finding from its response matrix and Effects read."""
 
 from math import exp, floor, log, log10
+from typing import Any
 from urllib.parse import urlencode
 
 from app.db.study_api import StudyApi
 
 
-def lead_finding(api: StudyApi, study: dict) -> str:
+def lead_finding(api: StudyApi, study: dict[str, Any]) -> str:
     """Describe the observed primary response for each factor assignment, across blocks.
 
     Raises:
@@ -97,7 +98,7 @@ def lead_finding(api: StudyApi, study: dict) -> str:
 
 def _top_two_interval(
     api: StudyApi,
-    study: dict,
+    study: dict[str, Any],
     response_id: str,
     observed_runs: set[str],
     best_runs: list[str],
@@ -149,7 +150,7 @@ def _top_two_interval(
     return None
 
 
-def _treatment_label(matrix: dict, group: dict, symbols: dict[str, str]) -> str:
+def _treatment_label(matrix: dict[str, Any], group: dict[str, Any], symbols: dict[str, str]) -> str:
     row = next(row for row in matrix["rows"] if row["id"] == group["run_ids"][0])
     kind = matrix["selection"]["condition_kind"]
     order = {

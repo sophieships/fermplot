@@ -58,7 +58,7 @@ def private_path(evidence: Path, key: str) -> Path:
     return target
 
 
-def client_command(request: dict, *, evidence: Path, url: str) -> list[str]:
+def client_command(request: dict[str, str], *, evidence: Path, url: str) -> list[str]:
     """Build one of three fixed client commands; the coordinator cannot supply executable argv."""
     from app.services.retained_backup import DUMP_NAME, dump_command
     from app.services.retained_restore import list_command, restore_command
@@ -208,7 +208,7 @@ def run_linux(
     network: str,
     window_seconds: int,
     source_tree: Path | None = None,
-) -> dict:
+) -> dict[str, object]:
     """Run one Linux coordinator and reap every client this invocation created.
 
     Only environment variable names enter Docker argv. Client stderr and coordinator output

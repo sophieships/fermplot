@@ -35,7 +35,7 @@ def _read(path: Path) -> str:
 
 def write_measurement(
     db: Session, *, workspace_id: UUID, storage_root: Path, output: Path, deadline: float
-) -> dict:
+) -> dict[str, str | int | bool]:
     """Publish a private measurement directory only after the whole observation succeeds."""
     if output.exists():
         raise ValueError("Measurement output already exists; choose a new directory")

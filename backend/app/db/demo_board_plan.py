@@ -17,6 +17,10 @@ the lead's treatment groups, the same groups its response table shows, and it is
 as the workspace's report.
 """
 
+from typing import Any
+
+from pydantic import JsonValue
+
 from app.db.demo_board_finding import lead_finding
 from app.db.study_api import StudyApi, active_scalar_responses
 
@@ -35,7 +39,7 @@ KPI_STATISTICS = (
 )
 
 
-def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS) -> dict:
+def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS) -> dict[str, Any]:
     """Read the workspace and return the artifacts, templates and boards to author.
 
     Raises:
@@ -78,8 +82,8 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
 
 
 def select_board_studies(
-    studies: list[dict], lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
-) -> tuple[dict, dict, dict | None]:
+    studies: list[dict[str, Any]], lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     """Select the lead, response review and optional comparison studies for the demo.
 
     Raises:
@@ -99,7 +103,7 @@ def lead_board_title(study_name: str) -> str:
     return f"{study_name}: process review"
 
 
-def _read_study(api: StudyApi, row: dict) -> dict:
+def _read_study(api: StudyApi, row: dict[str, Any]) -> dict[str, Any]:
     path = f"/api/experiments/{row['id']}"
     units = sorted(
         (
@@ -117,7 +121,9 @@ def _read_study(api: StudyApi, row: dict) -> dict:
     ]
     kinds = {condition["kind"] for condition in conditions}
     condition_kind = next((kind for kind in ("planned", "recorded") if kind in kinds), None)
-    treatments: dict[str, list] = {unit["id"]: [] for unit in units}
+    treatments: dict[str, list[tuple[str, str | None, str | None]]] = {
+        unit["id"]: [] for unit in units
+    }
     for condition in conditions:
         if condition["kind"] == condition_kind:
             treatments[condition["unit_id"]].append(
@@ -150,11 +156,13 @@ def _read_study(api: StudyApi, row: dict) -> dict:
     }
 
 
-def _most_runs(study: dict) -> tuple:
+def _most_runs(study: dict[str, Any]) -> tuple[int, str]:
     return (-len(study["run_ids"]), study["name"])
 
 
-def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]:
+def _lead_candidates(
+    studies: list[dict[str, Any]], bounds: tuple[int, int]
+) -> list[dict[str, Any]]:
     sized = [study for study in studies if bounds[0] <= len(study["run_ids"]) <= bounds[1]]
     varied = [study for study in sized if study["treatments"] >= 2]
     return sorted(
@@ -163,8 +171,10 @@ def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]
     )
 
 
-def _timeseries_response_metrics(study: dict, metrics: dict[str, dict]) -> list[dict]:
-    chosen: list[dict] = []
+def _timeseries_response_metrics(
+    study: dict[str, Any], metrics: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    chosen: list[dict[str, Any]] = []
     for response in study["responses"]:
         version = response["active_spec"]
         metric_id = version["metric_id"]
@@ -181,7 +191,7 @@ def _timeseries_response_metrics(study: dict, metrics: dict[str, dict]) -> list[
     return chosen
 
 
-def _alignment(api: StudyApi, run_ids: list[str]) -> dict | None:
+def _alignment(api: StudyApi, run_ids: list[str]) -> dict[str, str] | None:
     """Return the event every run can be anchored on, else a phase every run has."""
     events = [
         {
@@ -211,7 +221,9 @@ def _preferred(found: set[str], preference: tuple[str, ...]) -> str:
     return next((name for name in preference if name in found), min(found))
 
 
-def _series_spec(title: str, run_ids: list[str], metrics: list[dict], **controls) -> dict:
+def _series_spec(
+    title: str, run_ids: list[str], metrics: list[dict[str, Any]], **controls: str | bool
+) -> dict[str, object]:
     return {
         "kind": "timeseries:v1",
         "title": title,
@@ -225,14 +237,14 @@ def _series_spec(title: str, run_ids: list[str], metrics: list[dict], **controls
     }
 
 
-def _table_query(study: dict, *, grouped: bool) -> dict:
+def _table_query(study: dict[str, Any], *, grouped: bool) -> dict[str, JsonValue]:
     query = {"kind": "table", "experiment_id": study["id"], "run_ids": study["run_ids"]}
     if grouped and study["condition_kind"] is not None:
         query |= {"group_by": "treatment", "condition_kind": study["condition_kind"]}
     return query
 
 
-def _table_artifact(slug: str, study: dict) -> dict:
+def _table_artifact(slug: str, study: dict[str, Any]) -> dict[str, object]:
     by = "treatment" if study["condition_kind"] is not None else "run"
     return {
         "slug": slug,
@@ -245,10 +257,13 @@ def _table_artifact(slug: str, study: dict) -> dict:
 
 
 def _lead_artifacts(
-    lead: dict, metrics: list[dict], alignment: dict | None, finding: str
-) -> list[dict]:
+    lead: dict[str, Any],
+    metrics: list[dict[str, Any]],
+    alignment: dict[str, str] | None,
+    finding: str,
+) -> list[dict[str, object]]:
     name, primary = lead["name"], lead["responses"][0]
-    artifacts = [
+    artifacts: list[dict[str, object]] = [
         {
             "slug": "lead-overlay",
             "spec": _series_spec(
@@ -293,17 +308,19 @@ def _lead_artifacts(
     return artifacts
 
 
-def _alignment_phrase(alignment: dict) -> str:
+def _alignment_phrase(alignment: dict[str, str]) -> str:
     if "event_anchor" in alignment:
         return f"from {alignment['event_anchor'].replace('_', ' ')}"
     return f"in the {alignment['phase_filter'].replace('_', ' ')} phase"
 
 
-def _text(value: str) -> dict:
+def _text(value: str) -> dict[str, str]:
     return {"type": "text", "value": value}
 
 
-def _notes_spec(lead: dict, alignment: dict | None, finding: str) -> dict:
+def _notes_spec(
+    lead: dict[str, Any], alignment: dict[str, str] | None, finding: str
+) -> dict[str, object]:
     primary = lead["responses"][0]
     grouping = (
         f"grouped by {', '.join(lead['factors'])}" if lead["condition_kind"] else "one row per run"
@@ -340,8 +357,8 @@ def _notes_spec(lead: dict, alignment: dict | None, finding: str) -> dict:
     }
 
 
-def _lead_board(lead: dict, alignment: dict | None) -> dict:
-    def item(key: str, artifact: str, columns: int, rows: int) -> dict:
+def _lead_board(lead: dict[str, Any], alignment: dict[str, str] | None) -> dict[str, object]:
+    def item(key: str, artifact: str, columns: int, rows: int) -> dict[str, object]:
         return {
             "item_key": key,
             "artifact": artifact,
@@ -363,7 +380,9 @@ def _lead_board(lead: dict, alignment: dict | None) -> dict:
     }
 
 
-def _template(api: StudyApi, slug: str, key: str, bindings: dict) -> dict:
+def _template(
+    api: StudyApi, slug: str, key: str, bindings: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
     preview = api.request("POST", f"/api/templates/{key}/preview", body={"bindings": bindings})
     return {
         "slug": slug,
@@ -375,7 +394,7 @@ def _template(api: StudyApi, slug: str, key: str, bindings: dict) -> dict:
     }
 
 
-def _review_template(api: StudyApi, study: dict) -> dict:
+def _review_template(api: StudyApi, study: dict[str, Any]) -> dict[str, JsonValue]:
     primary = study["responses"][0]
     return _template(
         api,
@@ -394,7 +413,9 @@ def _review_template(api: StudyApi, study: dict) -> dict:
     )
 
 
-def _comparison_template(api: StudyApi, study: dict, metrics: dict[str, dict]) -> dict:
+def _comparison_template(
+    api: StudyApi, study: dict[str, Any], metrics: dict[str, dict[str, Any]]
+) -> dict[str, JsonValue]:
     metric = _timeseries_response_metrics(study, metrics)[0]
     return _template(
         api,

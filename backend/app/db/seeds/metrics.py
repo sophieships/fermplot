@@ -1,11 +1,11 @@
 """Common bioprocess metrics with alternative names for CSV matching."""
 
-from app.db.seeds.balance_metrics import BALANCE_METRICS
+from app.db.seeds.balance_metrics import BALANCE_METRICS, SeedMetric
 
 # A non-empty quality_rules list replaces the implicit range check, so lists name it.
-_RANGE_RULE = {"rule": "range", "params": {}, "severity": "warn"}
+_RANGE_RULE: dict[str, object] = {"rule": "range", "params": {}, "severity": "warn"}
 
-BIOPROCESS_METRICS: list[dict] = [
+BIOPROCESS_METRICS: list[SeedMetric] = [
     {
         "code": "amino_acids",
         "name": "Amino acids concentration",
@@ -489,6 +489,6 @@ BIOPROCESS_METRICS: list[dict] = [
 ]
 
 
-def get_metrics() -> list[dict]:
+def get_metrics() -> list[SeedMetric]:
     """Return the list of common bioprocess metrics."""
     return BIOPROCESS_METRICS

@@ -5,14 +5,16 @@ import json
 import time
 import uuid
 from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.loader import read_manifest
 from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
-from app.db.study_api import Journal, StudyApi, active_scalar_responses
+from app.db.study_api import Journal, StudyApi, active_scalar_responses, preview_with_backoff
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_lifecycle import CompleteExperiment
 from app.schemas.experiment_membership import ExecutionBindingBatch
@@ -31,7 +33,11 @@ COMPARISON_NAMES = tuple(f"run_{2000 + i}_comparison_run_{i:02}" for i in range(
 WRITE_INTERVAL_S = 60 / 30
 
 
-def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[dict]:
+def build_plan(
+    entries: list[dict[str, Any]],
+    runs: list[dict[str, Any]],
+    responses: Mapping[str, Sequence[Mapping[str, object]]],
+) -> list[dict[str, Any]]:
     """Match retained fixture identities and describe retrospective synthetic study authoring."""
     by_name = defaultdict(list)
     for run in runs:
@@ -126,7 +132,9 @@ def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[d
     return studies
 
 
-def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
+def apply_plan(
+    api: StudyApi, plan: list[dict[str, Any]], journal: Journal
+) -> list[dict[str, object]]:
     """Create studies, bind existing executions and queue bounded reviewed response selections."""
     results = []
     existing = api.page("/api/experiments", "experiments")
@@ -150,7 +158,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
         for run in study["runs"]:
             if runs[run["id"]]["experiment_id"] not in (None, experiment_id):
                 raise ValueError(f"Run already belongs to another study: {run['name']}")
-        bindings = [
+        bindings: list[JsonValue] = [
             {
                 "run_id": run["id"],
                 "unit": {
@@ -172,7 +180,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
         for run in study["runs"]:
             for field, value in run["conditions"].items():
                 values[field].add(value)
-        factors = [
+        factors: list[JsonValue] = [
             {"name": field, "kind": "categorical", "position": index, "levels": sorted(levels)}
             for index, (field, levels) in enumerate(values.items(), 1)
         ]
@@ -181,7 +189,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
         )
         factor_ids = {f["name"]: f["id"] for f in api.page(path + "/factors", "factors")}
         units = {u["current_run_id"]: u["id"] for u in api.page(path + "/design-units", "units")}
-        assignments = [
+        assignments: list[JsonValue] = [
             {
                 "unit_id": units[run["id"]],
                 "factor_id": factor_ids[field],
@@ -260,7 +268,7 @@ def apply_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
     return results
 
 
-def refresh_existing_study(api: StudyApi, journal: Journal) -> dict:
+def refresh_existing_study(api: StudyApi, journal: Journal) -> dict[str, object]:
     """Recompute retained M1 definitions after pilot-plan activation without changing its design."""
     matches = [
         row
@@ -313,7 +321,7 @@ def load_sidecar(path: Path) -> StudiesSidecar:
     return StudiesSidecar.model_validate(json.loads(path.read_text()))
 
 
-def load_catalog(api: StudyApi) -> dict:
+def load_catalog(api: StudyApi) -> dict[str, dict[str, str]]:
     """Metric codes and unit symbols the deployment can resolve, by identity."""
     metrics = {
         row["code"]: row["id"] for row in api.page("/api/metrics?include_inactive=false", "metrics")
@@ -340,11 +348,11 @@ def manifest_run_keys(sidecar_path: Path, sidecar: StudiesSidecar) -> set[str]:
 
 def resolve_corpus_runs(
     api: StudyApi, sidecar: StudiesSidecar, run_keys: set[str] | None = None
-) -> dict[str, dict]:
+) -> dict[str, dict[str, Any]]:
     """Map each run key, by default the ones the sidecar needs, to its loaded, completed run."""
     needed = sidecar.all_run_keys() if run_keys is None else run_keys
     listed = api.page(f"/api/runs?campaign={sidecar.corpus_name}", "runs")
-    resolved: dict[str, dict] = {}
+    resolved: dict[str, dict[str, Any]] = {}
     for run in listed:
         detail = api.request("GET", f"/api/runs/{run['id']}")
         metadata = detail.get("metadata") or detail.get("run_metadata") or {}
@@ -362,7 +370,9 @@ def resolve_corpus_runs(
     return resolved
 
 
-def elapsed_time_sources(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
+def elapsed_time_sources(
+    api: StudyApi, runs: dict[str, dict[str, Any]]
+) -> list[dict[str, str | bool]]:
     """Return every relative-frame source of the resolved corpus runs and whether it is aligned."""
     sources = []
     for key, run in sorted(runs.items()):
@@ -379,7 +389,9 @@ def elapsed_time_sources(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
     return sources
 
 
-def plan_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
+def plan_clock_alignments(
+    api: StudyApi, runs: dict[str, dict[str, Any]]
+) -> list[dict[str, str | bool]]:
     """List the run-zero declarations the corpus's unaligned elapsed-time sources need."""
     return [
         {key: source[key] for key in ("corpus_run_key", "run_id", "data_source_id")}
@@ -390,7 +402,7 @@ def plan_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
 
 def apply_clock_alignments(
     api: StudyApi,
-    declarations: list[dict],
+    declarations: list[dict[str, str | bool]],
     journal: Journal,
     *,
     interval_s: float = WRITE_INTERVAL_S,
@@ -428,7 +440,7 @@ def apply_clock_alignments(
     return sent
 
 
-def verify_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> int:
+def verify_clock_alignments(api: StudyApi, runs: dict[str, dict[str, Any]]) -> int:
     """Refuse unless every relative-frame source of the corpus runs is aligned; return the count."""
     sources = elapsed_time_sources(api, runs)
     unaligned = [s["data_source_id"] for s in sources if not s["aligned"]]
@@ -443,7 +455,9 @@ def _condition_value(value: ConditionValue) -> dict[str, str]:
     return {"value_numeric": condition_text(value)}
 
 
-def build_study_plan(sidecar: StudiesSidecar, runs: dict[str, dict], catalog: dict) -> list[dict]:
+def build_study_plan(
+    sidecar: StudiesSidecar, runs: dict[str, dict[str, Any]], catalog: dict[str, dict[str, str]]
+) -> list[dict[str, Any]]:
     """Resolve one sidecar into exact command bodies, refusing unknown catalog identities."""
     plan = []
     for study in sidecar.studies:
@@ -451,7 +465,9 @@ def build_study_plan(sidecar: StudiesSidecar, runs: dict[str, dict], catalog: di
     return plan
 
 
-def _study_commands(study: StudyDefinition, runs: dict[str, dict], catalog: dict) -> dict:
+def _study_commands(
+    study: StudyDefinition, runs: dict[str, dict[str, Any]], catalog: dict[str, dict[str, str]]
+) -> dict[str, Any]:
     metadata = {
         "name": study.name,
         "experiment_type": study.experiment_type,
@@ -578,11 +594,11 @@ def _placeholder_ids(study: StudyDefinition) -> tuple[dict[str, str], dict[str, 
 
 
 def _condition_assignments(
-    conditions: list[dict], unit_ids: dict[str, str], factor_ids: dict[str, str]
-) -> list[dict]:
+    conditions: list[dict[str, Any]], unit_ids: dict[str, str], factor_ids: dict[str, str]
+) -> list[JsonValue]:
     assignments = []
     for cell in conditions:
-        assignment = {
+        assignment: dict[str, JsonValue] = {
             "unit_id": unit_ids[cell["unit_label"]],
             "factor_id": factor_ids[cell["factor"]],
             "kind": cell["kind"],
@@ -603,7 +619,9 @@ def _catalog_id(table: dict[str, str], key: str, what: str, study_key: str) -> s
         ) from None
 
 
-def apply_study_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[dict]:
+def apply_study_plan(
+    api: StudyApi, plan: list[dict[str, Any]], journal: Journal
+) -> list[dict[str, object]]:
     """Author every designed study through retained, replayable commands."""
     results = []
     existing = api.page("/api/experiments", "experiments")
@@ -632,8 +650,12 @@ def apply_study_plan(api: StudyApi, plan: list[dict], journal: Journal) -> list[
 
 
 def _apply_study(
-    api: StudyApi, study: dict, journal: Journal, existing: list[dict], runs: dict
-) -> dict:
+    api: StudyApi,
+    study: dict[str, Any],
+    journal: Journal,
+    existing: list[dict[str, Any]],
+    runs: dict[str, dict[str, Any]],
+) -> dict[str, object]:
     name = study["metadata"]["name"]
     prefix = f"study:{study['key']}"
     create_step = prefix + ":create"
@@ -670,7 +692,7 @@ def _apply_study(
     if missing:
         raise RuntimeError(f"Design units not visible after authoring: {missing}")
     if study["bindings"]:
-        bindings = [
+        bindings: list[JsonValue] = [
             {"run_id": b["run_id"], "unit_id": unit_ids[b["unit_label"]]} for b in study["bindings"]
         ]
         ExecutionBindingBatch.model_validate({"bindings": bindings})
@@ -715,31 +737,20 @@ def _apply_study(
     return result
 
 
-def _preview_with_backoff(
-    api: StudyApi, path: str, body: dict[str, JsonValue], *, budget_s: float = 120.0
-) -> dict[str, JsonValue]:
-    """Preview one response, retrying while earlier previews fill the principal's slots."""
-    deadline = time.monotonic() + budget_s
-    delay = 1.0
-    while True:
-        try:
-            return api.request("POST", path + "/responses/preview", body=body)
-        except RuntimeError as exc:
-            if "preparation_concurrency_exceeded" not in str(exc) or time.monotonic() >= deadline:
-                raise
-        time.sleep(delay)
-        delay = min(delay * 2, 10.0)
-
-
 def _author_responses(
-    api: StudyApi, study: dict, journal: Journal, prefix: str, path: str, experiment_id: str
-) -> dict:
+    api: StudyApi,
+    study: dict[str, Any],
+    journal: Journal,
+    prefix: str,
+    path: str,
+    experiment_id: str,
+) -> dict[str, str | int | list[dict[str, str | None]]]:
     previews = journal.data.setdefault("previews", {})
     recorded = previews.setdefault(prefix, [])
     representative = study["runs"][0]["id"]
     for response in study["responses"][len(recorded) :]:
         try:
-            preview = _preview_with_backoff(
+            preview = preview_with_backoff(
                 api, path, {"run_id": representative, "spec": response["spec"]}
             )
         except RuntimeError as exc:
@@ -790,7 +801,12 @@ def _author_responses(
 
 
 def _transition_lifecycle(
-    api: StudyApi, study: dict, journal: Journal, prefix: str, path: str, experiment_id: str
+    api: StudyApi,
+    study: dict[str, Any],
+    journal: Journal,
+    prefix: str,
+    path: str,
+    experiment_id: str,
 ) -> str:
     """Bring the study to the sidecar's lifecycle state; binding already made it active."""
     target = study["lifecycle"]["status"]

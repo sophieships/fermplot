@@ -175,7 +175,9 @@ def _rate_approval(
     return None
 
 
-def activate_rates(db: Session, *, actor: str, reviewer: str, reviewed_at: datetime) -> dict:
+def activate_rates(
+    db: Session, *, actor: str, reviewer: str, reviewed_at: datetime
+) -> dict[str, object]:
     """Stage the unit, pins and plan in the caller's transaction and report the change.
 
     Raises RateActivationError, or PlanRegistrationError from registration, when the
