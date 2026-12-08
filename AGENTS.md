@@ -162,8 +162,10 @@ experiment and revision names, and timestamp column defaults.
   `backend/alembic/baseline/`, a merged revision, or `alembic_version` on a deployed
   database (`docs/pre-v0-1-migration-policy.md`).
 - Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
-  (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
-  (`services/retained_execution.py`) for input resolution. The version is what marks
+  (`services/scientific_methods.py`) for scalar evaluation, the method's entry in
+  `BALANCE_METHODS` (`services/scientific_balance.py`) for a balance, `RESOLVER_VERSION`
+  (`services/retained_execution.py`) and `BALANCE_RESOLVER_VERSION`
+  (`services/retained_balance.py`) for input resolution. The version is what marks
   stored results stale (`docs/contracts/scientific-specifications.md`).
 - A spec or pull request that adds or changes a computed number names the published
   method or standard it follows, cites it in the contract, and adds a reference case where
@@ -203,7 +205,10 @@ experiment and revision names, and timestamp column defaults.
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
-  assert constants, enum values, model field lists or generated SQL text. Put shared
+  assert constants, enum values, model field lists or generated SQL text. A test that
+  fails when a new field has no declared owner, such as
+  `test_immutable_dataset_fields_have_declared_freshness_owners`, checks completeness
+  and stays. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
 - TypeScript: no `any`. Zod validates user input and data
   that does not come from the project's own API. API responses take their types from
@@ -225,3 +230,6 @@ single-context: `GLOSSARY.md` at the root, `docs/glossary/` and `docs/adr/`
 (`docs/agents/domain.md`). Each fact has one home: a word in the glossary, a rule in its
 contract, the reason for a decision in its ADR, and how the parts connect in
 `docs/architecture.md` (`docs/README.md`).
+
+Every batch of `ready-for-agent` lanes carries one cleanup lane: a deletion or merge taken
+from the cleanup backlog, #659.
