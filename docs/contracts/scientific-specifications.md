@@ -585,7 +585,8 @@ the calibrated concentration use that same key.
 
 `closure:v1` closes one element over the run (`contracts/reactor-closure.md`). Its
 parameters are `max_bracket_gap_hours` and the required `element`: `carbon`, `nitrogen`
-or `electrons`. The result is the ratio of what stayed and left to what went in.
+or `electrons`. The result is the amount of the element the cells formed over the
+amount they consumed, the net-conversion basis of `contracts/reactor-closure.md`.
 
 `species` lists the species the closure weighs. An entry can name `concentration`,
 `optical_density`, `delivered` and `removed`. An entry with a concentration or optical
