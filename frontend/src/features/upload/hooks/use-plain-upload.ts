@@ -39,7 +39,7 @@ type StagedUploadFields =
   | { assay_reader: AssayReaderOptions; run_id?: string };
 
 /** How a refused upload or profile command reads, logged under `operation`. */
-export function uploadRefusal(operation: string) {
+export function uploadRefusal(operation: string, messages: Readonly<Record<string, string>> = {}) {
   return (failure: unknown): CommandRefusal | null => {
     logError(failure, { operation });
     if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
@@ -47,7 +47,11 @@ export function uploadRefusal(operation: string) {
     const code = problemCode(failure.body);
     const message =
       ambrRefusalText(failure.body) ??
-      (code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure));
+      (code && Object.hasOwn(messages, code)
+        ? messages[code]
+        : code && Object.hasOwn(MESSAGES, code)
+          ? MESSAGES[code]
+          : getApiErrorMessage(failure));
     return { error: message, retain: code === 'command_busy' || failure.status === 429 };
   };
 }

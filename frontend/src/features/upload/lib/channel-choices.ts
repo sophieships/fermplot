@@ -23,12 +23,13 @@ function seedChoice(series: PreviewSeries): ChannelChoice {
 export function choicesFor(
   series: readonly PreviewSeries[],
   edits: Readonly<Record<string, ChannelChoice>>,
-  editable: (channel: string) => boolean
+  editable: (channel: string) => boolean,
+  seed = seedChoice
 ): ChannelChoices {
   return new Map(
     series
       .filter((row) => editable(row.channel))
-      .map((row) => [row.channel, edits[row.channel] ?? seedChoice(row)])
+      .map((row) => [row.channel, edits[row.channel] ?? seed(row)])
   );
 }
 

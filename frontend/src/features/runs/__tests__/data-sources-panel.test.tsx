@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -179,6 +179,45 @@ describe('DataSourcesPanel', () => {
     );
     expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
     expect(await screen.findByText(/declared by dana tech/i)).toBeInTheDocument();
+  });
+
+  it.each(['technician', 'viewer'])('shows the stale source badge for a %s', async (role) => {
+    auth.role = role;
+    const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const pin = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const profile = {
+      id: profileId,
+      name: 'Bioreactor export',
+      revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 1 },
+    };
+    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+      listing(
+        source(stampedId, 'stamped.csv', {
+          source_profile: profile,
+          channel_rules_revision_id: pin,
+          rules_stale: true,
+        }),
+        source(elapsedId, 'elapsed.csv', {
+          source_profile: profile,
+          channel_rules_revision_id: profile.revision.id,
+        })
+      )
+    );
+
+    await renderPanel();
+
+    expect(await screen.findByText('Rules out of date')).toBeVisible();
+    const [, stale, fresh] = screen.getAllByRole('row');
+    const link = within(stale).queryByRole('link', { name: 'Rules out of date' });
+    if (role === 'technician') {
+      expect(link).toHaveAttribute(
+        'href',
+        `/data-library/source-profiles/${profileId}/repair?revision=${pin}`
+      );
+    } else {
+      expect(link).not.toBeInTheDocument();
+    }
+    expect(fresh).not.toHaveTextContent('Rules out of date');
   });
 
   it('withdraws a declared alignment', async () => {

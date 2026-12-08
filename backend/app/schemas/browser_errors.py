@@ -22,6 +22,7 @@ _PAGE_ROUTES = (
     "/data-library/source-profiles",
     "/data-library/source-profiles/{id}",
     "/data-library/source-profiles/{id}/batch",
+    "/data-library/source-profiles/{id}/repair",
     "/demo",
     "/experiments",
     "/experiments/{id}",

@@ -17,6 +17,7 @@ export type SourceProfileReference = Schemas['SourceProfileReference'];
 export type SourceProfilePage = Schemas['SourceProfilePage'];
 export type SourceProfileRevision = Awaited<ReturnType<typeof sourceProfilesAPI.revision>>;
 export type SourceProfileReceipt = Schemas['SourceProfileReceiptRead'];
+export type PinnedSource = Schemas['SourceProfilePinnedSource'];
 
 /** A layout and channel rules proposed on a staged example file, previewed in its zone. */
 export interface SourceProfileProposal {
@@ -56,6 +57,21 @@ export const sourceProfilesAPI = {
     );
     return revision && parseProfileDocument(revision);
   },
+
+  listPinnedSources: (
+    profileId: string,
+    revisionId: string,
+    query: { limit: number; offset: number },
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'get',
+      '/api/source-profiles/{profile_id}/revisions/{revision_id}/sources',
+      {
+        params: { path: { profile_id: profileId, revision_id: revisionId }, query },
+      },
+      config
+    ),
 
   create: (
     body: SourceProfileProposal & { name: string },

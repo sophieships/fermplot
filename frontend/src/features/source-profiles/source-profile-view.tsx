@@ -32,9 +32,16 @@ import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { profileRepairLink } from '@/lib/profile-repair-link';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useRetireProfile, useSourceProfile } from './hooks/use-source-profiles';
+
+export { SourceProfileRepairView } from './source-profile-repair-view';
+
+function rulesStale(revision: SourceProfile['revisions'][number]): boolean {
+  return revision.state === 'approved' && revision.stale_rules.length > 0;
+}
 
 function revisionStateLabel(state: SourceProfile['revisions'][number]['state']): string {
   switch (state) {
@@ -139,7 +146,16 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
             {profile.revisions.map((revision) => (
               <TableRow key={revision.id}>
                 <TableCell className="font-mono tabular-nums">{revision.revision_number}</TableCell>
-                <TableCell>{revisionStateLabel(revision.state)}</TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {revisionStateLabel(revision.state)}
+                    {rulesStale(revision) && (
+                      <Badge variant="status" tone="caution">
+                        Rules out of date
+                      </Badge>
+                    )}
+                  </div>
+                </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
                   {revision.source_count}
                 </TableCell>
@@ -150,7 +166,14 @@ export default function SourceProfileView({ profileId }: { profileId: string }) 
                   <Moment by={revision.decided_by} at={revision.decided_at} />
                 </TableCell>
                 {canWrite && (
-                  <TableCell className="text-right">
+                  <TableCell className="space-x-2 text-right">
+                    {rulesStale(revision) &&
+                      (revision.id === profile.latest_approved_revision_id ||
+                        revision.pinned_source_count > 0) && (
+                        <Button asChild variant="outline" size="sm">
+                          <Link {...profileRepairLink(profile.id, revision.id)}>Review again</Link>
+                        </Button>
+                      )}
                     {revision.state === 'approved' && (
                       <Button asChild variant="outline" size="sm">
                         <Link {...batchLink(profile.id, revision.id)}>Batch ingest</Link>
