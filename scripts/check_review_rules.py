@@ -8,7 +8,13 @@ member's ``.value`` or a model's field list against a literal: ``assert LIMIT ==
 ``UPPER_CASE``; ``len``, ``set``, ``list``, ``sorted``, ``tuple`` and ``frozenset`` around it
 count too. Such a test restates the code (AGENTS.md, "Tests assert behaviour").
 
-Every site is keyed ``<rule> <path>::<qualified function>`` and must appear in
+``history-comment``: a comment in Python or TypeScript source narrates the code's history
+("previously", "used to return", "the helper was removed", "now uses", "backward
+compatibility") instead of the present code (AGENTS.md, "Comments" and "Removed means
+gone"). ``HISTORY`` holds the phrases; it scans ``SOURCE_ROOTS``.
+
+A ``constant-assert`` site is keyed ``<rule> <path>::<qualified function>``, a
+``history-comment`` site ``<rule> <path>``. Every site must appear in
 ``ALLOWLIST`` once per finding. A site missing from the list fails, and so does an entry
 that matches fewer findings than it is listed for, so the list only shrinks.
 """
@@ -17,8 +23,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import io
 import re
 import sys
+import tokenize
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -29,6 +37,30 @@ TESTS = "backend/tests"
 CONSTANT = re.compile(r"^_?[A-Z][A-Z0-9_]*$")
 FIELD_LISTS = frozenset({"model_fields", "__fields__", "__annotations__", "__members__"})
 WRAPPERS = frozenset({"len", "set", "list", "sorted", "tuple", "frozenset"})
+SOURCE_ROOTS = (
+    "backend/app",
+    "backend/tests",
+    "backend/scripts",
+    "backend/alembic",
+    "scripts",
+    "frontend/src",
+    "frontend/eslint-rules",
+    "frontend/scripts",
+)
+SKIPPED_PARTS = frozenset({"generated", "node_modules", "__pycache__", "versions", "baseline"})
+TS_SUFFIXES = frozenset({".ts", ".tsx", ".mjs", ".js"})
+HISTORY = re.compile(
+    r"\b(previously|formerly|used to (be|return|read|call|take|live|run|send|store)"
+    r"|(code|function|helper|check|branch|test|module|field|column|method|class|endpoint|route"
+    r"|parameter|argument|flag|shim) (was|were|has been|have been) "
+    r"(removed|deleted|dropped|replaced|renamed|moved)"
+    r"|old (code|implementation|helper|api|code path|behaviou?r)"
+    r"|we now|now (uses|returns|reads|calls|goes through)"
+    r"|backwards?[- ]compat\w*|kept for compat\w*"
+    r"|after the (refactor|rewrite)|before (this|the) (change|refactor|rewrite))\b",
+    re.IGNORECASE,
+)
+TS_COMMENT = re.compile(r"(?<![:\\])//[^\n]*|/\*.*?\*/", re.DOTALL)
 
 
 def _literal(node: ast.expr) -> bool:
@@ -108,6 +140,37 @@ def constant_asserts(root: Path) -> Counter[str]:
     return sites
 
 
+def _comments(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix in TS_SUFFIXES:
+        return TS_COMMENT.findall(text)
+    return [
+        token.string
+        for token in tokenize.generate_tokens(io.StringIO(text).readline)
+        if token.type == tokenize.COMMENT
+    ]
+
+
+def history_comments(root: Path) -> Counter[str]:
+    """Return each ``history-comment`` file with its number of findings."""
+    sites: Counter[str] = Counter()
+    for base in SOURCE_ROOTS:
+        for path in sorted((root / base).rglob("*")):
+            if path.suffix not in TS_SUFFIXES | {".py"} or SKIPPED_PARTS & set(path.parts):
+                continue
+            relative = path.relative_to(root).as_posix()
+            for comment in _comments(path):
+                if HISTORY.search(comment):
+                    sites[f"history-comment {relative}"] += 1
+    return sites
+
+
+ADVICE = {
+    "constant-assert": "assert what the code does with the value, not the value itself",
+    "history-comment": "say why the present code is as it is, or delete the comment",
+}
+
+
 def read_allowlist(path: Path) -> Counter[str]:
     """Return each listed site with the number of lines that name it."""
     return Counter(
@@ -119,14 +182,13 @@ def read_allowlist(path: Path) -> Counter[str]:
 
 def problems(root: Path) -> list[str]:
     """Return one message per site the allow-list does not account for exactly."""
-    found = constant_asserts(root)
+    found = constant_asserts(root) + history_comments(root)
     listed = read_allowlist(root / ALLOWLIST)
     messages: list[str] = []
     for key in sorted(found.keys() | listed.keys()):
         if found[key] > listed[key]:
             messages.append(
-                f"{key}: {found[key]} finding(s), {listed[key]} listed; assert what the code "
-                "does with the value, not the value itself"
+                f"{key}: {found[key]} finding(s), {listed[key]} listed; {ADVICE[key.split()[0]]}"
             )
         elif found[key] < listed[key]:
             messages.append(

@@ -66,3 +66,39 @@ def test_a_listed_site_passes_and_a_stale_line_fails(tmp_path, capsys):
     assert _check(tmp_path, {"backend/tests/test_things.py": source}, key) == 0
     assert _check(tmp_path, {"backend/tests/test_things.py": "def test_y():\n    pass\n"}, key) == 1
     assert "delete the stale line" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("relative", "source"),
+    [
+        ("backend/app/services/runs.py", "# Previously this read every row.\nx = 1\n"),
+        ("backend/app/services/runs.py", "x = 1  # the old helper was removed in the split\n"),
+        (
+            "frontend/src/lib/runs.ts",
+            "// Now uses the shared client instead of fetch.\nconst x = 1;\n",
+        ),
+        (
+            "frontend/src/lib/runs.tsx",
+            "/** Kept for backward compatibility. */\nexport const x = 1;\n",
+        ),
+    ],
+)
+def test_a_comment_narrating_history_fails(tmp_path, capsys, relative, source):
+    assert _check(tmp_path, {relative: source}) == 1
+    assert f"history-comment {relative}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("relative", "source"),
+    [
+        (
+            "backend/app/services/runs.py",
+            "# A run whose rows were dropped reads as empty.\nx = 1\n",
+        ),
+        ("backend/app/services/runs.py", 'MESSAGE = "previously saved"\n'),
+        ("frontend/src/lib/runs.ts", "const url = 'https://example.org/previously';\n"),
+        ("frontend/src/lib/api/generated/openapi.d.ts", "// Previously generated.\n"),
+    ],
+)
+def test_a_present_tense_comment_or_a_string_passes(tmp_path, relative, source):
+    assert _check(tmp_path, {relative: source}) == 0
