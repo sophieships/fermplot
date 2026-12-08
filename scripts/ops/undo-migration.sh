@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Undo the newest migration on the box (docs/ops/alpha-release.md): put back the
 # database copy that deploy.sh took before it migrated, and the tag that copy ran.
-#   undo-migration.sh [--yes]
+#   undo-migration.sh [--copy-tag | --yes [release-archive]]
 # Without --yes it prints what it would do and changes nothing. The migrated database is
 # kept as <database>_failed_<time>. The run detaches from the terminal and logs to
 # ~/undo-migration-<time>.log.
@@ -12,6 +12,7 @@ set -euo pipefail
 unset COMPOSE_PROJECT_NAME FERMPLOT_DATA_ROOT IMAGE_TAG NGINX_HOST_PORT CONTAINER_PREFIX
 
 SCRIPT="$(readlink -f "$0")"
+SCRIPT_DIR="$(dirname "$SCRIPT")"
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 export FERMPLOT_DEPLOY_DIR="$DEPLOY_DIR"
 export FERMPLOT_ENV_FILE="${FERMPLOT_ENV_FILE:-.env.prod}"
@@ -23,11 +24,12 @@ die() {
 }
 
 # shellcheck source=scripts/ops/deploy-lock.sh
-. "$(dirname "$SCRIPT")/deploy-lock.sh"
+. "$SCRIPT_DIR/deploy-lock.sh"
 cd "$DEPLOY_DIR"
 
 compose() {
-    docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
+    docker compose --project-directory "$PWD" --env-file "$FERMPLOT_ENV_FILE" \
+        -f "$COMPOSE_DIR/docker-compose.base.yml" -f "$COMPOSE_DIR/docker-compose.prod.yml" "$@"
 }
 
 env_value() {
@@ -77,6 +79,37 @@ health() {
     done
 }
 
+# shellcheck disable=SC2317
+finish() {
+    local status=$?
+    release_deploy_lock
+    if [ "$status" -ne 0 ] && [ -n "$advice" ]; then
+        echo "undo-migration: $advice" >&2
+    fi
+}
+
+mode="${1:-}"
+archive="${2:-}"
+case "$mode:$#" in
+    :0 | --copy-tag:1 | --yes:1 | --yes:2) ;;
+    *) die 'usage: undo-migration.sh [--copy-tag | --yes [release-archive]]' ;;
+esac
+COMPOSE_DIR=.
+advice=""
+if [ "$mode" = --yes ]; then
+    COMPOSE_DIR="${FERMPLOT_COMPOSE_DIR:-}"
+    if [ -z "$COMPOSE_DIR" ] || [ ! -f "$COMPOSE_DIR/docker-compose.base.yml" ] \
+        || [ ! -f "$COMPOSE_DIR/docker-compose.prod.yml" ] || [ ! -r "$COMPOSE_DIR/.commit" ]; then
+        die "the staged Compose files and commit marker are required. Run the dry run for the Mac command. Nothing was changed."
+    fi
+    [ -z "$archive" ] || [ -r "$archive" ] || die "cannot read $archive; nothing was changed"
+    export FERMPLOT_COMPOSE_DIR="$COMPOSE_DIR"
+    if [ -n "${FERMPLOT_DETACHED:-}" ]; then
+        take_deploy_lock "$DEPLOY_DIR" undo-migration || exit 1
+        trap finish EXIT
+    fi
+fi
+
 database="$(env_value POSTGRES_DB)"
 [[ "$database" =~ ^[a-z_][a-z0-9_]*$ ]] || die "POSTGRES_DB '$database' is not a plain lower-case name"
 
@@ -87,6 +120,13 @@ tag="$(sed -n 's/^image_tag=\([^ ]*\) .*/\1/p' <<< "$note")"
 from="$(sed -n 's/.* from=\([^ ]*\) .*/\1/p' <<< "$note")"
 to="$(sed -n 's/.* to=\([^ ]*\) .*/\1/p' <<< "$note")"
 [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || die "$copy does not record the tag it ran; nothing was changed"
+if [ "$mode" = --yes ]; then
+    staged_commit="$(cat "$COMPOSE_DIR/.commit")"
+    if ! [[ "$tag" =~ ^sha-[0-9a-f]{7,40}$ && "$staged_commit" =~ ^[0-9a-f]{40}$ \
+        && "$staged_commit" = "${tag#sha-}"* ]]; then
+        die "the staged Compose files must be for $tag, the tag recorded by $copy. Nothing was changed."
+    fi
+fi
 stamp="$(sql "SELECT version_num FROM alembic_version" "$database" 2> /dev/null || true)"
 [ "$stamp" != "$from" ] || die "$database is at $from, the revision $copy holds, so there is no migration to undo. Deploy $tag again instead; nothing was changed."
 # After the migration that the copy is from, each later migration release replaces the
@@ -100,47 +140,61 @@ fi
 if [[ "$note" == *" state=pending" && "$stamp" == "$to" ]]; then
     die "$database is at $to, the revision the migration went to, but deploy.sh did not finish that run, so $copy is not marked as the copy of the newest migration. Run ./scripts/ops/deploy.sh first: it marks the copy. Then run the undo; nothing was changed."
 fi
+if [ "$mode" = --copy-tag ]; then
+    printf '%s\n' "$tag"
+    exit 0
+fi
 live_tag="$(env_value IMAGE_TAG)"
 failed="${database}_failed_$(date -u +%Y%m%d_%H%M%S)"
 
-if [ -z "${FERMPLOT_DETACHED:-}" ]; then
+if [ "$mode" != --yes ] || [ -z "${FERMPLOT_DETACHED:-}" ]; then
     echo "$copy holds $database at $from, as $tag ran it."
     echo "The undo stops the writers, keeps $database (at ${stamp:-no revision}, with every write since the copy) as ${database}_failed_<time>, puts $copy in its place and starts $tag."
     echo "Results computed after the copy lose their retained inputs; the kept migrated database is for reading rows, not for replay."
 fi
-[ "${1:-}" = "--yes" ] || die "pass --yes to do it; nothing was changed"
+if [ "$mode" != --yes ]; then
+    echo "Nothing was changed. After Sophie's go, run this on the Mac."
+    echo "  scripts/ops/alpha-deploy.sh --undo --allow-migration $tag"
+    exit 1
+fi
 if [ -z "${FERMPLOT_DETACHED:-}" ]; then
-    exec "$(dirname "$SCRIPT")/detached.sh" "undo-migration-$(date -u +%Y%m%dT%H%M%SZ)" "$SCRIPT" --yes
+    exec "$SCRIPT_DIR/detached.sh" "undo-migration-$(date -u +%Y%m%dT%H%M%SZ)" "$SCRIPT" "$@"
 fi
 
-if [ -n "$(missing_images "$tag")" ]; then
+missing="$(missing_images "$tag")"
+if [ -n "$missing" ]; then
     IMAGE_TAG="$tag" compose pull
 fi
 
-take_deploy_lock "$DEPLOY_DIR" undo-migration || exit 1
 started=$SECONDS
-advice="stopped before it finished; the writers may be stopped. Read the lines above, then run it again or run ./scripts/ops/deploy.sh."
-finish() {
-    local status=$?
-    release_deploy_lock
-    [ "$status" -eq 0 ] || echo "undo-migration: $advice" >&2
-}
-trap finish EXIT
+advice="stopped before the rename. The writers may be stopped. Read the lines above before retrying from the Mac or resuming the deploy."
 compose stop "${WRITERS[@]}"
 running="$(compose ps --status running --services "${WRITERS[@]}")"
 [ -z "$running" ] || die "still running: $running"
 sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$database', '$copy') AND pid <> pg_backend_pid()" > /dev/null
 # One transaction: a stop between the two renames would leave no database under the live name.
 sql "ALTER DATABASE $database RENAME TO $failed; ALTER DATABASE $copy RENAME TO $database; COMMENT ON DATABASE $database IS NULL"
-advice="stopped after the databases were renamed: $database is the copy now, $failed is the migrated database, and the writers are stopped. Do not run the undo again. Read the lines above, set IMAGE_TAG=$tag in $FERMPLOT_ENV_FILE if it is not set, then run ./scripts/ops/deploy.sh."
+after_rename="stopped after the databases were renamed. $database is the copy now. $failed holds the migrated database from $live_tag. Do not run the undo again."
+advice="$after_rename Nothing was started. Read the newest box log and ask Sophie before doing anything else."
 set_env_value "$FERMPLOT_ENV_FILE" IMAGE_TAG "$tag"
 
-kind="$(FERMPLOT_SKIP_PULL=1 "$(dirname "$SCRIPT")/deploy.sh" --classify | tail -n 1)"
+kind="$(FERMPLOT_SKIP_PULL=1 "$SCRIPT_DIR/deploy.sh" --classify | tail -n 1)"
 if [ "$kind" != code-only ]; then
-    advice="$tag classifies as '$kind' against the database that was put back, not as code-only, so nothing was started. $failed holds the migrated database and $live_tag ran it. Do not run the undo again."
-    exit 1
+    die "$tag classifies as '$kind' against the database that was put back."
 fi
-FERMPLOT_SKIP_PULL=1 "$(dirname "$SCRIPT")/deploy.sh"
+recovery=("FERMPLOT_DEPLOY_DIR=$DEPLOY_DIR" "FERMPLOT_COMPOSE_DIR=$COMPOSE_DIR"
+    FERMPLOT_APPROVED_DEPLOY_KIND=code-only FERMPLOT_SKIP_PULL=1 "$SCRIPT_DIR/deploy.sh")
+if [ -n "$archive" ]; then
+    recovery+=(--apply-release "$archive" "$tag" yes)
+fi
+printf -v recovery_command '%q ' "${recovery[@]}"
+advice="$after_rename Before starting the stack, set IMAGE_TAG=$tag in $FERMPLOT_ENV_FILE. Use this command with that tag's staged Compose files.
+  $recovery_command"
+FERMPLOT_SKIP_PULL=1 FERMPLOT_APPROVED_DEPLOY_KIND=code-only "$SCRIPT_DIR/deploy.sh"
+if [ -n "$archive" ]; then
+    tar -xf "$archive"
+    compose restart nginx
+fi
 health
 
 for old in $(databases_named "${database}_failed_"); do

@@ -19,9 +19,113 @@ from tests.ops_host_fixtures import (
     hold_lock,
     image_tag,
     registry_digest,
+    run_script,
     running,
 )
 from tests.ops_host_fixtures import releases as releases
+
+
+@pytest.fixture
+def migrated_release(releases: Releases) -> Releases:
+    state = releases.host / "state"
+    (state / f"head-{releases.new}").write_text("rev_02")
+    completed = releases.deploy("--allow-migration", releases.new)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    (state / "running-image").write_text(f"ghcr.io/sophieships/fermplot/backend:{releases.new}\n")
+    (state / "calls").write_text("")
+    (state / "compose-calls").write_text("")
+    return releases
+
+
+@pytest.mark.parametrize(
+    ("go", "target", "reason"),
+    [(False, "live", "needs Sophie's go"), (True, "new", "the copy records")],
+    ids=["no-go", "wrong-tag"],
+)
+def test_alpha_undo_refuses_without_go_or_the_copys_tag(
+    migrated_release: Releases, go: bool, target: str, reason: str
+):
+    releases = migrated_release
+    flags = ("--allow-migration",) if go else ()
+
+    completed = releases.deploy("--undo", *flags, getattr(releases, target))
+
+    assert completed.returncode == 1
+    assert reason in completed.stderr
+    assert calls(releases.host) == []
+    assert image_tag(releases.host) == releases.new
+    assert releases.box_compose() == "new"
+    assert databases(releases.host) == ["fermplot", "fermplot_premigration_<time>"]
+
+
+def test_alpha_undo_starts_with_previous_compose_installs_its_files_and_smokes(
+    migrated_release: Releases,
+):
+    releases = migrated_release
+
+    completed = releases.deploy("--undo", "--allow-migration", releases.live)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert current(releases.host) == "rev_01"
+    assert databases(releases.host) == ["fermplot", "fermplot_failed_<time>"]
+    state = releases.host / "state"
+    compose_calls = (state / "compose-calls").read_text().splitlines()
+    up = [call.split("|") for call in compose_calls if "|up -d --remove-orphans|" in call]
+    assert len(up) == 1 and up[0][3:] == ["name: new", "name: live"]
+    assert up[0][1].startswith(".alpha-deploy/run.")
+    assert calls(releases.host)[-1] == "smoke"
+    assert (state / "compose-at-smoke").read_text().startswith("name: live\n")
+    assert (releases.host / "deploy/docker/nginx/nginx.conf.template").read_text() == "live\n"
+    assert releases.box_compose() == "live"
+
+
+def test_alpha_undo_keeps_the_staged_files_when_starting_the_restored_stack_fails(
+    migrated_release: Releases,
+):
+    releases = migrated_release
+    state = releases.host / "state"
+    (state / "crash-up").touch()
+
+    completed = releases.deploy("--undo", "--allow-migration", releases.live)
+
+    assert completed.returncode == 1
+    output = completed.stdout + completed.stderr
+    assert f"set IMAGE_TAG={releases.live}" in output
+    assert "Do not run the undo again." in output
+    compose_calls = (state / "compose-calls").read_text().splitlines()
+    prod_file = next(
+        call.split("|")[1] for call in compose_calls if "|up -d --remove-orphans|" in call
+    )
+    assert (releases.host / "deploy" / prod_file).read_text().startswith("name: live\n")
+    assert "smoke" not in calls(releases.host)
+    assert databases(releases.host) == ["fermplot", "fermplot_failed_<time>"]
+
+
+def test_alpha_undo_prints_a_recovery_command_that_runs_on_the_rehearsal_box(
+    migrated_release: Releases,
+):
+    releases = migrated_release
+    host = releases.host
+    (host / "state" / "crash-up").touch()
+
+    completed = releases.deploy("--undo", "--allow-migration", releases.live)
+
+    assert completed.returncode == 1
+    log = next((host / "home").glob("alpha-deploy-*-undo.log"))
+    command = log.read_text().splitlines()[-1].strip()
+    assert " --apply-release " in command
+    recovery = host / "recover.sh"
+    recovery.write_text(command + "\n")
+
+    recovered = run_script(host, recovery, FERMPLOT_DEPLOY_DIR=str(host))
+
+    assert recovered.returncode == 0, recovered.stdout + recovered.stderr
+    assert image_tag(host) == releases.live
+    assert current(host) == "rev_01"
+    assert running(host) == STACK
+    assert releases.box_compose() == "live"
+    assert UPGRADE not in calls(host)
 
 
 def test_a_code_only_release_deploys_the_files_of_its_commit_and_logs_the_deploy(
@@ -131,8 +235,10 @@ def test_an_allowed_migration_that_fails_its_smoke_check_keeps_its_code_and_name
     completed = releases.deploy("--allow-migration", releases.new)
 
     assert completed.returncode == 1
-    assert "./scripts/ops/undo-migration.sh --yes" in completed.stderr
-    assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
+    assert "./scripts/ops/undo-migration.sh'" in completed.stderr
+    assert (
+        f"scripts/ops/alpha-deploy.sh --undo --allow-migration {releases.live}" in completed.stderr
+    )
     assert image_tag(releases.host) == releases.new
     assert current(releases.host) == "rev_02"
     assert databases(releases.host) == ["fermplot", "fermplot_premigration_<time>"]
@@ -285,8 +391,10 @@ def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Release
     completed = releases.deploy("--allow-migration", releases.new)
 
     assert completed.returncode == 1
-    assert "undo-migration.sh --yes" in completed.stderr
-    assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
+    assert "./scripts/ops/undo-migration.sh'" in completed.stderr
+    assert (
+        f"scripts/ops/alpha-deploy.sh --undo --allow-migration {releases.live}" in completed.stderr
+    )
     assert image_tag(releases.host) == releases.new
     assert releases.log()[-1] == (releases.entry("migration", "fail", "no"))
 
