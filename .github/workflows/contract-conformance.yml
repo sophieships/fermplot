@@ -40,7 +40,7 @@ jobs:
     env:
       CONTRACT_EXAMPLES: "100"
     outputs:
-      failed: ${{ steps.failures.outputs.failed }}
+      failure-details: ${{ steps.failures.outputs.details }}
     defaults:
       run:
         shell: bash
@@ -70,19 +70,8 @@ jobs:
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
         run: make test-contract-conformance BACKEND_GROUPS="--group test" 2>&1 | tee "$RUNNER_TEMP/sweep.log"
 
-      - name: List the failing tests
-        id: failures
-        if: failure()
-        run: |
-          {
-            echo 'failed<<EOF'
-            if [ -f "$RUNNER_TEMP/sweep.log" ]; then
-              perl -ne 'print "$1\n" if /^(?:FAILED|ERROR) (\S+?(?:\[[^\]]*\])?)(?: - |$)/' "$RUNNER_TEMP/sweep.log"
-            fi
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
-
       - name: Upload the repro files
+        id: repro
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -92,75 +81,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Summarize the failure
+        id: failures
+        if: failure()
+        env:
+          REPRO_URL: ${{ steps.repro.outputs.artifact-url }}
+        run: |
+          failed=()
+          if [ -f "$RUNNER_TEMP/sweep.log" ]; then
+            mapfile -t failed < <(perl -ne 'print "$1\n" if /^(?:FAILED|ERROR) (\S+?(?:\[[^\]]*\])?)(?: - |$)/' "$RUNNER_TEMP/sweep.log")
+          fi
+          {
+            echo 'details<<EOF'
+            if (( ${#failed[@]} )); then
+              printf '%s failing tests.\n\n<details><summary>Failing tests</summary>\n\n' "${#failed[@]}"
+              printf -- "- \`%s\`\n" "${failed[@]}"
+              printf '\n</details>\n'
+            fi
+            if [ -n "$REPRO_URL" ]; then
+              printf '\n[Repro files](%s) are available for 7 days.\n' "$REPRO_URL"
+            fi
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
   report:
     name: Track the sweep in an issue
     needs: sweep
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      contents: read
       issues: write
     steps:
-      - name: Open, update or close the contract-conformance issue
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          RESULT: ${{ needs.sweep.result }}
-          FAILED: ${{ needs.sweep.outputs.failed }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          script: |
-            const { owner, repo } = context.repo;
-            const LABEL = 'contract-conformance';
-            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
-            const run = `[${context.runId}](${runUrl})`;
-            const { data: [open] } = await github.rest.issues.listForRepo({
-              owner,
-              repo,
-              state: 'open',
-              labels: LABEL,
-              per_page: 1,
-            });
-
-            if (process.env.RESULT === 'success') {
-              if (!open) return;
-              await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: open.number,
-                body: `Nightly run ${run} at \`${context.sha}\` passed.`,
-              });
-              await github.rest.issues.update({
-                owner,
-                repo,
-                issue_number: open.number,
-                state: 'closed',
-                state_reason: 'completed',
-              });
-              core.notice(`The sweep passed; closed #${open.number}.`);
-              return;
-            }
-
-            const failed = (process.env.FAILED || '').split('\n').filter(Boolean);
-            const summary = failed.length
-              ? `${failed.length} failing tests.`
-              : 'it failed before pytest reported a test; see the job log.';
-            const body = [
-              `Nightly run ${run} at \`${context.sha}\`: ${summary}`,
-              ...(failed.length
-                ? ['', '<details><summary>Failing tests</summary>', '', ...failed.map((id) => `- \`${id}\``), '', '</details>']
-                : []),
-              '',
-              'The run keeps its repro files as an artifact for 7 days.',
-            ].join('\n');
-            if (open) {
-              await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body });
-              core.notice(`The sweep failed; commented on #${open.number}.`);
-              return;
-            }
-            const { data: issue } = await github.rest.issues.create({
-              owner,
-              repo,
-              title: 'Nightly contract conformance sweep is failing',
-              labels: [LABEL],
-              body: [body, '', 'The next passing nightly run closes this issue.'].join('\n'),
-            });
-            core.notice(`The sweep failed; opened #${issue.number}.`);
+          persist-credentials: false
+      - uses: ./.github/actions/scheduled-workflow-issue
+        with:
+          title: Nightly contract conformance sweep is failing
+          results: ${{ toJSON(needs.*.result) }}
+          label: contract-conformance
+          failure-details: ${{ needs.sweep.outputs.failure-details }}

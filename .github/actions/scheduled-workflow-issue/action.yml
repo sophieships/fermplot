@@ -1,0 +1,61 @@
+name: Scheduled workflow issue
+description: Track failed scheduled runs in an issue and close it when the workflow passes
+inputs:
+  title:
+    description: Issue title for the default branch
+    required: true
+  results:
+    description: JSON array of job results to report
+    required: true
+  label:
+    description: Label for new default-branch issues
+    default: ""
+  failure-details:
+    description: Additional Markdown for a failed run
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ISSUE_TITLE: ${{ inputs.title }}
+        RESULTS: ${{ inputs.results }}
+        ISSUE_LABEL: ${{ inputs.label }}
+        FAILURE_DETAILS: ${{ inputs.failure-details }}
+      with:
+        script: |
+          const results = JSON.parse(process.env.RESULTS);
+          const passed = results.every(result => result === 'success');
+          if (!passed && !results.includes('failure')) return;
+
+          const { owner, repo } = context.repo;
+          const onDefaultBranch = context.eventName === 'schedule'
+            || context.ref === `refs/heads/${context.payload.repository.default_branch}`;
+          const title = onDefaultBranch
+            ? process.env.ISSUE_TITLE
+            : `${process.env.ISSUE_TITLE} (${context.ref})`;
+          const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+          const summary = `[${context.workflow} run ${context.runId}](${runUrl}) ${passed ? 'passed' : 'failed'} at \`${context.sha}\`.`;
+          const body = passed || !process.env.FAILURE_DETAILS
+            ? summary
+            : [summary, process.env.FAILURE_DETAILS].join('\n\n');
+          const issues = await github.paginate(github.rest.issues.listForRepo, {
+            owner, repo, state: 'open', creator: 'github-actions[bot]', per_page: 100,
+          });
+          const open = issues.find(issue => issue.title === title && !issue.pull_request);
+          if (open) {
+            const issue = { owner, repo, issue_number: open.number };
+            await github.rest.issues.createComment({ ...issue, body });
+            if (passed) {
+              await github.rest.issues.update({ ...issue, state: 'closed', state_reason: 'completed' });
+              core.notice(`The run passed and closed #${open.number}.`);
+            } else {
+              core.notice(`The run failed and commented on #${open.number}.`);
+            }
+          } else if (!passed) {
+            const labels = onDefaultBranch && process.env.ISSUE_LABEL
+              ? [process.env.ISSUE_LABEL]
+              : [];
+            const { data: issue } = await github.rest.issues.create({ owner, repo, title, labels, body });
+            core.notice(`The run failed and opened #${issue.number}.`);
+          }
