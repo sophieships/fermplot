@@ -732,7 +732,7 @@ def _apply_study(
         result.update(_author_responses(api, study, journal, prefix, path, experiment_id))
     result["status"] = _transition_lifecycle(api, study, journal, prefix, path, experiment_id)
     print(json.dumps(result), flush=True)
-    if result.get("failures"):
+    if result.get("failures") not in (None, []):
         raise RuntimeError(f"Response batch failed: {json.dumps(result['failures'])}")
     return result
 

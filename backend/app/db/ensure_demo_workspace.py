@@ -143,10 +143,10 @@ def _resolve_email(explicit: str | None) -> str:
     Raises:
         DemoWorkspaceError: If nothing supplies an address and there is no terminal.
     """
-    if explicit:
+    if explicit not in (None, ""):
         return explicit
     from_environment = os.getenv(EMAIL_ENV)
-    if from_environment:
+    if from_environment not in (None, ""):
         return from_environment
     if not sys.stdin.isatty():
         raise DemoWorkspaceError(

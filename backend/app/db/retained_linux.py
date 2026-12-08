@@ -37,7 +37,12 @@ MODULES = frozenset(
 def translated_url(value: str, host: str) -> str:
     """Translate only the host, preserving the exact database, role, port and options."""
     original = make_url(value)
-    if not host or not original.database or not original.username or original.password is None:
+    if (
+        not host
+        or original.database in (None, "")
+        or original.username in (None, "")
+        or original.password is None
+    ):
         raise ValueError("an explicit database, role, password and container host are required")
     translated = original.set(host=host)
     assert translated.set(host=original.host) == original

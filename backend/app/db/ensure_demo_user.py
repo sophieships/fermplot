@@ -152,7 +152,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     email = args.email or os.getenv(DEMO_USER_EMAIL_ENV)
-    if not email:
+    if email in (None, ""):
         parser.error(f"Pass --email or set {DEMO_USER_EMAIL_ENV}.")
 
     from app.db.database import SessionLocal

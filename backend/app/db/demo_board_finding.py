@@ -27,7 +27,7 @@ def lead_finding(api: StudyApi, study: dict[str, Any]) -> str:
             unit = (cell["evidence"] or {}).get("output_unit") or unit
     if not values:
         raise ValueError(f"Study {study['name']!r}: no run has a current {primary['label']!r}")
-    suffix = f" {unit['symbol']}" if unit else ""
+    suffix = f" {unit['symbol']}" if unit is not None else ""
     symbols = (
         {entry["id"]: entry["symbol"] for entry in api.request("GET", "/api/units")}
         if any(

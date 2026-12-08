@@ -228,7 +228,7 @@ def reprocess_workspace_uploads(
 
 def _outcome_detail(outcome: DataSourceOutcome) -> str:
     """Return the trailing detail one outcome line carries, if any."""
-    if outcome.error:
+    if outcome.error not in (None, ""):
         return f" — {outcome.error}"
     if outcome.outcome == "reprocessed":
         return f" — {outcome.rows_curated} rows curated"

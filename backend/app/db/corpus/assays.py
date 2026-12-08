@@ -113,7 +113,7 @@ def derive_assay_csv(
     columns = set()
     for record in parsed["raw_records"]:
         analyte = analytes.get(record["column_name"])
-        if analyte is None or not record["unit_raw"] or unit_may_be_cut(record["unit_raw"]):
+        if analyte is None or record["unit_raw"] is None or unit_may_be_cut(record["unit_raw"]):
             continue
         columns.add(record["column_name"])
         hours = float(record["time_hours"])

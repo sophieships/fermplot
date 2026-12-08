@@ -50,7 +50,7 @@ class StudyFactor(_Closed):
         if (self.unit is None) != self.dimensionless:
             raise ValueError(f"factor {self.name!r}: give a unit or declare it dimensionless")
         if self.kind == "categorical":
-            if not self.levels:
+            if self.levels is None:
                 raise ValueError(f"categorical factor {self.name!r} needs levels")
             if any(not isinstance(level, str) for level in self.levels):
                 raise ValueError(f"categorical factor {self.name!r} levels must be text")

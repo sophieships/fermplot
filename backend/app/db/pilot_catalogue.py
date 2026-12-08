@@ -90,7 +90,7 @@ def main() -> int:
     parser.add_argument("--actor", help="Operator identity recorded in the strict audit row")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     writing = args.register or args.activate
     if writing and (args.plan is None or not args.actor):

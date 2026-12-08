@@ -348,7 +348,7 @@ class Smoke:
                     "kind": "timeseries:v1",
                     "state": "active",
                     "limit": ARTIFACT_PAGE,
-                    **({"cursor": cursor} if cursor else {}),
+                    **({"cursor": cursor} if cursor is not None else {}),
                 },
             ).json()
             for artifact in page["items"]:

@@ -183,7 +183,7 @@ def main() -> int:
     parser.add_argument("--enqueue-repair", action="store_true")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     restamp = args.restamp_dry_run or args.restamp_apply
     if restamp and any((args.output, args.expected_digest, args.enqueue_repair)):

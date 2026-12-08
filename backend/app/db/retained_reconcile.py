@@ -25,10 +25,10 @@ def main() -> int:
     if args.older_than_hours < 1:
         parser.error("--older-than-hours must be at least 1 so open writers are never touched")
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     storage_root = os.environ.get("UPLOAD_STORAGE_DIR")
-    if not storage_root or not Path(storage_root).is_absolute():
+    if storage_root in (None, "") or not Path(storage_root).is_absolute():
         parser.error("UPLOAD_STORAGE_DIR must be set to the absolute retained root")
 
     engine = create_utc_engine(database_url)

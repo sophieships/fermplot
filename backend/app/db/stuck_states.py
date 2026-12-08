@@ -28,7 +28,7 @@ _INGESTION = FAMILY_POLICIES["ingestion"]
 CLAIM_DEADLINE = max(
     timedelta(seconds=(policy.wall_deadline_seconds or 0) + policy.lease_seconds)
     for policy in FAMILY_POLICIES.values()
-    if policy.lease_seconds
+    if policy.lease_seconds is not None
 )
 
 type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
@@ -259,7 +259,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     database_url = os.environ.get("DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("DATABASE_URL is required")
     print(json.dumps(stuck_states(database_url), indent=2, sort_keys=True))
     return 0

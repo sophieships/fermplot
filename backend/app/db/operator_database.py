@@ -67,7 +67,7 @@ def inventory(database_url: str) -> dict[str, object]:
         "database": database,
         "role": role,
         "size": size,
-        "alembic_revision": revision_row[0] if revision_row else None,
+        "alembic_revision": revision_row[0] if revision_row is not None else None,
         "estimated_rows": tables,
     }
 
@@ -460,7 +460,7 @@ def backup(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     parsed = _parse_url(database_url)
-    if not parsed.username:
+    if parsed.username in (None, ""):
         raise OperatorDatabaseError("DATABASE_URL must include a role name")
 
     command = _backup_command(parsed)
@@ -489,7 +489,7 @@ def backup(
 
 def _database_url() -> str:
     value = os.getenv("DATABASE_URL")
-    if not value:
+    if value in (None, ""):
         raise OperatorDatabaseError("DATABASE_URL is required")
     _parse_url(value)
     return value
@@ -506,7 +506,7 @@ def _parse_url(value: str) -> URL:
         or parsed.drivername.startswith("postgresql+")
     ):
         raise OperatorDatabaseError("DATABASE_URL must use PostgreSQL")
-    if not parsed.database:
+    if parsed.database in (None, ""):
         raise OperatorDatabaseError("DATABASE_URL must include a database name")
     return parsed
 

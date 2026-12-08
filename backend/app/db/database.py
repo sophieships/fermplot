@@ -32,7 +32,7 @@ class ScientificReadUnavailable(Refusal):
 
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-if not DATABASE_URL:
+if DATABASE_URL in (None, ""):
     raise RuntimeError(
         "DATABASE_URL is not set. Configure a Postgres DSN, e.g. "
         "postgresql+psycopg://user:pass@host:5432/dbname"

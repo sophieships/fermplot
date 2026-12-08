@@ -160,10 +160,10 @@ def main() -> int:
     )
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     storage_root = os.environ.get("UPLOAD_STORAGE_DIR")
-    if not storage_root or not Path(storage_root).is_absolute():
+    if storage_root in (None, "") or not Path(storage_root).is_absolute():
         parser.error("UPLOAD_STORAGE_DIR must be set to the absolute retained root")
     if not 0 < args.window_seconds <= MAX_WINDOW_SECONDS:
         parser.error(f"--window-seconds must be in 1..{MAX_WINDOW_SECONDS}")

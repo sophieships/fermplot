@@ -170,7 +170,7 @@ def verify(
     return {
         "artifacts": len(plan["artifacts"]),
         "boards": len(expected),
-        "lead_overlay": lead["id"] if lead else None,
+        "lead_overlay": lead["id"] if lead is not None else None,
     }
 
 
