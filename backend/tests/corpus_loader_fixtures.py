@@ -69,12 +69,13 @@ def _one_entry_manifest(
     tmp_path: Path,
     *,
     corpus_name: str = "acceptance-corpus",
+    index: int = 0,
     appended_newlines: int = 0,
     renamed: dict[str, str] | None = None,
     changes: dict[str, Any] | None = None,
 ) -> Path:
     tmp_path.mkdir(parents=True, exist_ok=True)
-    source_entry = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[0])
+    source_entry = json.loads((PREVIEW_DIR / "manifest.jsonl").read_text().splitlines()[index])
     csv_source = PREVIEW_DIR / source_entry["csv_path"]
     truth_source = PREVIEW_DIR / source_entry["truth_path"]
     csv_path = tmp_path / csv_source.name

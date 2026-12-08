@@ -30,7 +30,7 @@ from scripts.synth_data.campaign_factory import PROGRAMS, build_campaign, genera
 from scripts.synth_data.models import Artifact, RunRecipe
 from scripts.synth_data.simulator import simulate_campaign
 from scripts.synth_data.visual_qa import _load_corpus, _parse_csv, _qa_report, _read_manifest
-from tests.corpus_loader_fixtures import _seed_workspace
+from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 
 pytestmark = pytest.mark.synth
 
@@ -237,75 +237,83 @@ def test_committed_preview_fixtures_match_fresh_generator_output(preview_campaig
     _assert_preview_matches_committed(out_dir)
 
 
+PREVIEW_ANCHORS = {
+    300001: ("induction", 14.013, 48.0),
+    300002: ("induction", 12.946, 36.0),
+    300003: ("temperature_shift", 144.0, 336.0),
+    300004: ("temperature_shift", 144.0, 312.0),
+    300005: ("induction", 45.3, 120.0),
+    300006: ("induction", 49.741, 132.0),
+    300007: ("production_start", 8.451, 48.0),
+    300008: ("production_start", 10.246, 60.0),
+    300009: ("production_start", 21.523, 72.0),
+    300010: ("production_start", 20.992, 84.0),
+    300011: ("production_start", 70.27, 220.0),
+    300012: ("production_start", 67.371, 196.0),
+}
+PREVIEW_SEEDS = [entry["seed"] for entry in _read_corpus_manifest(PREVIEW_DIR / "manifest.jsonl")]
+
+
+def test_every_committed_preview_run_has_a_typed_anchor():
+    assert sorted(PREVIEW_SEEDS) == sorted(PREVIEW_ANCHORS)
+
+
+# One run per case: a whole-corpus load took about 176 s on CI and held a whole shard.
 @pytest.mark.integration
-def test_committed_preview_loads_gas_working_volume_and_typed_anchors(requires_postgres, tmp_path):
-    anchors = {
-        300001: ("induction", 14.013, 48.0),
-        300002: ("induction", 12.946, 36.0),
-        300003: ("temperature_shift", 144.0, 336.0),
-        300004: ("temperature_shift", 144.0, 312.0),
-        300005: ("induction", 45.3, 120.0),
-        300006: ("induction", 49.741, 132.0),
-        300007: ("production_start", 8.451, 48.0),
-        300008: ("production_start", 10.246, 60.0),
-        300009: ("production_start", 21.523, 72.0),
-        300010: ("production_start", 20.992, 84.0),
-        300011: ("production_start", 70.27, 220.0),
-        300012: ("production_start", 67.371, 196.0),
-    }
+@pytest.mark.parametrize(("index", "seed"), enumerate(PREVIEW_SEEDS), ids=PREVIEW_SEEDS)
+def test_committed_preview_loads_gas_working_volume_and_typed_anchors(
+    requires_postgres, tmp_path, index, seed
+):
+    manifest = _one_entry_manifest(
+        tmp_path / "corpus", corpus_name="company_history_preview", index=index
+    )
     with SessionLocal() as db:
         workspace = _seed_workspace(db)
         loaded = load_corpus(
             db,
-            PREVIEW_DIR / "manifest.jsonl",
+            manifest,
             workspace=workspace,
             actor="preview-test",
             storage_root=tmp_path / "retained",
         )
-        assert loaded.created == len(anchors), loaded.errors
-        runs = db.scalars(select(Run).where(Run.workspace_id == workspace.id)).all()
-        seeds = []
-        for run in runs:
-            assert run.run_metadata is not None
-            seed = run.run_metadata["seed"]
-            seeds.append(seed)
-            gas = read_gas_source(db, workspace.id, run.id)
-            inlet_oxygen = gas.gas.lines["inlet"].oxygen
-            assert isinstance(inlet_oxygen, SpecInput)
-            assert inlet_oxygen.metric_id != gas.gas.outlet.oxygen.metric_id
-            volume = read_volume_source(db, workspace.id, run.id).volume_source
-            assert volume is not None
-            assert (volume.source, volume.reading, volume.metric.code) == (
-                "measured",
-                "ungassed_volume",
-                "vessel_volume",
+        assert loaded.created == 1, loaded.errors
+        run = db.scalars(select(Run).where(Run.workspace_id == workspace.id)).one()
+        assert run.run_metadata is not None
+        assert run.run_metadata["seed"] == seed
+        gas = read_gas_source(db, workspace.id, run.id)
+        inlet_oxygen = gas.gas.lines["inlet"].oxygen
+        assert isinstance(inlet_oxygen, SpecInput)
+        assert inlet_oxygen.metric_id != gas.gas.outlet.oxygen.metric_id
+        volume = read_volume_source(db, workspace.id, run.id).volume_source
+        assert volume is not None
+        assert (volume.source, volume.reading, volume.metric.code) == (
+            "measured",
+            "ungassed_volume",
+            "vessel_volume",
+        )
+        channels = db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == run.id,
+                MeasurementChannel.measurement_type_id == volume.metric.id,
             )
-            channels = db.scalars(
-                select(MeasurementChannel).where(
-                    MeasurementChannel.run_id == run.id,
-                    MeasurementChannel.measurement_type_id == volume.metric.id,
-                )
-            ).all()
-            kind, production_hour, harvest_hour = anchors[seed]
-            assert min(channel.first_time_hours for channel in channels) == 0.0
-            assert max(channel.last_time_hours for channel in channels) == harvest_hour
-            readings = {
-                value for channel in channels for value in channel.value if value is not None
-            }
-            assert len(readings) > 1
-            events = db.scalars(
-                select(RunEvent)
-                .where(RunEvent.run_id == run.id, RunEvent.event_type != "feed_start")
-                .order_by(RunEvent.event_ts_utc)
-            ).all()
-            origin = run.origin_ts_utc
-            assert origin is not None
-            assert [(event.event_kind, event.event_ts_utc) for event in events] == [
-                ("inoculation", origin),
-                (kind, origin + timedelta(hours=production_hour)),
-                ("final_harvest", origin + timedelta(hours=harvest_hour)),
-            ]
-        assert sorted(seeds) == sorted(anchors)
+        ).all()
+        kind, production_hour, harvest_hour = PREVIEW_ANCHORS[seed]
+        assert min(channel.first_time_hours for channel in channels) == 0.0
+        assert max(channel.last_time_hours for channel in channels) == harvest_hour
+        readings = {value for channel in channels for value in channel.value if value is not None}
+        assert len(readings) > 1
+        events = db.scalars(
+            select(RunEvent)
+            .where(RunEvent.run_id == run.id, RunEvent.event_type != "feed_start")
+            .order_by(RunEvent.event_ts_utc)
+        ).all()
+        origin = run.origin_ts_utc
+        assert origin is not None
+        assert [(event.event_kind, event.event_ts_utc) for event in events] == [
+            ("inoculation", origin),
+            (kind, origin + timedelta(hours=production_hour)),
+            ("final_harvest", origin + timedelta(hours=harvest_hour)),
+        ]
 
 
 def test_company_history_1k_factory_declares_company_scale_corpus():
