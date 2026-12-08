@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Routine alpha deploy, run on the Mac (docs/ops/deploy-production.md (g)):
 #   alpha-deploy.sh [--allow-migration] <image-tag>
+#   alpha-deploy.sh --undo --allow-migration <image-tag>
 # It refuses a release that is not code-only before the stack on the box changes, syncs
 # the deploy files of the tag's commit, deploys, and runs the timed smoke check. After a
 # failure it goes back to the previous tag when that tag needs no migration against the
@@ -26,6 +27,7 @@ WAIT="${FERMPLOT_ALPHA_DEPLOY_WAIT:-1800}"
 LOCK="$(dirname "$LOG")/alpha-deploy.lock"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOLS=""
+keep_tools=""
 LOCK_REFUSED=73
 STILL_RUNNING=75
 STALE_PLAN=3
@@ -58,7 +60,7 @@ die() {
 }
 
 usage() {
-    die "usage: alpha-deploy.sh [--allow-migration] <image-tag>"
+    die $'usage: alpha-deploy.sh [--allow-migration] <image-tag>\n       alpha-deploy.sh --undo --allow-migration <image-tag>'
 }
 
 remote() {
@@ -75,7 +77,7 @@ commit_of() {
 # plain deploy, and one from before FERMPLOT_SKIP_PULL would pull on the way back.
 push_tools() {
     local tool
-    for tool in deploy.sh deploy-lock.sh detached.sh; do
+    for tool in deploy.sh deploy-lock.sh detached.sh "$@"; do
         remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool" || return 1
     done
 }
@@ -108,7 +110,8 @@ stage_files() {
 }
 
 stage_compose() {
-    git -C "$REPO" archive "$1" "${COMPOSE_FILES[@]}" | remote "mkdir -p $2 && tar -xf - -C $2"
+    git -C "$REPO" archive "$1" "${COMPOSE_FILES[@]}" \
+        | remote "mkdir -p $2 && tar -xf - -C $2 && printf '%s\n' $1 > $2/.commit"
 }
 
 classify() {
@@ -136,23 +139,24 @@ recorded_images() {
 # deploy.sh runs detached on the box, so a dropped session leaves it running; this side
 # then waits for the exit status the run writes. A run that outlasts the wait is not a
 # failed run: going back under it would start the old writers while it migrates.
-run_deploy() {
+run_detached() {
     local name status=0 deadline answer
     name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$$-$1"
-    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/detached.sh $name $TOOLS/deploy.sh --apply-release $TOOLS/release.tar $3 $4" || status=$?
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR $2 $TOOLS/detached.sh $name $3" || status=$?
     [ "$status" -eq 255 ] || return "$status"
     echo "alpha-deploy: the ssh session dropped; waiting up to $WAIT s for ~/$name.log.exit on $HOST" >&2
     deadline=$((SECONDS + WAIT))
     while :; do
         if answer="$(ssh "$HOST" "if [ -e ~/$name.log.exit ]; then cat ~/$name.log.exit; elif [ -e ~/$name.log ]; then echo running; else echo absent; fi" 2> /dev/null)"; then
             if [[ "$answer" =~ ^[0-9]+$ ]]; then
+                ssh "$HOST" "cat ~/$name.log" || true
                 return "$answer"
             elif [ "$answer" = absent ]; then
                 return 255
             fi
         fi
         if [ "$SECONDS" -ge "$deadline" ]; then
-            echo "alpha-deploy: deploy.sh did not end on $HOST in $WAIT s. Follow it with: ssh $HOST tail -f ~/$name.log" >&2
+            echo "alpha-deploy: $name did not end on $HOST in $WAIT s. Follow it with: ssh $HOST tail -f ~/$name.log" >&2
             return "$STILL_RUNNING"
         fi
         sleep 5
@@ -165,7 +169,7 @@ release() {
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- "${NGINX_FILES[@]}"; then
         restart=yes
     fi
-    run_deploy "$4" "${5:-}" "$3" "$restart" || return $?
+    run_detached "$4" "${5:-}" "$TOOLS/deploy.sh --apply-release $TOOLS/release.tar $3 $restart" || return $?
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- docker/nginx/app-vhost.example.conf; then
         echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md (f))" >&2
     fi
@@ -173,7 +177,8 @@ release() {
 
 # shellcheck disable=SC2317
 cleanup() {
-    if [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]] && [ "${status:-0}" -ne "$STILL_RUNNING" ]; then
+    if [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]] && [ -z "$keep_tools" ] \
+        && [ "${status:-0}" -ne "$STILL_RUNNING" ]; then
         remote "rm -rf -- './${TOOLS:?}'" || true
     fi
     rmdir "${LOCK:?}"
@@ -223,11 +228,44 @@ refuse() {
     die "$1 The stack on the box was not touched; its tag and its deploy files are as they were."
 }
 
+prepare_tools() {
+    mkdir -p "$(dirname "$LOG")"
+    mkdir "$LOCK" 2> /dev/null || die "another alpha-deploy holds $LOCK; remove that directory if the run is dead"
+    trap cleanup EXIT
+
+    if ! TOOLS="$(remote 'mkdir -p .alpha-deploy && mktemp -d .alpha-deploy/run.XXXXXXXX')" \
+        || ! [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]]; then
+        refuse "Could not stage deploy files on $HOST."
+    fi
+    push_tools "$@" || refuse "The deploy tools did not reach $HOST."
+}
+
+undo_release() {
+    local copy_tag
+    prepare_tools undo-migration.sh
+    copy_tag="$(remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR $TOOLS/undo-migration.sh --copy-tag")"
+    [ "$copy_tag" = "$tag" ] || refuse "You asked to undo to $tag, but the copy records $copy_tag."
+    stage_compose "$commit" "$TOOLS/back" || refuse "The Compose files for $tag did not reach $HOST."
+    stage_files "$commit" || refuse "The deploy files for $tag did not reach $HOST."
+    keep_tools=1
+    run_detached undo "FERMPLOT_COMPOSE_DIR=$TOOLS/back" \
+        "$TOOLS/undo-migration.sh --yes $TOOLS/release.tar" || return $?
+    keep_tools=""
+    check
+    case "$checked" in
+        pass) echo "Undid the migration and checked $tag." ;;
+        stale-plan) die "Restored $tag, but $REACTIVATE" ;;
+        *) die "Restored $tag, but its smoke check failed. Do not run the undo again." ;;
+    esac
+}
+
 allow_migration=""
+undo=""
 tag=""
 for argument in "$@"; do
     case "$argument" in
         --allow-migration) allow_migration=1 ;;
+        --undo) undo=1 ;;
         -*) usage ;;
         *)
             [ -z "$tag" ] || usage
@@ -236,6 +274,9 @@ for argument in "$@"; do
     esac
 done
 [ -n "$tag" ] || usage
+if [ -n "$undo" ] && [ -z "$allow_migration" ]; then
+    die "An undo needs Sophie's go. Run again with --allow-migration when she gave it."
+fi
 
 commit="$(commit_of "$tag")" || die "$tag does not name a commit in $REPO. A tag is sha-<short commit>; fetch main first."
 state="$(box_state)" || die "$HOST did not answer, or $REMOTE_DIR/.env.prod is missing. Nothing was changed."
@@ -245,6 +286,10 @@ running_tag="$(sed -n 's/^running=//p' <<< "$state")"
 holder="$(sed -n 's/^busy=//p' <<< "$state")"
 if [ -n "$holder" ]; then
     die "process $holder on $HOST holds $REMOTE_DIR/.deploy.lock. Wait for it to end; nothing was changed. If the process is unrelated, remove the lock with: ssh $HOST rm -r $REMOTE_DIR/.deploy.lock"
+fi
+if [ -n "$undo" ]; then
+    undo_release
+    exit 0
 fi
 # The env file names another tag than the container after a deploy that stopped before
 # it started its containers. Only a deploy of one of the two says which one is meant.
@@ -268,18 +313,10 @@ if [ "$previous" = "$tag" ] && [ -f "$LOG" ]; then
 fi
 previous_commit="$(commit_of "$previous")" || die "the live tag $previous does not name a commit in $REPO, so a failed deploy could not put its deploy files back. Nothing was changed."
 
-mkdir -p "$(dirname "$LOG")"
-mkdir "$LOCK" 2> /dev/null || die "another alpha-deploy holds $LOCK; remove that directory if the run is dead"
-trap cleanup EXIT
-
 echo "Live: $previous. Deploying: $tag."
-if ! TOOLS="$(remote 'mkdir -p .alpha-deploy && mktemp -d .alpha-deploy/run.XXXXXXXX')" \
-    || ! [[ "$TOOLS" =~ ^\.alpha-deploy/run\.[[:alnum:]]+$ ]]; then
-    refuse "Could not stage deploy files on $HOST."
-fi
+prepare_tools
 FORWARD_COMPOSE="$TOOLS/forward"
 BACK_COMPOSE="$TOOLS/back"
-push_tools || refuse "The deploy tools did not reach $HOST."
 stage_compose "$commit" "$FORWARD_COMPOSE" || refuse "The Compose files for $tag did not reach $HOST."
 forward_env=""
 if [ "$previous" != "$tag" ] && [ -f "$LOG" ] && forward_images="$(recorded_images "$tag")"; then
@@ -354,9 +391,10 @@ if [ "$back" != code-only ]; then
         echo "$previous does not know the revision the database is at now, so the code alone cannot go back." >&2
         echo "If deploy.sh stopped partway through the migration, a rerun resumes it:" >&2
         echo "  scripts/ops/alpha-deploy.sh --allow-migration $tag" >&2
-        echo "To undo the migration, put back the database copy and $previous, then check them:" >&2
-        echo "  ssh $HOST 'cd $REMOTE_DIR && ./scripts/ops/undo-migration.sh --yes'" >&2
-        echo "  scripts/ops/alpha-deploy.sh $previous" >&2
+        echo "Read the undo preview to confirm the copy's tag." >&2
+        echo "  ssh $HOST 'cd $REMOTE_DIR && ./scripts/ops/undo-migration.sh'" >&2
+        echo "After Sophie's go, run the Mac command from the preview." >&2
+        echo "  scripts/ops/alpha-deploy.sh --undo --allow-migration $previous" >&2
     else
         echo "The box did not classify $previous as code-only against the database as it is now (it answered '$back'), so alpha-deploy cannot tell if the code alone can go back." >&2
         echo "Read the newest ~/alpha-deploy-*.log on $HOST. When the box answers, go back with:" >&2

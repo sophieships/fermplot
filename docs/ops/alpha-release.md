@@ -81,8 +81,8 @@ previous tag using the recorded digests and the database as it is at that moment
   an error in all cases. The last message says if the previous tag is live and passes.
 - If the release is a `migration` release and the previous tag is `behind`, the database
   is already migrated, and the previous code cannot run on it. Nothing goes back.
-  `alpha-deploy.sh` prints the commands that continue the migration and the commands
-  that undo it.
+  `alpha-deploy.sh` prints the command that continues the migration, the box dry run
+  and the Mac command that undoes it after Sophie's go.
 - In all other cases nothing goes back, and `alpha-deploy.sh` prints the command that
   goes back when the box answers again. It does not print the undo commands. Do not run
   `undo-migration.sh` after a failed `code-only` release.
@@ -250,29 +250,45 @@ its limits:
 ```bash
 # box: print what the undo will do, and change nothing
 ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/undo-migration.sh'
-# box: do it
-ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/undo-migration.sh --yes'
-# Mac: put the deploy files of the previous tag back and run the smoke check
-scripts/ops/alpha-deploy.sh sha-<previous>
 ```
+
+After Sophie's go, run this from the checkout on the Mac. Use the exact
+`sha-<previous>` printed by the box.
+
+```bash
+scripts/ops/alpha-deploy.sh --undo --allow-migration sha-<previous>
+```
+
+The Mac command requires `--allow-migration` and refuses a tag that differs from the
+copy's note. It stages that commit's Compose files and a commit marker on the box, then
+runs the undo detached. The box takes the deploy lock before checking the copy again.
 
 `undo-migration.sh` refuses, with nothing changed, in these cases:
 
-- There is no copy.
+- There is no copy, or the copy does not record the tag that ran.
 - The database is at the revision that the copy holds.
 - The copy is `state=migrated` and the database is not at the revision in the copy's
   note. The copy is then from an earlier migration than the newest one, and it does not
   hold what later releases wrote.
 - The copy is `state=pending` and the database is at the revision after in the note. The
   `deploy.sh` run stopped after the migration. Run `./scripts/ops/deploy.sh` on the box
-  first: it sets the note to `state=migrated`. Then run the undo.
+  first to mark the copy `state=migrated`. Then run the undo.
+- With `--yes`, another run holds the deploy lock, either staged Compose file is missing,
+  or the marker does not name the commit in the copy's tag.
 
-With `--yes` it stops the writers,
-renames the two databases in one transaction, sets `IMAGE_TAG` to the tag in the copy's
-note and starts the stack without a migration. It keeps only the newest
-`fermplot_failed_<UTC time>` database and prints the command that drops it. When there
-is no copy, the way back is a restore from a backup (i).
+The box stops the writers, renames the two databases in one transaction and sets
+`IMAGE_TAG` in `.env.prod` to the copy's tag. It starts the stack with the staged Compose
+files and requires a code-only deploy against the restored database. It then installs
+that commit's deploy files, restarts nginx and checks `/` and `/api/auth/me`. After the
+HTTP checks pass, the worker must be running with zero restarts. Its status, restart
+count and start time must stay the same over 30 seconds. The undo keeps the newest
+`fermplot_failed_<UTC time>` database and prints the command that drops it.
+The Mac runs the smoke check after the box checks pass. When there is no copy, the way
+back is a restore from a backup (i).
 
-If the undo stops after it renamed the databases, do not run it again: the copy is
-already in place. The last message says so. Start the stack with
-`./scripts/ops/deploy.sh`.
+If the undo stops after it renames the databases, the copy is already in place. Do not
+run the undo again. Read the last message in the newest `~/alpha-deploy-*-undo.log` on
+the box. If the restored tag did not classify as `code-only`, ask Sophie before doing
+anything else. If the log prints a `deploy.sh` command, set `IMAGE_TAG` in `.env.prod`
+to the tag it names, then run that command. It uses that tag's staged Compose files and
+requires a code-only deploy.

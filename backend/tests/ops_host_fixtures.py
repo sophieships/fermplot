@@ -35,6 +35,14 @@ if [ "$1" = inspect ] && [ "${3:-}" = "{{.State.Health.Status}}" ]; then
     if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$state/db-health"; fi
     exit 0
 fi
+if [ "$1" = inspect ] && [ "${3:-}" = '{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}' ]; then
+    [ "$4" = worker-id ] || exit 1
+    if [ ! -s "$state/worker-status" ]; then echo 'running 0 start'; exit 0; fi
+    head -n 1 "$state/worker-status"
+    tail -n +2 "$state/worker-status" > "$state/worker-status.next"
+    mv "$state/worker-status.next" "$state/worker-status"
+    exit 0
+fi
 if [ "$1" = inspect ]; then
     cat "$state/running-image"
     exit 0
@@ -60,12 +68,13 @@ if [ "$1" = pull ]; then
 fi
 shift
 env_file=""
+base_file=""
 prod_file=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --env-file) env_file="$2"; shift 2 ;;
         --project-directory) shift 2 ;;
-        -f) prod_file="$2"; shift 2 ;;
+        -f) base_file="$prod_file"; prod_file="$2"; shift 2 ;;
         *) break ;;
     esac
 done
@@ -74,6 +83,9 @@ head="$state/head"
 if [ -e "$state/head-$tag" ]; then head="$state/head-$tag"; fi
 command="$1"
 shift
+printf '%s|%s|%s|%s|%s\n' "$base_file" "$prod_file" "$command $*" \
+    "$(sed -n '1p' docker-compose.prod.yml 2> /dev/null || true)" \
+    "$(sed -n '1p' "$prod_file" 2> /dev/null || true)" >> "$state/compose-calls"
 repo=ghcr.io/sophieships/fermplot/backend
 if [ -f "$prod_file" ]; then
     repo="$(sed -n 's/^ *image: \([^:]*\):.*/\1/p' "$prod_file")"
@@ -162,6 +174,7 @@ case "$command" in
             fi
         done ;;
     ps)
+        if [ "$*" = '--all --quiet worker' ]; then echo worker-id; exit 0; fi
         echo "ps $*" >> "$state/calls"
         shift 3
         for service in "$@"; do grep -x "$service" "$state/running" || true; done ;;
@@ -183,6 +196,8 @@ STUBS = {
     "df": 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
     'echo "/dev/stub 0 0 $(cat "$STUB_STATE/free-kb") 0% /"\n',
     "setsid": 'exec "$@"\n',
+    "sleep": 'if [ "$*" = 30 ]; then echo "sleep 30" >> "$STUB_STATE/calls"; exit 0; fi\n'
+    'exec /bin/sleep "$@"\n',
     "ssh": "shift\n"
     'if [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
     '    if [ -d "$STUB_STATE/lock-before-detached" ]; then\n'
@@ -202,6 +217,7 @@ STUBS = {
     'exec bash -c "$*"\n',
     "curl": 'case "${!#}" in */api/auth/me) printf 401 ;; *) printf 200 ;; esac\n',
     "uv": 'echo smoke >> "$STUB_STATE/calls"\n'
+    'cp "$FERMPLOT_DEPLOY_DIR/docker-compose.prod.yml" "$STUB_STATE/compose-at-smoke"\n'
     'result="$(head -n 1 "$STUB_STATE/smoke")"\n'
     'tail -n +2 "$STUB_STATE/smoke" > "$STUB_STATE/smoke.next"\n'
     'mv "$STUB_STATE/smoke.next" "$STUB_STATE/smoke"\n'
@@ -222,6 +238,7 @@ def stub_host(tmp_path: Path) -> Path:
     (state / "running").write_text("\n".join(STACK) + "\n")
     (state / "running-image").write_text("ghcr.io/sophieships/fermplot/backend:sha-old\n")
     (state / "calls").write_text("")
+    (state / "compose-calls").write_text("")
     (state / "databases").write_text("fermplot\n")
     (state / "database-size").write_text(f"{1024 * 1024}\n")
     (state / "free-kb").write_text("4096\n")
@@ -440,6 +457,7 @@ def releases(tmp_path: Path) -> Releases:
     live = commit_release(repo, "live")
     shutil.copytree(repo / "scripts", host / "deploy" / "scripts")
     shutil.copytree(repo / "docker", host / "deploy" / "docker")
+    shutil.copy(repo / "docker-compose.base.yml", host / "deploy")
     shutil.copy(repo / "docker-compose.prod.yml", host / "deploy")
     new = commit_release(repo, "new")
     set_revisions(host, head="rev_01", current="rev_01")
