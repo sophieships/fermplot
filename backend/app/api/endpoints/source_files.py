@@ -120,7 +120,7 @@ def _admitted(file: UploadFile) -> tuple[str, str]:
     needs no layout profile until it is promoted.
     """
     name = file.filename
-    if not name:
+    if name is None or name == "":
         raise HTTPException(400, "Filename is required")
     try:
         admit_name(name, None)

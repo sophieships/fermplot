@@ -41,7 +41,11 @@ logger = logging.getLogger(__name__)
 
 def _credential_candidates(headers: Mapping[str, str]) -> list[str]:
     authorization = headers.get("Authorization")
-    bearer = authorization[7:] if authorization and authorization.startswith("Bearer ") else None
+    bearer = (
+        authorization[7:]
+        if authorization is not None and authorization.startswith("Bearer ")
+        else None
+    )
     api_key = headers.get("X-API-Key")
     return [value for value in (bearer, api_key) if value is not None]
 

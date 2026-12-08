@@ -12,7 +12,7 @@ from sqlalchemy import ColumnElement, and_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
+from app.core.auth_config import AuthMode, extract_api_key, get_auth_mode, verify_api_key
 from app.core.clock import statement_time
 from app.core.demo_access import demo_workspace_slug, is_demo_address
 from app.core.digests import sha256_hex
@@ -56,24 +56,12 @@ class InactiveUserError(Exception):
     """Raised when a session token names a user who has been deactivated."""
 
 
-def _extract_api_key(
-    x_api_key: Optional[str],
-    authorization: Optional[str],
-) -> Optional[str]:
-    """Extract an API key from either the dedicated header or Bearer auth."""
-    if x_api_key:
-        return x_api_key
-    if authorization and authorization.startswith("Bearer "):
-        return authorization[7:]
-    return None
-
-
 def _extract_access_token(request: Request, authorization: Optional[str]) -> Optional[str]:
     """Extract a session token from the access cookie, then from Bearer auth."""
     cookie_token = request.cookies.get(JWT_ACCESS_COOKIE)
-    if cookie_token:
+    if cookie_token not in (None, ""):
         return cookie_token
-    if authorization and authorization.startswith("Bearer "):
+    if authorization is not None and authorization.startswith("Bearer "):
         return authorization[7:]
     return None
 
@@ -207,7 +195,7 @@ def _resolve_service_principal(
     api_key_hash: str | None,
 ) -> Principal:
     """Resolve a DB-backed service principal or fall back to the legacy form."""
-    if not api_key_hash:
+    if api_key_hash is None or api_key_hash == "":
         raise HTTPException(status_code=401, detail="Missing API key")
     try:
         service_principal = (
@@ -426,8 +414,8 @@ def require_auth(
         return charge_to_principal(request, _resolve_disabled_principal(db, request))
 
     if auth_mode == AuthMode.API_KEY:
-        api_key = _extract_api_key(x_api_key, authorization)
-        if not api_key:
+        api_key = extract_api_key(x_api_key, authorization)
+        if api_key is None or api_key == "":
             logger.warning(
                 "Authentication failed: missing API key from %s",
                 _request_client_host(request),
@@ -464,7 +452,7 @@ def require_auth(
 
     if auth_mode == AuthMode.JWT:
         token = _extract_access_token(request, authorization)
-        if not token:
+        if token is None or token == "":
             logger.warning(
                 "Authentication failed: missing session token from %s",
                 _request_client_host(request),

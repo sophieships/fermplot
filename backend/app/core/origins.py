@@ -45,7 +45,7 @@ def _declared_origin(request: Request) -> str | None:
     if origin:
         return origin.rstrip("/")
     referer = request.headers.get("referer")
-    return _origin_of(referer) if referer else None
+    return _origin_of(referer) if referer is not None else None
 
 
 def _declares_a_browsing_context(request: Request) -> bool:
@@ -60,11 +60,15 @@ def _self_origin(request: Request) -> str | None:
     is trusted even when ``ALLOWED_ORIGINS`` omits it (a same-origin request skips CORS).
     """
     host = request.headers.get("host")
-    if not host:
+    if host is None or host == "":
         return None
     forwarded_scheme = request.headers.get("x-forwarded-proto")
     # A chain of proxies appends; the client-facing scheme is the first entry.
-    scheme = forwarded_scheme.split(",")[0].strip() if forwarded_scheme else request.url.scheme
+    scheme = (
+        forwarded_scheme.split(",")[0].strip()
+        if forwarded_scheme not in (None, "")
+        else request.url.scheme
+    )
     if not scheme:
         return None
     return f"{scheme}://{host}"

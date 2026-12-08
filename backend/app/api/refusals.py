@@ -137,9 +137,11 @@ def declare_refusal(
     response = operation["responses"].get(str(status_code), {})
     schema = response.get("content", {}).get("application/json", {}).get("schema")
     branches = schema.get("anyOf", [schema]) if schema else []
-    codes = sorted({code for body in branches if (code := _body_code(body))} | named.keys())
+    codes = sorted(
+        {code for body in branches if (code := _body_code(body)) is not None} | named.keys()
+    )
     declare_bodies(operation, status_code, description, *named.values(), _excluding(REFUSED, codes))
-    if headers:
+    if headers is not None and len(headers) != 0:
         operation["responses"][str(status_code)].setdefault("headers", {}).update(headers)
 
 

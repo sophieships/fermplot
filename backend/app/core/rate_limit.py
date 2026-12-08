@@ -29,10 +29,10 @@ def _get_client_ip(request: Request) -> str:
     on it gave one host an unbounded password-guessing budget against ``/api/auth/login``.
     """
     real_ip = request.headers.get("X-Real-IP")
-    if real_ip and real_ip.strip():
+    if real_ip is not None and real_ip.strip():
         return real_ip.strip()
     forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
+    if forwarded is not None:
         nearest_hop = forwarded.split(",")[-1].strip()
         if nearest_hop:
             return nearest_hop

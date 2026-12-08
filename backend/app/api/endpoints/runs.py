@@ -500,7 +500,7 @@ def compare_runs(
         "catalog_fingerprint": catalog_fingerprint,
     }
     at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
-    metric_codes = tuple(comparison.metrics) if comparison.metrics else None
+    metric_codes = tuple(comparison.metrics) if comparison.metrics is not None else None
 
     with performance_phase("db_fetch") as phase:
         definitions = scientific_metric_definitions(db)

@@ -243,7 +243,7 @@ class _Draft:
         find = self.find
         named = [p for p in numbers if _VALUE_NAME.fullmatch(find[p])]
         tags = [p for p in texts if _TAG_NAME.search(find[p])]
-        loose = [p for p in numbers if _TAG_NAME.search(find[p]) and not trailing_unit(find[p])]
+        loose = [p for p in numbers if _TAG_NAME.search(find[p]) and trailing_unit(find[p]) is None]
         unit = next((p for p in texts if _UNIT_NAME.fullmatch(find[p])), None)
         if not tags and not loose and len(named) == 1:
             loose = [p for p in texts if p != unit]
@@ -269,7 +269,7 @@ class _Draft:
                     sets |= {"shape": "long", "units": "none"}
                     if unit is not None:
                         sets[f"columns.{unit}"] = {"role": "unit"}
-                    elif trailing_unit(find[v]):
+                    elif trailing_unit(find[v]) is not None:
                         sets = {}
                     options.append(Option(f"{t}:{v}", f"{find[t]} names {find[v]}", sets))
             evidence = tuple(cell for t in tags for cell in self._first(t))
@@ -285,7 +285,9 @@ class _Draft:
             units = enumerate(self.sheet.units)
             self.evidence["units"] = tuple(Cell(line + 1, p, t) for p, t in units if t.strip())
         else:
-            bracketed = [p for p, header in enumerate(self.find) if trailing_unit(header)]
+            bracketed = [
+                p for p, header in enumerate(self.find) if trailing_unit(header) is not None
+            ]
             self.fields["units"] = "in_header" if bracketed else "none"
             self.evidence["units"] = tuple(Cell(line, p, self.find[p]) for p in bracketed)
 

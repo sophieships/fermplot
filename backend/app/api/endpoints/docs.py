@@ -84,7 +84,7 @@ def get_database_schema(
                         "type": str(column["type"]),
                         "nullable": column["nullable"],
                         "primary_key": cast(bool, column.get("primary_key", False)),
-                        "default": str(column.get("default")) if column.get("default") else None,
+                        "default": column.get("default"),
                     }
 
                 for index in inspector.get_indexes(table_name):

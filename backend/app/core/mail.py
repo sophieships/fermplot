@@ -77,7 +77,7 @@ def ses_configuration_set() -> str | None:
 def _region() -> str:
     for name in REGION_ENVS:
         value = os.getenv(name)
-        if value:
+        if value not in (None, ""):
             return value
     return DEFAULT_REGION
 

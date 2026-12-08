@@ -531,7 +531,7 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "ingest":
-                if not payload.file_path or not payload.run_id:
+                if payload.file_path in (None, "") or payload.run_id in (None, ""):
                     raise WorkerPayloadError(
                         f"Ingestion job {job.id} has incomplete ingest payload"
                     )
@@ -546,7 +546,7 @@ class IngestionWorker:
                     workspace_id=payload.workspace_id,
                 )
             elif payload.kind == "assay":
-                if not payload.file_path or not payload.run_id:
+                if payload.file_path in (None, "") or payload.run_id in (None, ""):
                     raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete assay payload")
                 pipeline.run_assay(
                     file_path=payload.file_path,
@@ -930,7 +930,11 @@ class IngestionWorker:
         payload: WorkerJobPayload,
         ctx: AuditContext,
     ) -> CurationAction:
-        if not payload.mapping_id or not payload.reason or not payload.measurement_type_code:
+        if (
+            payload.mapping_id in (None, "")
+            or payload.reason in (None, "")
+            or payload.measurement_type_code in (None, "")
+        ):
             raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete remap payload")
         mapping = self._db.get(MetricMapping, UUID(payload.mapping_id))
         if mapping is None:
@@ -964,7 +968,7 @@ class IngestionWorker:
         payload: WorkerJobPayload,
         ctx: AuditContext,
     ) -> CurationAction:
-        if not payload.action_id or not payload.reason:
+        if payload.action_id in (None, "") or payload.reason in (None, ""):
             raise WorkerPayloadError(f"Ingestion job {job.id} has incomplete reverse-remap payload")
         action = self._db.get(CurationAction, UUID(payload.action_id))
         if action is None:

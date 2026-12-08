@@ -47,7 +47,7 @@ def get_setting(
 ) -> SettingResponse:
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
-    if not setting:
+    if setting is None:
         raise HTTPException(404, detail={"code": "setting_not_found"})
     return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
 
@@ -122,6 +122,6 @@ def get_default_timezone(
 ) -> dict[str, object]:
     """Get the default timezone for data imports."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == "default_timezone").first()
-    if not setting:
+    if setting is None:
         return {"timezone": "UTC"}
     return {"timezone": setting.value}

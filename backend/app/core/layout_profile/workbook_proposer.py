@@ -196,7 +196,7 @@ def _group_units(groups: list[str], candidate: Candidate, proposal: Proposal) ->
     shown_units = tuple(
         Cell(line, position, candidate.header[position])
         for position, group in enumerate(groups)
-        if trailing_unit(group)
+        if trailing_unit(group) is not None
     )
     if not shown_units:
         return proposal

@@ -100,7 +100,9 @@ def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> Resol
             values = resolved_status[resolution]
             if isinstance(values, list):
                 values.append(column_name)
-        elif resolution in {"ambiguous", "fuzzy"} and candidates:
+        elif (
+            resolution in {"ambiguous", "fuzzy"} and candidates is not None and len(candidates) != 0
+        ):
             ambiguous = resolved_status["ambiguous"]
             if isinstance(ambiguous, dict):
                 ambiguous[column_name] = {
@@ -136,10 +138,10 @@ def accepted_upload_response(
 ) -> FileUploadAcceptedResponse:
     """Build the truthful resource identity for queued or running work."""
     return FileUploadAcceptedResponse(
-        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
+        file_id=str(uploaded_file.id) if uploaded_file is not None and uploaded_file.id else None,
         data_source_id=str(data_source.id),
         run_id=str(run.id),
-        filename=uploaded_file.filename if uploaded_file else fallback_filename,
+        filename=uploaded_file.filename if uploaded_file is not None else fallback_filename,
         status=str(job.live_status),
         job_id=str(job.id),
         is_duplicate=is_duplicate,
@@ -164,7 +166,7 @@ def _load_response_data(
             _resolve_resolution_status(pre_result, db),
         )
 
-    upload_metadata = dict(uploaded_file.upload_metadata or {}) if uploaded_file else {}
+    upload_metadata = dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
     metadata_result = {"metadata": upload_metadata, "raw_records": []}
     raw_status = upload_metadata.get("resolution_status")
 
@@ -197,7 +199,7 @@ def _own_outcome(
         .select_from(DataSource)
         .where(DataSource.uploaded_file_id == uploaded_file.id)
     )
-    if not shared or shared < 2:
+    if shared is None or shared < 2:
         return uploaded_file.status, (uploaded_file.upload_metadata or {}).get("ingestion_error")
     job = db.scalars(
         select(IngestionJob)
@@ -243,7 +245,7 @@ def _build_upload_response(
     if status == "failed":
         warnings.append(
             str(ingestion_error)
-            if ingestion_error
+            if ingestion_error not in (None, "")
             else "Ingestion produced no measurements for this upload"
         )
     if resolution_status.fallback:
@@ -254,11 +256,11 @@ def _build_upload_response(
         )
 
     return FileUploadResponse(
-        file_id=str(uploaded_file.id) if uploaded_file and uploaded_file.id else None,
+        file_id=str(uploaded_file.id) if uploaded_file is not None and uploaded_file.id else None,
         data_source_id=str(data_source.id),
         run_id=str(run.id),
         data_revision=data_revision,
-        filename=uploaded_file.filename if uploaded_file else fallback_filename,
+        filename=uploaded_file.filename if uploaded_file is not None else fallback_filename,
         status=status,
         rows_processed=rows_processed,
         columns_detected=columns_detected,

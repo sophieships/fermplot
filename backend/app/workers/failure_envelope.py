@@ -124,11 +124,13 @@ def capture_failure_envelope(
         if key not in _ENVELOPE_KEYS and key not in PRIVATE_CONTEXT_KEYS
     }
     if isinstance(exc, (CodedCurationError, CodedIngestionInputError)):
-        code = code or exc.code
+        if code is None or code == "":
+            code = exc.code
         for key, value in getattr(exc, "context", {}).items():
             if key not in PRIVATE_CONTEXT_KEYS and key not in _ENVELOPE_KEYS:
                 context.setdefault(key, value)
-    if not code:
+    has_code = code is not None and code != ""
+    if not has_code:
         # The registry's default decides what happens next, so an operator needs
         # this line to tell a bug from an input the pipeline refused.
         logger.warning(
@@ -139,7 +141,7 @@ def capture_failure_envelope(
             exc,
         )
     return FailureEnvelope(
-        code=str(code) if code else UNCLASSIFIED_FAILURE_CODE,
+        code=str(code) if has_code else UNCLASSIFIED_FAILURE_CODE,
         message=str(message) if message is not None else str(exc),
         step=step if isinstance(step, str) else getattr(job, "current_step", None),
         context=context,

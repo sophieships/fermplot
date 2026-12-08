@@ -144,7 +144,9 @@ def _select_channels(
                 "No default channel is eligible and present in the station ZIP",
                 {
                     "refused_channels": [
-                        {"variable_key": key, "code": code} for key, code in verdicts if code
+                        {"variable_key": key, "code": code}
+                        for key, code in verdicts
+                        if code is not None
                     ]
                 },
             )
@@ -308,7 +310,7 @@ def plan_interpretation(
     Raises:
         AmbrRefusal: When the timezone, package, channels or interval cannot be imported.
     """
-    if not timezone:
+    if timezone is None or timezone == "":
         raise AmbrRefusal(
             "ambr_timezone_required", "An ambr250 station import needs a declared timezone", {}
         )

@@ -170,7 +170,7 @@ def list_run_ingestions(
     ds_ids = [str(ds.id) for ds in data_sources]
 
     query = db.query(IngestionJob).filter(IngestionJob.data_source_id.in_(ds_ids))
-    if status:
+    if status is not None:
         query = query.filter(IngestionJob.live_status.in_(status))
     if kind is not None:
         query = query.filter(IngestionJob.step_details["worker"]["kind"].astext == kind)
@@ -264,7 +264,7 @@ def list_ingestions(
     )
     if since is not None:
         query = query.filter(IngestionJob.created_at >= since)
-    if status:
+    if status is not None:
         query = query.filter(IngestionJob.live_status.in_(status))
     if origin is not None:
         curation = _curation_job()

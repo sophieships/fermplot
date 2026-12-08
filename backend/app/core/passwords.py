@@ -85,7 +85,7 @@ def needs_rehash(stored: str | None) -> bool:
 
     ``True`` when the hash is missing, unreadable, or made with superseded parameters.
     """
-    if not stored:
+    if stored is None or stored == "":
         return True
     try:
         return _context.needs_update(stored)

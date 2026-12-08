@@ -114,7 +114,7 @@ def _analysis_result_read(
     result: AnalysisResult, labels: _RetainedLabels | None
 ) -> AnalysisResultRead:
     scalar_outputs = result.scalar_outputs
-    if labels and labels.output_unit and scalar_outputs is not None:
+    if labels is not None and labels.output_unit not in (None, "") and scalar_outputs is not None:
         scalar_outputs = {**scalar_outputs, "unit": labels.output_unit}
     return AnalysisResultRead(
         id=result.id,

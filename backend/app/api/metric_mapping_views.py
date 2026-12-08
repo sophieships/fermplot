@@ -78,7 +78,7 @@ def _data_source_summary(
         source_type=data_source.source_type,
         source_name=data_source.source_name,
         uploaded_file_id=data_source.uploaded_file_id,
-        uploaded_filename=uploaded_file.filename if uploaded_file else None,
+        uploaded_filename=uploaded_file.filename if uploaded_file is not None else None,
         checksum=data_source.checksum,
         ingested_at=data_source.ingested_at,
     )
@@ -91,9 +91,11 @@ def _candidate_summaries(
     return [
         MetricMappingCandidate(
             code=code,
-            measurement_type_id=metric.id if (metric := metrics_by_code.get(code)) else None,
-            display_name=metric.name if metric else None,
-            is_reviewed=metric.is_reviewed if metric else None,
+            measurement_type_id=metric.id
+            if (metric := metrics_by_code.get(code)) is not None
+            else None,
+            display_name=metric.name if metric is not None else None,
+            is_reviewed=metric.is_reviewed if metric is not None else None,
         )
         for code in candidate_codes(mapping)
     ]

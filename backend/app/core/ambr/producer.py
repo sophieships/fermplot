@@ -169,7 +169,7 @@ class Ambr250Producer:
         if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         timezone = self.interpretation.timezone
-        if not timezone:
+        if timezone is None or timezone == "":
             return _failure(
                 "ambr_timezone_required",
                 "An ambr250 station import needs a declared timezone",

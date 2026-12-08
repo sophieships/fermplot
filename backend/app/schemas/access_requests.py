@@ -44,7 +44,7 @@ class AccessRequestSubmit(BaseModel):
     @classmethod
     def require_display_name(cls, value: str | None) -> str:
         """Refuse a name that was only whitespace."""
-        if not value:
+        if value is None:
             raise ValueError("A display name is required")
         return value
 

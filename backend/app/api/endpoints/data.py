@@ -40,7 +40,7 @@ def visible_run(db: Session, actor: Principal, run_id: str) -> Run:
         .filter(Run.id == parse_id_or_not_found(run_id))
         .first()
     )
-    if not run:
+    if run is None:
         raise workspace_not_found()
     return run
 
@@ -74,7 +74,7 @@ def _channel_points(
                 ts_utc=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,
                 value_numeric=None if unavailable else float(stored.stored_value[position]),
                 quality=CHANNEL_QUALITY_CODES[
-                    automatic_quality[position] if automatic_quality else 0
+                    automatic_quality[position] if automatic_quality is not None else 0
                 ],
                 validation_flags=(flag_detail or {}).get(str(row_index)),
                 curated_value_numeric=None if unavailable else float(stored.value[position]),

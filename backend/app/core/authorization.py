@@ -158,7 +158,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
     elif principal.credential_type == "api_key":
         if (
             principal.principal_type != "service"
-            or not principal.api_key_hash
+            or principal.api_key_hash in (None, "")
             or identity.api_key_hash != principal.api_key_hash
         ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})

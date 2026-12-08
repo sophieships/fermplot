@@ -274,7 +274,7 @@ def list_run_assay_results(
         query = query.filter(AssayResult.id == result_id)
     if sample_id is not None:
         query = query.filter(AssayResult.sample_id == sample_id)
-    if metric_code:
+    if metric_code not in (None, ""):
         query = query.filter(MeasurementType.code == metric_code)
     if allowed_qualities is not None:
         query = query.filter(AssayResult.quality.in_(allowed_qualities))
