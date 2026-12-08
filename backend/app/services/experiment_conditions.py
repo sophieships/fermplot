@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+from pydantic import JsonValue
 from sqlalchemy import ColumnElement, and_, or_, select, tuple_
 from sqlalchemy.orm import Session
 
@@ -29,7 +30,7 @@ from app.services.experiment_design import (
 from app.services.experiments import publish_experiment_change
 
 
-def _condition_snapshot(row: ConditionAssignment) -> dict:
+def _condition_snapshot(row: ConditionAssignment) -> dict[str, JsonValue]:
     return {
         field: _json_value(getattr(row, field))
         for field in (

@@ -98,7 +98,7 @@ def reported_values(stored: StoredChannel) -> NDArray[np.float64] | None:
     return np.where(stored.unavailable, np.nan, stored.stored_value)
 
 
-def point_reviews(stored: StoredChannel) -> tuple[tuple[dict, ...], NDArray[np.intp]]:
+def point_reviews(stored: StoredChannel) -> tuple[tuple[dict[str, object], ...], NDArray[np.intp]]:
     """Return a channel's unit reviews and the review of every point, -1 for none.
 
     A review is its group's document without the group's row ranges.

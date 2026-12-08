@@ -1,5 +1,7 @@
 """Atomic home execution binding with retained planned units and interval evidence."""
 
+from collections.abc import Sequence
+from typing import NotRequired, TypedDict
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_
@@ -40,8 +42,13 @@ def _visible_runs(
     return {str(row.id): row for row in rows}
 
 
+class _BindingReferences(TypedDict):
+    run_id: str
+    unit_id: NotRequired[str | None]
+
+
 def check_binding_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, bindings: list[dict]
+    db: Session, workspace_id: UUID, experiment_id: UUID, bindings: Sequence[_BindingReferences]
 ) -> None:
     """Hide unknown or foreign runs and destinations before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
@@ -223,7 +230,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
     ).items():
         after[str(run_id)]["carried_assignments"] = carried
     before_snapshot = {"bindings": before}
-    after_snapshot = {"bindings": after} if after else {}
+    after_snapshot: dict[str, object] = {"bindings": after} if after else {}
     if new_units:
         before_snapshot["units"] = {str(row.id): None for row in new_units}
         after_snapshot["units"] = {

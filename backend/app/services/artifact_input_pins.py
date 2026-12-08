@@ -2,6 +2,7 @@
 
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -53,7 +54,10 @@ type Edges = Sequence[ArtifactDependency | FrozenEdge]
 
 
 def frozen_edge(
-    edge: dict, selection: dict, *, analysis_plan_revision: int | None = None
+    edge: dict[str, Any],
+    selection: dict[str, Any],
+    *,
+    analysis_plan_revision: int | None = None,
 ) -> FrozenEdge:
     """Return the comparable identity of one prepared edge."""
     conditions = selection.get("run_condition_keys", {})

@@ -24,7 +24,7 @@ RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 logger = logging.getLogger(__name__)
 
 
-def _run_metadata(run: Run) -> dict:
+def _run_metadata(run: Run) -> dict[str, object]:
     return dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
 
 

@@ -4,6 +4,7 @@ import math
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
@@ -24,7 +25,7 @@ CHUNK_POINTS = 100_000
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
-def _source_origin(point: Measurement) -> dict:
+def _source_origin(point: Measurement) -> dict[str, Any]:
     origin = point.observation_origin
     if origin is None:
         raise ValueError(f"Measurement {point.id} is missing its observation_origin")
@@ -33,7 +34,7 @@ def _source_origin(point: Measurement) -> dict:
 
 def _channel_constants(
     point: Measurement, normalized: MeasurementNormalized, zone: str | None
-) -> dict:
+) -> dict[str, object]:
     metadata = point.measurement_metadata or {}
     return {
         "workspace_id": str(point.workspace_id),
@@ -76,7 +77,7 @@ def _channel_row(
     job_id: UUID,
     segment_id: UUID,
     chunk_no: int,
-    constants: dict,
+    constants: dict[str, object],
     points: list[tuple[Measurement, MeasurementNormalized]],
 ) -> MeasurementChannel:
     curated = [point for point, _ in points]
@@ -194,7 +195,9 @@ _POINT_ONLY = ("schema_version", "normalized_id", "manifest_digest")
 _GROUP_ONLY = ("manifest_digests", "rows")
 
 
-def _content_key(document: Mapping, left_out: tuple[str, ...]) -> tuple:
+def _content_key(
+    document: Mapping[str, object], left_out: tuple[str, ...]
+) -> tuple[tuple[str, object], ...]:
     return tuple(sorted((key, value) for key, value in document.items() if key not in left_out))
 
 
@@ -225,8 +228,10 @@ def _merged_ranges(ranges: list[list[int]], held: Sequence[int]) -> list[list[in
 
 
 def with_point_reviews(
-    stored: Mapping | None, reviews: Mapping[int, Mapping], held: Sequence[int]
-) -> dict | None:
+    stored: Mapping[str, Any] | None,
+    reviews: Mapping[int, Mapping[str, Any]],
+    held: Sequence[int],
+) -> dict[str, object] | None:
     """Return a channel's ``unit_review`` once the points in ``reviews`` hold their documents.
 
     ``reviews`` maps a row index to the review document its curated row holds, and
@@ -239,7 +244,7 @@ def with_point_reviews(
     are ordered by their first row index.
     """
     named = sorted(reviews)
-    groups: dict[tuple, dict] = {}
+    groups: dict[tuple[tuple[str, object], ...], dict[str, Any]] = {}
     for group in (stored or {}).get("groups", []):
         rows = _without_rows(group["rows"], named)
         if rows:

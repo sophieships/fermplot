@@ -19,11 +19,11 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services.artifact_errors import ArtifactPreparationError
+from app.services.artifact_preparation import ArtifactEvidence
+from app.services.artifact_response_evidence import ArtifactManifestFields
 
 
-def prepare_markdown(
-    db: Session, actor: Principal, spec: MarkdownSpec
-) -> tuple[dict, list[dict], dict, dict]:
+def prepare_markdown(db: Session, actor: Principal, spec: MarkdownSpec) -> ArtifactEvidence:
     """Freeze every citation to the exact materialization the author wrote against."""
     narrative_bytes = len(
         canonical_bytes([block.model_dump(mode="json") for block in spec.blocks], ARTIFACT_V1)
@@ -79,7 +79,7 @@ def prepare_markdown(
         }
         for citation in citations
     ]
-    manifest = {
+    manifest: ArtifactManifestFields = {
         "manifest_kind": ArtifactManifestKind.CITATIONS.value,
         "selection": {
             "schema_version": 1,

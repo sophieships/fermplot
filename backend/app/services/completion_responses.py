@@ -1,6 +1,7 @@
 """Freeze complete prepared response evidence under ordered publication locks."""
 
 from collections.abc import Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -113,7 +114,7 @@ def completion_preparation_matrix(
 def freeze_completion_responses(
     db: Session,
     experiment: Experiment,
-    frozen_context: dict,
+    frozen_context: Mapping[str, Any],
     body: Mapping[str, object],
     prepared: PreparedEffects | None,
 ) -> CompletionPreparedManifest | CompletionUnavailableManifest:

@@ -14,7 +14,12 @@ from app.schemas.auth import Principal
 from app.schemas.effects_artifacts import EffectsPreviewPayload, EffectsSpec
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import EffectsFit
-from app.services.artifact_preparation import PreparedArtifact, checked_payload, input_vector_hash
+from app.services.artifact_preparation import (
+    ArtifactEvidence,
+    PreparedArtifact,
+    checked_payload,
+    input_vector_hash,
+)
 from app.services.artifact_response_evidence import frozen_cells, prepared_manifest, response_edges
 from app.services.effects_captures import capture_effects
 from app.services.study_effects_inputs import EffectsInputs, fit_effects, load_effects_inputs
@@ -38,7 +43,7 @@ def load_effects_artifact(
     return LoadedEffectsArtifact(spec, selection, inputs)
 
 
-def render_effects_artifact(loaded: LoadedEffectsArtifact) -> tuple[dict, list[dict], dict, dict]:
+def render_effects_artifact(loaded: LoadedEffectsArtifact) -> ArtifactEvidence:
     """Fit the detached inputs and assemble the evidence after the snapshot closes."""
     fitted = fit_effects(loaded.inputs)
     effects, study = fitted.effects, loaded.inputs.study

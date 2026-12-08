@@ -1,7 +1,7 @@
 """Atomic reasoned moves retaining every source plan and binding interval."""
 
 from collections.abc import Mapping, Sequence
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, tuple_
@@ -43,7 +43,7 @@ def _parent_ids(moves: Sequence[Mapping[str, str | None]]) -> set[str]:
     }
 
 
-def check_move_visibility(db: Session, workspace_id: UUID, body: dict) -> None:
+def check_move_visibility(db: Session, workspace_id: UUID, body: Mapping[str, Any]) -> None:
     """Scope every supplied parent, execution and explicit destination before replay."""
     parent_ids = _parent_ids(body["moves"]) | set(body.get("expected_revisions") or {})
     visible = (
@@ -226,8 +226,8 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         if destination.current_run_id is not None and str(destination.current_run_id) not in moving:
             _binding_conflict("/moves", "unit_bound")
     _check_capacity(db, context.workspace_id, parents, changes, new_units)
-    before = {key: {"bindings": {}} for key in parents}
-    after = {key: {} for key in parents}
+    before: dict[str, dict[str, Any]] = {key: {"bindings": {}} for key in parents}
+    after: dict[str, dict[str, Any]] = {key: {} for key in parents}
     change_ids = {key: uuid4() for key in parents}
     now = database_now(db)
     for run, previous, destination, reference in changes:

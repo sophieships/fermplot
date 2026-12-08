@@ -1,7 +1,8 @@
 """Atomic study design edits with stable identities and retained scientific context."""
 
 import json
-from typing import NoReturn, cast
+from collections.abc import Mapping, Sequence
+from typing import Any, NoReturn, cast
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
@@ -69,7 +70,7 @@ def _visible_rows[T: _DesignRow](
 
 
 def check_design_visibility(
-    db: Session, workspace_id: UUID, experiment_id: UUID, body: dict
+    db: Session, workspace_id: UUID, experiment_id: UUID, body: Mapping[str, Any]
 ) -> None:
     """Hide foreign or unknown child identities before role checks and replay."""
     visible_experiment(db, workspace_id, experiment_id)
@@ -100,7 +101,7 @@ def _batch_error(pointer: str, code: str, *, kind: RefusalKind = RefusalKind.INV
     )
 
 
-def _unique_ids(items: list[dict], field: str) -> None:
+def _unique_ids(items: Sequence[Mapping[str, object]], field: str) -> None:
     seen = set()
     for index, item in enumerate(items):
         identifier = item.get("id")

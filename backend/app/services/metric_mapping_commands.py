@@ -39,7 +39,7 @@ def candidate_codes(mapping: MetricMapping) -> list[str]:
     return codes
 
 
-def _scoped(db: Session, workspace_id: UUID, mapping_id: UUID) -> Query:
+def _scoped(db: Session, workspace_id: UUID, mapping_id: UUID) -> Query[MetricMapping]:
     return (
         db.query(MetricMapping)
         .join(DataSource, MetricMapping.data_source_id == DataSource.id)

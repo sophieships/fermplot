@@ -72,7 +72,7 @@ class TemplateOrigin:
     key: str
     version: int
     hash: str
-    bindings: dict
+    bindings: dict[str, object]
 
 
 @dataclass(frozen=True)
@@ -514,7 +514,11 @@ def _write_citations(
 
 
 def _board_audit(
-    db: Session, context: CommandContext, action: AuditAction, board: Board, after: dict
+    db: Session,
+    context: CommandContext,
+    action: AuditAction,
+    board: Board,
+    after: Mapping[str, object],
 ) -> None:
     log_event(
         db,

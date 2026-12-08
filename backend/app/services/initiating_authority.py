@@ -1,6 +1,7 @@
 """Retain credential identity for deferred work without retaining bearer credentials."""
 
 from collections.abc import Mapping
+from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException
@@ -22,7 +23,7 @@ INITIATING_AUTHORITY_FIELDS = (
 )
 
 
-def initiating_authority_fields(actor: Principal) -> dict:
+def initiating_authority_fields(actor: Principal) -> dict[str, Any]:
     """Snapshot server-verified credential identity for a queued command."""
     return {
         "principal_id": actor.id,
@@ -37,7 +38,9 @@ def initiating_authority_fields(actor: Principal) -> dict:
     }
 
 
-def restore_initiating_authority(db: Session, *, workspace_id: UUID, fields: Mapping) -> Principal:
+def restore_initiating_authority(
+    db: Session, *, workspace_id: UUID, fields: Mapping[str, Any]
+) -> Principal:
     """Reconstruct credential identity; callers must lock and verify live authority next."""
     kind = fields["credential_kind"]
     if kind == "system":
