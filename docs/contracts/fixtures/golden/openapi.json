@@ -34104,8 +34104,20 @@
         "type": "object"
       },
       "RunDataSourceRead": {
-        "description": "One data source of a run and the clock alignment it carries, if any.\n\nAttributes:\n    origin_provenance: ``relative_frame`` when the source's time is elapsed time only,\n        the one case that can be aligned.\n    source_profile: The profile and revision the source is read under, null for a\n        source read under none.",
+        "description": "One data source of a run and the clock alignment it carries, if any.\n\nAttributes:\n    origin_provenance: ``relative_frame`` when the source's time is elapsed time only,\n        the one case that can be aligned.\n    source_profile: The profile and revision the source is read under, null for a\n        source read under none.\n    channel_rules_revision_id: The current rules pin, null for an unprofiled source.\n    rules_stale: Whether any rule in that pin is stale.",
         "properties": {
+          "channel_rules_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Rules Revision Id"
+          },
           "clock_alignment": {
             "anyOf": [
               {
@@ -34149,6 +34161,10 @@
             ],
             "title": "Origin Provenance"
           },
+          "rules_stale": {
+            "title": "Rules Stale",
+            "type": "boolean"
+          },
           "source_kind": {
             "title": "Source Kind",
             "type": "string"
@@ -34188,7 +34204,9 @@
           "created_at",
           "origin_provenance",
           "clock_alignment",
-          "source_profile"
+          "source_profile",
+          "channel_rules_revision_id",
+          "rules_stale"
         ],
         "title": "RunDataSourceRead",
         "type": "object"
@@ -41806,6 +41824,10 @@
             "title": "Id",
             "type": "string"
           },
+          "pinned_source_count": {
+            "title": "Pinned Source Count",
+            "type": "integer"
+          },
           "preview_digest": {
             "anyOf": [
               {
@@ -41835,6 +41857,13 @@
             "title": "Source Count",
             "type": "integer"
           },
+          "stale_rules": {
+            "items": {
+              "$ref": "#/components/schemas/StaleChannelRule"
+            },
+            "title": "Stale Rules",
+            "type": "array"
+          },
           "state": {
             "enum": [
               "proposed",
@@ -41858,6 +41887,8 @@
           "decided_by",
           "decided_at",
           "approved_preview_digest",
+          "stale_rules",
+          "pinned_source_count",
           "source_count"
         ],
         "title": "SourceProfileRevisionEntry",
@@ -41959,6 +41990,10 @@
             "title": "Layout",
             "type": "object"
           },
+          "pinned_source_count": {
+            "title": "Pinned Source Count",
+            "type": "integer"
+          },
           "preview_digest": {
             "anyOf": [
               {
@@ -41999,6 +42034,13 @@
               }
             ]
           },
+          "stale_rules": {
+            "items": {
+              "$ref": "#/components/schemas/StaleChannelRule"
+            },
+            "title": "Stale Rules",
+            "type": "array"
+          },
           "state": {
             "enum": [
               "proposed",
@@ -42022,6 +42064,8 @@
           "decided_by",
           "decided_at",
           "approved_preview_digest",
+          "stale_rules",
+          "pinned_source_count",
           "profile_id",
           "layout",
           "channels",
@@ -43747,6 +43791,54 @@
           "failure"
         ],
         "title": "SplitSeriesRead",
+        "type": "object"
+      },
+      "StaleChannelRule": {
+        "additionalProperties": false,
+        "description": "A channel rule whose metric or unit pin has changed.",
+        "properties": {
+          "channel": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Channel",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "stale": {
+            "items": {
+              "enum": [
+                "metric",
+                "unit"
+              ],
+              "type": "string"
+            },
+            "title": "Stale",
+            "type": "array"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
+          }
+        },
+        "required": [
+          "channel",
+          "metric_id",
+          "unit_id",
+          "stale"
+        ],
+        "title": "StaleChannelRule",
         "type": "object"
       },
       "StartExperiment": {

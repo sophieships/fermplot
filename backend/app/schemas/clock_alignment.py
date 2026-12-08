@@ -35,6 +35,8 @@ class RunDataSourceRead(BaseModel):
             the one case that can be aligned.
         source_profile: The profile and revision the source is read under, null for a
             source read under none.
+        channel_rules_revision_id: The current rules pin, null for an unprofiled source.
+        rules_stale: Whether any rule in that pin is stale.
     """
 
     id: UUID
@@ -46,6 +48,8 @@ class RunDataSourceRead(BaseModel):
     origin_provenance: Literal["relative_frame"] | None
     clock_alignment: ClockAlignmentRead | None
     source_profile: SourceProfileReference | None
+    channel_rules_revision_id: UUID | None
+    rules_stale: bool
 
 
 class RunDataSourceListResponse(OffsetPage):

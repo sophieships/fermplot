@@ -49,6 +49,8 @@ export function sourceProfile(name = 'Bioreactor export'): SourceProfile {
         decided_by: null,
         decided_at: null,
         source_count: 0,
+        pinned_source_count: 0,
+        stale_rules: [],
         body_digest: 'a'.repeat(64),
         example_sha256: 'b'.repeat(64),
         preview_digest: PREVIEW_DIGEST,

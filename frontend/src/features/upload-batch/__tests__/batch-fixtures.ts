@@ -108,6 +108,8 @@ export function approvedRevision(layout: LayoutFields): SourceProfileRevision {
     layout,
     channels: {},
     sample_order: null,
+    pinned_source_count: 0,
+    stale_rules: [],
   };
 }
 

@@ -7,8 +7,9 @@
 A source profile is a workspace's reviewed reading of one lab file layout, approved once
 and reused for every file of that layout. It is private product data: a profile, its
 revisions and the staged example files they were proposed on belong to one workspace
-(`workspace-ownership.md`). `app/services/source_profiles.py` holds the reads and the
-command handlers; `app/api/endpoints/source_profiles.py` holds the routes.
+(`workspace-ownership.md`). `app/services/source_profile_reads.py` holds the reads,
+`app/services/source_profiles.py` holds the command handlers, and
+`app/api/endpoints/source_profiles.py` holds the routes.
 
 ## Revision body
 
@@ -187,7 +188,10 @@ held tables on more than one sheet when it was staged, it takes `<stem> (<sheet>
 stem cut so the name stays within 255 characters.
 
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
-revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
+revision. `GET /api/runs/{run_id}/data-sources` returns that current pin as
+`channel_rules_revision_id` and sets `rules_stale` when any rule in the pinned revision
+is stale. An unprofiled source has a null pin and `rules_stale` is false.
+Normalisation reads the rules from the pinned revision and nowhere else, so a
 plain reprocess applies the rules the source was last pinned to, never the profile's
 latest revision. A catalogue change between the upload and its job fails the job with
 `source_profile_rules_stale` and the stale rules, a failure an operator retries once the
@@ -325,7 +329,10 @@ and take the key when sent, and the runner mints it otherwise (`conventions.md`,
 delegated credential (`DENIED_OPERATIONS`). A profile or revision in another workspace is a
 generic `404` on every route. The list is paginated newest first per `conventions.md`; a
 profile read names its latest approved revision and, on each revision, how many data sources
-were uploaded under it (`source_count`).
+were uploaded under it (`source_count`). Both the profile and revision detail reads
+return `pinned_source_count`, the number of sources whose current rules pin names the
+revision, and `stale_rules`, the revision's stale rules in the same form as the
+`source_profile_rules_stale` refusal. A revision with no stale rules has an empty list.
 
 | Route | Operation |
 | --- | --- |

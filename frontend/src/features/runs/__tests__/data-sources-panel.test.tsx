@@ -54,6 +54,8 @@ function source(
     origin_provenance: 'relative_frame',
     clock_alignment: null,
     source_profile: null,
+    channel_rules_revision_id: null,
+    rules_stale: false,
     ...overrides,
   };
 }

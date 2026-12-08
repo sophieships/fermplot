@@ -40,6 +40,7 @@ from app.schemas.source_profiles import (
     SourceProfileResultRead,
     SourceProfileRevisionRead,
 )
+from app.services import source_profile_reads
 from app.services import source_profiles as service
 from app.services.channel_rules import Rules, pin_rules, rules_digest
 from app.services.command_receipts import (
@@ -278,7 +279,9 @@ def list_source_profiles(
     db: Session = Depends(get_db),
 ) -> SourceProfilePage:
     """List this workspace's source profiles newest first, retired ones included."""
-    return service.read_profiles(db, active_workspace(actor).id, limit=limit, cursor=cursor)
+    return source_profile_reads.read_profiles(
+        db, active_workspace(actor).id, limit=limit, cursor=cursor
+    )
 
 
 @router.get(
@@ -297,7 +300,7 @@ def get_source_profile(
     db: Session = Depends(get_db),
 ) -> SourceProfileRead:
     """Read one profile with every revision and its latest approved revision."""
-    profile = service.read_profile(db, active_workspace(actor).id, profile_id)
+    profile = source_profile_reads.read_profile(db, active_workspace(actor).id, profile_id)
     response.headers["ETag"] = versioned_etag(
         service.PROFILE_KIND, profile.id, profile.record_revision
     )
@@ -382,7 +385,9 @@ def get_source_profile_revision(
     db: Session = Depends(get_db),
 ) -> SourceProfileRevisionRead:
     """Read one revision with the layout and pinned channel rules its body holds."""
-    return service.read_revision(db, active_workspace(actor).id, profile_id, revision_id)
+    return source_profile_reads.read_revision(
+        db, active_workspace(actor).id, profile_id, revision_id
+    )
 
 
 @router.post(

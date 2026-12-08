@@ -1,4 +1,4 @@
-"""Source profiles: what a workspace reads of them, the commands that revise and decide them."""
+"""Source profile lookup and the commands that revise and decide profiles."""
 
 import json
 from pathlib import Path
@@ -14,27 +14,17 @@ from app.core.commands import assert_record_revision
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from app.core.listing import keyset_page
 from app.core.sample_order import SampleOrder
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
-    DataSource,
     SourceProfile,
     SourceProfileRevision,
     SourceProfileRevisionState,
     TargetType,
 )
 from app.schemas.auth import Principal
-from app.schemas.source_profiles import (
-    SourceProfileApproval,
-    SourceProfilePage,
-    SourceProfileRead,
-    SourceProfileRevisionEntry,
-    SourceProfileRevisionRead,
-    SourceProfileRevisionSummary,
-    SourceProfileSummary,
-)
+from app.schemas.source_profiles import SourceProfileApproval
 from app.services.audit import log_event
 from app.services.channel_rules import Rules, refuse_stale, revision_rules, rules_document
 from app.services.command_receipts import CommandContext, CommandResult
@@ -420,94 +410,3 @@ def retire_profile(db: Session, context: CommandContext, profile_id: UUID) -> Co
     profile.record_revision += 1
     _audit(db, context, profile.id, AuditAction.UPDATE, {"retired": True})
     return CommandResult(200, PROFILE_KIND, profile.id, profile.record_revision, None)
-
-
-def _summary(profile: SourceProfile, latest: UUID | None) -> SourceProfileSummary:
-    return SourceProfileSummary(
-        id=profile.id,
-        name=profile.name,
-        record_revision=profile.record_revision,
-        created_by=profile.created_by,
-        created_at=profile.created_at,
-        retired_at=profile.retired_at,
-        latest_approved_revision_id=latest,
-    )
-
-
-def read_profiles(
-    db: Session, workspace_id: UUID, *, limit: int, cursor: str | None
-) -> SourceProfilePage:
-    """List the workspace's profiles newest first behind a scoped cursor."""
-    rows, next_cursor = keyset_page(
-        db,
-        select(SourceProfile).where(SourceProfile.workspace_id == workspace_id),
-        scope=f"source_profiles:{workspace_id}",
-        cursor=cursor,
-        limit=limit,
-        moment=SourceProfile.created_at,
-        identity=SourceProfile.id,
-    )
-    latest = {
-        profile_id: revision_id
-        for profile_id, revision_id in db.execute(
-            select(SourceProfileRevision.profile_id, SourceProfileRevision.id)
-            .where(
-                SourceProfileRevision.profile_id.in_([row.id for row in rows]),
-                SourceProfileRevision.state == _APPROVED,
-            )
-            .order_by(
-                SourceProfileRevision.profile_id, SourceProfileRevision.revision_number.desc()
-            )
-            .distinct(SourceProfileRevision.profile_id)
-        ).all()
-    }
-    return SourceProfilePage(
-        items=[_summary(row, latest.get(row.id)) for row in rows], next_cursor=next_cursor
-    )
-
-
-def read_profile(db: Session, workspace_id: UUID, profile_id: UUID) -> SourceProfileRead:
-    """Read one profile with every revision, newest first."""
-    profile = visible_profile(db, workspace_id, profile_id)
-    revisions = db.scalars(
-        select(SourceProfileRevision)
-        .where(SourceProfileRevision.profile_id == profile.id)
-        .order_by(SourceProfileRevision.revision_number.desc())
-    ).all()
-    latest = next((row.id for row in revisions if row.state == _APPROVED), None)
-    counts = dict(
-        db.execute(
-            select(DataSource.source_profile_revision_id, func.count())
-            .where(
-                DataSource.workspace_id == workspace_id,
-                DataSource.source_profile_revision_id.in_([row.id for row in revisions]),
-            )
-            .group_by(DataSource.source_profile_revision_id)
-        )
-        .tuples()
-        .all()
-    )
-    return SourceProfileRead(
-        **_summary(profile, latest).model_dump(),
-        revisions=[
-            SourceProfileRevisionEntry(
-                **SourceProfileRevisionSummary.model_validate(row).model_dump(),
-                source_count=counts.get(row.id, 0),
-            )
-            for row in revisions
-        ],
-    )
-
-
-def read_revision(
-    db: Session, workspace_id: UUID, profile_id: UUID, revision_id: UUID
-) -> SourceProfileRevisionRead:
-    """Read one revision of the workspace's profile with the layout and rules its body holds."""
-    revision = visible_revision(db, workspace_id, profile_id, revision_id)
-    return SourceProfileRevisionRead(
-        **SourceProfileRevisionSummary.model_validate(revision).model_dump(),
-        profile_id=revision.profile_id,
-        layout=json.loads(revision.body)["layout"],
-        channels=revision_rules(revision),
-        sample_order=revision_sample_order(revision),
-    )
