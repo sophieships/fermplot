@@ -35,6 +35,14 @@ if [ "$1" = inspect ] && [ "${3:-}" = "{{.State.Health.Status}}" ]; then
     if [ -n "$rest" ]; then printf '%s\n' "$rest" > "$state/db-health"; fi
     exit 0
 fi
+if [ "$1" = inspect ] && [ "${3:-}" = '{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}' ]; then
+    [ "$4" = worker-id ] || exit 1
+    if [ ! -s "$state/worker-status" ]; then echo 'running 0 start'; exit 0; fi
+    head -n 1 "$state/worker-status"
+    tail -n +2 "$state/worker-status" > "$state/worker-status.next"
+    mv "$state/worker-status.next" "$state/worker-status"
+    exit 0
+fi
 if [ "$1" = inspect ]; then
     cat "$state/running-image"
     exit 0
@@ -166,6 +174,7 @@ case "$command" in
             fi
         done ;;
     ps)
+        if [ "$*" = '--all --quiet worker' ]; then echo worker-id; exit 0; fi
         echo "ps $*" >> "$state/calls"
         shift 3
         for service in "$@"; do grep -x "$service" "$state/running" || true; done ;;
@@ -187,6 +196,8 @@ STUBS = {
     "df": 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
     'echo "/dev/stub 0 0 $(cat "$STUB_STATE/free-kb") 0% /"\n',
     "setsid": 'exec "$@"\n',
+    "sleep": 'if [ "$*" = 30 ]; then echo "sleep 30" >> "$STUB_STATE/calls"; exit 0; fi\n'
+    'exec /bin/sleep "$@"\n',
     "ssh": "shift\n"
     'if [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
     '    if [ -d "$STUB_STATE/lock-before-detached" ]; then\n'

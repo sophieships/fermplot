@@ -79,6 +79,17 @@ health() {
     done
 }
 
+worker_healthy() {
+    local worker before after format='{{.State.Status}} {{.RestartCount}} {{.State.StartedAt}}'
+    worker="$(compose ps --all --quiet worker)" || return 1
+    [ -n "$worker" ] || return 1
+    before="$(docker inspect --format "$format" "$worker")" || return 1
+    [[ "$before" =~ ^running\ 0\ [^[:space:]]+$ ]] || return 1
+    sleep 30 || return 1
+    after="$(docker inspect --format "$format" "$worker")" || return 1
+    [ "$before" = "$after" ]
+}
+
 # shellcheck disable=SC2317
 finish() {
     local status=$?
@@ -196,6 +207,7 @@ if [ -n "$archive" ]; then
     compose restart nginx
 fi
 health
+worker_healthy || die "worker did not stay running without a restart for the 30 s settle window"
 
 for old in $(databases_named "${database}_failed_"); do
     if [ "$old" != "$failed" ]; then

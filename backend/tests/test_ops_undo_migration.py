@@ -89,6 +89,41 @@ def test_undo_and_its_deploy_use_the_staged_compose_files(host: Path):
     }
 
 
+@pytest.mark.parametrize(
+    "settled", ["exited 0 start", "running 1 start"], ids=["exited", "restarted"]
+)
+def test_an_undo_fails_if_the_worker_exits_or_restarts_while_settling(host: Path, settled: str):
+    _migrated_host(host)
+    (host / "state" / "worker-status").write_text(f"running 0 start\n{settled}\n")
+
+    completed = _undo(host)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    output = completed.stdout + completed.stderr
+    assert output.index("/api/auth/me 401") < output.index("worker did not stay running")
+    assert "sleep 30" in calls(host)
+    assert "fermplot is the copy now" in output
+    assert "Do not run the undo again." in output
+    assert databases(host) == ["fermplot", "fermplot_failed_<time>"]
+    assert current(host) == "rev_01"
+    assert image_tag(host) == PREVIOUS
+
+
+def test_an_undo_fails_if_the_worker_already_restarted_before_settling(host: Path):
+    _migrated_host(host)
+    (host / "state" / "worker-status").write_text("running 1 start\nrunning 1 start\n")
+
+    completed = _undo(host)
+
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    output = completed.stdout + completed.stderr
+    assert "worker did not stay running" in output
+    assert "fermplot is the copy now" in output
+    assert "Do not run the undo again." in output
+    assert "sleep 30" not in calls(host)
+    assert databases(host) == ["fermplot", "fermplot_failed_<time>"]
+
+
 def test_undo_puts_the_copy_and_its_tag_back_and_keeps_the_migrated_database(host: Path):
     _migrated_host(host)
 
@@ -99,7 +134,7 @@ def test_undo_puts_the_copy_and_its_tag_back_and_keeps_the_migrated_database(hos
     assert current(host) == "rev_01"
     assert image_tag(host) == PREVIOUS
     assert UPGRADE not in calls(host)
-    assert calls(host)[-1] == "up -d --remove-orphans"
+    assert calls(host)[-2:] == ["up -d --remove-orphans", "sleep 30"]
     assert running(host) == STACK
     assert f"Put fermplot back as it was before the migration, on {PREVIOUS}" in completed.stdout
 

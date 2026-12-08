@@ -279,8 +279,10 @@ runs the undo detached. The box takes the deploy lock before checking the copy a
 The box stops the writers, renames the two databases in one transaction and sets
 `IMAGE_TAG` in `.env.prod` to the copy's tag. It starts the stack with the staged Compose
 files and requires a code-only deploy against the restored database. It then installs
-that commit's deploy files, restarts nginx and checks `/` and `/api/auth/me`. It keeps
-the newest `fermplot_failed_<UTC time>` database and prints the command that drops it.
+that commit's deploy files, restarts nginx and checks `/` and `/api/auth/me`. After the
+HTTP checks pass, the worker must be running with zero restarts. Its status, restart
+count and start time must stay the same over 30 seconds. The undo keeps the newest
+`fermplot_failed_<UTC time>` database and prints the command that drops it.
 The Mac runs the smoke check after the box checks pass. When there is no copy, the way
 back is a restore from a backup (i).
 
