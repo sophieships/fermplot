@@ -63,16 +63,13 @@ def test_engine_pool_configuration(
 
     with load_database_module(monkeypatch, **env_vars) as (module, fake_engine, captured):
         assert module.engine is fake_engine
-        assert captured == {
-            "url": TEST_DATABASE_URL,
-            "kwargs": {
-                "pool_size": pool_size,
-                "max_overflow": max_overflow,
-                "pool_timeout": pool_timeout,
-                "pool_pre_ping": True,
-                "hide_parameters": True,
-            },
-        }
+        assert captured["url"] == TEST_DATABASE_URL
+        settings = captured["kwargs"]
+        assert settings["pool_size"] == pool_size
+        assert settings["max_overflow"] == max_overflow
+        assert settings["pool_timeout"] == pool_timeout
+        assert settings["pool_pre_ping"] is True
+        assert settings["hide_parameters"] is True
 
 
 def test_the_engine_keeps_bound_parameters_out_of_error_text():

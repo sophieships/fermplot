@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import (
@@ -112,7 +113,7 @@ def main() -> int:
             )
         )
         return 1
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         report = (
             _register(engine, plan, actor=args.actor, activate=args.activate)

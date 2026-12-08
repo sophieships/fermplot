@@ -461,7 +461,7 @@ def test_cli_refuses_incomplete_configuration_before_connecting(
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(sys, "argv", ["retained_storage", *argv])
-    monkeypatch.setattr(cli, "create_engine", lambda url: pytest.fail("connected"))
+    monkeypatch.setattr(cli, "create_utc_engine", lambda url: pytest.fail("connected"))
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
@@ -492,7 +492,7 @@ def test_cli_apply_rejects_a_plan_for_another_workspace(monkeypatch, tmp_path, c
             "synthetic",
         ],
     )
-    monkeypatch.setattr(cli, "create_engine", lambda url: pytest.fail("connected"))
+    monkeypatch.setattr(cli, "create_utc_engine", lambda url: pytest.fail("connected"))
 
     with pytest.raises(SystemExit) as exit_info:
         cli.main()
@@ -772,7 +772,7 @@ def test_reconcile_cli_refuses_a_cutoff_that_could_reach_open_writers(monkeypatc
     monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://x")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", "/private/retained")
     monkeypatch.setattr(sys, "argv", ["retained_reconcile", "--apply", "--older-than-hours", "0"])
-    monkeypatch.setattr(reconcile_cli, "create_engine", lambda url: pytest.fail("connected"))
+    monkeypatch.setattr(reconcile_cli, "create_utc_engine", lambda url: pytest.fail("connected"))
 
     with pytest.raises(SystemExit) as exit_info:
         reconcile_cli.main()

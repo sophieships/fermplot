@@ -16,11 +16,12 @@ import psycopg
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from psycopg import sql
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.orm import Session
 
+from app.db.engines import create_utc_engine
 from app.db.routing_guard import (
     LIBPQ_ROUTING_ENVIRONMENT,
     ROUTING_QUERY_KEYS,
@@ -213,7 +214,7 @@ def refuse_pinned_development_database(
     with without_libpq_routing_environment():
         if not _target_database_exists(config):
             return
-        engine = create_engine(config.migration_database_url)
+        engine = create_utc_engine(config.migration_database_url)
         try:
             with Session(engine) as db:
                 tables = set(inspect(db.connection()).get_table_names())

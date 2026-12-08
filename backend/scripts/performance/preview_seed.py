@@ -14,11 +14,12 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 from psycopg import sql
-from sqlalchemy import create_engine, delete, func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy import inspect as inspect_model
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_bytes, sha256_hex
+from app.db.engines import create_utc_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.db.test_database import TestDatabaseConfig, validate_test_database_environment
@@ -323,7 +324,7 @@ def seed_run(points: int, root: str) -> dict:
     """Seed one run whose metric holds ``points`` points in one channel, and its source file."""
     started = time.perf_counter()
     config = validate_test_database_environment()
-    engine = create_engine(config.database_url)
+    engine = create_utc_engine(config.database_url)
     try:
         with Session(engine) as db:
             metric = db.scalar(select(MeasurementType).where(MeasurementType.code == METRIC_CODE))

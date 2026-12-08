@@ -21,7 +21,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from psycopg import sql
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -31,6 +31,7 @@ from app.core.auth import require_auth, resolve_workspace_context
 from app.core.digests import payload_digest, sha256_hex
 from app.core.tokens import issue_access_token
 from app.db import retained_backup, retained_storage
+from app.db.engines import create_utc_engine
 from app.db.retained_linux import ROOT, run_linux, translated_url
 from app.db.retained_restore import database_address, restore_bundle, write_destination_measurement
 from app.db.seeds.runner import seed_development, seed_metrics
@@ -223,7 +224,7 @@ def source_phase(window: int) -> None:
     root.mkdir(parents=True, exist_ok=True)
     assert not any(root.iterdir())
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True, timeout=120)
-    engine = create_engine(config.migration_database_url)
+    engine = create_utc_engine(config.migration_database_url)
     try:
         with Session(engine) as db:
             server_version = int(db.execute(text("SHOW server_version_num")).scalar_one())
@@ -531,7 +532,7 @@ def restore_phase(window: int) -> None:
     assert report["restore_toc_digest"] == sha256_hex(
         (EVIDENCE / "restore-client" / "restore.list").read_bytes()
     )
-    engine = create_engine(config.migration_database_url)
+    engine = create_utc_engine(config.migration_database_url)
     try:
         token = (EVIDENCE / "session-token").read_text()
         actor = authenticated_actor(engine, token)

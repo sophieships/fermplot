@@ -1,0 +1,17 @@
+# The JSON and hashing exemptions in pyproject.toml also suppress TID251.
+target-version = "py313"
+
+[lint]
+select = ["TID251"]
+
+[lint.per-file-ignores]
+"app/db/engines.py" = ["TID251"]
+"tests/**" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"sqlalchemy.create_engine".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"
+"sqlalchemy.engine_from_config".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"
+"sqlalchemy.engine.create_engine".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"
+"sqlalchemy.engine.engine_from_config".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"
+"sqlalchemy.engine.create.create_engine".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"
+"sqlalchemy.engine.create.engine_from_config".msg = "Create PostgreSQL engines through app.db.engines.create_utc_engine"

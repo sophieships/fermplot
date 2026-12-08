@@ -31,7 +31,8 @@ def bounded_read_cursor(
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT set_config('statement_timeout', %s, true),"
-                    " set_config('lock_timeout', %s, true)",
+                    " set_config('lock_timeout', %s, true),"
+                    " set_config('TimeZone', 'UTC', true)",
                     (str(statement_timeout_ms), str(lock_timeout_ms)),
                 )
                 yield cursor

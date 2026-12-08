@@ -1,13 +1,19 @@
 """Revision record_stamps_tz_20261122_01 reads each naive record stamp as a UTC instant."""
 
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, text
+from sqlalchemy import Engine, create_engine, text
 
-from tests.migration_fixtures import _alembic, alembic_config, prepared_target
+from tests.migration_fixtures import (
+    _alembic,
+    alembic_config,
+    force_session_timezone,
+    prepared_target,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -52,16 +58,11 @@ def test_a_naive_stamp_becomes_the_utc_instant_whatever_the_session_zone(guarded
     revision, previous = _revisions(guarded_database)
     target = prepared_target(guarded_database, "record_stamps", previous)
     engine = create_engine(target.migration_database_url)
-    try:
+    with force_session_timezone(Engine, "America/New_York"), ExitStack() as cleanup:
+        cleanup.callback(engine.dispose)
         with engine.begin() as connection:
-            connection.execute(
-                text(
-                    f"ALTER DATABASE \"{target.target.database}\" SET timezone = 'America/New_York'"
-                )
-            )
-        engine.dispose()
-        ids = {"metric": uuid4(), "run": uuid4(), "sample": uuid4(), "written": _WRITTEN}
-        with engine.begin() as connection:
+            assert connection.execute(text("SHOW TimeZone")).scalar_one() == "America/New_York"
+            ids = {"metric": uuid4(), "run": uuid4(), "sample": uuid4(), "written": _WRITTEN}
             for statement in _ROWS.split(";"):
                 connection.execute(text(statement), ids)
 
@@ -86,5 +87,3 @@ def test_a_naive_stamp_becomes_the_utc_instant_whatever_the_session_zone(guarded
         assert _stamps(engine) == {datetime(2025, 2, 19, 20, tzinfo=UTC)}
         checked = _alembic(target, "check")
         assert checked.returncode == 0, checked.stdout + checked.stderr
-    finally:
-        engine.dispose()

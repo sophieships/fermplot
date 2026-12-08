@@ -7,8 +7,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import create_engine
-
+from app.db.engines import create_utc_engine
 from app.services.retained_scalar_reconcile import reconcile_scalar_reservations
 from app.services.retained_storage import reconcile_upload_reservations
 
@@ -32,7 +31,7 @@ def main() -> int:
     if not storage_root or not Path(storage_root).is_absolute():
         parser.error("UPLOAD_STORAGE_DIR must be set to the absolute retained root")
 
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         settings = {
             "storage_root": Path(storage_root),

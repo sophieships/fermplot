@@ -3,11 +3,12 @@
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import Connection, Engine, create_engine, text
+from sqlalchemy import Connection, Engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.attempt_policies import TERMINATE_WAIT_SECONDS
+from app.db.engines import create_utc_engine
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
@@ -24,7 +25,7 @@ class RegisteredBackend(Protocol):
 
 def control_engine(database_url: str, application_name: str) -> Engine:
     """Create an unpooled engine for short fenced control writes under one visible name."""
-    return create_engine(
+    return create_utc_engine(
         database_url,
         poolclass=NullPool,
         pool_pre_ping=True,

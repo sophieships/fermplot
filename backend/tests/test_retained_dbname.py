@@ -50,7 +50,7 @@ def _refused(monkeypatch, capsys, cli, argv):
 def test_backup_cli_refuses_a_secret_query_before_any_work(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("MIGRATION_DATABASE_URL", SECRET_URL)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(retained_backup, "create_engine", lambda *_: pytest.fail("connected"))
+    monkeypatch.setattr(retained_backup, "create_utc_engine", lambda *_: pytest.fail("connected"))
 
     _refused(
         monkeypatch,

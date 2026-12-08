@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import CommandLine, Config
-from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy import Engine, create_engine, event, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -43,6 +43,24 @@ from app.services import retained_input_files
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 _ALEMBIC_LOCK = Lock()
+
+
+@contextmanager
+def force_session_timezone(target: Engine | type[Engine], zone: str):
+    """Run timestamp tests in an explicitly chosen PostgreSQL session time zone."""
+
+    def start_in_zone(_dialect, _record, _args, parameters):
+        parameters["options"] = f"{parameters.get('options', '')} -c TimeZone={zone}"
+
+    if isinstance(target, Engine):
+        target.dispose()
+    event.listen(target, "do_connect", start_in_zone)
+    try:
+        yield
+    finally:
+        event.remove(target, "do_connect", start_in_zone)
+        if isinstance(target, Engine):
+            target.dispose()
 
 
 def alembic_config(database_url: str) -> Config:

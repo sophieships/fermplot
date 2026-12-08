@@ -1,32 +1,18 @@
 """Sample, assay result and process phase record stamps answer the instant they were written at."""
 
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import event, text
+from sqlalchemy import text
 
 from app.db.database import engine
+from tests.migration_fixtures import force_session_timezone
 from tests.test_sample_commands import _sample
 from tests.unit_resolution_support import create_run, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
 
 KOLKATA = timedelta(hours=5, minutes=30)
-
-
-@contextmanager
-def _session_zone(zone: str):
-    def start_in_zone(_dialect, _record, _args, parameters):
-        parameters["options"] = f"-c timezone={zone}"
-
-    engine.dispose()
-    event.listen(engine, "do_connect", start_in_zone)
-    try:
-        yield
-    finally:
-        event.remove(engine, "do_connect", start_in_zone)
-        engine.dispose()
 
 
 def _database_clock() -> datetime:
@@ -83,10 +69,9 @@ def test_an_assay_result_answers_the_utc_instant_it_was_created_at(
     after = _database_clock()
     assert created.status_code == 201, created.text
 
-    with _session_zone("UTC"):
-        [result] = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
-            "assay_results"
-        ]
+    [result] = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
+        "assay_results"
+    ]
 
     created_at = datetime.fromisoformat(result["created_at"])
     assert created_at.utcoffset() == timedelta(0), result["created_at"]
@@ -98,12 +83,12 @@ def test_records_written_and_read_in_a_non_utc_session_zone_keep_their_instant(
 ):
     headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
     run_id = create_run("zoned stamps")
-    with _session_zone("Asia/Kolkata"):
+    with force_session_timezone(engine, "Asia/Kolkata"):
         before = _database_clock()
         sample_id = _write_records(client, headers, run_id)
         after = _database_clock()
         in_kolkata = _stamps(client, headers, run_id, sample_id)
-    with _session_zone("UTC"):
+    with force_session_timezone(engine, "UTC"):
         in_utc = _stamps(client, headers, run_id, sample_id)
 
     assert len(in_kolkata) == 8

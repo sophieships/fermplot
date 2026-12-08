@@ -281,6 +281,10 @@ Every timestamp column is `TIMESTAMP(timezone=True)`. A new one with a database 
 that use `now()` keep it, because merged revisions are frozen
 ([migration policy](../pre-v0-1-migration-policy.md)).
 
+Every database engine used by the app, worker or command-line tools opens its sessions
+in UTC. Timestamps read from `timestamptz` columns are returned in UTC regardless of the
+database default, so the same stored instant has the same JSON form.
+
 ## Clock reads (2026-11-08)
 
 Every clock read in `backend/app` goes through `app/core/clock.py`, which names one

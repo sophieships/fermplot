@@ -5,11 +5,12 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager, nullcontext
 
 from psycopg.errors import LockNotAvailable, QueryCanceled
-from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.env import env_int
+from app.db.engines import create_utc_engine
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
@@ -41,7 +42,7 @@ POOL_SIZE = env_int("POOL_SIZE", default=10, minimum=None, blank="parse")
 POOL_MAX_OVERFLOW = env_int("POOL_MAX_OVERFLOW", default=20, minimum=None, blank="parse")
 POOL_TIMEOUT = env_int("POOL_TIMEOUT", default=30, minimum=None, blank="parse")
 
-engine = create_engine(
+engine = create_utc_engine(
     DATABASE_URL,
     pool_size=POOL_SIZE,
     max_overflow=POOL_MAX_OVERFLOW,

@@ -47,8 +47,10 @@ def test_database_change_selects_backend_and_style_lanes():
     [
         "backend/tests/test_runs_api.py",
         "backend/scripts/validate_model_docstrings.py",
+        "backend/alembic/env.py",
         "backend/alembic/versions/0019_scientific_catalog_epoch.py",
         "backend/ruff-clock.toml",
+        "backend/ruff-engines.toml",
     ],
 )
 def test_linted_python_outside_app_selects_the_style_lane(path):

@@ -300,6 +300,7 @@ jobs:
           uv run --locked --no-dev --group test --group lint ruff check app/ tests/ scripts/ alembic/
           uv run --locked --no-dev --group test --group lint ruff format --check app/ tests/ scripts/ alembic/
           uv run --locked --no-dev --group test --group lint ruff check --config ruff-clock.toml app/
+          uv run --locked --no-dev --group test --group lint ruff check --config ruff-engines.toml app/ tests/ scripts/ alembic/
 
       - name: Type check (ty)
         if: needs.detect-changes.outputs.docstyle == 'true'

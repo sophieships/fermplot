@@ -10,10 +10,11 @@ from pathlib import Path
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
 from app.db._files import read_bounded_text, write_private_text
+from app.db.engines import create_utc_engine
 from app.db.transaction_budget import transaction_budget
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_readiness import ReadinessBatch
@@ -180,7 +181,7 @@ def main() -> int:
         parser.error("--output is only available for a read-only inventory")
     if restamp:
         plan = PilotCataloguePlan.model_validate_json(_read(args.plan))
-        engine = create_engine(database_url)
+        engine = create_utc_engine(database_url)
         try:
             report = restamp_workspace(
                 engine,
@@ -203,7 +204,7 @@ def main() -> int:
     batch = ReadinessBatch.model_validate_json(_read(args.apply)) if args.apply else None
     if batch is not None and batch.workspace_id != args.workspace:
         parser.error("Manifest workspace differs from the explicit workspace")
-    engine = create_engine(database_url)
+    engine = create_utc_engine(database_url)
     try:
         with engine.connect() as connection:
             connection = connection.execution_options(
