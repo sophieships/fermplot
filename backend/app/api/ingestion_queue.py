@@ -98,7 +98,7 @@ def run_queue_command(
     command: CommandRequest,
     *,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     source_of: Callable[[], UUID],
     minimum_role: str,
     exclude_job_id: UUID | None = None,
@@ -165,7 +165,7 @@ def ingestion_command(
     command: CommandRequest,
     *,
     handler: Callable[[CommandContext], CommandResult],
-    check_visibility: Callable[[], None],
+    check_visibility: Callable[[], object],
     source_of: Callable[[], UUID],
     exclude_job_id: UUID | None = None,
 ) -> IngestionAcceptedResponse:
@@ -182,4 +182,7 @@ def ingestion_command(
         exclude_job_id=exclude_job_id,
     )
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
-    return accepted_job(db, actor, outcome.receipt.result_id)
+    job_id = outcome.receipt.result_id
+    if job_id is None:
+        raise ValueError("Ingestion receipt is missing its result_id")
+    return accepted_job(db, actor, job_id)

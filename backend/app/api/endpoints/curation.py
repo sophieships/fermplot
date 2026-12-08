@@ -125,7 +125,10 @@ def _curation_answer[ActionT: CurationActionResponse](
     """Answer a committed correction, or a replayed one as it now stands."""
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
     if outcome.replayed:
-        return replayed_response(db, outcome.receipt.result_id)
+        action_id = outcome.receipt.result_id
+        if action_id is None:
+            raise ValueError("Curation receipt is missing its result_id")
+        return replayed_response(db, action_id)
     return written[0]
 
 
@@ -149,6 +152,8 @@ def _queued_job(
 def _job_receipt(response: Response, outcome: CommandOutcome) -> CurationJobReceiptRead:
     """Answer the receipt of a queued remap job, which its ingestion resource reports on."""
     receipt = outcome.receipt
+    if receipt.result_id is None or receipt.result_kind != "ingestion_job":
+        raise ValueError("Curation job receipt needs an ingestion_job result_kind and result_id")
     apply_receipt_headers(
         response,
         receipt,
@@ -158,7 +163,7 @@ def _job_receipt(response: Response, outcome: CommandOutcome) -> CurationJobRece
     return command_receipt(
         receipt,
         CurationJobReceiptRead,
-        result=CurationJobResultRead(kind=receipt.result_kind, id=receipt.result_id),
+        result=CurationJobResultRead(kind="ingestion_job", id=receipt.result_id),
     )
 
 
@@ -493,6 +498,13 @@ def reverse_curation_action(
         written.append(mutation_response(db, result))
         return CommandResult(200, "curation_action", result.id, None, None)
 
+    def source_of() -> UUID:
+        metadata = service.load_action(action_id).audit_target_metadata
+        source_id = (metadata or {}).get("data_source_id")
+        if source_id is None:
+            raise ValueError(f"Curation action {action_id} is missing its data_source_id")
+        return UUID(str(source_id))
+
     outcome = run_queue_command(
         request,
         db,
@@ -505,7 +517,7 @@ def reverse_curation_action(
         ),
         handler=handler,
         check_visibility=lambda: service.load_action(action_id),
-        source_of=lambda: service.load_action(action_id).audit_target_metadata["data_source_id"],
+        source_of=source_of,
         minimum_role="scientist",
     )
     if outcome.receipt.result_kind == "ingestion_job":
