@@ -363,11 +363,14 @@ def _replayed_answer(
     actor_name: str,
 ) -> PlainUploadResponse:
     """Rebuild a committed upload's answer from the rows its receipt names, as they now stand."""
+    result_id = receipt.result_id
+    if result_id is None:
+        raise ValueError(f"Upload receipt {receipt.id} names no result")
     job = None
     if receipt.result_kind == _DUPLICATE_SOURCE:
-        source = _owned(db, DataSource, workspace_id, receipt.result_id)
+        source = _owned(db, DataSource, workspace_id, result_id)
     else:
-        job = db.get(IngestionJob, receipt.result_id)
+        job = db.get(IngestionJob, result_id)
         if job is None:
             raise workspace_not_found()
         source = _owned(db, DataSource, workspace_id, job.data_source_id)
