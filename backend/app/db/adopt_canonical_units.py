@@ -197,12 +197,13 @@ def adopt_canonical_units(
         .order_by(AssayResult.run_id, AssayResult.id)
         .execution_options(yield_per=500)
     )
-    for run_id, rows in groupby(db.execute(query), key=lambda row: row[0].run_id):
+    for (run_id, workspace_id), rows in groupby(
+        db.execute(query), key=lambda row: (row[0].run_id, row[1])
+    ):
         updates = []
         before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
-        workspace_id = None
         recovered_units = Counter()
-        for result, workspace_id in rows:  # noqa: B007 - read after the loop; a run has one workspace
+        for result, _ in rows:
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
             reported_hash.update(

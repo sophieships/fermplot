@@ -159,7 +159,13 @@ class TestFullPipelineFlow:
 
         pipeline = IngestionPipeline(db)
 
-        with pytest.raises(FileNotFoundError):
+        with (
+            patch(
+                "app.services.ingestion_pipeline.database_now",
+                return_value=datetime.now(timezone.utc),
+            ),
+            pytest.raises(FileNotFoundError),
+        ):
             pipeline.run(
                 file_path="/nonexistent/file.csv",
                 data_source_id=str(ds_id),

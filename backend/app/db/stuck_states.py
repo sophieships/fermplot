@@ -17,6 +17,7 @@ from sqlalchemy.engine import make_url
 
 from app.core.attempt_policies import FAMILY_POLICIES, reaper_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
+from app.db.client_dsn import OperatorDatabaseError
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
 from app.services.reservation_sweep import reservation_deadline
@@ -42,7 +43,10 @@ def _plain(value: object) -> object:
 
 
 def _records(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    names = [column.name for column in cursor.description]
+    description = cursor.description
+    if description is None:
+        raise OperatorDatabaseError("Stuck-state query returned no column description")
+    names = [column.name for column in description]
     return [
         {name: _plain(value) for name, value in zip(names, row, strict=True)}
         for row in cursor.fetchall()

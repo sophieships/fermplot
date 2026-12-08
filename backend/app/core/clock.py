@@ -31,7 +31,10 @@ def clock_time() -> ColumnElement[datetime]:
 
 def database_now(db: Session) -> datetime:
     """Read the database wall clock at this instant, after any lock wait so far."""
-    return db.scalar(select(clock_time()))
+    timestamp = db.scalar(select(clock_time()))
+    if timestamp is None:
+        raise ValueError("The database clock returned no timestamp")
+    return timestamp
 
 
 def transaction_time() -> ColumnElement[datetime]:
