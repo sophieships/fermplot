@@ -18,6 +18,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp
 
 from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
@@ -102,7 +103,7 @@ from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.mail import email_backend
-from app.core.origins import allowed_origins
+from app.core.origins import allowed_hosts, allowed_origins
 from app.core.passwords import warm_password_hasher
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.rate_limit import limiter
@@ -305,9 +306,10 @@ app.exception_handler(Refusal)(refusal_handler)
 app.add_middleware(DelegatedPolicyMiddleware)
 if performance_timing_enabled():
     app.add_middleware(PerformanceTimingMiddleware)
+trusted_hosts = allowed_hosts()
 # Added before CORS so the preflight OPTIONS is answered by
 # CORSMiddleware, and a refused POST still carries CORS headers on its 403.
-app.add_middleware(TrustedOriginMiddleware)
+app.add_middleware(TrustedOriginMiddleware, allowed_hosts=trusted_hosts)
 
 # The same list is the CSRF check's trusted set (app.core.origins).
 cors_origins = allowed_origins()
@@ -330,6 +332,8 @@ app.add_middleware(
     ],
     expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
 )
+# Outermost: a request for another host name gets no CORS headers or route.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=trusted_hosts)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])

@@ -398,7 +398,9 @@ Five values fail without naming themselves when wrong:
   CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
   `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
   experiment adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
-  sign-in with `403 untrusted_origin` while everything else looks healthy.
+  sign-in with `403 untrusted_origin` while everything else looks healthy. Its host
+  names, with `localhost`, `127.0.0.1` and `backend`, are also the only `Host` values
+  the backend answers; any other gets `400 Invalid host header`.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
 - **`POSTGRES_PASSWORD` and `MIGRATION_DATABASE_URL` must carry the same password.**

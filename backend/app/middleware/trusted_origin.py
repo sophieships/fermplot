@@ -8,6 +8,7 @@ A per-router dependency left about thirty mutating routes to ``SameSite=Lax`` al
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -28,8 +29,9 @@ class TrustedOriginMiddleware:
     buffered here and uploads stream through untouched.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, allowed_hosts: Collection[str]) -> None:
         self.app = app
+        self.allowed_hosts = frozenset(allowed_hosts)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Answer 403 ``untrusted_origin`` for a refused request, else pass through."""
@@ -38,7 +40,7 @@ class TrustedOriginMiddleware:
             return
 
         request = Request(scope)
-        reason = untrusted_origin_reason(request)
+        reason = untrusted_origin_reason(request, self.allowed_hosts)
         if reason is None:
             await self.app(scope, receive, send)
             return

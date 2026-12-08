@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Collection
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -15,6 +16,9 @@ from fastapi import Request
 ALLOWED_ORIGINS_ENV = "ALLOWED_ORIGINS"
 DEFAULT_ALLOWED_ORIGINS = "http://localhost:3100"
 UNTRUSTED_ORIGIN_DETAIL = {"code": "untrusted_origin"}
+# ``backend`` is the compose service name: the dev server's proxy and checks inside the
+# compose network address the API by it.
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "backend")
 
 
 def allowed_origins() -> list[str]:
@@ -24,6 +28,16 @@ def allowed_origins() -> list[str]:
     """
     raw_value = os.getenv(ALLOWED_ORIGINS_ENV, DEFAULT_ALLOWED_ORIGINS)
     return [origin.strip().rstrip("/") for origin in raw_value.split(",") if origin.strip()]
+
+
+def allowed_hosts() -> list[str]:
+    """Return the ``Host`` names the API answers: those of the trusted origins and local ones.
+
+    A page that rebinds its own DNS name to this machine still sends that name as
+    ``Host``, so a request for any other name is refused before it reaches a route.
+    """
+    hosts = {urlsplit(origin).hostname for origin in allowed_origins()} | set(LOCAL_HOSTS)
+    return sorted(host for host in hosts if host)
 
 
 def _origin_of(url: str) -> str | None:
@@ -53,14 +67,14 @@ def _declares_a_browsing_context(request: Request) -> bool:
     return request.headers.get("origin") is not None or request.headers.get("referer") is not None
 
 
-def _self_origin(request: Request) -> str | None:
-    """Return this deployment's own origin as the client sees it.
+def _self_origin(request: Request, hosts: Collection[str]) -> str | None:
+    """Return this deployment's own origin as the client sees it, if its host is in ``hosts``.
 
     The frontend is served from the same host behind nginx, so the browser's own origin
     is trusted even when ``ALLOWED_ORIGINS`` omits it (a same-origin request skips CORS).
     """
     host = request.headers.get("host")
-    if host is None or host == "":
+    if host is None or host == "" or urlsplit(f"//{host}").hostname not in hosts:
         return None
     forwarded_scheme = request.headers.get("x-forwarded-proto")
     # A chain of proxies appends; the client-facing scheme is the first entry.
@@ -74,12 +88,13 @@ def _self_origin(request: Request) -> str | None:
     return f"{scheme}://{host}"
 
 
-def untrusted_origin_reason(request: Request) -> str | None:
+def untrusted_origin_reason(request: Request, hosts: Collection[str]) -> str | None:
     """Decide whether the browsing context a request declares is one to trust.
 
     A request that declares no origin is trusted: that is an API client with a Bearer
     token and no ambient cookie. One that does declare a context must produce a trusted
-    origin, including ``Origin: null`` and an unparseable ``Referer``.
+    origin, including ``Origin: null`` and an unparseable ``Referer``. The request's own
+    origin counts only when its ``Host`` is one of ``hosts``.
 
     Returns:
         ``None`` when the request may proceed, otherwise a reason for the operator log.
@@ -95,7 +110,7 @@ def untrusted_origin_reason(request: Request) -> str | None:
         return "it declared a browsing context with no readable origin"
 
     trusted = set(allowed_origins())
-    self_origin = _self_origin(request)
+    self_origin = _self_origin(request, hosts)
     if self_origin is not None:
         trusted.add(self_origin)
     if origin in trusted:

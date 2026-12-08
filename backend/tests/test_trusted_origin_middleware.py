@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.origins import untrusted_origin_reason
 from app.main import cors_origins
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
@@ -132,3 +133,33 @@ def test_a_refused_request_still_carries_cors_headers(client: TestClient):
 
     assert response.status_code == 403
     assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.core
+def test_a_request_for_another_host_name_is_refused(client: TestClient):
+    response = client.get("/api/metrics", headers={"Host": "evil.example:8100"})
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_a_request_for_the_local_dev_host_reaches_the_route(client: TestClient):
+    response = client.get("/api/metrics", headers={"Host": "127.0.0.1:8100"})
+
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("hosts", "reason"),
+    [
+        pytest.param({"evil.example"}, None, id="allowed-host"),
+        pytest.param({"localhost"}, "cross-origin request", id="other-host"),
+    ],
+)
+def test_the_own_origin_counts_only_for_an_allowed_host(http_request, hosts, reason):
+    request = http_request(
+        "POST",
+        headers=[(b"host", b"evil.example"), (b"origin", b"http://evil.example")],
+    )
+
+    assert untrusted_origin_reason(request, hosts) == reason
