@@ -126,16 +126,20 @@ export function LayoutReview({
     if (kind) onUpload(stagedId, match.profile.revision.id, kind);
   };
   if (opened && 'extend' in opened) {
+    const { match, next } = opened.extend;
     return (
       <LayoutReviewExtend
         stagedId={stagedId}
-        extension={opened.extend}
+        profile={match.profile}
+        layout={next.layout}
+        kept={next.channels}
+        editable={match.new}
         timezone={timezone}
         channels={channels}
         busy={busy}
         blockedReason={blockedReason}
         approval={approval}
-        onUpload={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
+        onApproved={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
         onReview={() => review.route('new')}
       />
     );

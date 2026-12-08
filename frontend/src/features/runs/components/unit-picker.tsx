@@ -36,19 +36,22 @@ export function UnitPicker({
 }): React.ReactElement | null {
   const units = useCompatibleUnits(metricCode, admissibleUnitIds);
   const catalogue = useUnitList();
+  const chosen = catalogue?.find((unit) => unit.id === value);
   if (units.length === 0) {
-    const chosen = catalogue?.find((unit) => unit.id === value);
     return chosen ? (
       <span className="text-sm" aria-label={ariaLabel}>
         {unitLabel(chosen)}
       </span>
     ) : null;
   }
+  const chosenOutsideList = chosen && !units.some((unit) => unit.id === value);
 
   return (
     <Select value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectTrigger size="sm" className="w-40" aria-label={ariaLabel}>
-        <SelectValue placeholder="Set unit…" />
+        <SelectValue placeholder="Set unit…">
+          {chosenOutsideList ? unitLabel(chosen) : undefined}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         {units.map((unit) => (

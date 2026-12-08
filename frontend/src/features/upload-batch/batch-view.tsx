@@ -1,6 +1,5 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
@@ -8,12 +7,12 @@ import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useSourceProfile } from '@/features/source-profiles/hooks/use-source-profiles';
+import {
+  useSourceProfile,
+  useSourceProfileRevision,
+} from '@/features/source-profiles/hooks/use-source-profiles';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
-import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
-import { retryUnlessRefused } from '@/lib/query-client';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { BatchOutcome } from './components/batch-outcome';
 import { BatchTable } from './components/batch-table';
 
@@ -28,14 +27,9 @@ export default function BatchView({
   batchId: string | null;
 }) {
   const navigate = useNavigate();
-  const { scopeKey } = useCurrentUser();
   const [planned, setPlanned] = useState<string | null>(null);
   const profile = useSourceProfile(profileId);
-  const revision = useQuery({
-    queryKey: ['source-profile-revision', scopeKey, profileId, revisionId],
-    queryFn: ({ signal }) => sourceProfilesAPI.revision(profileId, revisionId, { signal }),
-    retry: retryUnlessRefused,
-  });
+  const revision = useSourceProfileRevision(profileId, revisionId);
   usePublishBreadcrumbTitle(profile.data?.name);
   const shown = batchId ?? planned;
   const failure = profile.error ?? revision.error;

@@ -55,15 +55,17 @@ export function useReceiptCommand<R>({
 
   async function run<T extends R>(
     signature: string,
-    send: (key: string) => Promise<T>
+    send: (key: string) => Promise<T>,
+    options?: { target: string; onFailure: (error: string) => void }
   ): Promise<T | null> {
-    const attempt = replay.begin(signature);
+    const keys = options ? replay.forTarget(options.target) : replay;
+    const attempt = keys.begin(signature);
     if (!attempt) return null;
     setState({ ...IDLE, busy: true });
     try {
       const receipt = await send(attempt.key);
       if (replay.isMounted()) {
-        replay.confirm(attempt);
+        keys.confirm(attempt);
         onSettled?.();
         setState({ ...IDLE, busy: true, receipt });
         onReceipt?.(receipt);
@@ -74,30 +76,33 @@ export function useReceiptCommand<R>({
       const refused = refusal(failure);
       if (!replay.isMounted()) return null;
       const uncertain = refused === null || refused.retain === true;
-      if (uncertain) replay.retain(attempt);
+      if (uncertain) keys.retain(attempt);
       else {
-        replay.refuse(attempt);
+        keys.refuse(attempt);
         onSettled?.();
       }
+      const error =
+        refused?.error ??
+        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.';
+      options?.onFailure(error);
       setState({
         ...IDLE,
         busy: true,
         conflict: refused?.conflict ?? false,
         uncertain,
-        error:
-          refused?.error ??
-          'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.',
+        error,
       });
       if (refused !== null && !isUnsentRequest(failure)) await refetch();
       return null;
     } finally {
-      replay.finish();
+      keys.finish();
       if (replay.isMounted()) setState((current) => ({ ...current, busy: false }));
     }
   }
 
   return {
     ...state,
+    isMounted: replay.isMounted,
     run,
     reset: () => {
       replay.reset();

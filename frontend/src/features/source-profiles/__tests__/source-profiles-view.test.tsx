@@ -210,6 +210,57 @@ describe('source profile detail', () => {
     expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
   });
 
+  it.each(['technician', 'viewer'])(
+    'shows stale approved revisions and limits repair for a %s',
+    async (role) => {
+      auth.role = role;
+      const profile = withRevisions();
+      const approved = profile.revisions[1];
+      const stale = {
+        ...approved,
+        stale_rules: [
+          { channel: 'OD 600', metric_id: PROFILE_ID, unit_id: null, stale: ['metric'] },
+        ],
+      } satisfies typeof approved;
+      const pinned = {
+        ...stale,
+        id: '33333333-3333-4333-8333-333333333333',
+        revision_number: 3,
+        pinned_source_count: 1,
+      };
+      vi.mocked(sourceProfilesAPI.get).mockResolvedValue({
+        ...profile,
+        revisions: [
+          {
+            ...stale,
+            id: '66666666-6666-4666-8666-666666666666',
+            revision_number: 5,
+            state: 'proposed',
+          },
+          { ...approved, id: '44444444-4444-4444-8444-444444444445', revision_number: 4 },
+          pinned,
+          { ...stale, id: '22222222-2222-4222-8222-222222222222', revision_number: 2 },
+          stale,
+        ],
+      });
+
+      await renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+      await screen.findByRole('heading', { name: 'Bioreactor export' });
+      const [, proposed, fresh, used, unused, latest] = screen.getAllByRole('row');
+      for (const row of [proposed, fresh]) expect(row).not.toHaveTextContent('Rules out of date');
+      for (const row of [used, unused, latest]) expect(row).toHaveTextContent('Rules out of date');
+      const links = screen.queryAllByRole('link', { name: 'Review again' });
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(
+        role === 'technician'
+          ? [
+              `/data-library/source-profiles/${PROFILE_ID}/repair?revision=${pinned.id}`,
+              `/data-library/source-profiles/${PROFILE_ID}/repair?revision=${REVISION_ID}`,
+            ]
+          : []
+      );
+    }
+  );
+
   it('retires the profile after confirmation with an idempotency key', async () => {
     vi.mocked(sourceProfilesAPI.get)
       .mockResolvedValueOnce(withRevisions())

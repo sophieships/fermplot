@@ -37,4 +37,20 @@ export const dataSourcesAPI = {
     openapiRequest('delete', '/api/data-sources/{data_source_id}/clock-alignment', {
       params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
     }),
+
+  applyChannelRules: (
+    dataSourceId: string,
+    revisionId: string,
+    key: string,
+    config: RequestConfig = {}
+  ) =>
+    openapiRequest(
+      'post',
+      '/api/data-sources/{data_source_id}/channel-rules',
+      {
+        params: { path: { data_source_id: dataSourceId }, header: { 'Idempotency-Key': key } },
+        body: { source_profile_revision_id: revisionId },
+      },
+      config
+    ),
 };

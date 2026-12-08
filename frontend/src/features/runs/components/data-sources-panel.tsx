@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
+import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
@@ -20,6 +21,7 @@ import {
 import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { profileRepairLink } from '@/lib/profile-repair-link';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -85,7 +87,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
   const { scopeKey, principal } = useCurrentUser();
   const [offset, setOffset] = useState(0);
   const command = useClockAlignmentCommand(runId);
-  const canAlign = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
+  const canWrite = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const sources = useQuery({
     queryKey: runKeys.dataSources(scopeKey, runId, offset),
     queryFn: ({ signal }) =>
@@ -111,7 +113,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
             {command.error}
           </p>
         )}
-        {!canAlign && anyAlignable && (
+        {!canWrite && anyAlignable && (
           <p className="text-sm text-muted-foreground">{ALIGNMENT_DENIED}</p>
         )}
         {sources.error && (
@@ -135,7 +137,30 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
             <TableBody>
               {rows.map((source) => (
                 <TableRow key={source.id} id={`data-source-${source.id}`}>
-                  <TableCell className="font-medium">{sourceLabel(source)}</TableCell>
+                  <TableCell className="font-medium">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {sourceLabel(source)}
+                      {source.rules_stale &&
+                        source.source_profile &&
+                        source.channel_rules_revision_id && (
+                          <Badge asChild={canWrite} variant="status" tone="caution">
+                            {canWrite ? (
+                              <Link
+                                className="hover:underline focus-visible:underline"
+                                {...profileRepairLink(
+                                  source.source_profile.id,
+                                  source.channel_rules_revision_id
+                                )}
+                              >
+                                Rules out of date
+                              </Link>
+                            ) : (
+                              'Rules out of date'
+                            )}
+                          </Badge>
+                        )}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     {source.source_profile && (
                       <Link
@@ -152,7 +177,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
                     {alignable(source) && (
                       <ClockAlignmentControl
                         source={source}
-                        disabled={!canAlign || command.busy}
+                        disabled={!canWrite || command.busy}
                         onChange={(aligned) => void align(source, aligned)}
                       />
                     )}

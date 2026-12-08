@@ -31,6 +31,7 @@ import {
   LoginSearchSchema,
   MetricLibrarySearchSchema,
   PageSearchSchema,
+  ProfileRepairSearchSchema,
   RunSearchSchema,
   RunsSearchSchema,
   TokenSearchSchema,
@@ -90,6 +91,11 @@ const TemplatesView = lazy(() => import('@/features/boards/templates-view'));
 const DataLibraryView = lazy(() => import('@/features/data-library/data-library-view'));
 const SourceProfilesView = lazy(() => import('@/features/source-profiles/source-profiles-view'));
 const SourceProfileView = lazy(() => import('@/features/source-profiles/source-profile-view'));
+const SourceProfileRepairView = lazy(() =>
+  import('@/features/source-profiles/source-profile-view').then((module) => ({
+    default: module.SourceProfileRepairView,
+  }))
+);
 const BatchView = lazy(() => import('@/features/upload-batch/batch-view'));
 const ExperimentsView = lazy(() => import('@/features/experiments/experiments-view'));
 const ExperimentDetailView = lazy(() => import('@/features/experiments/experiment-detail-view'));
@@ -195,6 +201,7 @@ const artifactRoute = getRouteApi('/_dashboard/artifacts/$id');
 const boardRoute = getRouteApi('/_dashboard/boards/$id');
 const sourceProfileRoute = getRouteApi('/_dashboard/data-library/source-profiles/$id');
 const batchRoute = getRouteApi('/_dashboard/data-library/source-profiles/$id/batch');
+const repairRoute = getRouteApi('/_dashboard/data-library/source-profiles/$id/repair');
 const experimentRoute = getRouteApi('/_dashboard/experiments/$id');
 const reportRoute = getRouteApi('/_dashboard/reports/$publication_id');
 
@@ -219,6 +226,14 @@ function BatchRoute() {
       revisionId={revision[0]}
       batchId={batch.length === 1 ? batch[0] : null}
     />
+  );
+}
+
+function ProfileRepairRoute() {
+  const { id } = repairRoute.useParams();
+  const { revision = [] } = repairRoute.useSearch();
+  return (
+    <SourceProfileRepairView key={`${id}:${revision[0]}`} profileId={id} revisionId={revision[0]} />
   );
 }
 
@@ -337,6 +352,13 @@ const dashboardPages = [
   createRoute({
     ...page(dashboard, '/data-library/source-profiles/$id/batch', BatchRoute),
     validateSearch: BatchSearchSchema,
+    beforeLoad: ({ search }) => {
+      if (search.revision?.length !== 1) throw notFound();
+    },
+  }),
+  createRoute({
+    ...page(dashboard, '/data-library/source-profiles/$id/repair', ProfileRepairRoute),
+    validateSearch: ProfileRepairSearchSchema,
     beforeLoad: ({ search }) => {
       if (search.revision?.length !== 1) throw notFound();
     },

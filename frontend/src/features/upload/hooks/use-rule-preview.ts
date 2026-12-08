@@ -4,6 +4,8 @@ import { keepPreviousData, queryOptions, skipToken, useQuery } from '@tanstack/r
 import { useState } from 'react';
 import { useUnitList } from '@/features/runs/hooks/use-unit-symbols';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { isAPIError } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -25,7 +27,8 @@ export function useRulePreview(
   {
     kept = NO_RULES,
     editable = EVERY_CHANNEL,
-  }: { kept?: ChannelRules; editable?: (channel: string) => boolean } = {}
+    repair = false,
+  }: { kept?: ChannelRules; editable?: (channel: string) => boolean; repair?: boolean } = {}
 ) {
   const { scopeKey } = useCurrentUser();
   const [edited, setEdited] = useState<
@@ -58,7 +61,19 @@ export function useRulePreview(
   // The series a person sets rules on come from the preview without them, so a rule never
   // changes which channels are offered.
   const listing = useQuery(previewUnder(kept));
-  const series = listing.data && !listing.isPlaceholderData ? listing.data.preview.series : [];
+  const invalidRule =
+    repair &&
+    isAPIError(listing.error) &&
+    problemCode(listing.error.body) === 'channel_rule_invalid';
+  const withoutInvalidRules = useQuery({
+    ...previewUnder(
+      Object.fromEntries(Object.entries(kept).filter(([channel]) => !editable(channel)))
+    ),
+    enabled: invalidRule,
+  });
+  const read = invalidRule ? withoutInvalidRules : listing;
+  const shown = read.isPlaceholderData ? undefined : read.data;
+  const series = shown?.preview.series ?? [];
   const contradicted = new Set(
     series
       .filter(
@@ -71,15 +86,30 @@ export function useRulePreview(
   const choices = choicesFor(
     series,
     edits,
-    (channel) => editable(channel) || contradicted.has(channel)
+    (channel) => editable(channel) || (!repair && contradicted.has(channel)),
+    repair
+      ? (row) => {
+          const old = kept[row.channel];
+          const binding = row.binding?.metric;
+          return {
+            action: 'metric',
+            metric: old?.action === 'metric' && old.metric_id === binding?.id ? binding : null,
+            unitId: old?.action === 'metric' ? (old.unit_id ?? null) : null,
+          };
+        }
+      : undefined
   );
-  const preview = useQuery(previewUnder({ ...kept, ...rulesOf(choices) }));
+  const changed = repair
+    ? new Map([...choices].filter(([channel]) => Object.hasOwn(edits, channel)))
+    : choices;
+  const preview = useQuery(previewUnder({ ...kept, ...rulesOf(changed) }));
   const units = useUnitList();
 
   return {
     preview,
+    listing: shown,
     choices,
-    unitMissing: unitMissing(choices, new Set(units?.map((unit) => unit.id))),
+    unitMissing: unitMissing(changed, new Set(units?.map((unit) => unit.id))),
     choose: (channel: string, choice: ChannelChoice | null) =>
       setEdited((current) => {
         const mine = current[table] ?? NO_EDITS;
