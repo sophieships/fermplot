@@ -23,6 +23,8 @@ from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementChannel, Run, RunEvent
+from app.schemas.scientific_specs import SpecInput
+from app.services.run_gas_sources import read_gas_source
 from app.services.run_volume_sources import read_volume_source
 from scripts.synth_data.campaign_factory import PROGRAMS, build_campaign, generated_campaign_names
 from scripts.synth_data.models import Artifact, RunRecipe
@@ -164,7 +166,7 @@ def test_company_history_preview_manifest_covers_all_model_keys(preview_campaign
     assert all((tmp_path / row["csv_path"]).exists() for row in manifest_rows)
     assert all((tmp_path / row["truth_path"]).exists() for row in manifest_rows)
     assert all(row["expected_measurement_count"] > 0 for row in manifest_rows)
-    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 94497
+    assert sum(row["expected_measurement_count"] for row in manifest_rows) == 112389
 
 
 def _verified_preview_manifest(directory):
@@ -236,7 +238,7 @@ def test_committed_preview_fixtures_match_fresh_generator_output(preview_campaig
 
 
 @pytest.mark.integration
-def test_committed_preview_loads_working_volume_and_typed_anchors(requires_postgres, tmp_path):
+def test_committed_preview_loads_gas_working_volume_and_typed_anchors(requires_postgres, tmp_path):
     anchors = {
         300001: ("induction", 14.013, 48.0),
         300002: ("induction", 12.946, 36.0),
@@ -267,6 +269,10 @@ def test_committed_preview_loads_working_volume_and_typed_anchors(requires_postg
             assert run.run_metadata is not None
             seed = run.run_metadata["seed"]
             seeds.append(seed)
+            gas = read_gas_source(db, workspace.id, run.id)
+            inlet_oxygen = gas.gas.lines["inlet"].oxygen
+            assert isinstance(inlet_oxygen, SpecInput)
+            assert inlet_oxygen.metric_id != gas.gas.outlet.oxygen.metric_id
             volume = read_volume_source(db, workspace.id, run.id).volume_source
             assert volume is not None
             assert (volume.source, volume.reading, volume.metric.code) == (

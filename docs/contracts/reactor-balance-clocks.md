@@ -96,3 +96,6 @@ or `carbon_dioxide_release` input. Nitrogen closures read no gas. The
 selects and freezes the gas channels. The existing
 [off-gas balance](reactor-gas.md) converts measured percentages to mole fractions
 and computes oxygen uptake and carbon dioxide release.
+
+The generated corpus declares its process source's elapsed zero as the run's zero.
+This lets a closure join the process readings to the run's assay clock.

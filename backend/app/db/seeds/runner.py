@@ -13,12 +13,20 @@ from app.db.seeds.workspaces import PERSONAS, WORKSPACES, PersonaSeed, membershi
 from app.models.domain import (
     MeasurementType,
     Role,
+    Unit,
     User,
     UserRole,
     Workspace,
     WorkspaceMembership,
 )
 from app.services.scientific_catalog import stale_observation_count
+
+GAS_SOURCE_UNITS = {
+    "airflow_lpm": "mol/h",
+    "inlet_o2_percent": "%",
+    "o2_percent": "%",
+    "co2_percent": "%",
+}
 
 
 @click.group()
@@ -254,6 +262,13 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
     """
     seed_species(db, dry_run)
     existing = set(db.scalars(select(MeasurementType.code)))
+    symbols = {unit for code, unit in GAS_SOURCE_UNITS.items() if code not in existing}
+    units = {
+        symbol: unit_id
+        for symbol, unit_id in db.execute(
+            select(Unit.symbol, Unit.id).where(Unit.symbol.in_(symbols))
+        )
+    }
     created = kept = 0
 
     for metric_data in get_metrics():
@@ -264,7 +279,10 @@ def seed_metrics(db: Session, dry_run: bool = False) -> None:
         created += 1
         click.echo(f"  [CREATE] {code}")
         if not dry_run:
-            db.add(MeasurementType(**metric_data))
+            symbol = GAS_SOURCE_UNITS.get(code)
+            db.add(
+                MeasurementType(**metric_data, default_unit_id=units[symbol] if symbol else None)
+            )
 
     if not dry_run:
         db.commit()

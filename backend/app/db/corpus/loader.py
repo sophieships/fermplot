@@ -39,6 +39,7 @@ from app.db.corpus.assays import (
 from app.db.corpus.entry_run import (
     build_corpus_run,
     create_events_and_phases,
+    declare_corpus_gas,
     declare_corpus_volume,
     record_adopted_operation_mode,
     validate_adopted_run,
@@ -77,6 +78,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.audit_context import AuditContext
+from app.services.clock_alignment import record_clock_alignment
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
 from app.services.retained_storage import (
@@ -977,6 +979,9 @@ def _load_entry(
     db.flush()
     audit = AuditContext(actor_name=actor, source="system", principal_id=SYSTEM_PRINCIPAL_ID)
     declare_corpus_volume(db, run, audit)
+    if (inlet_co2 := entry.get("dry_inlet_co2_fraction")) is not None:
+        record_clock_alignment(db, run, source, "run_zero", audit)
+        declare_corpus_gas(db, run, inlet_co2, audit)
     if not publish_run_status(db, run, audit, source=RunStatus.DRAFT, target=RunStatus.COMPLETED):
         raise RuntimeError(f"corpus run {entry['corpus_run_key']} has no curated generation")
     return run, source, uploaded

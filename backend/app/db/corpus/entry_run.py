@@ -23,9 +23,13 @@ from app.models.domain import (
     Workspace,
 )
 from app.models.run_events import event_kind_aliases, event_kind_from_label, event_kind_rule_origin
+from app.schemas.gas_specs import CompositionGas, GasConstant, InletLineSpec, OutletSpec
+from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
+from app.schemas.scientific_specs import SpecInput
 from app.services.audit_context import AuditContext
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_gas_sources import declare_gas_source
 from app.services.run_volume_sources import record_volume_source
 
 # A run shared by two corpora (preview, then full) differs in these and is the same run.
@@ -165,6 +169,40 @@ def declare_corpus_volume(db: Session, run: Run, audit: AuditContext) -> None:
         source="measured", metric_id=metric_id, reading="ungassed_volume"
     )
     record_volume_source(db, run, declaration, audit)
+
+
+def declare_corpus_gas(db: Session, run: Run, inlet_co2: float, audit: AuditContext) -> None:
+    """Declare the gas composition inputs of a generated corpus run."""
+    codes = ("airflow_lpm", "inlet_o2_percent", "o2_percent", "co2_percent")
+    metrics = {
+        code: SpecInput(metric_id=metric_id, source_kind="measurements")
+        for code, metric_id in db.execute(
+            select(MeasurementType.code, MeasurementType.id).where(MeasurementType.code.in_(codes))
+        )
+    }
+    gas = CompositionGas(
+        form="composition",
+        lines={
+            "inlet": InletLineSpec(
+                flow=metrics["airflow_lpm"],
+                flow_basis="dry",
+                fraction_basis="dry",
+                oxygen=metrics["inlet_o2_percent"],
+                carbon_dioxide=GasConstant(constant=inlet_co2),
+                inert=None,
+                water=None,
+            )
+        },
+        outlet=OutletSpec(
+            fraction_basis="dry",
+            oxygen=metrics["o2_percent"],
+            carbon_dioxide=metrics["co2_percent"],
+            flow=None,
+            inert=None,
+            water=None,
+        ),
+    )
+    declare_gas_source(db, run, RunGasSourceDeclare(gas=gas), audit)
 
 
 def create_events_and_phases(

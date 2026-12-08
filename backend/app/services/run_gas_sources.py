@@ -10,6 +10,7 @@ from app.models.domain import (
     AuditAction,
     MeasurementChannel,
     MeasurementType,
+    Run,
     RunGasSource,
     TargetType,
 )
@@ -18,6 +19,7 @@ from app.schemas.gas_specs import CompositionGas, gas_inputs
 from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import SpecInput
 from app.services.audit import stage_required_audit
+from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -105,37 +107,12 @@ def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas
             )
 
 
-def declare_gas_source(
+def declare_gas_source_command(
     db: Session, context: CommandContext, run_id: UUID, declaration: RunGasSourceDeclare
 ) -> CommandResult:
-    """Set or correct a run's gas source, recording each change and advancing its revision."""
+    """Lock the command's run and return the revision of its gas declaration."""
     run = locked_run(db, context, run_id)
-    row = db.get(RunGasSource, run.id)
-    before = None if row is None else row.declaration
-    after = declaration.model_dump(mode="json")
-    revision = run.data_revision
-    if before != after:
-        _validate(db, context.workspace_id, run_id, declaration.gas)
-        if row is None:
-            db.add(
-                RunGasSource(run_id=run_id, workspace_id=context.workspace_id, declaration=after)
-            )
-        else:
-            row.declaration = after
-        stage_required_audit(
-            db,
-            ctx=context.audit,
-            action=AuditAction.CREATE if row is None else AuditAction.UPDATE,
-            target_type=TargetType.RUN_GAS_SOURCE,
-            target_id=str(run_id),
-            before=before,
-            after=after,
-            workspace_id=context.workspace_id,
-        )
-        (updated,) = bump_run_data_revisions(
-            db, workspace_id=context.workspace_id, run_ids=[run_id]
-        )
-        revision = updated.data_revision
+    revision = declare_gas_source(db, run, declaration, context.audit)
     return CommandResult(
         status_code=200,
         result_kind="run",
@@ -143,3 +120,33 @@ def declare_gas_source(
         record_revision=revision,
         context_revision=None,
     )
+
+
+def declare_gas_source(
+    db: Session, run: Run, declaration: RunGasSourceDeclare, audit: AuditContext
+) -> int:
+    """Set or correct the gas source for a locked or newly created run."""
+    run_id = run.id
+    row = db.get(RunGasSource, run_id)
+    before = None if row is None else row.declaration
+    after = declaration.model_dump(mode="json")
+    revision = run.data_revision
+    if before != after:
+        _validate(db, run.workspace_id, run_id, declaration.gas)
+        if row is None:
+            db.add(RunGasSource(run_id=run_id, workspace_id=run.workspace_id, declaration=after))
+        else:
+            row.declaration = after
+        stage_required_audit(
+            db,
+            ctx=audit,
+            action=AuditAction.CREATE if row is None else AuditAction.UPDATE,
+            target_type=TargetType.RUN_GAS_SOURCE,
+            target_id=str(run_id),
+            before=before,
+            after=after,
+            workspace_id=run.workspace_id,
+        )
+        (updated,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run_id])
+        revision = updated.data_revision
+    return revision

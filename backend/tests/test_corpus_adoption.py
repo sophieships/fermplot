@@ -44,6 +44,7 @@ def test_second_corpus_adopts_matching_stable_key(database, tmp_path, first_name
     second_manifest = _one_entry_manifest(tmp_path / second_name, corpus_name=second_name)
 
     first = _load(database, first_manifest, workspace, tmp_path)
+    created_revision = database.query(Run).one().data_revision
     second = _load(database, second_manifest, workspace, tmp_path)
 
     assert first.created == 1
@@ -56,7 +57,7 @@ def test_second_corpus_adopts_matching_stable_key(database, tmp_path, first_name
     }
     run = database.query(Run).one()
     assert run.run_metadata["corpus_name"] == first_name
-    assert run.data_revision == 1
+    assert run.data_revision == created_revision
 
 
 def test_changed_artifact_under_stable_key_is_rejected(database, tmp_path):

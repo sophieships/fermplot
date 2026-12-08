@@ -24,6 +24,7 @@ from app.schemas.clock_alignment import (
     RunDataSourceRead,
 )
 from app.services.audit import stage_required_audit
+from app.services.audit_context import AuditContext
 from app.services.channel_rules import stale_rules_by_revision
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -151,31 +152,7 @@ def _locked(
     return run, source, source_alignment(db, run.id, source.id, lock=True)
 
 
-def _result(
-    db: Session,
-    context: CommandContext,
-    run: Run,
-    source: DataSource,
-    *,
-    before: dict[str, JsonValue] | None = None,
-    after: dict[str, JsonValue] | None = None,
-) -> CommandResult:
-    data_revision = run.data_revision
-    if before != after:
-        stage_required_audit(
-            db,
-            ctx=context.audit,
-            action=AuditAction.UPDATE,
-            target_type=TargetType.DATA_SOURCE,
-            target_id=str(source.id),
-            before={"run_id": str(run.id), "clock_alignment": before},
-            after={"run_id": str(run.id), "clock_alignment": after},
-            workspace_id=source.workspace_id,
-        )
-        (revision,) = bump_run_data_revisions(
-            db, workspace_id=source.workspace_id, run_ids=[run.id]
-        )
-        data_revision = revision.data_revision
+def _result(source: DataSource, data_revision: int) -> CommandResult:
     return CommandResult(
         status_code=200,
         result_kind="data_source",
@@ -183,6 +160,29 @@ def _result(
         record_revision=data_revision,
         context_revision=None,
     )
+
+
+def _record_alignment_change(
+    db: Session,
+    audit: AuditContext,
+    run: Run,
+    source: DataSource,
+    *,
+    before: dict[str, JsonValue] | None = None,
+    after: dict[str, JsonValue] | None = None,
+) -> int:
+    stage_required_audit(
+        db,
+        ctx=audit,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.DATA_SOURCE,
+        target_id=str(source.id),
+        before={"run_id": str(run.id), "clock_alignment": before},
+        after={"run_id": str(run.id), "clock_alignment": after},
+        workspace_id=source.workspace_id,
+    )
+    (revision,) = bump_run_data_revisions(db, workspace_id=source.workspace_id, run_ids=[run.id])
+    return revision.data_revision
 
 
 def declare_clock_alignment(
@@ -197,24 +197,39 @@ def declare_clock_alignment(
             elapsed time only.
     """
     run, source, alignment = _locked(db, context, data_source_id)
+    revision = record_clock_alignment(db, run, source, kind, context.audit, existing=alignment)
+    return _result(source, revision)
+
+
+def record_clock_alignment(
+    db: Session,
+    run: Run,
+    source: DataSource,
+    kind: str,
+    audit: AuditContext,
+    *,
+    existing: SourceClockAlignment | None = None,
+) -> int:
+    """Align a newly ingested or locked relative-frame source, keeping its first declaration."""
     if source.origin_provenance != DataSourceOriginProvenance.RELATIVE_FRAME:
         raise Refusal(RefusalKind.INVALID, "clock_alignment_requires_relative_frame")
-    if alignment is not None:
-        evidence = alignment_evidence(alignment)
-        return _result(db, context, run, source, before=evidence, after=evidence)
+    if existing is not None:
+        return run.data_revision
+    if audit.principal_id is None:
+        raise ValueError("A clock alignment requires a principal")
     alignment = SourceClockAlignment(
         id=uuid4(),
         workspace_id=source.workspace_id,
         run_id=run.id,
         data_source_id=source.id,
         kind=kind,
-        principal_id=context.actor.id,
-        actor_name=context.audit.actor_name,
+        principal_id=audit.principal_id,
+        actor_name=audit.actor_name,
         declared_at=transaction_now(db),
     )
     db.add(alignment)
     db.flush()
-    return _result(db, context, run, source, after=alignment_evidence(alignment))
+    return _record_alignment_change(db, audit, run, source, after=alignment_evidence(alignment))
 
 
 def withdraw_clock_alignment(
@@ -223,8 +238,9 @@ def withdraw_clock_alignment(
     """Delete the source's declared alignment, so its phase and event windows refuse again."""
     run, source, alignment = _locked(db, context, data_source_id)
     if alignment is None:
-        return _result(db, context, run, source)
+        return _result(source, run.data_revision)
     before = alignment_evidence(alignment)
     db.delete(alignment)
     db.flush()
-    return _result(db, context, run, source, before=before)
+    revision = _record_alignment_change(db, context.audit, run, source, before=before)
+    return _result(source, revision)
