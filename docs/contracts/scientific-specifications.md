@@ -358,8 +358,8 @@ partner evidence, and the retained observations carry the complete record.
 ### Harvest titer
 
 Organisation convention [D9](https://github.com/sophieships/fermplot/issues/337) defines
-harvest titer as the last eligible product concentration at or before harvest, on the
-response's declared supernatant or broth basis. The Harvest titer template and demo
+harvest titer as the last eligible product concentration at or before harvest. D9 also
+names a supernatant or broth basis, which responses do not record yet. The Harvest titer template and demo
 responses named for harvest use `event_value:v1` with `prior` and select the single
 `final_harvest` event. Assay selection uses the sample's draw time. D9 allows up to
 4 hours for product assays and 1 hour for product readings, including the boundary.
