@@ -194,6 +194,8 @@ way. A split takes the revision in place of its inline layout, with the same ref
 records it on each series' source (`retained-scientific-inputs.md`, "Splitting a staged
 file into runs").
 
+A multipart upload or staged promotion can use an approved revision when the file declares different units from the reviewed example, provided the file satisfies the revision's layout and channel rules.
+
 A new run that an upload or a batch's unit row creates without a caller's name takes the
 file's stem. Read under a revision whose layout names a sheet, from a staged workbook that
 held tables on more than one sheet when it was staged, it takes `<stem> (<sheet>)`, the
