@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal, NotRequired, Protocol, Self, TypedDict
+from typing import Any, ClassVar, Literal, NotRequired, Protocol, Self, TypedDict
 
 from sqlalchemy.orm import Session
 
@@ -37,7 +37,7 @@ class RawRecord(TypedDict):
     column_name: str
     column_position: int
     time_column_position: int
-    coordinate_frame: str
+    coordinate_frame: Literal["absolute_utc", "source_relative"]
     time_raw: str
     time_hours: float
     ts_utc: datetime | None
@@ -75,8 +75,8 @@ class RecordProducer(Protocol):
 
     parser_version: str
     timestamp_policy: str
-    source_format: str
-    column_noun: str
+    source_format: ClassVar[str]
+    column_noun: ClassVar[str]
 
     @classmethod
     def for_interpretation(

@@ -55,7 +55,7 @@ def _normalize_json_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]
     if payload is None:
         return None
 
-    serialized = json.dumps(payload, default=str, sort_keys=True)
+    serialized = json.dumps(dict(payload), default=str, sort_keys=True)
     serialized_size = len(serialized.encode("utf-8"))
     if serialized_size <= MAX_PAYLOAD_BYTES:
         return json.loads(serialized)
@@ -149,8 +149,8 @@ def log_event(
     action: AuditAction,
     target_type: TargetType,
     target_id: str | None = None,
-    before: dict[str, Any] | None = None,
-    after: dict[str, Any] | None = None,
+    before: Mapping[str, Any] | None = None,
+    after: Mapping[str, Any] | None = None,
     workspace_id: UUID | None = None,
     idempotency_key: str | None = None,
     strict: bool | None = None,
@@ -186,8 +186,8 @@ def _stage_audit_row(
     action: AuditAction,
     target_type: TargetType,
     target_id: str | None,
-    before: dict[str, Any] | None,
-    after: dict[str, Any] | None,
+    before: Mapping[str, Any] | None,
+    after: Mapping[str, Any] | None,
     workspace_id: UUID | None,
     idempotency_key: str | None,
     strict_mode: bool,
