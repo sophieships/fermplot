@@ -23,5 +23,10 @@ export const SplitRowsRefusalSchema = z.object({
   error_total: CountSchema,
 });
 
+export const SplitDuplicateRefusalSchema = z.object({
+  code: z.literal('source_file_duplicate'),
+  ingested_source: z.object({ id: UuidSchema, name: z.string(), run_id: UuidSchema }),
+});
+
 export type SplitRowBody = z.infer<typeof SplitRowBodySchema>;
 export type SourceFileSplitBody = z.infer<typeof SourceFileSplitBodySchema>;

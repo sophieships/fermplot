@@ -45,7 +45,6 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
     SOURCE_FILE_PAGE_MAX,
-    IngestedSourceRead,
     SourceFileCount,
     SourceFileDetailRead,
     SourceFilePage,
@@ -394,14 +393,9 @@ def get_source_file(
     workspace_id = active_workspace(actor).id
     row = visible_staged_file(db, workspace_id, source_file_id)
     view = _reads(db, workspace_id, [row])[0]
-    source = ingested_duplicate(db, row) if view.duplicate == "ingested" else None
     return SourceFileDetailRead(
         **view.model_dump(),
-        ingested_source=IngestedSourceRead(
-            id=source.id, name=source.source_name or source.source_type, run_id=source.run_id
-        )
-        if source is not None
-        else None,
+        ingested_source=ingested_duplicate(db, row) if view.duplicate == "ingested" else None,
     )
 
 

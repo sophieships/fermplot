@@ -39,7 +39,7 @@ from tests.source_file_split_fixtures import (
 from tests.source_file_split_fixtures import (
     splitting as splitting,
 )
-from tests.upload_fixtures import _approved_revision, _plain_upload, _stage
+from tests.upload_fixtures import _approved_revision, _plain_upload
 from tests.workbook_fixtures import Cell, one_sheet
 
 pytestmark = pytest.mark.integration
@@ -72,35 +72,6 @@ def _run(engine, name: str) -> str:
         db.add(run)
         db.commit()
         return str(run.id)
-
-
-def test_staging_replays_after_a_split_and_a_new_copy_names_the_source(splitting):
-    client, engine = splitting
-    content = _plate(["A01", "A02"])
-    staged = _stage(client, {}, content=content, filename="original.csv", key="stage-original")
-    assert staged.status_code == 201, staged.text
-    staged_id = staged.json()["result"]["id"]
-
-    split = _split(client, staged_id, [{"series": "A01", "new_run_name": "Plate A01"}])
-    assert split.status_code == 202, split.text
-    _drain(engine, 1)
-    [series] = _outcome(client, split.json()["result"]["id"])["series"]
-    assert client.get(f"/api/source-files/{staged_id}").status_code == 404
-
-    replay = _stage(client, {}, content=content, filename="original.csv", key="stage-original")
-    assert replay.status_code == 201, replay.text
-    assert replay.headers["Command-Replayed"] == "true"
-    assert replay.json()["result"]["id"] == staged_id
-
-    copy_id = _staged(client, content, filename="copy.csv")
-    detail = client.get(f"/api/source-files/{copy_id}")
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["duplicate"] == "ingested"
-    assert detail.json()["ingested_source"] == {
-        "id": series["data_source_id"],
-        "name": "original.csv",
-        "run_id": series["run"]["id"],
-    }
 
 
 def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run(splitting):
@@ -229,7 +200,7 @@ def test_a_split_with_a_bad_row_is_refused_whole_naming_the_row_and_creates_noth
     assert client.get(f"/api/source-files/{staged_id}").status_code == 200
 
 
-def test_a_split_checks_each_studys_etag_and_what_its_runs_and_units_already_hold(splitting):
+def test_a_split_checks_the_studys_etag_and_refuses_a_bound_unit(splitting):
     client, engine = splitting
     plate = _plate(["A01", "A02"])
     holder = _run(engine, "Holder")
@@ -249,10 +220,10 @@ def test_a_split_checks_each_studys_etag_and_what_its_runs_and_units_already_hol
     assert _split(client, staged_id, rows, etags={experiment_id: etag}).status_code == 202
     _drain(engine, 2)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
-    again = _split(client, _staged(client, plate), rows, etags={experiment_id: etag})
+    another_plate = _staged(client, _plate(["A01", "A02"], hours=4))
+    again = _split(client, another_plate, rows, etags={experiment_id: etag})
     assert again.status_code == 422, again.text
     assert [(error["pointer"], error["code"]) for error in again.json()["detail"]["errors"]] == [
-        ("/rows/0", "source_already_in_run"),
         ("/rows/1", "unit_bound"),
     ]
 

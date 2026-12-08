@@ -12,7 +12,12 @@ from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
-from app.api.source_file_split_commands import SPLIT_INVALID, SplitPlan, queue_split
+from app.api.source_file_split_commands import (
+    SPLIT_DUPLICATE,
+    SPLIT_INVALID,
+    SplitPlan,
+    queue_split,
+)
 from app.api.upload_files import (
     StagedUpload,
     StreamedUpload,
@@ -40,6 +45,7 @@ from app.schemas.source_file_split import (
     SourceFileSplitReceiptRead,
     SourceFileSplitRequest,
 )
+from app.schemas.source_files import IngestedSourceRead
 from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, staged_series
 from app.services.source_file_splits import split_outcome
 from app.services.source_profiles import approved_revision, revision_layout, workspace_revision
@@ -60,7 +66,6 @@ router = APIRouter(
     )
 )
 
-_CODED: dict[str, object] = {"type": "object", "required": ["code"], "properties": {"code": TEXT}}
 _NOT_FOUND = refusal_responses(404, "Not in the active workspace", coded_refusal("not_found"))
 _ROW_ERROR: dict[str, object] = {
     "type": "object",
@@ -136,9 +141,9 @@ def _interpretations(
         **_NOT_FOUND,
         **refusal_responses(
             409,
-            "The staged file was consumed, the volume cannot hold it, the revision cannot be "
-            "read under now, or the key was reused",
-            _CODED,
+            "The staged file matches a source, was consumed, cannot be held on the volume, "
+            "cannot be read under the revision now, or the key was reused",
+            coded_refusal(SPLIT_DUPLICATE, ingested_source=IngestedSourceRead.model_json_schema()),
         ),
         **refusal_responses(
             412, "A study's ETag is stale", coded_refusal("precondition_failed", etag=TEXT)

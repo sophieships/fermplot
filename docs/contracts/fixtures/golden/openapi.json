@@ -89812,11 +89812,40 @@
                         "detail": {
                           "properties": {
                             "code": {
+                              "const": "source_file_duplicate",
                               "type": "string"
+                            },
+                            "ingested_source": {
+                              "additionalProperties": false,
+                              "description": "A matching source and the run where it can be opened.",
+                              "properties": {
+                                "id": {
+                                  "format": "uuid",
+                                  "title": "Id",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "title": "Name",
+                                  "type": "string"
+                                },
+                                "run_id": {
+                                  "format": "uuid",
+                                  "title": "Run Id",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name",
+                                "run_id"
+                              ],
+                              "title": "IngestedSourceRead",
+                              "type": "object"
                             }
                           },
                           "required": [
-                            "code"
+                            "code",
+                            "ingested_source"
                           ],
                           "type": "object"
                         }
@@ -89841,7 +89870,8 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "command_busy"
+                                      "command_busy",
+                                      "source_file_duplicate"
                                     ]
                                   }
                                 }
@@ -89855,7 +89885,7 @@
                 }
               }
             },
-            "description": "The staged file was consumed, the volume cannot hold it, the revision cannot be read under now, or the key was reused",
+            "description": "The staged file matches a source, was consumed, cannot be held on the volume, cannot be read under the revision now, or the key was reused",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",

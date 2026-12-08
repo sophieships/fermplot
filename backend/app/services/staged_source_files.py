@@ -33,6 +33,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.source_file_split import RUN_NAME_CHARS
+from app.schemas.source_files import IngestedSourceRead
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -219,12 +220,17 @@ def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[tuple[D
     )
 
 
-def ingested_duplicate(db: Session, row: StagedSourceFile) -> DataSource | None:
+def ingested_duplicate(db: Session, row: StagedSourceFile) -> IngestedSourceRead | None:
     """Return the newest source in the staged file's workspace with the same bytes."""
-    return db.scalar(
+    source = db.scalar(
         _matching_sources(row.workspace_id, {row.sha256})
         .order_by(DataSource.created_at.desc(), DataSource.id.desc())
         .limit(1)
+    )
+    if source is None:
+        return None
+    return IngestedSourceRead(
+        id=source.id, name=source.source_name or source.source_type, run_id=source.run_id
     )
 
 

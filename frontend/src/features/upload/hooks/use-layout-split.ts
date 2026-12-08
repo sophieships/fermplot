@@ -4,8 +4,11 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDurableCommand } from '@/hooks/use-durable-command';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
-import type { SourceFileSplitReceipt } from '@/lib/api/endpoints/source-files';
-import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import {
+  type IngestedSource,
+  type SourceFileSplitReceipt,
+  sourceFilesAPI,
+} from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import { boundedStatusRetry } from '@/lib/ingestion-polling';
@@ -13,12 +16,14 @@ import { humanizeCode } from '@/lib/status';
 import {
   type SourceFileSplitBody,
   SourceFileSplitBodySchema,
+  SplitDuplicateRefusalSchema,
   SplitRowsRefusalSchema,
 } from '@/lib/validation/source-file-splits.schema';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import {
   placeProblems,
+  SPLIT_DUPLICATE_MESSAGE,
   SPLIT_OPERATION,
   SPLIT_ROW_MESSAGES,
   type SplitPlace,
@@ -67,6 +72,7 @@ export function useLayoutSplit(
   const { scopeKey } = useCurrentUser();
   const [places, setPlaces] = useState<Readonly<Record<string, SplitPlace>>>({});
   const [refused, setRefused] = useState<Refused>({});
+  const [duplicateRefusal, setDuplicateRefusal] = useState<IngestedSource | null>(null);
   const command = useDurableCommand<SourceFileSplitBody, SourceFileSplitReceipt>({
     operation: SPLIT_OPERATION,
     target: stagedId,
@@ -75,7 +81,16 @@ export function useLayoutSplit(
       recovery?.retainStage();
       return sourceFilesAPI.split(stagedId, body, key);
     },
-    refusal: (failure) => splitRefusal(failure, setRefused),
+    refusal: (failure) => {
+      const duplicate = isAPIError(failure)
+        ? problemDetail(failure.body, SplitDuplicateRefusalSchema)
+        : null;
+      if (duplicate) {
+        setDuplicateRefusal(duplicate.ingested_source);
+        return { error: `${SPLIT_DUPLICATE_MESSAGE}.` };
+      }
+      return splitRefusal(failure, setRefused);
+    },
     resumes: (body) =>
       recovery?.recovering === true ||
       (body.timezone === timezone &&
@@ -140,6 +155,7 @@ export function useLayoutSplit(
     rows,
     problems: placeProblems(rows),
     refused,
+    duplicateRefusal,
     place,
     placeEmpty,
     submit,

@@ -587,12 +587,17 @@ an inline profile's is. The command checks the revision again under a share lock
 profile. A retry of a split that committed replays its receipt even once the revision can
 no longer be read under.
 
+After receipt replay, the command checks for a data source with the same bytes in the
+active workspace, using the staged file's `ingested` duplicate check. A match refuses
+the whole split with `409 source_file_duplicate` and `ingested_source` containing the
+source's `id`, `name`, and `run_id`. The refusal creates no runs, sources, planned units,
+or ingestion jobs.
+
 Before it writes anything the command checks every row, and any failure refuses the whole
 split with `422 source_file_split_invalid`, whose `errors` hold one `{pointer, code,
 series}` per failing row, its first failing check: `series_not_in_file`,
 `series_repeated`, `run_repeated`, `unit_repeated`, `run_name_repeated`, `run_name_taken`
-(a run of the workspace has the trimmed name), `run_name_invalid` (blank),
-`source_already_in_run`, `source_interpretation_conflict`, `unit_retired`, `unit_bound`,
+(a run of the workspace has the trimmed name), `run_name_invalid` (blank), `unit_retired`, `unit_bound`,
 `experiment_not_editable`, `experiment_legacy_unclassified` and
 `experiment_capacity_exceeded`. A run, experiment or unit in another workspace is the generic
 `404`. A row's experiment needs its current ETag in `experiment_etags`: absent is `428`, stale
