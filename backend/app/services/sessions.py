@@ -247,7 +247,7 @@ def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
 
 def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
     """Decode a refresh cookie for a best-effort revoke, returning ``None`` for any dud."""
-    if not raw_token:
+    if raw_token is None or raw_token == "":
         return None
     try:
         return decode_token(raw_token, TokenType.REFRESH)

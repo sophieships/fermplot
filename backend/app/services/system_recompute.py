@@ -128,7 +128,7 @@ def _system_refusal(db: Session) -> str | None:
             ServicePrincipal.id == SYSTEM_PRINCIPAL_ID, ServicePrincipal.kind == "system"
         )
     )
-    return None if identity_active else "system_identity_inactive"
+    return None if identity_active is True else "system_identity_inactive"
 
 
 def _stale_cells(
@@ -191,8 +191,9 @@ def _stale_cells(
                 document = RESPONSE_SPEC.validate_python(version.spec)
                 specs[version.id] = None if admission.spec_refusal(document) else document
             document = specs[version.id]
-            if document is None or admission.run_refusal(
-                result.workspace_id, result.run_id, document
+            if (
+                document is None
+                or admission.run_refusal(result.workspace_id, result.run_id, document) is not None
             ):
                 continue
         yield (
@@ -297,7 +298,10 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
         else None
     )
     digests = CurrentResponseDigests(
-        db, epoch, selected.id if selected else None, selected.plan if selected else None
+        db,
+        epoch,
+        selected.id if selected is not None else None,
+        selected.plan if selected is not None else None,
     )
     progress, requests = _progress(db, digests, plan if plan_refusal is None else None)
     reason = (plan_refusal if progress else None) or _system_refusal(db)
@@ -312,7 +316,7 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
     state.progress = {workspace: dict(counts) for workspace, counts in progress.items()}
     state.blocked_reason = reason
     state.sweeping_generation = payload
-    if reason:
+    if reason is not None:
         state.status = "blocked"
         return {}
     if pending:

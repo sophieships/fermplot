@@ -51,7 +51,7 @@ def _unit_never_reported(channel: MeasurementChannel, mapping: MetricMapping | N
         and channel.source_unit_id is None
         and channel.unit_id is None
         and mapping is not None
-        and not mapping.unit_symbol_raw
+        and (mapping.unit_symbol_raw is None or mapping.unit_symbol_raw == "")
     )
 
 

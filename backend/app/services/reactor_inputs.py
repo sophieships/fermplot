@@ -281,7 +281,7 @@ def delivery(
     max_bracket_gap_hours: float | None = None,
 ) -> Delivery:
     """Read cumulative grams or liters from an amount or from a rate on its stated basis."""
-    if problem := rate_basis_problem(kind, declaration.rate_basis):
+    if (problem := rate_basis_problem(kind, declaration.rate_basis)) is not None:
         raise ValueError(f"Solution {declaration.name!r}. {problem}")
     if rate := FEED_RATES.get(kind):
         basis = declaration.rate_basis

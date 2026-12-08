@@ -231,7 +231,7 @@ def prepared_refresh_dependencies(
             reference = references.get(run["id"]) if run["membership"] == "reference" else None
             if run["archived"] or (reference is not None and reference.removed_at is not None):
                 continue
-            if admission.run_refusal(workspace_id, run["id"], spec.spec):
+            if admission.run_refusal(workspace_id, run["id"], spec.spec) is not None:
                 continue
             result[run["id"], response.id] = current_response_dependencies(
                 workspace_id=workspace_id,

@@ -101,7 +101,7 @@ def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas
         )
         if acquisition is not None:
             channels = channels.where(MeasurementChannel.acquisition_id == acquisition)
-        if not db.scalar(select(channels.exists())):
+        if db.scalar(select(channels.exists())) is not True:
             raise invalid_source(
                 field, "No channel with this acquisition selection and metric is on the run."
             )

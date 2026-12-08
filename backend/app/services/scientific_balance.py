@@ -256,7 +256,8 @@ def evaluate_balance(
     censored_role = None
     names = {}
     if method == "net_formation:v1":
-        if not (formation_species := role_species.get("concentration")):
+        formation_species = role_species.get("concentration")
+        if formation_species is None or formation_species == "":
             raise ValueError("net formation requires the concentration metric's species code")
         opening_role = "concentration"
         names[opening_role] = formation_species

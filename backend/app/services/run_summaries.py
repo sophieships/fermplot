@@ -310,7 +310,7 @@ def summarize_runs(
     for run_id in visible:
         key = str(run_id)
         counts = quality.get(key, {})
-        trend = aggregates.get((key, headline)) if headline else None
+        trend = aggregates.get((key, headline)) if headline is not None else None
         metrics = []
         for code, aggregation in requested:
             summary = aggregates.get((key, code))
@@ -364,7 +364,7 @@ def summarize_runs(
                 name=names.get(headline, headline),
                 unit=_single_unit(present(headline)),
             )
-            if headline
+            if headline is not None
             else None
         ),
         columns=[

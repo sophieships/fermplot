@@ -271,8 +271,8 @@ def create_assay_result(
         unit_id=payload.unit_id,
         unit_symbol=payload.unit_symbol,
     )
-    result_metadata = dict(payload.metadata) if payload.metadata else {}
-    if payload.note:
+    result_metadata = dict(payload.metadata) if payload.metadata is not None else {}
+    if payload.note is not None:
         result_metadata["note"] = payload.note
     result = write_assay_result(
         db,

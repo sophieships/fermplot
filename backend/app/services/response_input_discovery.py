@@ -436,7 +436,7 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
     active = active_plan(db)
     if active is not None and changed_plan_rows(db, active.registration, int(epoch)) is None:
         plan = registered_plan(active.registration)
-        if plan.rate_units:
+        if plan.rate_units is not None and len(plan.rate_units) > 0:
             actual = {row.output_unit_id: row.numerator_unit_id for row in load_rate_units(db)}
             pins = {
                 pin.output_unit_id: pin
@@ -445,7 +445,11 @@ def selected_metrics(db: Session, ids: list[UUID]) -> SelectedMetricsRead:
                 and actual[pin.output_unit_id] == pin.numerator_unit_id
             }
             for approval in plan.metrics:
-                if approval.metric_id in by_id and approval.rate_approvals:
+                if (
+                    approval.metric_id in by_id
+                    and approval.rate_approvals is not None
+                    and len(approval.rate_approvals) > 0
+                ):
                     choices = [
                         ResponseRateChoice(approval=rate, relation=pins[rate.output_unit_id])
                         for rate in approval.rate_approvals

@@ -70,7 +70,7 @@ def balance_basis(
     factor = gas_fraction_factor(canonical, target)
     if pair is not None and pair.to_mass:
         rows = load_species_rows(
-            db, {code for code in (metric.species, metric.reported_as) if code}
+            db, {code for code in (metric.species, metric.reported_as) if code is not None}
         )
         basis = species_basis(
             metric.species,
@@ -141,10 +141,10 @@ def balance_input(
         run_id=context.run_id,
         acquisition=acquisition,
         values_unit_id=Unresolved(info.output_unit_reason)
-        if info.output_unit_reason
+        if info.output_unit_reason is not None
         else info.basis_unit_id,
         window_instance=resolved_window_instance(info.window),
-        observations=() if reason else observations,
+        observations=() if reason is not None else observations,
         repeat_limit=approval.repeat_limit,
         repeat_advisory_threshold=balance_advisory(context),
         resolver_reason=reason,

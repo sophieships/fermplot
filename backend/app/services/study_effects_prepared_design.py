@@ -329,7 +329,11 @@ def effects_suggestions(
     design = prepare_effects_design(
         runs, factors, unit_symbols, None, codings, planned_units=planned_units
     )
-    selection = select_effects_model(design, factors, None) if design.units else None
+    selection = (
+        select_effects_model(design, factors, None)
+        if design.units is not None and len(design.units) > 0
+        else None
+    )
     suggestion = (
         None
         if selection is None
@@ -349,4 +353,9 @@ def effects_suggestions(
             runs, factors, unit_symbols, model, codings, planned_units=planned_units
         )
     )
-    return suggestion, coding_design.default_numeric_factors if coding_design.units else None
+    defaults = (
+        coding_design.default_numeric_factors
+        if coding_design.units is not None and len(coding_design.units) > 0
+        else None
+    )
+    return suggestion, defaults

@@ -359,7 +359,7 @@ def _phase_diagnostics(
     selection: SeriesSelection,
     diagnostics: list[SeriesDiagnostic],
 ) -> None:
-    if not selection.phase_filter:
+    if selection.phase_filter is None:
         return
     covered = {
         str(phase.run_id)
@@ -431,7 +431,7 @@ def _compatibility_diagnostics(
                     units=sorted(metric_units),
                 )
             )
-        if selection.requested_unit and (
+        if selection.requested_unit is not None and (
             not metric_units or selection.requested_unit not in metric_units
         ):
             diagnostics.append(

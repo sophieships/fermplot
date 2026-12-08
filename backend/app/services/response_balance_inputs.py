@@ -62,7 +62,7 @@ class ResponsePlanAdmission:
         """Check approvals that apply to a version across all its selected runs."""
         if isinstance(spec, ScientificSpecV1):
             code = plan_admission_refusal(self.plan, spec=spec)
-            return (code, None) if code else None
+            return (code, None) if code is not None else None
         key = _missing_balance_approval(spec_inputs(spec), self.approved)
         return ("metric_not_approved", key) if key is not None else None
 
