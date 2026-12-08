@@ -98,6 +98,9 @@ def _unit_count_column(*, bound: bool) -> ScalarSelect[int]:
 def _experiment_read(
     experiment: Experiment, run_count: int, planned_unit_count: int, bound_unit_count: int
 ) -> ExperimentRead:
+    archived_from = experiment.archived_from_status
+    if archived_from not in (None, "planned", "active", "completed"):
+        raise ValueError(f"Unexpected archived_from_status {archived_from!r}")
     return ExperimentRead(
         id=experiment.id,
         name=experiment.name,
@@ -120,7 +123,7 @@ def _experiment_read(
         started_at=experiment.started_at,
         completed_at=experiment.completed_at,
         archived_at=experiment.archived_at,
-        archived_from_status=experiment.archived_from_status,
+        archived_from_status=archived_from,
     )
 
 

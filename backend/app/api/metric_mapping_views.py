@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from pydantic import TypeAdapter
 from sqlalchemy import SQLColumnExpression, and_, case, func, null, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case, TableValuedColumn
@@ -42,6 +43,8 @@ from app.services.gas_flow_check import check_mapping_binding
 from app.services.metric_mapping_commands import candidate_codes
 from app.services.source_profile_references import profile_reference, profiled_revisions
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
+
+_RESOLUTION_METHOD = TypeAdapter[MappingResolutionMethod](MappingResolutionMethod)
 
 
 def _metric_summary(metric: MeasurementType) -> MetricMappingMetricSummary:
@@ -405,7 +408,7 @@ def _build_mapping_response(
         unit_resolution=UnitResolutionState(mapping.unit_resolution),
         unit_symbol_raw=mapping.unit_symbol_raw,
         admissible_unit_ids=admissible_unit_ids,
-        resolution_method=mapping.resolution_method,
+        resolution_method=_RESOLUTION_METHOD.validate_python(mapping.resolution_method),
         confidence=mapping.confidence,
         candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
         is_confirmed=mapping.is_confirmed,
