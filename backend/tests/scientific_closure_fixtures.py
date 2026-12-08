@@ -8,6 +8,8 @@ from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2, entry_key
 from app.services.scientific_closure import evaluate_closure
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
+from scripts.analysis_scoring import columns
+from scripts.analysis_scoring.corpus import CorpusRun, Readings
 from tests.scientific_balance_fixtures import vessel_facts
 
 RUN, ACQUISITION, VOLUME = (UUID(int=index) for index in range(1, 4))
@@ -191,3 +193,55 @@ def close(element, run, absent=(), gas=(None, None)):
     return evaluate_fixture(
         closure_spec(element, run, absent, form), run_inputs(run, series), IDENTITIES, SPECIES
     )
+
+
+def anaerobic_scoring_run() -> CorpusRun:
+    """The anaerobic hand case of the element closure as an exported run of one litre.
+
+    The run takes in 1 mol of glucose. It ends with 1.8 mol of ethanol and 0.5 C-mol of
+    biomass, and releases 1.8 mol of CO2 over ten hours. Another 0.06 mol of carbon goes
+    to an exported protein without a catalogue formula and 0.04 mol to a hidden by-product.
+    """
+    online = tuple(hour / 2 for hour in range(21))
+    flat = Readings(online, tuple(1.0 for _ in online))
+    channels = {
+        columns.VOLUME: flat,
+        columns.GLUCOSE: Readings((0.0, 10.0), (0.0, 0.0)),
+        columns.GLUCOSE_DELIVERED: Readings(online, tuple(0.180156 * hour / 10 for hour in online)),
+        columns.ETHANOL: Readings((0.0, 10.0), (0.0, 1.8 * 46.069)),
+        columns.DRY_CELL_WEIGHT: Readings((0.0, 10.0), (0.0, 0.5 * 24.6263)),
+        "Product Concentration (g/L)": Readings((0.0, 10.0), (0.0, 0.06 * 22.34)),
+        columns.CER: Readings(online, tuple(180.0 for _ in online)),
+        columns.OUR: Readings(online, tuple(0.0 for _ in online)),
+    }
+    biomass = {"formula": "CH1.8O0.5N0.2", "ash_fraction": 0.0}
+    truth = {
+        "balance": {
+            "element_closure": {
+                "biomass": biomass,
+                "carbon": {
+                    "pools": {
+                        "glucose": {"delivered_mol": 6.0},
+                        "ethanol": {"end_mol": 3.6},
+                        "biomass": {"end_mol": 0.5},
+                        "carbon_dioxide": {"removed_mol": 1.8},
+                        "product": {"end_mol": 0.06},
+                        "hidden_byproduct": {"end_mol": 0.04},
+                    },
+                    "expected": {"closure": 5.96 / 6.0},
+                },
+                "electrons": {
+                    "pools": {
+                        "glucose": {"delivered_mol": 24.0},
+                        "ethanol": {"end_mol": 21.6},
+                        "biomass": {"end_mol": 2.1},
+                        "product": {"end_mol": 0.06 * 4.15},
+                        "hidden_byproduct": {"end_mol": 0.3 - 0.06 * 4.15},
+                    },
+                    "expected": {"closure": (23.7 + 0.06 * 4.15) / 24.0},
+                },
+                "nitrogen": None,
+            }
+        }
+    }
+    return CorpusRun("anaerobic", "hand", truth, channels)

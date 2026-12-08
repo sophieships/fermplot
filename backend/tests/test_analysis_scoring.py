@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from copy import deepcopy
 from dataclasses import replace
 
 import numpy as np
@@ -12,6 +13,7 @@ from scipy import stats
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,
+    ETHANOL,
     OUR,
     SAMPLED_VOLUME,
     VOLUME,
@@ -29,6 +31,7 @@ from scripts.analysis_scoring.scoring import (
     score_rows,
     score_runs,
 )
+from tests.scientific_closure_fixtures import anaerobic_scoring_run
 
 GROWTH = Quantity("growth", lambda run: None)
 CEILING = Quantity("ceiling", lambda run: None, ceiling=0.5)
@@ -462,24 +465,43 @@ def _closure_rows(run):
     return {result.quantity: result.outcome for result in score_runs([run], rows)}
 
 
-def test_the_closure_rows_read_the_hand_case_below_one_by_the_hidden_by_product(
-    anaerobic_scoring_run,
-):
-    scored = _closure_rows(anaerobic_scoring_run)
+def test_closure_rows_score_truth_for_the_pools_the_spec_reads():
+    scored = _closure_rows(anaerobic_scoring_run())
 
     assert scored.keys() == {"carbon_closure", "electron_closure"}
     assert scored["carbon_closure"].value == pytest.approx(5.9 / 6.0, abs=5e-7)
     assert scored["electron_closure"].value == pytest.approx(23.7 / 24.0, abs=5e-7)
-    assert scored["carbon_closure"].truth == pytest.approx(0.983333, abs=5e-7)
+    assert scored["carbon_closure"].truth == pytest.approx(5.9 / 6.0)
+    assert scored["electron_closure"].truth == pytest.approx(23.7 / 24.0)
 
 
-def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure(anaerobic_scoring_run):
+def test_closure_rows_count_an_assayed_pool_under_its_product_alias():
+    run = anaerobic_scoring_run()
+    truth = deepcopy(run.truth)
+    ledger = truth["balance"]["element_closure"]
+    for element in ("carbon", "electrons"):
+        pools = ledger[element]["pools"]
+        pools["other_protein"] = pools.pop("product")
+        pools["product"] = pools.pop("ethanol")
+    run = replace(
+        run,
+        model_key="yeast_ethanol",
+        truth=truth,
+        channels={**run.channels, "Product Concentration (g/L)": run.channels[ETHANOL]},
+    )
+
+    scored = _closure_rows(run)
+
+    assert scored["carbon_closure"].truth == pytest.approx(5.9 / 6.0)
+    assert scored["electron_closure"].truth == pytest.approx(23.7 / 24.0)
+
+
+def test_a_run_with_no_off_gas_columns_is_refused_as_a_partial_closure():
+    run = anaerobic_scoring_run()
     channels = {
-        column: readings
-        for column, readings in anaerobic_scoring_run.channels.items()
-        if column not in {CER, OUR}
+        column: readings for column, readings in run.channels.items() if column not in {CER, OUR}
     }
-    scored = _closure_rows(replace(anaerobic_scoring_run, channels=channels))
+    scored = _closure_rows(replace(run, channels=channels))
 
     assert scored == {
         "carbon_closure": Refused("partial_coverage"),

@@ -39,8 +39,8 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `net_formation` | `net_formation:v1` on dry cell weight over an `all` window, using Doran's unsteady-state material balance (`contracts/reactor-balance.md`) | `balance.species_ledger.biomass.formed_g − consumed_g` | runs whose biomass ledger is in grams |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
-| `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | `balance.element_closure.carbon.expected.closure` | runs with enough carbon consumed in the truth pools |
-| `electron_closure` | `closure:v1` of electrons over an `all` window | `balance.element_closure.electrons.expected.closure` | runs with enough electrons consumed in the truth pools |
+| `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | net-conversion closure from the carbon truth terms for the spec's columns | runs with enough carbon consumed and a nonzero reference ratio |
+| `electron_closure` | `closure:v1` of electrons over an `all` window | net-conversion closure from the electron truth terms for the spec's columns | runs with enough electrons consumed and a nonzero reference ratio |
 | `mass_closure` | `mass_closure:v1` over an `all` window, on the mass spec below | `balance.mass_closure.ratio` | every run whose truth has that field |
 | `biomass_yield_ceiling` | the biomass yield | at most `yield_ceiling_g_per_g` of seeded biomass, including ash, on C6H12O6 = 0.8202 g/g | runs with dry cell weight and glucose columns |
 | `ethanol_yield_ceiling` | the ethanol yield | at most `yield_ceiling_g_per_g` of C2H6O on C6H12O6 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with ethanol and glucose columns |
@@ -54,11 +54,20 @@ its species' delivered grams. Product, amino acid and viable cell columns name n
 with a formula and are not read. The gas form is the rates form: `OUR (mmol/L*hr)` and
 `CER (mmol/L*hr)`, each `as_named` and divided by `Vessel Volume (L)`, since the corpus's
 `Airflow (vvm)` resolves to no gas-flow unit. A run without both columns has no gas form,
-so its carbon and electron closures are `partial_coverage`. The generator records the
-net-conversion closure of the truth pools that the exported columns cover in `expected`.
-Their limits come from `docs/evidence/2026-12-01-closure-scoring-holdout.md`. Nitrogen
-closure is not scored yet: the columns the spec reads miss most of each model's nitrogen
-(#244).
+so its carbon and electron closures are `partial_coverage`.
+
+The closure reference uses the inventory, delivery, sampling and gas terms from
+`balance.element_closure.<element>.pools` that the scoring spec reads, including pools
+stored under a product alias. Leaving out pools the spec cannot read gives both sides
+the same inputs. For each model and the `ALL` row, take the largest observed median and
+p95 across the original `alpha_studies` seeds and seed offsets of 5,260,000, 7,310,000,
+9,870,000, 16,820,000, 21,430,000, 30,270,000 and 34,130,000, all at generator revision
+`v4-mechanistic-10`. Add 25% to each and round up to a half percentage point. A model
+with only refused runs inherits the `ALL` limits.
+[Matched-reference closure scores](evidence/2026-12-07-closure-scoring-matched-reference.md)
+
+The columns the spec reads miss most of each model's nitrogen, so nitrogen closure
+remains unscored (#244).
 
 The mass closure's spec reads `Vessel Weight (kg)` as `vessel_mass` in grams, with
 `volume_source` `weight_over_density` and `tare_g` 0, because the column holds broth mass
