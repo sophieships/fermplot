@@ -2,7 +2,7 @@
 
 **Status:** Pure module, experiment read and the experiment's Effects tab, 2026-11-16, on the terms
 accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
-request and stores nothing; no job or stored result calls the model.
+request. Effects captures retain the response and its model version.
 
 `backend/app/services/study_effects.py` fits one model to one response of one experiment and
 returns either the fit or a named refusal with no number. It is the one inferential method
@@ -35,9 +35,9 @@ coding for all comparison families.
 
 A unit's response is the mean of its present values on the analysis scale: on the log
 scale the mean of the logarithms, which is the geometric mean of the values.
-A unit with no present value is left out of the fit and counted as `missing_response`; it
-still declares the design. A unit whose replicate structure is undeclared refuses the
-whole fit.
+A unit with no present value still declares the design. The fit counts an executed unit
+with no present value as `missing_response`. An executed unit whose replicate structure
+is undeclared refuses the whole fit.
 
 The Effects tab counts each fitted unit once and counts only the runs whose values
 contributed to those units. A run with no value can still appear among its group's run IDs.
@@ -530,7 +530,7 @@ The read reports the number of runs with current values (`m`) and the number of
 independent units (`units`). An `independent` declaration contributes one unit. A
 `grouped` declaration with a preparation name contributes one unit across all its
 runs, averaged on the analysis scale. It must have the same block label, exact
-planned setting and factor units across its runs, and the preparation name must be
+planned setting, and factor units across its runs. The preparation name must be
 absent from the fitted units. When a declaration is missing or a preparation is inconsistent, the
 independent unit count and mean are null. The read flags grouped units in the fit or
 comparison so the interval is read in units when a unit can represent several runs.
@@ -622,10 +622,12 @@ returns it, and the read fits, reports and digests each response on it.
 **Factors.** The experiment's factors that are not retired, in position order, under their
 current names. A unit's level is its planned value; a numeric value is written in its
 shortest decimal form, so `0.50` and `0.5` are one level. The factor's kind comes from
-its declaration. The unit of each planned level comes from its pinned factor version.
-If the planned levels use different units, the read refuses as `factor_units_differ`
-and names the factor and conflicting unit symbols. A null unit denotes a dimensionless
-level. Recorded values do not enter the fit.
+its declaration. Effects identifies a planned level by its factor, exact numeric or
+categorical value, unit, and dimensionless flag. The [matrix treatment identity](scientific-response-jobs.md#prepared-matrix)
+also includes the pinned factor version. Effects keeps levels comparable after a rename
+or after an addition to a factor's categorical levels. The read refuses as
+`factor_units_differ` for mixed units and names the factor and unit symbols. A null
+numeric unit denotes a dimensionless level. The fit uses planned values.
 
 **Runs to units.** The read takes the experiment's home runs; reference runs are not in that
 cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
@@ -651,8 +653,12 @@ factor is left out, its runs counted as `levels_missing`. A unit made up entirel
 points stays in when each of its categorical levels occurs in a unit that includes
 a non-center design point. Otherwise the read counts its runs as
 `centre_point_off_grid`. A numeric level can occur exclusively in center runs. The read supplies
-every other eligible unit with complete planned levels to the model. Each response reports
-the counts of left-out runs under `exclusions`.
+every other eligible unit with complete planned levels to the model. Cohort exclusions
+count runs. The `unexecuted` exclusion counts active treatment and control design units
+awaiting execution. They declare their planned blocks and levels and supply no response
+value. When the response cells are current and at least one unit has a value, the read
+refuses as `empty_cell` if a unit awaiting execution declares a block, level, or
+combination of levels with no fitted unit, for any model.
 
 The model derives levels from every admitted unit, including units without a response.
 It requires at least one fitted unit in each block and at each categorical level.
@@ -660,9 +666,16 @@ Both interaction models also require a fitted unit for each combination of level
 every two categorical factors. Numeric columns and any interactions that include them
 are checked for rank and residual degrees of freedom.
 
-**Values.** A unit's values are its runs' retained values of the response. A stale,
-uncomputed, or unreadable cell in an admitted unit withholds that response's entire fit
-as `responses_not_current`. Fitting a subset could change the balance of the design.
+**Values.** A unit's values are its runs' retained values of the response. A current
+cell in an admitted unit withholds the response as `censored_response` when the
+balance result has censoring bounds or retained `result_censored` evidence could
+change the scalar. Evidence counts censored observations but records neither
+their direction nor their limits, so any one of them could change any scalar
+method's result: it can supply a missing scalar, bias a reduction or fit, or, above
+the assay range, exceed a measured maximum.
+`exclusions.censored_response` counts affected units once each. A stale, uncomputed,
+or unreadable cell in an admitted unit withholds that response's entire fit as
+`responses_not_current`. Fitting a subset could change the balance of the design.
 `not_current` lists each blocking run once, with its ID, name, freshness, freshness
 reasons, and refresh status from the results matrix. The status is null when the cell
 has no refresh projection. Other responses use their own cells. A current outcome
@@ -675,7 +688,9 @@ When no current cell has a value, the response is withheld as `no_current_values
 first and `factor_units_differ` second. It checks for active factors (`no_factors`),
 declared replicate kinds (`undeclared_replicates`), then whether the design can support
 explicitly requested interactions. For each response it checks
-`responses_not_current` and `no_current_values` before applying refusals based on response values.
+`censored_response`, `responses_not_current`, and `no_current_values`, followed by
+uncovered unexecuted settings, before fitting. When an unexecuted unit declares a
+setting, the read checks its coverage before returning a refusal for the requested interaction.
 
 **Choices.** Each response names the current analysis plan revision and its pinned
 convention version, including when the fit is refused or withheld. The choices cover the
@@ -714,6 +729,8 @@ Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its
 candidates. Version 17 adds the candidates, support, and block spread to the stored
 read. Version 15 and 16 captures retain their original contents.
+Version 21 includes units awaiting execution in the read's design.
+Version 22 withholds fits where censoring could change a response value.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
@@ -736,6 +753,7 @@ and power. Each interval gives the adjustment used. If there is no fit, the tab 
 the refusal or why the fit is withheld.
 For a withheld fit with blocking runs, it links each run and shows its freshness,
 reasons, and available refresh status.
+For a censored response, it shows the number of affected units.
 Log-scale effects are shown as ratios.
 The Choices disclosure shows the plan revision when available, along with choice
 labels, values, and origins.

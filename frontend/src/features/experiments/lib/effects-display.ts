@@ -4,6 +4,7 @@ import { formatMeasurementValue } from '@/lib/format-measurement';
 export const WITHHELD_TEXT: Record<WithheldReason, string> = {
   responses_not_current: 'Fit withheld',
   no_current_values: 'No values yet',
+  censored_response: 'Censored response',
   method_not_runnable: 'Method not runnable',
 };
 

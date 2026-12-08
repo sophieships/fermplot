@@ -6,12 +6,112 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Measurement, MeasurementNormalized, Run
+from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
+from tests.response_fixtures import _versions
+from tests.retained_execution_fixtures import attach_retained_source, retained_run
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("study", ["unexecuted-cell"], indirect=True)
+def test_an_unexecuted_unit_preserves_the_no_current_values_outcome(study):
+    definition = _versions(study.client, study.experiment_id)["Peak"]
+    spec = definition["active_spec"]["spec"]
+    spec["selection"]["window"] = {"kind": "interval", "start_hours": 100, "end_hours": 101}
+    study.write("PUT", "/responses", {"responses": [{"id": definition["id"], "spec": spec}]})
+    study.refresh(study.run_ids)
+
+    response = study.effects()
+
+    assert (response["outcome"], response["withheld"]) == ("withheld", "no_current_values")
+    assert response["exclusions"] == {"unexecuted": 1}
+
+
+@pytest.mark.parametrize("study", ["unexecuted-cell"], indirect=True)
+def test_an_unexecuted_factor_combination_refuses_until_it_has_a_value(study, scalar_fixture):
+    study.refresh(study.run_ids)
+    planned = study.client.get(study.root + "/design-units").json()["units"][3]
+
+    refused = study.effects()
+
+    assert refused["refusal"] is not None, refused["outcome"]
+    assert refused["refusal"]["reason"] == "empty_cell"
+    assert refused["refusal"]["factors"] == ["Dose", "Feed"]
+    assert refused["refusal"]["levels"] == ["10", "10"]
+    assert refused["exclusions"] == {"unexecuted": 1}
+
+    with Session(study.engine) as db:
+        metric = db.get_one(MeasurementType, scalar_fixture.spec.input.metric_id)
+        run = retained_run(db, metric, name="Fourth flask")
+        attach_retained_source(db, run, scalar_fixture.root, quota=False)
+        run_id = run.id
+        db.commit()
+    study.write("POST", "/runs", {"bindings": [{"run_id": str(run_id), "unit_id": planned["id"]}]})
+    study.refresh([run_id])
+
+    fitted = study.effects()
+    assert fitted["exclusions"] == {}
+    assert fitted["outcome"] == "fitted"
+    assert fitted["fit"]["model"] == "main_effects"
+    assert fitted["fit"]["residual_df"] == 1
+    assert {tuple(point["levels"]) for point in fitted["fit"]["design_points"]} == {
+        ("2", "2"),
+        ("2", "10"),
+        ("10", "2"),
+        ("10", "10"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("block", "level", "factors", "refused_levels"),
+    [("New block", "2", [], ["New block"]), (None, "50", ["Dose"], ["50"])],
+)
+def test_an_unexecuted_unit_declares_its_block_and_level(
+    study, block, level, factors, refused_levels
+):
+    study.refresh(study.run_ids)
+    study.write(
+        "PUT",
+        "/design-units",
+        {
+            "units": [
+                {
+                    "position": 5,
+                    "sample_role": "treatment",
+                    "design_role": "factorial",
+                    "replicate_kind": "independent",
+                    "block_label": block,
+                }
+            ]
+        },
+    )
+    unit = study.client.get(study.root + "/design-units").json()["units"][4]
+    factor = study.client.get(study.root + "/factors").json()["factors"][0]
+    study.write(
+        "PUT",
+        "/conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": factor["id"],
+                    "kind": "planned",
+                    "value_numeric": level,
+                }
+            ]
+        },
+    )
+
+    response = study.effects()
+
+    assert response["refusal"] is not None, response["outcome"]
+    assert response["refusal"]["reason"] == "empty_cell"
+    assert response["refusal"]["factors"] == factors
+    assert response["refusal"]["levels"] == refused_levels
+    assert response["exclusions"] == {"unexecuted": 1}
 
 
 @pytest.mark.parametrize("study", [("quadratic", "maximize")], indirect=True)
@@ -330,20 +430,36 @@ def test_archived_box_behnken_edge_keeps_the_quadratic(study):
 
 
 @pytest.mark.parametrize("study", ["central-composite"], indirect=True)
-def test_unbound_composite_axial_unit_keeps_the_factorial_coding(study):
+def test_unbound_composite_axial_unit_refuses_when_its_setting_is_uncovered(study):
     plan = study.client.get(study.root + "/analysis-plan").json()
     assert plan["effects_model_suggestion"]["model"] == "full_quadratic"
     study.refresh(study.run_ids)
-    fit = study.effects()["fit"]
+    response = study.effects()
 
-    assert (fit["model"], fit["residual_df"]) == ("full_quadratic", 6)
+    assert response["outcome"] == "refused"
+    assert response["refusal"]["reason"] == "empty_cell"
+    assert response["refusal"]["factors"] == ["A"]
+    assert response["exclusions"] == {"unexecuted": 1}
+
+
+@pytest.mark.parametrize("study", ["central-composite-repeated-axial"], indirect=True)
+def test_unbound_composite_axial_unit_keeps_the_factorial_coding(study):
+    study.refresh(study.run_ids)
+
+    response = study.effects()
+
+    assert response["outcome"] == "fitted"
+    assert response["exclusions"] == {"unexecuted": 1}
+    fit = response["fit"]
+    assert (fit["model"], fit["residual_df"]) == ("full_quadratic", 7)
     assert Decimal(fit["factor_coding"]["A"]["half_range"]) == Decimal("1.30")
-    assert len(fit["design_points"]) == 12
-    assert min(point["coded"][0] for point in fit["design_points"]) == pytest.approx(
-        -1.414213562373095
-    )
-    assert max(point["coded"][0] for point in fit["design_points"]) == 1.0
+    fitted_ids = {unit["unit_id"] for unit in fit["units"]}
+    (unbound,) = [point for point in fit["design_points"] if point["unit_id"] not in fitted_ids]
+    assert unbound["coded"][0] == pytest.approx(1.414213562373095)
+    assert len(fit["design_points"]) == 14
+    a = [point["coded"][0] for point in fit["design_points"]]
     b = [point["coded"][1] for point in fit["design_points"]]
+    assert (min(a), max(a)) == pytest.approx((-1.414213562373095, 1.414213562373095))
     assert (min(b), max(b)) == pytest.approx((-1.414213562373095, 1.414213562373095))
 
 

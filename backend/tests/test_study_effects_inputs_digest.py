@@ -53,6 +53,7 @@ def inputs(prepared_studies):
         scales={response.id: prepared_studies.scale(Scale.LOG)},
         plan=EFFECTS_PLAN,
         planned_units=(),
+        unexecuted_units=(),
         unit_symbols={dose: "mg/L", feed: "mL"},
         control_levels={},
         response_ids=(response.id,),

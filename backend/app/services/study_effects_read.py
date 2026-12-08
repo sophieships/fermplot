@@ -25,6 +25,7 @@ from app.schemas.analysis_plans import (
 from app.schemas.prepared_study import (
     PreparedResponse,
     PreparedStudy,
+    PreparedUnit,
 )
 from app.schemas.study_effects import (
     EffectsCell,
@@ -36,7 +37,12 @@ from app.schemas.study_effects import (
 )
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
+from app.services.prepared_matrix_values import (
+    cell_inputs,
+    current_censoring,
+    current_value,
+    response_cell,
+)
 from app.services.study_effects import (
     STUDY_MODEL_VERSION,
     Scale,
@@ -50,7 +56,7 @@ from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceCont
 from app.services.study_effects_critical_values import ComparisonBudget
 from app.services.study_effects_design import CellBudgetExceeded
 from app.services.study_effects_matrix import Refusal
-from app.services.study_effects_payload import fit_payload
+from app.services.study_effects_payload import fit_payload, refusal_payload
 from app.services.study_effects_predictions import EffectsPredictor
 from app.services.study_effects_prepared_design import (
     ActiveFactor,
@@ -58,6 +64,7 @@ from app.services.study_effects_prepared_design import (
     PreparedEffectsDesign,
     prepare_effects_design,
     select_effects_model,
+    unexecuted_cell,
 )
 from app.services.study_summary import output_unit
 
@@ -143,16 +150,6 @@ def _digest(
             else None,
         },
         ARTIFACT_V1,
-    )
-
-
-def _refusal(refusal: Refusal, units: list[EffectsDesignUnit]) -> EffectsRefusal:
-    return EffectsRefusal(
-        reason=refusal.reason.value,
-        unit_id=refusal.unit_id,
-        unit_name=next((unit.name for unit in units if unit.unit_id == refusal.unit_id), None),
-        factors=list(refusal.factors),
-        levels=list(refusal.levels),
     )
 
 
@@ -244,6 +241,8 @@ def _response_effects(
         ),
     }
 
+    exclusions = dict(design.exclusions)
+
     def entry(fit: EffectsFit | EffectsScreeningFit | None = None, **outcome) -> ResponseEffects:
         facts: dict[FactName, JsonValue] = {**design_facts, "response_scale": scale.value}
         if isinstance(fit, EffectsFit):
@@ -278,7 +277,7 @@ def _response_effects(
                 if units is not None and plan is not None
                 else None
             ),
-            exclusions=dict(design.exclusions),
+            exclusions=exclusions,
             fit=fit,
             **outcome,
         )
@@ -289,9 +288,16 @@ def _response_effects(
     if units is None or design.refusal is not None:
         return entry(outcome="refused", refusal=design.refusal)
     assert selection is not None
-    if selection.interaction_refusal is not None:
-        return entry(outcome="refused", refusal=_refusal(selection.interaction_refusal, units))
+    names = {unit.unit_id: unit.name for unit in units}
+    if selection.interaction_refusal is not None and all(unit.runs for unit in units):
+        return entry(
+            outcome="refused", refusal=refusal_payload(selection.interaction_refusal, names)
+        )
     cells = [[(run, response_cell(run, response.id)) for run in unit.runs] for unit in units]
+    censored = sum(any(current_censoring(cell) for _, cell in row) for row in cells)
+    if censored:
+        exclusions["censored_response"] = censored
+        return entry(outcome="withheld", withheld="censored_response")
     not_current = [
         EffectsNotCurrentRun(
             run_id=run.id,
@@ -309,6 +315,8 @@ def _response_effects(
     values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
+    if (empty := unexecuted_cell(units, factors, values)) is not None:
+        return entry(outcome="refused", refusal=empty)
     numeric = {factor.name for factor in factors if factor.kind == "numeric"}
     factor_names = {factor.id: factor.name for factor in factors}
     result = fit_effects_design(
@@ -333,7 +341,7 @@ def _response_effects(
         ],
     )
     if isinstance(result, Refusal):
-        return entry(outcome="refused", refusal=_refusal(result, units))
+        return entry(outcome="refused", refusal=refusal_payload(result, names))
     effective["effects_model_terms"] = (result.model, model_origin)
     if isinstance(result, EffectsScreeningFit):
         assert effective["effects_test_level_and_power"] is not None
@@ -354,7 +362,7 @@ def _response_effects(
     fit = fit_payload(
         result,
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
-        {unit.unit_id: unit.name for unit in units},
+        names,
         design.factor_units,
         {factor: design.factor_units[factor] for factor in result.factors if factor in numeric},
     )
@@ -368,6 +376,7 @@ def study_effects(
     plan: EffectsPlan | None,
     *,
     planned_units: Sequence[StudyUnit] | None = None,
+    unexecuted_units: Sequence[PreparedUnit] = (),
     unit_symbols: Mapping[UUID, str] | None = None,
     control_levels: Mapping[UUID, str] | None = None,
     response_ids: Collection[UUID] | None = None,
@@ -387,7 +396,13 @@ def study_effects(
         else {}
     )
     design = prepare_effects_design(
-        study.rows, factors, unit_symbols or {}, model, codings, planned_units=planned_units
+        study.rows,
+        factors,
+        unit_symbols or {},
+        model,
+        codings,
+        planned_units=planned_units,
+        unexecuted_units=unexecuted_units,
     )
     selection = select_effects_model(design, factors, model) if plan is not None else None
     facts = _design_facts(study, design, factors, selection)

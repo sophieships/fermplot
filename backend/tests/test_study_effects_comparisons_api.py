@@ -38,9 +38,14 @@ def test_forty_categorical_levels_are_compared_with_the_best(study):
 def test_unbalanced_blocked_comparisons_fit_after_losing_one_unit(study):
     refresh_effects_values(study, [3.0 + math.sin(i) / 2 for i in range(len(study.run_ids))])
 
-    fit = study.effects()["fit"]
+    response = study.effects()
+    fit = response["fit"]
 
-    assert Counter(point["block"] for point in fit["design_points"]) == {"B1": 23, "B2": 24}
+    assert response["exclusions"] == {"unexecuted": 1}
+    assert fit["left_out"] == []
+    blocks = {point["unit_id"]: point["block"] for point in fit["design_points"]}
+    assert Counter(blocks.values()) == {"B1": 24, "B2": 24}
+    assert Counter(blocks[unit["unit_id"]] for unit in fit["units"]) == {"B1": 23, "B2": 24}
     assert {row["level"] for row in fit["effects"] if row["adjustment"] == "hsu"} == {
         f"Level {i:02}" for i in range(12)
     }

@@ -13339,7 +13339,8 @@
                 "enum": [
                   "responses_not_current",
                   "no_current_values",
-                  "method_not_runnable"
+                  "method_not_runnable",
+                  "censored_response"
                 ],
                 "type": "string"
               },
@@ -27983,7 +27984,9 @@
                 "unclassified",
                 "validation",
                 "levels_missing",
-                "centre_point_off_grid"
+                "centre_point_off_grid",
+                "unexecuted",
+                "censored_response"
               ]
             },
             "title": "Exclusions",
@@ -28074,7 +28077,8 @@
                 "enum": [
                   "responses_not_current",
                   "no_current_values",
-                  "method_not_runnable"
+                  "method_not_runnable",
+                  "censored_response"
                 ],
                 "type": "string"
               },

@@ -73,12 +73,13 @@ def study(scalar_fixture, monkeypatch, api_client, request):
     fixture = scalar_fixture
     variation = getattr(request, "param", "raw")
     variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
-    factorial = variant in ("factorial", "screening", "mixed")
+    factorial = variant in ("factorial", "screening", "mixed", "unexecuted-cell")
     saturated = variant in ("lenth", "lenth-log", "lenth-lost")
     quadratic = variant in ("quadratic", "quadratic-saturated")
     reference_name = {
         "box-behnken": "F",
         "central-composite": "E",
+        "central-composite-repeated-axial": "E",
         "blocked-composite": "E2",
         "c12": "C12",
     }.get(variant)
@@ -98,14 +99,16 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         if saturated
         else (["Dose", "Feed"] if factorial or variant == "grid" else ["Dose"])
     )
-    absent = None
+    absent = 3 if variant == "unexecuted-cell" else None
     blocks = None
     if reference_design:
         settings = [row["levels"] for row in reference_design["units"]]
         if variant == "blocked-composite":
             blocks = [row["block"] for row in reference_design["units"]]
-        if variant == "central-composite":
+        if variant in ("central-composite", "central-composite-repeated-axial"):
             absent = 4
+            if variant == "central-composite-repeated-axial":
+                settings.append(settings[absent])
         midpoint = ["1.95", "0.35"] if len(names) == 2 else ["1.95", "0.35", "3.75"]
         centers = {i for i, row in enumerate(settings) if row == midpoint}
     elif saturated:

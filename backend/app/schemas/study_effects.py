@@ -23,7 +23,14 @@ from app.schemas.study_effects_confirmations import EffectsConfirmation
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.schemas.study_summary import CohortExclusion
 
-EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
+EffectsExclusion = Literal[
+    CohortExclusion,
+    "validation",
+    "levels_missing",
+    "centre_point_off_grid",
+    "unexecuted",
+    "censored_response",
+]
 EffectsRefusalReason = Literal[
     "analysis_plan_missing",
     "no_factors",
@@ -39,7 +46,9 @@ EffectsRefusalReason = Literal[
     "interaction_not_estimable",
     "comparison_family_too_large",
 ]
-WithheldReason = Literal["responses_not_current", "no_current_values", "method_not_runnable"]
+WithheldReason = Literal[
+    "responses_not_current", "no_current_values", "method_not_runnable", "censored_response"
+]
 EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
 EffectPriority = Literal["primary", "secondary"]
 EffectBestCall = Literal["best", "not_best", "could_be_best"]

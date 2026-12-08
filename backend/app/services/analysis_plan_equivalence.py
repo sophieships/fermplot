@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, select
 from sqlalchemy.orm import Session
 
 from app.core.study_levels import ordered_study_levels, study_level_label
@@ -14,6 +14,7 @@ from app.models.domain import (
     DesignRole,
     ExperimentDesignUnit,
     FactorDefinition,
+    FactorDefinitionVersion,
     FactorKind,
 )
 from app.schemas.analysis_plans import (
@@ -21,6 +22,7 @@ from app.schemas.analysis_plans import (
     AnalysisPlanV1,
     EquivalenceFactorOption,
 )
+from app.schemas.prepared_study import PreparedCondition, PreparedUnit
 from app.services.study_effects import StudyUnit, effects_coding_defaults
 
 
@@ -45,30 +47,84 @@ def planned_conditions(
 
 def planned_study_units(
     db: Session, workspace_id: UUID, experiment_id: UUID, names: Mapping[UUID, str]
-) -> list[StudyUnit]:
-    """Load the active planned settings, including units with no run."""
+) -> tuple[list[StudyUnit], list[PreparedUnit]]:
+    """Load coding points and the declarations for units awaiting execution."""
+    unit, item, version = ExperimentDesignUnit, ConditionAssignment, FactorDefinitionVersion
+    records = db.execute(
+        select(unit, item, version)
+        .outerjoin(
+            item,
+            and_(
+                item.unit_id == unit.id,
+                item.kind == "planned",
+                item.superseded_at.is_(None),
+                item.factor_id.in_(names),
+            ),
+        )
+        .outerjoin(version, version.id == item.factor_version_id)
+        .where(
+            unit.workspace_id == workspace_id,
+            unit.experiment_id == experiment_id,
+            unit.retired_at.is_(None),
+            unit.design_role != DesignRole.VALIDATION,
+        )
+    )
+    coding: dict[UUID, ExperimentDesignUnit] = {}
     points: dict[UUID, dict[str, str]] = defaultdict(dict)
-    units: dict[UUID, ExperimentDesignUnit] = {}
-    for item, unit in db.execute(planned_conditions(workspace_id, experiment_id)):
-        if item.factor_id not in names:
+    unexecuted: dict[UUID, PreparedUnit] = {}
+    for row, assignment, pinned in records:
+        if (
+            row.current_run_id is None
+            and row.sample_role in ("treatment", "control")
+            and row.id not in unexecuted
+        ):
+            unexecuted[row.id] = PreparedUnit(
+                id=row.id,
+                label=row.label,
+                position=row.position,
+                sample_role=row.sample_role,
+                design_role=row.design_role,
+                block_label=row.block_label,
+                replicate_group=row.replicate_group,
+                replicate_kind=row.replicate_kind,
+                placement=row.placement,
+            )
+        if assignment is None:
             continue
-        level = item.value_categorical
-        if item.value_numeric is not None:
-            level = study_level_label(item.value_numeric)
+        numeric = (
+            format(assignment.value_numeric, "f") if assignment.value_numeric is not None else None
+        )
+        level = study_level_label(numeric) if numeric is not None else assignment.value_categorical
         assert level is not None
-        units[unit.id] = unit
-        points[unit.id][names[item.factor_id]] = level
+        points[row.id][names[assignment.factor_id]] = level
+        coding[row.id] = row
+        if row.id in unexecuted:
+            unexecuted[row.id].conditions.append(
+                PreparedCondition(
+                    id=assignment.id,
+                    factor_id=assignment.factor_id,
+                    factor_version_id=pinned.id,
+                    factor_name=pinned.name,
+                    kind="planned",
+                    value_numeric=numeric,
+                    value_categorical=assignment.value_categorical,
+                    unit_id=pinned.unit_id,
+                    dimensionless=pinned.dimensionless,
+                    provenance=None,
+                    reason=None,
+                )
+            )
     return [
         StudyUnit(
             str(identity),
-            unit.block_label,
+            row.block_label,
             points[identity],
             (),
             True,
-            center=unit.design_role == DesignRole.CENTER_POINT,
+            center=row.design_role == DesignRole.CENTER_POINT,
         )
-        for identity, unit in units.items()
-    ]
+        for identity, row in coding.items()
+    ], list(unexecuted.values())
 
 
 def _catalog(
@@ -89,7 +145,7 @@ def _catalog(
         .order_by(factor.position, factor.id)
     ).all()
     names = {item.id: item.name for item in factors}
-    units = planned_study_units(db, workspace_id, experiment_id, names)
+    units, _ = planned_study_units(db, workspace_id, experiment_id, names)
     levels: dict[str, set[str]] = defaultdict(set)
     for unit in units:
         if not unit.center:
