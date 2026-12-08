@@ -1,5 +1,7 @@
+import { commandSignature } from '@/hooks/use-command-replay';
 import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
+import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
 export const RENAME_DENIED = 'Renaming a run needs the scientist role in this workspace.';
@@ -17,17 +19,23 @@ export const CURATION_DENIED = 'Curating data quality needs the scientist role i
 export const ENTRY_DENIED = 'Entering assay results needs the technician role in this workspace.';
 export const ALIGNMENT_DENIED = 'Aligning a clock needs the technician role in this workspace.';
 
+export function runArchiveSignature(runId: string, reason: string): string {
+  return commandSignature('run.archive', [runId, reason]);
+}
+
 // The 403 from `require_workspace_role` carries a dict detail no generic extractor renders.
 export function runWriteErrorMessage(error: unknown, permissionDenied: string): string {
   if (isAPIError(error) && error.status === 403) return permissionDenied;
   return getApiErrorMessage(error);
 }
 
-/** A 4xx answer is a refusal the server did not apply; 5xx and lost replies may have committed. */
 export function commandRefusal(permissionDenied: string) {
   return (failure: unknown): CommandRefusal | null => {
     if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure) };
     if (!isAPIError(failure) || failure.status >= 500) return null;
-    return { error: runWriteErrorMessage(failure, permissionDenied) };
+    return {
+      error: runWriteErrorMessage(failure, permissionDenied),
+      retain: failure.status === 429 || problemCode(failure.body) === 'command_busy',
+    };
   };
 }

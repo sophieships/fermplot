@@ -172,9 +172,10 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
 ):
     authorize_ingest_api_key(monkeypatch, API_KEY)
     run_id = _run("archive me")
+    archive_headers = _headers(f"archive-{uuid4()}")
 
     archived = client.delete(
-        f"/api/runs/{run_id}", params={"reason": "done"}, headers=_headers(f"archive-{uuid4()}")
+        f"/api/runs/{run_id}", params={"reason": "done"}, headers=archive_headers
     )
     assert archived.status_code == 200, archived.text
     assert archived.json()["result"]["kind"] == "run"
@@ -201,7 +202,15 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
         f"/api/runs/{run_id}", json={"status": "draft"}, headers=_headers(f"restore-{uuid4()}")
     )
     assert restored.status_code == 200, restored.text
+
+    replay = client.delete(
+        f"/api/runs/{run_id}", params={"reason": "done"}, headers=archive_headers
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.headers[REPLAYED_HEADER] == "true"
+    assert replay.json()["receipt_id"] == archived.json()["receipt_id"]
     assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["status"] == "draft"
+    assert _audit_rows(run_id, "delete") == 1
     (audit,) = _audit_entries(run_id, "update")
     assert (audit.before_json["status"], audit.after_json["status"]) == ("archived", "draft")
 

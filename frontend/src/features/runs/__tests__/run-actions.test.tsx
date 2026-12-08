@@ -241,6 +241,30 @@ describe('archive from run detail', () => {
     expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true);
   });
 
+  it.each([
+    ['response is lost', new TypeError('Connection lost'), /The result could not be confirmed/],
+    [
+      'server returns 429',
+      new APIError(429, 'Too Many Requests', { detail: 'Archive rate limit reached.' }),
+      'Archive rate limit reached.',
+    ],
+  ] as const)('reuses the archive key when the %s', async (_name, failure, message) => {
+    state.archive.mockRejectedValueOnce(failure).mockResolvedValueOnce(receipt('run.archive'));
+    const { router } = await renderPage(runUrl);
+    const user = await openArchiveForm('Probe drift');
+
+    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+    await screen.findByText(message);
+    expect(state.archive).toHaveBeenCalledWith(runId, expect.stringMatching(/^ui-/), 'Probe drift');
+    const key = state.archive.mock.calls[0][1];
+
+    await user.click(screen.getByRole('button', { name: 'Archive run' }));
+
+    await waitFor(() => expect(router.state.location.href).toBe('/runs'));
+    expect(state.archive).toHaveBeenCalledTimes(2);
+    expect(state.archive).toHaveBeenLastCalledWith(runId, key, 'Probe drift');
+  });
+
   it('leaves cached run listings alone when the archive fails', async () => {
     state.archive.mockRejectedValue(new APIError(403, 'Forbidden', { detail: { code: 'x' } }));
     const client = clientWithCachedRunListing();

@@ -8,13 +8,13 @@ import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
+import { useCommandReplay } from '@/hooks/use-command-replay';
 import {
   type RunFacets,
   type RunSummary,
   type RunsListParams,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
-import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { countLabel } from '@/lib/count-label';
 import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
@@ -43,7 +43,12 @@ import { exportRuns } from './lib/export';
 import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
 import { DEFAULT_RUNS_SORT } from './lib/run-sort';
-import { ARCHIVE_DENIED, runWriteErrorMessage } from './lib/run-write';
+import {
+  ARCHIVE_DENIED,
+  commandRefusal,
+  runArchiveSignature,
+  runWriteErrorMessage,
+} from './lib/run-write';
 import { buildSummaryColumns } from './lib/summary-columns';
 import { permitsWorkspaceWrite } from './lib/workspace-role';
 import type { GroupingOption, RunsDensity, RunView } from './types';
@@ -55,6 +60,7 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 const RUNS_PAGE_SIZE = 50;
 // `GET /runs` caps `limit` at 200.
 const EXPORT_PAGE_SIZE = 200;
+const ARCHIVE_CONCURRENCY = 4;
 
 function nameList(names: readonly string[]): string {
   const shown = names.slice(0, ARCHIVE_NAMES_SHOWN);
@@ -341,26 +347,54 @@ function RunsViewContent() {
   const canArchive = permitsWorkspaceWrite(principal?.active_workspace?.role, 'admin');
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const archiveInFlight = useRef(false);
+  const archiveReplay = useCommandReplay();
 
   const archiveSelected = useCallback(
     async (reason: string) => {
+      if (archiveInFlight.current) return;
+      archiveInFlight.current = true;
       setArchiving(true);
-      // Sequential, not Promise.all: the route is rate limited at 30 writes a minute, so a
-      // parallel burst over a large selection 429s.
+      const refusal = commandRefusal(ARCHIVE_DENIED);
       const failed: { id: string; name: string; reason: string }[] = [];
-      for (const run of selectedRuns) {
-        try {
-          await runsAPI.archive(run.id, newIdempotencyKey(), reason);
-        } catch (error) {
-          logError(error, { runId: run.id, operation: 'archiveRuns' });
-          failed.push({
-            id: run.id,
-            name: run.name,
-            reason: runWriteErrorMessage(error, ARCHIVE_DENIED),
-          });
+      try {
+        for (let offset = 0; offset < selectedRuns.length; offset += ARCHIVE_CONCURRENCY) {
+          const batch = selectedRuns.slice(offset, offset + ARCHIVE_CONCURRENCY);
+          const results = await Promise.all(
+            batch.map(async ({ id, name }) => {
+              const replay = archiveReplay.forTarget(id);
+              const attempt = replay.begin(runArchiveSignature(id, reason));
+              if (!attempt) {
+                return { id, name, reason: 'An archive is already in progress for this run.' };
+              }
+              try {
+                await runsAPI.archive(id, attempt.key, reason);
+                // A receipt supersedes any unresolved archive of this run with another reason.
+                replay.reset();
+                return null;
+              } catch (error) {
+                logError(error, { runId: id, operation: 'archiveRuns' });
+                const refused = refusal(error);
+                if (refused === null || refused.retain) replay.retain(attempt);
+                else replay.confirm(attempt);
+                return {
+                  id,
+                  name,
+                  reason: refused?.error ?? runWriteErrorMessage(error, ARCHIVE_DENIED),
+                };
+              } finally {
+                replay.finish();
+              }
+            })
+          );
+          for (const result of results) {
+            if (result) failed.push(result);
+          }
         }
+      } finally {
+        archiveInFlight.current = false;
+        setArchiving(false);
       }
-      setArchiving(false);
       setArchiveOpen(false);
       const archived = selectedRuns.length - failed.length;
       if (failed.length > 0) {
@@ -384,7 +418,7 @@ function RunsViewContent() {
       retainSelection(new Set(failed.map((failure) => failure.id)));
       await loadData();
     },
-    [loadData, retainSelection, selectedRuns]
+    [archiveReplay, loadData, retainSelection, selectedRuns]
   );
 
   const [density, setDensityState] = useState<RunsDensity>(getDensityFromStorage);
@@ -582,7 +616,6 @@ function RunsViewContent() {
             archiving={archiving}
             onConfirm={(reason) => {
               archiveSelected(reason).catch((failure: unknown) => {
-                setArchiving(false);
                 toast.error(getApiErrorMessage(failure));
               });
             }}
