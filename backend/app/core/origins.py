@@ -42,8 +42,8 @@ def _declared_origin(request: Request) -> str | None:
     context"; use ``_declares_a_browsing_context`` for that.
     """
     origin = request.headers.get("origin")
-    if origin:
-        return origin.rstrip("/")
+    if origin is not None:
+        return origin.rstrip("/") if origin != "" else None
     referer = request.headers.get("referer")
     return _origin_of(referer) if referer is not None else None
 
