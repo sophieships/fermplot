@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QualitySchema, UuidSchema } from './common.schema';
+import { DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
@@ -15,7 +15,7 @@ export const SampleCreateRequestSchema = z
     sample_code: z.string().min(1),
     sample_name: z.string().nullable().optional(),
     sample_time_hours: z.number().nullable().optional(),
-    sample_ts_utc: z.string().nullable().optional(),
+    sample_ts_utc: DatetimeSchema.nullable().optional(),
     sample_ts_raw: z.string().nullable().optional(),
     timezone: z.string().nullable().optional(),
     time_source: z.string().min(1).default('manual'),

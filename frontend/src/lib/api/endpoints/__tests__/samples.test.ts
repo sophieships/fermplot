@@ -235,6 +235,29 @@ describe('samplesAPI / assayResultsAPI', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('requires a UTC offset on a sample create timestamp', async () => {
+    await expect(
+      samplesAPI.create(
+        RUN_ID,
+        { sample_code: 'S-001', sample_ts_utc: '2026-03-08T04:00:00' },
+        'sample-key'
+      )
+    ).rejects.toMatchObject({ errors: { issues: [{ path: ['sample_ts_utc'] }] } });
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID))
+    );
+    await samplesAPI.create(
+      RUN_ID,
+      { sample_code: 'S-001', sample_ts_utc: '2026-03-08T04:00:00-08:00' },
+      'sample-key'
+    );
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body as string)).toMatchObject({
+      sample_ts_utc: '2026-03-08T04:00:00-08:00',
+    });
+  });
+
   it('builds query params into the assay-results URL', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({ assay_results: [], total: 0, limit: 500, offset: 0, has_more: false })

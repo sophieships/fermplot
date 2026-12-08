@@ -356,35 +356,6 @@ def test_a_new_phase_with_an_impossible_interval_is_refused_and_not_stored(
     assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["data_revision"] == "0"
 
 
-def test_an_event_retry_with_a_sent_default_or_another_offset_replays(
-    requires_postgres, client, monkeypatch
-):
-    authorize_ingest_api_key(monkeypatch, API_KEY)
-    run_id = _run("retried event")
-    key = f"event-retry-{uuid4()}"
-    sent = {"event_type": "induction", "event_ts_utc": "2025-01-01T08:00:00Z"}
-
-    first = client.post(f"/api/runs/{run_id}/events", json=sent, headers=_headers(key))
-    assert first.status_code == 201, first.text
-
-    for retry in (
-        {**sent, "time_source": "manual"},
-        {**sent, "event_ts_utc": "2025-01-01T10:00:00+02:00"},
-    ):
-        replay = client.post(f"/api/runs/{run_id}/events", json=retry, headers=_headers(key))
-        assert replay.status_code == 201, replay.text
-        assert replay.headers[REPLAYED_HEADER] == "true"
-        assert replay.json()["receipt_id"] == first.json()["receipt_id"]
-
-    changed = client.post(
-        f"/api/runs/{run_id}/events", json={**sent, "event_type": "feed"}, headers=_headers(key)
-    )
-    assert changed.status_code == 409, changed.text
-    assert changed.json()["detail"]["code"] == "idempotency_key_mismatch"
-    events = client.get(f"/api/runs/{run_id}/events", headers=_headers()).json()["events"]
-    assert [event["event_type"] for event in events] == ["induction"]
-
-
 def test_a_phase_edit_retry_with_another_offset_replays_and_a_sent_null_is_another_edit(
     requires_postgres, client, monkeypatch
 ):

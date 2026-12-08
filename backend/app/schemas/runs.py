@@ -1,6 +1,6 @@
 """Pydantic schemas for run-centric API endpoints."""
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
@@ -37,9 +37,9 @@ from app.schemas.common import (
     CommandReceiptRead,
     Digest,
     FiniteFloat,
+    InstantText,
     ResponseModel,
     StrictNumber,
-    TimestampText,
     allow_omitted_response_fields,
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -209,7 +209,7 @@ class RunUpdate(BaseModel):
     name: Annotated[str, Field(min_length=1, max_length=255)] | MISSING = MISSING
     description: Optional[str] = None
     status: RunPatchStatus | MISSING = MISSING
-    origin_ts_utc: Optional[TimestampText] = None
+    origin_ts_utc: Optional[InstantText] = None
     organism_code: Optional[Annotated[OrganismCode, Strict()]] = None
     strain: Optional[Annotated[str, Strict(), StringConstraints(max_length=200)]] = None
 
@@ -222,12 +222,10 @@ class RunUpdate(BaseModel):
 
     @field_validator("origin_ts_utc")
     @classmethod
-    def _validate_declared_origin(cls, value: Optional[datetime]) -> datetime:
+    def _reject_null_origin(cls, value: Optional[datetime]) -> datetime:
         if value is None:
             raise ValueError("origin_ts_utc must not be null")
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("origin_ts_utc must include a UTC offset")
-        return value.astimezone(timezone.utc)
+        return value
 
     @field_validator("strain", mode="before")
     @classmethod
@@ -811,7 +809,7 @@ class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
     event_type: str = Field(..., max_length=EVENT_TYPE_MAX)
-    event_ts_utc: Annotated[Optional[TimestampText], NotAChoice("Records the event timestamp.")] = (
+    event_ts_utc: Annotated[Optional[InstantText], NotAChoice("Records the event timestamp.")] = (
         None
     )
     event_ts_raw: Annotated[Optional[str], NotAChoice("Preserves the source timestamp.")] = Field(
@@ -871,8 +869,8 @@ class ProcessPhaseCreate(BaseModel):
     phase_type: str = Field(..., min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[TimestampText] = None
-    end_ts_utc: Optional[TimestampText] = None
+    start_ts_utc: Optional[InstantText] = None
+    end_ts_utc: Optional[InstantText] = None
     start_time_hours: Optional[StrictNumber] = None
     end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None
@@ -893,8 +891,8 @@ class ProcessPhaseUpdate(BaseModel):
     phase_type: str | MISSING = Field(default=MISSING, min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
-    start_ts_utc: Optional[TimestampText] = None
-    end_ts_utc: Optional[TimestampText] = None
+    start_ts_utc: Optional[InstantText] = None
+    end_ts_utc: Optional[InstantText] = None
     start_time_hours: Optional[StrictNumber] = None
     end_time_hours: Optional[StrictNumber] = None
     description: Optional[str] = None

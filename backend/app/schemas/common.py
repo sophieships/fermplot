@@ -1,11 +1,19 @@
 """Shared validation policies and reference-only command receipt fields."""
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, Strict
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    Strict,
+    ValidationInfo,
+)
 from pydantic_core import PydanticUndefined
 
 if TYPE_CHECKING:
@@ -43,6 +51,15 @@ def _require_timestamp_text(value: object) -> object:
 
 
 TimestampText = Annotated[datetime, BeforeValidator(_require_timestamp_text)]
+
+
+def _normalize_instant(value: datetime, info: ValidationInfo) -> datetime:
+    if value.utcoffset() is None:
+        raise ValueError(f"{info.field_name} must include a UTC offset")
+    return value.astimezone(UTC)
+
+
+InstantText = Annotated[TimestampText, AfterValidator(_normalize_instant)]
 
 
 class ResponseModel(BaseModel):
