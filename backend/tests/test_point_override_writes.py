@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -9,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, MeasurementPointOverride
+from app.models.domain import CurationAction, MeasurementPointOverride, MeasurementType
 from tests.test_curation_orphan_replay import (
     FIRST_ROW_ONLY_CSV,
     WITHOUT_GLUCOSE_CSV,
@@ -17,9 +18,11 @@ from tests.test_curation_orphan_replay import (
 )
 from tests.test_curation_reprocess import (
     SOURCE_CSV,
+    _enqueue_reprocess,
     _measurement_for_source_cell,
     _point,
     _remap_column,
+    _run_reprocess,
     _upload_and_ingest,
 )
 from tests.unit_resolution_support import authorize_ingest_api_key, keyed, seen_channel
@@ -68,6 +71,18 @@ class Curation:
 
     def reverse(self, action_id: str) -> str:
         return self.post(f"actions/{action_id}/reverse", reason="Review revised")
+
+    def read_point(self, run_id: str, point: dict) -> dict:
+        response = self._client.get(
+            "/api/data/normalized", params={"run_id": run_id}, headers=self._headers
+        )
+        assert response.status_code == 200, response.text
+        (row,) = [
+            row
+            for row in response.json()["measurements"]
+            if all(row[key] == value for key, value in point.items())
+        ]
+        return row
 
 
 def _overrides(action_id: str) -> list[tuple[str, str, int, str | None, float | None]]:
@@ -213,8 +228,108 @@ def test_reversing_a_quality_mark_leaves_a_later_value_edit(ingested):
 
     reversal_id = curation.reverse(mark_id)
 
-    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, "good", None)]
+    assert _overrides(reversal_id) == []
     assert _curated(source_id, GLUCOSE, 0) == ("good", 14.0)
+
+
+@pytest.mark.integration
+def test_reversed_quality_mark_follows_automatic_quality_through_reprocess(ingested):
+    payload, curation = ingested
+    source_id, run_id = payload["data_source_id"], payload["run_id"]
+    target = _point(source_id, GLUCOSE, 0)
+    mark_id = curation.mark("mark-invalid", target)
+    reversal_id = curation.reverse(mark_id)
+    live_point = curation.read_point(run_id, target)
+
+    with SessionLocal() as db:
+        metric = db.scalars(select(MeasurementType).where(MeasurementType.code == "glucose")).one()
+        metric.valid_range_min = Decimal("14")
+        metric.quality_rules = [{"rule": "range", "severity": "warn"}]
+        db.commit()
+    job_id = _enqueue_reprocess(source_id)
+    job = _run_reprocess()
+
+    assert (job.id, job.status) == (job_id, "completed")
+    replayed = curation.read_point(run_id, target)
+    assert (replayed["quality"], replayed["curated_quality"]) == ("suspect", "suspect")
+    assert (live_point["quality"], live_point["curated_quality"]) == ("good", "good")
+    assert _overrides(mark_id) == [(source_id, GLUCOSE, 0, "bad", None)]
+    assert _overrides(reversal_id) == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("order", "first_quality"), [((0, 1), "suspect"), ((1, 0), "bad")], ids=["older", "newer"]
+)
+def test_quality_reversals_keep_the_remaining_mark(ingested, order, first_quality):
+    payload, curation = ingested
+    source_id, run_id = payload["data_source_id"], payload["run_id"]
+    target = _point(source_id, GLUCOSE, 0)
+    marks = [curation.mark(kind, target) for kind in ("mark-invalid", "mark-suspect")]
+
+    first = curation.reverse(marks[order[0]])
+    assert curation.read_point(run_id, target)["curated_quality"] == first_quality
+    with SessionLocal() as db:
+        reversal = db.get_one(CurationAction, UUID(first))
+        assert reversal.after_state is not None
+        assert reversal.after_state["measurements"][0]["quality"] == first_quality
+
+    second = curation.reverse(marks[order[1]])
+    assert curation.read_point(run_id, target)["curated_quality"] == "good"
+    assert _overrides(marks[0]) == [(source_id, GLUCOSE, 0, "bad", None)]
+    assert _overrides(marks[1]) == [(source_id, GLUCOSE, 0, "suspect", None)]
+    assert _overrides(first) + _overrides(second) == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("order", "first_value"), [((0, 1), 14.5), ((1, 0), 14.0)], ids=["older", "newer"]
+)
+def test_value_reversals_keep_the_remaining_edit(ingested, order, first_value):
+    payload, curation = ingested
+    source_id, run_id = payload["data_source_id"], payload["run_id"]
+    target = _point(source_id, GLUCOSE, 0)
+    edits = [curation.edit(target, value) for value in (14.0, 14.5)]
+
+    first = curation.reverse(edits[order[0]])
+    assert curation.read_point(run_id, target)["curated_value_numeric"] == first_value
+    with SessionLocal() as db:
+        reversal = db.get_one(CurationAction, UUID(first))
+        assert reversal.after_state is not None
+        assert reversal.after_state["measurements"][0]["value_numeric"] == first_value
+
+    second = curation.reverse(edits[order[1]])
+    assert curation.read_point(run_id, target)["curated_value_numeric"] == 13.0
+    assert _overrides(edits[0]) == [(source_id, GLUCOSE, 0, None, 14.0)]
+    assert _overrides(edits[1]) == [(source_id, GLUCOSE, 0, None, 14.5)]
+    assert _overrides(first) + _overrides(second) == []
+
+
+@pytest.mark.integration
+def test_replay_removes_a_historical_reversal_override(ingested):
+    payload, curation = ingested
+    source_id = payload["data_source_id"]
+    mark_id = curation.mark("mark-invalid", _point(source_id, GLUCOSE, 0))
+    reversal_id = curation.reverse(mark_id)
+    with SessionLocal() as db:
+        reversal = db.get_one(CurationAction, UUID(reversal_id))
+        db.merge(
+            MeasurementPointOverride(
+                curation_action_id=reversal.id,
+                workspace_id=reversal.workspace_id,
+                data_source_id=UUID(source_id),
+                column_name=GLUCOSE,
+                row_index=0,
+                quality="good",
+            )
+        )
+        db.commit()
+
+    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, "good", None)]
+
+    _reprocess_with(source_id, SOURCE_CSV)
+
+    assert _overrides(reversal_id) == []
 
 
 @pytest.mark.integration
@@ -228,24 +343,35 @@ def test_reversing_a_value_edit_leaves_a_later_quality_mark(ingested):
 
     reversal_id = curation.reverse(edit_id)
 
-    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 0, None, 13.0)]
+    assert _overrides(reversal_id) == []
     assert _curated(source_id, GLUCOSE, 0) == ("suspect", 13.0)
 
 
 @pytest.mark.integration
 def test_reprocess_keeps_the_rows_of_a_replayed_action(ingested):
     payload, curation = ingested
-    source_id = payload["data_source_id"]
+    source_id, run_id = payload["data_source_id"], payload["run_id"]
     mark_id = curation.mark("mark-invalid", _point(source_id, GLUCOSE, 0))
     edit_id = curation.edit(_point(source_id, OD, 1), 0.5)
-    reversal_id = curation.reverse(curation.edit(_point(source_id, GLUCOSE, 1), 16.0))
+    target = _point(source_id, GLUCOSE, 1)
+    reversed_edit_id = curation.edit(target, 16.0)
+    reversal_id = curation.reverse(reversed_edit_id)
+    live_value = curation.read_point(run_id, target)["curated_value_numeric"]
+    action_ids = [mark_id, edit_id, reversed_edit_id, reversal_id]
+    live_overrides = [_overrides(action_id) for action_id in action_ids]
 
     _reprocess_with(source_id, SHIFTED_VALUES_CSV)
 
-    assert _overrides(mark_id) == [(source_id, GLUCOSE, 0, "bad", None)]
-    assert _overrides(edit_id) == [(source_id, OD, 1, None, 0.5)]
-    assert _overrides(reversal_id) == [(source_id, GLUCOSE, 1, None, 15.0)]
+    assert curation.read_point(run_id, target)["curated_value_numeric"] == 21.0
     assert _curated(source_id, GLUCOSE, 0) == ("bad", 20.0)
+    assert live_value == 15.0
+    assert live_overrides == [
+        [(source_id, GLUCOSE, 0, "bad", None)],
+        [(source_id, OD, 1, None, 0.5)],
+        [(source_id, GLUCOSE, 1, None, 16.0)],
+        [],
+    ]
+    assert [_overrides(action_id) for action_id in action_ids] == live_overrides
 
 
 @pytest.mark.integration

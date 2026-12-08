@@ -6,7 +6,6 @@ import math
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import CurationAction, MeasurementPointOverride
@@ -26,33 +25,21 @@ def sets_value(action_type: str | None) -> bool:
     return action_type in _SETS_VALUE
 
 
-def applied_action_type(db: Session, action: CurationAction) -> str | None:
-    """Return the type whose fields the action sets: a reversal's is its reversed action's."""
-    if action.action_type != "reverse_action":
-        return action.action_type
-    return db.scalar(
-        select(CurationAction.action_type).where(CurationAction.id == action.reversed_action_id)
-    )
-
-
 def write_point_overrides(
     db: Session,
     *,
     action: CurationAction,
     snapshots: Sequence[MeasurementSnapshot],
 ) -> None:
-    """Insert the action's override of every target point.
-
-    A reversal overrides the fields the action it reversed set, and no other.
+    """Insert the quality or value an action set on each target point.
 
     Args:
         db: Session of the transaction that applies or replays the action.
         action: Flushed action that holds none of these rows yet.
         snapshots: After-state of each target point, which names its source cell.
     """
-    action_type = applied_action_type(db, action)
-    quality_set = sets_quality(action_type)
-    value_set = sets_value(action_type)
+    quality_set = sets_quality(action.action_type)
+    value_set = sets_value(action.action_type)
     if not (quality_set or value_set):
         return
     for snapshot in snapshots:

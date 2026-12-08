@@ -907,7 +907,7 @@ def test_reverse_action_does_not_fallback_across_primary_source(
 
 
 @pytest.mark.integration
-def test_reprocess_replays_reversal_in_ledger_order(
+def test_reprocess_keeps_the_applied_mark_after_reversing_an_earlier_mark(
     requires_postgres,
     client,
     monkeypatch,
@@ -959,7 +959,7 @@ def test_reprocess_replays_reversal_in_ledger_order(
             row_index=0,
         )
         job = db.get(IngestionJob, replacement_job_id)
-        assert replayed.quality == "good"
+        assert replayed.quality == "suspect"
         assert job.step_details["curation_replay"] == {
             "replayed_action_ids": replayed_action_ids,
             "orphaned_action_ids": [],
