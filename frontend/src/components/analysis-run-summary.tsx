@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { analysisRunLabel, scalarMethodLabel } from '@/lib/analysis-kinds';
 import type { AnalysisRunListItem } from '@/lib/api/endpoints/analysis';
 import { formatMeasurement } from '@/lib/format-measurement';
+import { reasonLabel } from '@/lib/results-display';
 import { humanizeCode } from '@/lib/status';
 
 export function AnalysisRunSummary({ analysis }: { analysis: AnalysisRunListItem }) {
@@ -24,9 +25,19 @@ export function AnalysisRunSummary({ analysis }: { analysis: AnalysisRunListItem
         )
       : null;
     const name = study?.response_label ?? metric;
+    const missingReason =
+      result?.result_type === 'scientific_scalar' &&
+      scalar?.outcome === 'missing' &&
+      typeof scalar.reason === 'string'
+        ? reasonLabel(scalar.reason)
+        : null;
     return (
       <div key={result?.id ?? analysis.id} className="min-w-0 text-sm wrap-break-word">
-        <span className="font-medium">{[name, method, value].filter(Boolean).join(' · ')}</span>
+        <span className="font-medium">
+          {[name, method, missingReason ? 'Missing' : value, missingReason]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
         {study && (
           <>
             {' · '}
