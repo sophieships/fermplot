@@ -687,7 +687,7 @@ def corpus_copy_command(
     destination = f"{target.ssh_host}:{remote_dir}/"
     if rsync.is_file():
         return [str(rsync), "-az", "--delete", f"{corpus_dir}/", destination]
-    if shutil.which("rsync"):
+    if shutil.which("rsync") is not None:
         return ["rsync", "-az", "--delete", f"{corpus_dir}/", destination]
     return ["scp", "-r", f"{corpus_dir}/.", destination]
 
@@ -927,7 +927,7 @@ def _resolve_email(explicit: str | None) -> str:
         DemoCorpusError: If nothing supplies an address and there is no terminal.
     """
     for candidate in (explicit, os.getenv(EMAIL_ENV), os.getenv(BOOTSTRAP_EMAIL_ENV)):
-        if candidate:
+        if candidate not in (None, ""):
             return candidate
     if not sys.stdin.isatty():
         raise DemoCorpusError(
@@ -945,7 +945,7 @@ def _resolve_password() -> str:
             environment.
     """
     from_environment = os.getenv(PASSWORD_ENV)
-    if from_environment:
+    if from_environment not in (None, ""):
         return from_environment
     if not sys.stdin.isatty():
         raise DemoCorpusError(

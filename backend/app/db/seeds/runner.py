@@ -203,7 +203,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
             Workspace.slug,
             workspace_seed.slug,
         )
-        action = "UPDATE" if workspace else "CREATE"
+        action = "UPDATE" if workspace is not None else "CREATE"
         click.echo(f"  [{action}] workspace:{workspace_seed.slug}")
         action_count += 1
         if dry_run:
@@ -225,7 +225,7 @@ def seed_development(db: Session, dry_run: bool = False) -> None:
             User.email,
             persona.email,
         )
-        action = "UPDATE" if user else "CREATE"
+        action = "UPDATE" if user is not None else "CREATE"
         click.echo(f"  [{action}] persona:{persona.key}")
         action_count += 1
         if dry_run:

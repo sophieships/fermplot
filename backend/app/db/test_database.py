@@ -104,10 +104,13 @@ def validate_test_database_environment(
 
     for variable_name in _CONFIGURED_NON_TEST_URLS:
         configured = values.get(variable_name)
-        if configured and _parse_target(variable_name, configured)[1] == app_target:
+        if (
+            configured not in (None, "")
+            and _parse_target(variable_name, configured)[1] == app_target
+        ):
             raise TestDatabaseSafetyError(f"{variable_name} targets the requested test database")
 
-    if not app_url.username or not migration_url.username:
+    if app_url.username in (None, "") or migration_url.username in (None, ""):
         raise TestDatabaseSafetyError("Test database URLs must include a role name")
 
     return TestDatabaseConfig(
@@ -312,7 +315,9 @@ def own_test_database(config: TestDatabaseConfig) -> Generator[psycopg.Connectio
     with without_libpq_routing_environment():
         connection = psycopg.connect(_admin_dsn(config), autocommit=True)
     with connection:
-        inherited_target, pid, started = json.loads(inherited) if inherited else (None, None, None)
+        inherited_target, pid, started = (
+            json.loads(inherited) if inherited not in (None, "") else (None, None, None)
+        )
         if inherited_target == target:
             ((acquired,),) = connection.execute(
                 "SELECT pg_try_advisory_lock_shared(1179669587, hashtext(%s))",
@@ -394,7 +399,7 @@ def apply_test_database_environment(
 
 def _required(environ: Mapping[str, str], name: str) -> str:
     value = environ.get(name)
-    if not value:
+    if value in (None, ""):
         raise TestDatabaseSafetyError(
             f"{name} is required; ambient DATABASE_URL values are never used"
         )
@@ -453,9 +458,9 @@ def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:
         or parsed.drivername.startswith("postgresql+")
     ):
         raise TestDatabaseSafetyError(f"{variable_name} must use a PostgreSQL driver")
-    if not parsed.host:
+    if parsed.host is None:
         raise TestDatabaseSafetyError(f"{variable_name} must include a host")
-    if not parsed.database:
+    if parsed.database in (None, ""):
         raise TestDatabaseSafetyError(f"{variable_name} must include a database name")
 
     routing_keys = ROUTING_QUERY_KEYS.intersection(parsed.query)

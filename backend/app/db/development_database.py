@@ -290,7 +290,7 @@ def _corpus_command(profile: str, workspace: str) -> list[str]:
 
 def _required(values: Mapping[str, str], name: str) -> str:
     value = values.get(name)
-    if not value:
+    if value in (None, ""):
         raise DevelopmentDatabaseSafetyError(f"{name} is required")
     return value
 
@@ -310,7 +310,7 @@ def _parse_url(
         or parsed.drivername.startswith("postgresql+")
     ):
         raise DevelopmentDatabaseSafetyError(f"{variable_name} must use a PostgreSQL driver")
-    if not parsed.host or not parsed.database or not parsed.username:
+    if parsed.host is None or parsed.database in (None, "") or parsed.username in (None, ""):
         raise DevelopmentDatabaseSafetyError(
             f"{variable_name} must include host, database, and role"
         )
@@ -329,7 +329,7 @@ def _parse_url(
 
 
 def _upload_path(value: str | None) -> Path | None:
-    if not value:
+    if value in (None, ""):
         return None
     candidate = Path(value)
     if not candidate.is_absolute():

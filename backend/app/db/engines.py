@@ -16,7 +16,11 @@ def create_utc_engine(
 ) -> Engine:
     """Create a PostgreSQL engine with UTC applied after other libpq options."""
     configured_options = make_url(database_url).normalized_query.get("options")
-    url_options = configured_options[-1] if configured_options else os.getenv("PGOPTIONS", "")
+    url_options = (
+        configured_options[-1]
+        if configured_options is not None and len(configured_options) > 0
+        else os.getenv("PGOPTIONS", "")
+    )
     parameters = dict(connect_args or {})
     connection_options = str(parameters.get("options") or "")
     parameters["options"] = " ".join(

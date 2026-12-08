@@ -143,7 +143,7 @@ def _active_plan(db: Session) -> tuple[PilotCatalogueRegistration, PilotCatalogu
     if registration is None or not current_schema(registration.plan):
         raise RateActivationError("No pilot plan is active; activate a reviewed plan first")
     plan = PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
-    if plan.rate_units or any(metric.rate_approvals for metric in plan.metrics):
+    if plan.rate_units not in (None, []) or any(metric.rate_approvals for metric in plan.metrics):
         raise RateActivationError("The active plan already carries rate approvals")
     return registration, plan
 
@@ -175,7 +175,9 @@ def _rate_approval(
     return None
 
 
-def activate_rates(db: Session, *, actor: str, reviewer: str, reviewed_at: datetime) -> dict:
+def activate_rates(
+    db: Session, *, actor: str, reviewer: str, reviewed_at: datetime
+) -> dict[str, object]:
     """Stage the unit, pins and plan in the caller's transaction and report the change.
 
     Raises RateActivationError, or PlanRegistrationError from registration, when the
@@ -273,7 +275,7 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="Commit instead of rolling back")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     engine = create_utc_engine(database_url)
     try:

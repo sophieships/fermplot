@@ -17,7 +17,7 @@ from app.db.seed_demo_corpus import select_workspace
 class StudyApi:
     """Use one signed-in operator session and the server's workspace authorization boundary."""
 
-    def __init__(self, base_url: str, credentials: dict, workspace_slug: str) -> None:
+    def __init__(self, base_url: str, credentials: dict[str, str], workspace_slug: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.pending_jobs = False
         self.session = operator_session(self.base_url, "fermplot-alpha-study-adapter/1")
@@ -31,7 +31,7 @@ class StudyApi:
         method: str,
         path: str,
         *,
-        body: JsonValue = None,
+        body: JsonValue | dict[str, str] = None,
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""
@@ -48,7 +48,7 @@ class StudyApi:
             )
         return response.json() if response.content else None
 
-    def page(self, path: str, key: str) -> list[dict]:
+    def page(self, path: str, key: str) -> list[dict[str, Any]]:
         """Read every bounded metadata page without fetching measurement observations."""
         rows = []
         joiner = "&" if "?" in path else "?"
@@ -70,7 +70,7 @@ class StudyApi:
         finally:
             self.session.close()
 
-    def wait_batch(self, experiment_id: str, batch_id: str, expected: int) -> list[dict]:
+    def wait_batch(self, experiment_id: str, batch_id: str, expected: int) -> list[dict[str, Any]]:
         """Await one bounded batch before revoking its session or admitting another batch."""
         deadline = time.monotonic() + 600
         delay = 2
@@ -89,7 +89,7 @@ class StudyApi:
             delay = min(delay * 2, 15)
 
 
-def active_scalar_responses(api: StudyApi, study_path: str) -> list[dict]:
+def active_scalar_responses(api: StudyApi, study_path: str) -> list[dict[str, Any]]:
     """Read the active definitions eligible for scalar demo evidence."""
     return [
         row
@@ -98,12 +98,28 @@ def active_scalar_responses(api: StudyApi, study_path: str) -> list[dict]:
     ]
 
 
+def preview_with_backoff(
+    api: StudyApi, path: str, body: dict[str, JsonValue], *, budget_s: float = 120.0
+) -> dict[str, JsonValue]:
+    """Preview one response, retrying while earlier previews fill the principal's slots."""
+    deadline = time.monotonic() + budget_s
+    delay = 1.0
+    while True:
+        try:
+            return api.request("POST", path + "/responses/preview", body=body)
+        except RuntimeError as exc:
+            if "preparation_concurrency_exceeded" not in str(exc) or time.monotonic() >= deadline:
+                raise
+        time.sleep(delay)
+        delay = min(delay * 2, 10.0)
+
+
 class Journal:
     """Retain exact command bodies and preconditions so an interrupted invocation can replay."""
 
-    def __init__(self, path: Path, identity: dict) -> None:
+    def __init__(self, path: Path, identity: Mapping[str, JsonValue]) -> None:
         self.path = path
-        self.data = (
+        self.data: dict[str, Any] = (
             json.loads(path.read_text()) if path.exists() else {"identity": identity, "steps": {}}
         )
         if self.data["identity"] != identity:
@@ -123,17 +139,17 @@ class Journal:
         step: str,
         method: str,
         path: str,
-        body: dict,
+        body: dict[str, JsonValue],
         experiment_id: str | None = None,
         idempotency_key: str | None = None,
         precondition: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Send or replay one unchanged authored command, preserving its original If-Match.
 
         ``experiment_id`` takes the If-Match from that study's current revision;
         ``precondition`` gives it directly.
         """
-        saved: dict | None = self.data["steps"].get(step)
+        saved: dict[str, Any] | None = self.data["steps"].get(step)
         if saved is None:
             headers = {
                 "Idempotency-Key": idempotency_key

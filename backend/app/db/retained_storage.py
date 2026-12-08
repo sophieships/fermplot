@@ -35,7 +35,7 @@ def _read(path: Path) -> str:
 
 def write_measurement(
     db: Session, *, workspace_id: UUID, storage_root: Path, output: Path, deadline: float
-) -> dict:
+) -> dict[str, str | int | bool]:
     """Publish a private measurement directory only after the whole observation succeeds."""
     if output.exists():
         raise ValueError("Measurement output already exists; choose a new directory")
@@ -80,10 +80,10 @@ def main() -> int:
     parser.add_argument("--reason")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     storage_root = os.environ.get("UPLOAD_STORAGE_DIR")
-    if not storage_root or not Path(storage_root).is_absolute():
+    if storage_root in (None, "") or not Path(storage_root).is_absolute():
         parser.error("UPLOAD_STORAGE_DIR must be set to the absolute retained root")
     root = Path(storage_root)
     if args.apply and not all((args.expected_digest, args.actor, args.reason)):

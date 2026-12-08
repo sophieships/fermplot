@@ -84,8 +84,8 @@ def fresh_destination_root(path: Path) -> Path:
 
 
 def write_destination_measurement(
-    manifest: dict, *, destination_root: Path, destination_address: str, output: Path
-) -> dict:
+    manifest: dict[str, object], *, destination_root: Path, destination_address: str, output: Path
+) -> dict[str, str | int]:
     """Publish the destination measurement and binding template the operator reviews."""
     if output.exists():
         raise ValueError("Measurement output already exists; choose a new directory")
@@ -128,7 +128,7 @@ def restore_bundle(
     window_seconds: int,
     external_client: bool = False,
     client_directory: Path | None = None,
-) -> dict:
+) -> dict[str, object]:
     """Create the guarded target, restore the reviewed TOC, copy files and bind the device.
 
     ``binding`` is the reviewed plan and its digest; it is required exactly when the source

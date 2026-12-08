@@ -162,7 +162,7 @@ def main() -> None:
     """Repair the application role from Docker entrypoint environment."""
     app_dsn = os.getenv("DATABASE_URL")
     migration_dsn = os.getenv("MIGRATION_DATABASE_URL")
-    if not app_dsn or not migration_dsn:
+    if app_dsn in (None, "") or migration_dsn in (None, ""):
         print("Skipping application role repair: DATABASE_URL or MIGRATION_DATABASE_URL missing")
         return
 

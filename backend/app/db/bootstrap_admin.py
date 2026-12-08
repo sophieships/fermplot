@@ -178,10 +178,10 @@ def bootstrap_admin(
 
 def _prompt_email(explicit: str | None) -> str:
     """Resolve the administrator address from the flag, the environment, or a prompt."""
-    if explicit:
+    if explicit not in (None, ""):
         return explicit
     from_environment = os.getenv(EMAIL_ENV)
-    if from_environment:
+    if from_environment not in (None, ""):
         return from_environment
     if not sys.stdin.isatty():
         raise BootstrapAdminError(
@@ -199,7 +199,7 @@ def _prompt_password() -> str:
             and no password in the environment.
     """
     from_environment = os.getenv(PASSWORD_ENV)
-    if from_environment:
+    if from_environment not in (None, ""):
         return from_environment
     if not sys.stdin.isatty():
         raise BootstrapAdminError(

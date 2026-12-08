@@ -8,6 +8,7 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from time import monotonic
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import Engine, text
@@ -31,6 +32,21 @@ DOCUMENT_BYTE_LIMIT = 4 * 1024 * 1024
 INVENTORY_BYTE_LIMIT = 256 * 1024 * 1024
 
 
+class _InventoryHeader(TypedDict):
+    schema_version: int
+    completed: bool
+    workspace_id: str
+    database_revision: str
+    catalogue_fingerprint: str
+    plan_digest: str
+    counts: dict[str, int]
+
+
+class _InventorySummary(_InventoryHeader):
+    manifest_count: int
+    inventory_digest: str
+
+
 def _read(path: Path) -> str:
     return read_bounded_text(
         path, byte_limit=DOCUMENT_BYTE_LIMIT, size_error="Review document exceeds 4 MiB"
@@ -39,7 +55,7 @@ def _read(path: Path) -> str:
 
 def write_inventory(
     db: Session, workspace_id: UUID, plan: PilotCataloguePlan, output: Path
-) -> dict:
+) -> _InventorySummary:
     """Publish a complete private inventory directory only after a coherent scan succeeds."""
     if output.exists():
         raise ValueError("Inventory output already exists; choose a new directory")
@@ -67,7 +83,7 @@ def write_inventory(
                 yield batch
 
         counts = readiness_counts(write_batches())
-        report = {
+        report: _InventoryHeader = {
             "schema_version": 2,
             "completed": True,
             "workspace_id": str(workspace_id),
@@ -75,17 +91,18 @@ def write_inventory(
             "catalogue_fingerprint": inventory.catalogue_fingerprint,
             "plan_digest": inventory.plan_digest,
             "counts": counts,
-            "manifests": manifests,
         }
+        document = {**report, "manifests": manifests}
         write_private_text(
-            Path(staging) / "inventory.json", json.dumps(report, indent=2, sort_keys=True)
+            Path(staging) / "inventory.json", json.dumps(document, indent=2, sort_keys=True)
         )
         inventory.check_budget()
         db.commit()
         os.rename(staging, output)
-    return {key: value for key, value in report.items() if key != "manifests"} | {
+    return {
+        **report,
         "manifest_count": len(manifests),
-        "inventory_digest": readiness_digest(report),
+        "inventory_digest": readiness_digest(document),
     }
 
 
@@ -96,9 +113,9 @@ def restamp_workspace(
     *,
     ctx: AuditContext | None,
     reason: str | None,
-) -> dict:
+) -> dict[str, object]:
     """Restamp superseded evidence one committed run page at a time and total the pages."""
-    totals: Counter = Counter()
+    totals: Counter[str] = Counter()
     pages = examined = restamped = 0
     after = None
     while True:
@@ -166,7 +183,7 @@ def main() -> int:
     parser.add_argument("--enqueue-repair", action="store_true")
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     restamp = args.restamp_dry_run or args.restamp_apply
     if restamp and any((args.output, args.expected_digest, args.enqueue_repair)):

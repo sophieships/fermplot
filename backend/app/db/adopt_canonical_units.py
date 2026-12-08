@@ -85,7 +85,9 @@ def unfilled_part(db: Session, plan: CanonicalUnitPlan) -> CanonicalUnitPlan | N
                 or unit.symbol == plan.replaces.get(code)
                 or (
                     kind in GAS_FLOW_KINDS
-                    and (symbol != MOLAR_FLOW_ROOT or canonical_unit_problem(kind, unit))
+                    and (
+                        symbol != MOLAR_FLOW_ROOT or canonical_unit_problem(kind, unit) is not None
+                    )
                 )
             ):
                 units[code] = symbol
@@ -102,7 +104,7 @@ def adopt_canonical_units(
     actor: str,
     apply: bool = False,
     fill: bool = False,
-) -> dict:
+) -> dict[str, object]:
     """Stage one catalog/backfill transaction, refusing loss of numeric assay visibility.
 
     The caller commits on success. Reported values, sample and source identities, and
@@ -152,7 +154,7 @@ def adopt_canonical_units(
         target = resolver.resolve(symbol).unit if symbol is not None else None
         if symbol is not None and (target is None or target.symbol != symbol):
             raise ValueError(f"Unknown canonical unit {symbol!r} for {code}")
-        if target is not None and canonical_unit_problem(metric.quantity_kind, target):
+        if target is not None and canonical_unit_problem(metric.quantity_kind, target) is not None:
             raise ValueError(f"{code} requires {MOLAR_FLOW_ROOT} as its canonical unit")
         target_id = target.id if target is not None else None
         change = {"code": code, "unit": symbol}
@@ -188,7 +190,7 @@ def adopt_canonical_units(
             )
         db.flush()
         fingerprints = unit_evidence_fingerprints(db)
-    counts: Counter = Counter()
+    counts: Counter[str] = Counter()
     changed_runs = 0
     query = (
         select(AssayResult, Run.workspace_id)
@@ -349,7 +351,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     database_url = os.environ.get("MIGRATION_DATABASE_URL")
-    if not database_url:
+    if database_url in (None, ""):
         parser.error("MIGRATION_DATABASE_URL is required")
     plan = CanonicalUnitPlan.model_validate_json(args.plan.read_text())
     engine = create_utc_engine(database_url, isolation_level="REPEATABLE READ")

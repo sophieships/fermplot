@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.parse import quote
 
 from pydantic import JsonValue
@@ -28,8 +28,12 @@ LEAD_SLUG = "lead-overlay"
 
 
 def apply_plan(
-    api: StudyApi, plan: dict, journal: Journal, *, interval_s: float = WRITE_INTERVAL_S
-) -> dict:
+    api: StudyApi,
+    plan: dict[str, Any],
+    journal: Journal,
+    *,
+    interval_s: float = WRITE_INTERVAL_S,
+) -> dict[str, dict[str, str]]:
     """Create every planned artifact, board and template board once, lead overlay first.
 
     Each board the plan marks for publication is published right after it is created.
@@ -39,7 +43,7 @@ def apply_plan(
             has no rendered evidence.
     """
     _refuse_older_overlay(api, plan)
-    heads = journal.data.setdefault("heads", {})
+    heads: dict[str, dict[str, str]] = journal.data.setdefault("heads", {})
     for artifact in plan["artifacts"]:
         slug = artifact["slug"]
         receipt = _command(
@@ -62,7 +66,7 @@ def apply_plan(
                 "version_id": head["version_id"],
             }
             journal.save()
-    boards = {}
+    boards: dict[str, str] = {}
     for board in plan["boards"]:
         receipt = _command(
             api,
@@ -102,7 +106,9 @@ def apply_plan(
     }
 
 
-def verify(api: StudyApi, plan: dict, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS) -> dict:
+def verify(
+    api: StudyApi, plan: dict[str, Any], lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
+) -> dict[str, int | str | None]:
     """Refuse unless the workspace holds the planned content and leads with its overlay.
 
     Raises:
@@ -164,7 +170,7 @@ def verify(api: StudyApi, plan: dict, lead_bounds: tuple[int, int] = LEAD_RUN_BO
     return {
         "artifacts": len(plan["artifacts"]),
         "boards": len(expected),
-        "lead_overlay": lead["id"] if lead else None,
+        "lead_overlay": lead["id"] if lead is not None else None,
     }
 
 
@@ -174,11 +180,11 @@ def _command(
     kind: str,
     slug: str,
     path: str,
-    body: dict,
+    body: dict[str, JsonValue],
     interval_s: float,
     *,
     precondition: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     step = f"{kind}:{slug}"
     sent = "receipt" in journal.data["steps"].get(step, {})
     key = str(uuid.uuid5(uuid.NAMESPACE_URL, f"fermplot:demo-{kind}:{slug}"))
@@ -215,7 +221,7 @@ def _cited(node: JsonValue, heads: dict[str, dict[str, str]]) -> JsonValue:
     return {key: _cited(value, heads) for key, value in node.items()}
 
 
-def _board_body(board: dict, heads: dict) -> dict:
+def _board_body(board: dict[str, Any], heads: dict[str, dict[str, str]]) -> dict[str, Any]:
     shown = {item["item_key"]: heads[item["artifact"]] for item in board["items"]}
     return {
         "title": board["title"],
@@ -238,7 +244,9 @@ def _board_body(board: dict, heads: dict) -> dict:
     }
 
 
-def _publication_body(board: dict, heads: dict) -> dict:
+def _publication_body(
+    board: dict[str, Any], heads: dict[str, dict[str, str]]
+) -> dict[str, JsonValue]:
     """Pin exactly what the board shows, with every review subject acknowledged."""
     placed = _board_body(board, heads)["items"]
     return {
@@ -263,8 +271,8 @@ def _publication_body(board: dict, heads: dict) -> dict:
     }
 
 
-def _items(api: StudyApi, path: str) -> list[dict]:
-    rows: list[dict] = []
+def _items(api: StudyApi, path: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     cursor = None
     while True:
         page = api.request("GET", path + (f"&cursor={quote(cursor)}" if cursor else ""))
@@ -274,16 +282,16 @@ def _items(api: StudyApi, path: str) -> list[dict]:
             return rows
 
 
-def _spec_of(plan: dict, slug: str) -> dict:
+def _spec_of(plan: dict[str, Any], slug: str) -> dict[str, Any]:
     return next(artifact["spec"] for artifact in plan["artifacts"] if artifact["slug"] == slug)
 
 
-def _oldest_overlay(artifacts: list[dict]) -> dict | None:
+def _oldest_overlay(artifacts: list[dict[str, Any]]) -> dict[str, Any] | None:
     overlays = [row for row in artifacts if row["kind"] == "timeseries:v1"]
     return min(overlays, key=lambda row: datetime.fromisoformat(row["created_at"]), default=None)
 
 
-def _refuse_older_overlay(api: StudyApi, plan: dict) -> None:
+def _refuse_older_overlay(api: StudyApi, plan: dict[str, Any]) -> None:
     oldest = _oldest_overlay(_items(api, "/api/artifacts?state=active&limit=100"))
     if oldest is not None and oldest["title"] != _spec_of(plan, LEAD_SLUG)["title"]:
         raise RuntimeError(
@@ -292,7 +300,7 @@ def _refuse_older_overlay(api: StudyApi, plan: dict) -> None:
         )
 
 
-def _print(value: dict) -> None:
+def _print(value: object) -> None:
     json.dump(value, sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")
 
