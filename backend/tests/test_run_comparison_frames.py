@@ -125,10 +125,12 @@ def test_a_run_without_the_anchor_is_excluded_with_a_reason(guarded_database, co
 
 
 @pytest.mark.integration
-def test_induction_kind_aligns_runs_with_different_source_labels(guarded_database, compare_env):
+def test_induction_kind_aligns_runs_with_different_source_labels(
+    guarded_database, compare_env, alternate_induction_label
+):
     url = guarded_database.database_url
     run_a, _ = seed_comparison_event_run(url, [("Induction", 1)], [3.0, 7.0])
-    run_b, _ = seed_comparison_event_run(url, [("production_start", 4)], [3.0, 7.0])
+    run_b, _ = seed_comparison_event_run(url, [(alternate_induction_label, 4)], [3.0, 7.0])
     missing, _ = seed_comparison_event_run(url, [("inoculation", 1)], [3.0])
     with TestClient(app) as client:
         response = compare_cohort(client, [run_a, run_b, missing], event_anchor_kind="induction")
@@ -192,7 +194,7 @@ def test_repeated_feed_selects_and_names_occurrences(guarded_database, compare_e
 @pytest.mark.integration
 def test_growth_defaults_to_inoculation(guarded_database, compare_env):
     url = guarded_database.database_url
-    events: list[tuple[str, float | None]] = [("inoculation", 2), ("production_start", 4)]
+    events: list[tuple[str, float | None]] = [("inoculation", 2), ("induction", 4)]
     growth, _ = seed_comparison_event_run(url, events, [3.0, 5.0], metric_code="od_600")
     other, _ = seed_comparison_event_run(url, events, [3.0, 5.0])
     with TestClient(app) as client:

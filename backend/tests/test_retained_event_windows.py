@@ -137,12 +137,16 @@ def event_window_study(responses, guarded_database, tmp_path):
     return client, experiment_id, response, add_run, publish_cells, read_cells
 
 
-def test_a_corpus_event_spec_resolves_by_kind_with_no_fallback(event_window_study):
+def test_a_corpus_event_spec_resolves_by_kind_with_no_fallback(
+    event_window_study, alternate_induction_label
+):
     client, experiment_id, response, add_run, publish_cells, _ = event_window_study
-    unique, _ = add_run("One induction", [("production_start", 11), ("inoculation", 10)])
-    absent, _ = add_run("No induction", [("inoculation", 10)], quota=False)
+    unique, _ = add_run("One induction", [(alternate_induction_label, 11), ("inoculation", 10)])
+    absent, _ = add_run(
+        "No induction", [("inoculation", 10), ("production_start", 11)], quota=False
+    )
     repeated, _ = add_run(
-        "Two inductions", [("production_start", 10), ("induction", 11)], quota=False
+        "Two inductions", [(alternate_induction_label, 10), ("induction", 11)], quota=False
     )
     created = _put_responses(client, experiment_id, {"responses": [response]})
     assert created.status_code == 200, created.text
@@ -160,9 +164,11 @@ def test_a_corpus_event_spec_resolves_by_kind_with_no_fallback(event_window_stud
     )
 
 
-def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(event_window_study):
+def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(
+    event_window_study, alternate_induction_label
+):
     client, experiment_id, response, add_run, publish_cells, read_cells = event_window_study
-    run_id, (event_id,) = add_run("Bound event", [("production_start", 11)])
+    run_id, (event_id,) = add_run("Bound event", [(alternate_induction_label, 11)])
     binding = {"run_id": run_id, "event_id": event_id}
     response["spec"]["selection"]["window"]["event"] = {
         "policy": "explicit_per_run:v1",
@@ -197,13 +203,13 @@ def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(ev
         ]
 
     [original] = choices()
-    assert original["event_type"]["value"] == "production_start"
+    assert original["event_type"]["value"] == "IPTG addition"
     assert original["event_kind"]["value"] == "induction"
     assert original["event_kind"]["origin"] == {
         "kind": "default",
         "rule_id": "event_kind_from_label",
         "rule_version": 1,
-        "facts": [{"name": "event_source_label", "value": "production_start"}],
+        "facts": [{"name": "event_source_label", "value": "IPTG addition"}],
     }
     assert original["event_value_tolerance"]["origin"]["facts"] == [
         {"name": "event_selection", "value": "exact"}
