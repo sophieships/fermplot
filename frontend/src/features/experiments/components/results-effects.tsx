@@ -321,6 +321,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
 }
 
 function WithheldFit({ response }: { response: ResponseEffects }) {
+  const censored = response.exclusions.censored_response ?? 0;
   return (
     <>
       <h4 className="text-sm font-medium">
@@ -328,6 +329,11 @@ function WithheldFit({ response }: { response: ResponseEffects }) {
           ? WITHHELD_TEXT[response.withheld]
           : 'Effect estimates withheld.'}
       </h4>
+      {censored > 0 && (
+        <p className="text-muted-foreground text-xs">
+          {censored} censored {censored === 1 ? 'unit' : 'units'}
+        </p>
+      )}
       {response.not_current.length > 0 && (
         <ul className="divide-y rounded-md border px-3 text-sm">
           {response.not_current.map((run) => (

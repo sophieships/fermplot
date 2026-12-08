@@ -35,9 +35,9 @@ coding for all comparison families.
 
 A unit's response is the mean of its present values on the analysis scale: on the log
 scale the mean of the logarithms, which is the geometric mean of the values.
-A unit with no present value is left out of the fit and counted as `missing_response`; it
-still declares the design. A unit whose replicate structure is undeclared refuses the
-whole fit.
+A unit with no present value still declares the design. The fit counts an executed unit
+with no present value as `missing_response`. An executed unit whose replicate structure
+is undeclared refuses the whole fit.
 
 The Effects tab counts each fitted unit once and counts only the runs whose values
 contributed to those units. A run with no value can still appear among its group's run IDs.
@@ -666,9 +666,16 @@ Both interaction models also require a fitted unit for each combination of level
 every two categorical factors. Numeric columns and any interactions that include them
 are checked for rank and residual degrees of freedom.
 
-**Values.** A unit's values are its runs' retained values of the response. A stale,
-uncomputed, or unreadable cell in an admitted unit withholds that response's entire fit
-as `responses_not_current`. Fitting a subset could change the balance of the design.
+**Values.** A unit's values are its runs' retained values of the response. A current
+cell in an admitted unit withholds the response as `censored_response` when the
+balance result has censoring bounds or retained `result_censored` evidence could
+change the scalar. Evidence counts censored observations but records neither
+their direction nor their limits, so any one of them could change any scalar
+method's result: it can supply a missing scalar, bias a reduction or fit, or, above
+the assay range, exceed a measured maximum.
+`exclusions.censored_response` counts affected units once each. A stale, uncomputed,
+or unreadable cell in an admitted unit withholds that response's entire fit as
+`responses_not_current`. Fitting a subset could change the balance of the design.
 `not_current` lists each blocking run once, with its ID, name, freshness, freshness
 reasons, and refresh status from the results matrix. The status is null when the cell
 has no refresh projection. Other responses use their own cells. A current outcome
@@ -681,7 +688,7 @@ When no current cell has a value, the response is withheld as `no_current_values
 first and `factor_units_differ` second. It checks for active factors (`no_factors`),
 declared replicate kinds (`undeclared_replicates`), then whether the design can support
 explicitly requested interactions. For each response it checks
-`responses_not_current` and `no_current_values`, followed by
+`censored_response`, `responses_not_current`, and `no_current_values`, followed by
 uncovered unexecuted settings, before fitting. When an unexecuted unit declares a
 setting, the read checks its coverage before returning a refusal for the requested interaction.
 
@@ -723,6 +730,7 @@ digests. A response filter still loads the limited responses needed for its
 candidates. Version 17 adds the candidates, support, and block spread to the stored
 read. Version 15 and 16 captures retain their original contents.
 Version 21 includes units awaiting execution in the read's design.
+Version 22 withholds fits where censoring could change a response value.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
@@ -745,6 +753,7 @@ and power. Each interval gives the adjustment used. If there is no fit, the tab 
 the refusal or why the fit is withheld.
 For a withheld fit with blocking runs, it links each run and shows its freshness,
 reasons, and available refresh status.
+For a censored response, it shows the number of affected units.
 Log-scale effects are shown as ratios.
 The Choices disclosure shows the plan revision when available, along with choice
 labels, values, and origins.

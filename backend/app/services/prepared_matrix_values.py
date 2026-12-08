@@ -21,6 +21,8 @@ from app.schemas.prepared_study import (
     PreparedRun,
     PreparedSelection,
 )
+from app.schemas.retained_balance_results import RetainedBalanceResult
+from app.services.scientific_eligibility import RESULT_CENSORED
 from app.services.scientific_methods import Outcome
 
 
@@ -73,6 +75,23 @@ def current_value(cell: PreparedCell) -> float | None:
     ):
         return cell.scalar.value
     return None
+
+
+def current_censoring(cell: PreparedCell) -> bool:
+    """Tell whether a censored observation could change the current result.
+
+    Evidence counts censored observations but records neither their direction nor
+    their limits, so any one of them could change any scalar method's result, a
+    maximum included: a value above the assay range can exceed a measured maximum.
+    Balance results carry censoring as bounds.
+    """
+    if cell.freshness != "current":
+        return False
+    if isinstance(cell.scalar, RetainedBalanceResult):
+        return cell.scalar.bounds is not None
+    return cell.evidence is not None and bool(
+        cell.evidence.resolver_exclusions.get(RESULT_CENSORED)
+    )
 
 
 def _condition(

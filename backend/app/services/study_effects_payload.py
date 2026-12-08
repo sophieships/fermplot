@@ -13,13 +13,26 @@ from app.schemas.study_effects import (
     EffectsNumericCoding,
     EffectsOutlierTest,
     EffectsOutlierUnavailable,
+    EffectsRefusal,
     EffectsTerm,
     EffectsUnit,
 )
 from app.services.study_effects import StudyEffects, UnitFit
 from app.services.study_effects_candidates import block_spread_payload, supported_region
 from app.services.study_effects_cell_means import CellMean
+from app.services.study_effects_matrix import Refusal
 from app.services.study_outliers import OutlierTest, OutlierUnavailableReason
+
+
+def refusal_payload(refusal: Refusal, names: Mapping[str, str]) -> EffectsRefusal:
+    """Serialize a model refusal with its planned unit name when available."""
+    return EffectsRefusal(
+        reason=refusal.reason.value,
+        unit_id=refusal.unit_id,
+        unit_name=names.get(refusal.unit_id) if refusal.unit_id is not None else None,
+        factors=list(refusal.factors),
+        levels=list(refusal.levels),
+    )
 
 
 def _outlier_payload(
