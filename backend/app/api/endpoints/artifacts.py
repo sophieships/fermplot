@@ -116,9 +116,11 @@ def post_artifact_preview(
     body: ArtifactPreviewRequest = Body(),
     actor: Principal = Depends(require_workspace_viewer),
     slot: PreparationSlot = Depends(admitted_preparation),
+    db: Session = Depends(get_db),
 ) -> ArtifactPreviewRead:
     """Prepare bounded ephemeral evidence for an unsaved definition, writing no domain row."""
     capture = body.spec.compare_capture if isinstance(body.spec, TimeseriesSpec) else None
+    db.close()  # Authorization leaves a transaction open on the request session.
     prepared = service.prepare(actor, _definition_spec(body.spec), expected_capture=capture)
     slot.release()
     return ArtifactPreviewRead(

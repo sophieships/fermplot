@@ -588,7 +588,7 @@ def test_the_storage_measurement_reports_the_artifact_payload_bytes_it_holds(
 def test_evidence_past_the_payload_ceiling_is_refused_before_it_is_stored(series_study):
     before = _counts(series_study.engine)
     with pytest.MonkeyPatch.context() as ceiling:
-        ceiling.setattr("app.services.artifact_kinds.PAYLOAD_BYTES", 512)
+        ceiling.setattr("app.services.artifact_preparation.PAYLOAD_BYTES", 512)
         preview = series_study.client.post(
             "/api/artifacts/preview", json={"spec": _timeseries_spec(series_study)}
         )

@@ -1,12 +1,14 @@
 """Effects artifacts pin the published fit and its contributing response cells."""
 
 import json
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db import transaction_budget
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
@@ -14,11 +16,19 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import Artifact, ArtifactMaterialization, ArtifactVersion, Board, Run
 from app.models.effects_captures import ExperimentEffectsCapture
-from app.services import artifacts
+from app.services import artifacts, starter_templates, study_effects_inputs
 from tests.analysis_plan_fixtures import effects_artifact_spec
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study
-from tests.artifact_fixtures import _create, _created_artifact, _detail, _markdown_spec
+from tests.artifact_fixtures import (
+    _board,
+    _create,
+    _created_artifact,
+    _detail,
+    _instantiate,
+    _markdown_spec,
+    _preview,
+)
 from tests.migration_fixtures import _refused
 from tests.planning_fixtures import _planning_role
 from tests.report_publication_fixtures import BOARD, _pin, _place, _published
@@ -61,6 +71,91 @@ def _counts(study):
 def _invalidate(study, run_id):
     with Session(study.engine) as db, db.begin():
         db.get_one(Run, run_id).data_revision += 1
+
+
+@pytest.mark.core
+def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch):
+    study.refresh(study.run_ids)
+    spec = effects_artifact_spec(study)
+    expected = _head(study, _created_artifact(study, spec))
+
+    elapsed = 0
+    fit = study_effects_inputs.study_effects
+
+    def fit_after_clock_jump(*args, **kwargs):
+        nonlocal elapsed
+        elapsed += 3600
+        return fit(*args, **kwargs)
+
+    monkeypatch.setattr(transaction_budget, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(study_effects_inputs, "study_effects", fit_after_clock_jump)
+
+    actual = _head(study, _created_artifact(study, spec))
+
+    assert elapsed == 3600
+    assert actual["payload"] == expected["payload"]
+    assert actual["payload_hash"] == expected["payload_hash"]
+    assert actual["input_vector_hash"] == expected["input_vector_hash"]
+
+
+def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study, monkeypatch):
+    study.refresh(study.run_ids)
+    spec = effects_artifact_spec(study)
+    base = starter_templates.named_template("study-response-review:v3")
+    table, indicator, narrative = base.items
+    effects = replace(
+        indicator,
+        kind="effects:v1",
+        spec={
+            **spec,
+            "experiment_id": {"$slot": "experiment_id"},
+            "response_id": {"$slot": "response_id"},
+        },
+    )
+    monkeypatch.setitem(
+        starter_templates._BY_KEY, base.key, replace(base, items=(effects, table, narrative))
+    )
+    bindings = {
+        "experiment_id": spec["experiment_id"],
+        "response_id": spec["response_id"],
+        "title": "Effects review",
+        "narrative": "Compare the fitted response to the response table.",
+    }
+
+    elapsed = 0
+    fit = study_effects_inputs.study_effects
+
+    def fit_after_clock_jump(*args, **kwargs):
+        nonlocal elapsed
+        elapsed += 3600
+        return fit(*args, **kwargs)
+
+    monkeypatch.setattr(transaction_budget, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(study_effects_inputs, "study_effects", fit_after_clock_jump)
+
+    direct = study.client.post("/api/artifacts/preview", json={"spec": spec})
+    assert direct.status_code == 200, direct.text
+    preview = _preview(study, base.key, bindings)
+    assert preview.status_code == 200, preview.text
+    assert _counts(study) == (0, 0, 0, 0)
+    previewed, table_read, narrative_read = preview.json()["items"]
+    assert previewed["payload"] == direct.json()["payload"]
+    assert preview.json()["total_payload_bytes"] == sum(
+        item["payload_bytes"] for item in (previewed, table_read, narrative_read)
+    )
+
+    published = _instantiate(study, base.key, bindings)
+    assert published.status_code == 201, published.text
+    board = _board(study, published.json()["result"]["id"])
+    assert [item["item_key"] for item in board["items"]] == [
+        effects.item_key,
+        table.item_key,
+        narrative.item_key,
+    ]
+    saved = _head(study, board["items"][0]["artifact_id"])["payload"]
+    assert saved["response"] == previewed["payload"]["response"]
+    assert saved["cause"] == "artifact"
+    assert elapsed == 3 * 3600
 
 
 @pytest.mark.core

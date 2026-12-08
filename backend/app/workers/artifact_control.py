@@ -1,10 +1,10 @@
 """Artifact materialization as a job kind: its body, its publication and its slot hooks.
 
-The body prepares in a read-only scientific snapshot with no write transaction open,
-whose backend it registers on the job so the reaper can end it. Publication is one short
-transaction that locks the claimed job, reauthorizes the initiating credential, requires
-the head the request observed to still be the current head, re-fences the frozen input
-vector and ends the job ``succeeded`` with the evidence it inserts.
+The body reads in a scientific snapshot and registers its backend on the job so the
+reaper can end it. Publication is one short transaction that locks the claimed job,
+reauthorizes the initiating credential, requires the head the request observed to still
+be the current head, re-fences the frozen input vector and ends the job ``succeeded``
+with the evidence it inserts.
 
 A claim occupies one slot of the shared interactive preparation pool, charged to the
 principal that asked for the work, so materialization and interactive queries contend for
@@ -45,7 +45,8 @@ from app.models.domain import (
 from app.schemas.artifacts import ArtifactSpec
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
-from app.services.artifact_kinds import PreparedArtifact, prepare_artifact
+from app.services.artifact_kinds import prepare_artifact, render_artifact
+from app.services.artifact_preparation import PreparedArtifact
 from app.services.artifact_requests import MATERIALIZATION_KIND, public_revision
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext
@@ -244,13 +245,14 @@ def _materialize(
             with scientific_read_session(science) as snapshot:
                 fence.register_backend(snapshot.connection())
                 try:
-                    prepared = prepare_artifact(snapshot, actor, spec)
+                    loaded = prepare_artifact(snapshot, actor, spec)
                 except DBAPIError as exc:
                     if fence.ended_at_sql_deadline(exc):
                         raise JobRefused(SQL_DEADLINE_EXCEEDED) from exc
                     raise
         finally:
             fence.clear_backend()
+        prepared = render_artifact(loaded)
         fence.check_active()
         with Session(control) as db:
             publish_materialization(db, claim, prepared)

@@ -8,34 +8,24 @@ reaches an observation table, and neither recomputes a scalar.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from datetime import datetime
+from typing import overload
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.artifact_vocabulary import ArtifactKindName
 from app.core.authorization import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import (
-    ARTIFACT_V1,
-    canonical_bytes,
-    canonical_object,
     definition_digest,
-    input_vector_digest,
     payload_digest,
     presentation_digest,
 )
-from app.kernel.refusals import Refusal, RefusalKind
-from app.kernel.wire import NO_STORE
 from app.models.domain import (
     ArtifactEdgeKind,
     ArtifactKind,
-    Experiment,
     Run,
 )
-from app.models.effects_captures import ExperimentEffectsCapture
 from app.schemas.artifacts import (
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
@@ -52,22 +42,25 @@ from app.schemas.artifacts import (
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
-from app.schemas.effects_artifacts import EffectsPayload, EffectsPreviewPayload, EffectsSpec
+from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
     PreparedCell,
     PreparedResponse,
     PreparedRun,
-    PreparedSelection,
     PreparedStudy,
 )
-from app.schemas.scientific_queries import PAYLOAD_BYTES, CompareCapture
-from app.schemas.study_effects import EffectsFit, StudyEffectsRead
+from app.schemas.scientific_queries import CompareCapture
 from app.schemas.study_summary import ResponseSummary, SummaryOptions
+from app.services.artifact_effects import (
+    LoadedEffectsArtifact,
+    load_effects_artifact,
+    render_effects_artifact,
+)
 from app.services.artifact_errors import ArtifactPreparationError
 from app.services.artifact_markdown import inline_nodes, prepare_markdown
+from app.services.artifact_preparation import PreparedArtifact, checked_payload, input_vector_hash
 from app.services.artifact_response_evidence import (
-    FrozenCell,
     frozen_cells,
     kpi_scope,
     kpi_value,
@@ -77,47 +70,8 @@ from app.services.artifact_response_evidence import (
 )
 from app.services.artifact_timeseries import prepare_timeseries
 from app.services.cohort import resolve_cohort
-from app.services.effects_captures import capture_effects
 from app.services.scientific_queries import build_prepared_study_and_cohort
-from app.services.study_effects_inputs import fit_effects, load_effects_inputs
 from app.services.study_summary import summarize_study
-
-
-@dataclass(frozen=True)
-class PreparedArtifact:
-    """Detached result of preparing one definition under one scientific snapshot."""
-
-    kind: ArtifactKindName
-    payload: dict
-    payload_bytes: int
-    warnings: list[dict]
-    manifest_kind: str
-    selection: dict
-    catalog_fingerprint: str | None
-    catalogue_epoch: int | None
-    discovered_series_count: int | None
-    original_point_count: int | None
-    retained_point_count: int | None
-    reduction_algorithm: str | None
-    reduction_version: int | None
-    edges: tuple[dict, ...]
-    definition_hash: str
-    presentation_hash: str
-    input_vector_hash: str
-    payload_hash: str
-    captured_at: datetime
-    cells: tuple[FrozenCell, ...] = ()
-    effects: StudyEffectsRead | None = None
-
-    @property
-    def renderer_profile(self) -> str:
-        """Name the profile this payload was captured for."""
-        return RENDERER_PROFILE
-
-    @property
-    def renderer_build(self) -> str:
-        """Name the payload schema build that produced these bytes."""
-        return PAYLOAD_SCHEMA_BUILD
 
 
 def _presentation(spec: ArtifactSpec) -> dict:
@@ -294,97 +248,6 @@ def _prepare_kpi(
     )
 
 
-def _prepare_effects(
-    db: Session, actor: Principal, spec: EffectsSpec
-) -> tuple[dict, list[dict], dict, dict]:
-    workspace_id = active_workspace(actor).id
-    selection = PreparedSelection(response_ids=[spec.response_id])
-    inputs = load_effects_inputs(db, workspace_id, spec.experiment_id, selection)
-    fitted = fit_effects(inputs)
-    effects, study = fitted.effects, inputs.study
-    (response,) = effects.responses
-    if response.outcome == "withheld":
-        raise Refusal(
-            RefusalKind.CONFLICT,
-            "artifact_effects_results_not_current",
-            message="The response's results must be current before saving Effects.",
-            headers=NO_STORE,
-        )
-    assert response.analysis_plan_revision is not None and response.convention_version is not None
-    payload = EffectsPreviewPayload(
-        kind="effects:v1",
-        response=response,
-        analysis_plan_revision=response.analysis_plan_revision,
-        convention_version=response.convention_version,
-        model_version=effects.model_version,
-        inputs_digest=response.inputs_digest,
-    )
-    response_ids = {response.response_id}
-    if isinstance(response.fit, EffectsFit):
-        response_ids.update(
-            limit.response_id for candidate in response.fit.candidates for limit in candidate.limits
-        )
-    pinned = [
-        (row, cell)
-        for row in study.rows
-        if row.id in fitted.consumed_runs
-        for cell in row.cells
-        if cell.response_id in response_ids
-    ]
-    cells = frozen_cells(pinned)
-    edges = [
-        {
-            "edge_kind": ArtifactEdgeKind.EFFECTS_CAPTURE.value,
-            "experiment_id": study.experiment_id,
-            "response_id": spec.response_id,
-        },
-        {
-            "edge_kind": ArtifactEdgeKind.EXPERIMENT.value,
-            "experiment_id": study.experiment_id,
-            "context_revision": int(study.context_revision),
-        },
-        *response_edges(study.experiment_id, pinned),
-    ]
-    return (
-        payload.model_dump(mode="json"),
-        edges,
-        prepared_manifest(
-            study.model_copy(update={"selection": selection})
-            if not isinstance(response.fit, EffectsFit) or not response.fit.candidates
-            else study,
-            cells,
-        ),
-        {"warnings": [], "cells": cells, "effects": effects},
-    )
-
-
-def bind_effects_capture(db: Session, prepared: PreparedArtifact) -> PreparedArtifact:
-    """Retain the fenced Effects outcome and bind the original capture to its evidence."""
-    effects = prepared.effects
-    assert effects is not None
-    (response,) = effects.responses
-    experiment = db.get_one(Experiment, effects.experiment_id)
-    capture_id = capture_effects(db, experiment, effects, "artifact")[response.response_id]
-    capture = db.get_one(ExperimentEffectsCapture, capture_id)
-    edges = (dict(prepared.edges[0], capture_id=capture_id), *prepared.edges[1:])
-    frozen, size = _checked_payload(
-        {
-            **prepared.payload,
-            "capture_id": str(capture_id),
-            "cause": capture.cause,
-            "model_version": capture.model_version,
-        }
-    )
-    return replace(
-        prepared,
-        payload=frozen,
-        payload_bytes=size,
-        payload_hash=payload_digest(frozen),
-        edges=edges,
-        input_vector_hash=_input_vector_hash(edges, prepared.selection),
-    )
-
-
 # The one place a kind's name, its two schemas and its preparation mode are declared.
 KIND_REGISTRY = (
     ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
@@ -443,23 +306,24 @@ def definition_scope(kind: str, spec: dict) -> ArtifactScope:
     )
 
 
-def _edge_identity(edge: dict) -> dict:
-    """Return one edge's ordered identity, dropping the columns its kind leaves null."""
-    return {key: value for key, value in sorted(edge.items()) if value is not None}
+@overload
+def prepare_artifact(
+    db: Session,
+    actor: Principal,
+    spec: TimeseriesSpec | ResponseTableSpec | KpiSpec | MarkdownSpec,
+    *,
+    expected_capture: CompareCapture | None = None,
+) -> PreparedArtifact: ...
 
 
-def _input_vector_hash(edges: tuple[dict, ...], selection: dict) -> str:
-    return input_vector_digest(
-        [_edge_identity(edge) for edge in edges] + selection.get("uncomputed_cells", [])
-    )
-
-
-def _checked_payload(payload: dict) -> tuple[dict, int]:
-    frozen = canonical_object(payload, ARTIFACT_V1)
-    size = len(canonical_bytes(frozen, ARTIFACT_V1))
-    if size > PAYLOAD_BYTES:
-        raise ArtifactPreparationError("artifact_payload_too_large", status=413)
-    return frozen, size
+@overload
+def prepare_artifact(
+    db: Session,
+    actor: Principal,
+    spec: ArtifactSpec,
+    *,
+    expected_capture: CompareCapture | None = None,
+) -> PreparedArtifact | LoadedEffectsArtifact: ...
 
 
 def prepare_artifact(
@@ -468,12 +332,13 @@ def prepare_artifact(
     spec: ArtifactSpec,
     *,
     expected_capture: CompareCapture | None = None,
-) -> PreparedArtifact:
-    """Prepare one definition under the caller's bounded scientific snapshot.
+) -> PreparedArtifact | LoadedEffectsArtifact:
+    """Prepare evidence in the caller's snapshot, deferring the Effects fit.
 
     The evidence is refused above the same byte ceiling a typed query refuses at, so a
     preview never returns a body the equivalent query would refuse and a command never
-    reaches the column check with an oversized payload.
+    reaches the column check with an oversized payload. Effects evidence is checked when
+    ``render_artifact`` fits it.
 
     Raises:
         HTTPException: The selection exceeded a shared ceiling, produced evidence past
@@ -483,17 +348,36 @@ def prepare_artifact(
     """
     match spec:
         case TimeseriesSpec():
-            payload, edges, manifest, extra = prepare_timeseries(db, actor, spec, expected_capture)
+            evidence = prepare_timeseries(db, actor, spec, expected_capture)
         case ResponseTableSpec():
-            payload, edges, manifest, extra = _prepare_response_table(db, actor, spec)
+            evidence = _prepare_response_table(db, actor, spec)
         case KpiSpec():
-            payload, edges, manifest, extra = _prepare_kpi(db, actor, spec)
+            evidence = _prepare_kpi(db, actor, spec)
         case MarkdownSpec():
-            payload, edges, manifest, extra = prepare_markdown(db, actor, spec)
+            evidence = prepare_markdown(db, actor, spec)
         case EffectsSpec():
-            payload, edges, manifest, extra = _prepare_effects(db, actor, spec)
+            return load_effects_artifact(db, actor, spec)
+    return _assemble_artifact(spec, evidence)
+
+
+def render_artifact(loaded: PreparedArtifact | LoadedEffectsArtifact) -> PreparedArtifact:
+    """Finish rendering any detached Effects evidence after the snapshot closes.
+
+    Raises:
+        HTTPException: The Effects evidence passed the payload ceiling (413), or the
+            response's results are not current.
+    """
+    if isinstance(loaded, LoadedEffectsArtifact):
+        return _assemble_artifact(loaded.spec, render_effects_artifact(loaded))
+    return loaded
+
+
+def _assemble_artifact(
+    spec: ArtifactSpec, evidence: tuple[dict, list[dict], dict, dict]
+) -> PreparedArtifact:
+    payload, edges, manifest, extra = evidence
     ordered = tuple({**edge, "ordinal": index} for index, edge in enumerate(edges))
-    canonical_payload, size = _checked_payload(payload)
+    canonical_payload, size = checked_payload(payload)
     return PreparedArtifact(
         kind=spec.kind,
         payload=canonical_payload,
@@ -508,7 +392,7 @@ def prepare_artifact(
             renderer_profile=RENDERER_PROFILE,
             presentation=_presentation(spec),
         ),
-        input_vector_hash=_input_vector_hash(ordered, manifest["selection"]),
+        input_vector_hash=input_vector_hash(ordered, manifest["selection"]),
         payload_hash=payload_digest(canonical_payload),
         captured_at=utc_now(),
         cells=tuple(extra.get("cells", ())),

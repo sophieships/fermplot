@@ -160,8 +160,8 @@ version, materialization or board row. A narrative item returns no payload and n
 definition hash, because its citations resolve to materializations that do not exist until
 the template is instantiated; it reports the sibling item keys it will cite instead.
 
-`POST /api/templates/{key}/instantiate` is technician-scoped and all-or-nothing. Every
-evidence item is prepared under one scientific snapshot outside the command; the command
+`POST /api/templates/{key}/instantiate` is technician-scoped and all-or-nothing.
+All evidence reads share one scientific snapshot outside the command. The command
 fences the whole prepared set under one pass of share locks and then inserts every
 artifact, definition, materialization, board, item, citation, receipt and audit row, or
 inserts none of them. The narrative is prepared last, inside that transaction, because its
