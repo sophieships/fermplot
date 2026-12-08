@@ -48,8 +48,9 @@ heartbeat.
 
 `ghcr.io/sophieships/fermplot/backend` and `ghcr.io/sophieships/fermplot/frontend` are
 public, and the deploy account pulls both images anonymously. It holds no registry login.
-The build cache stays in the private `fermplot-backend` and `fermplot-frontend` packages,
-and the publishing credential stays on the build workstation.
+The build cache stays in the private `fermplot-backend` and `fermplot-frontend` packages.
+The [publish workflow](deploy-production.md#c-publishing-images) pushes with its run's
+`GITHUB_TOKEN`, and no machine holds a push credential.
 
 To check that a package is public, request an anonymous token and fetch a manifest with it.
 `docker` on a workstation can send a stored credential even with an empty `DOCKER_CONFIG`:

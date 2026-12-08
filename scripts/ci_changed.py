@@ -47,7 +47,6 @@ BACKEND_SCRIPTS = (
     "scripts/ops/deploy.sh",
     "scripts/ops/detached.sh",
     "scripts/ops/pg-backup-to-s3.sh",
-    "scripts/ops/publish-images.sh",
     "scripts/ops/undo-migration.sh",
     "infra/alpha/bootstrap-host.sh",
 )
