@@ -9,11 +9,11 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 
 from app.api import upload_commands
-from app.api.endpoints import upload
 from app.core.capabilities import configured_capabilities
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.models.domain import AuditLog, CommandReceipt
+from app.services import upload_storage
 from app.services.command_receipts import advisory_lock_key
 from tests.database_synchronization import wait_for_advisory_lock_waiter
 from tests.planning_fixtures import planning as planning
@@ -73,7 +73,7 @@ def test_upload_commits_one_receipt_with_its_rows(uploads, monkeypatch):
     )
     before = _receipts(engine)
     with monkeypatch.context() as ceiling:
-        ceiling.setattr(upload, "MAX_FILE_SIZE", 8)
+        ceiling.setattr(upload_storage, "MAX_FILE_SIZE", 8)
         assert _plain_upload(client).status_code == 413
     assert _plain_upload(client, run_id="not-a-run").status_code == 404
     assert _receipts(engine) == before
@@ -189,10 +189,10 @@ def test_upload_at_the_size_ceiling_commits_within_the_default_budget(uploads):
     row = b"%d,0.123456\n"
     lines = [b"Time (h),OD 600\n"]
     size = len(lines[0])
-    while size < upload.MAX_FILE_SIZE:
+    while size < upload_storage.MAX_FILE_SIZE:
         lines.append(row % len(lines))
         size += len(lines[-1])
-    content = b"".join(lines)[: upload.MAX_FILE_SIZE]
+    content = b"".join(lines)[: upload_storage.MAX_FILE_SIZE]
 
     response = _plain_upload(client, content=content, filename="ceiling.csv")
 

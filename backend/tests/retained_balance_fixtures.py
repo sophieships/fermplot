@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload as upload_endpoint
 from app.core.layout_profile.grammar import canonical_json
 from app.models.domain import (
     MeasurementType,
@@ -33,7 +32,6 @@ from tests.upload_fixtures import _approved_revision, _promote, _staged, metric_
 def lab(scalar_fixture, api_client, monkeypatch):
     fixture = scalar_fixture
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(fixture.root))
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", fixture.root)
     client = api_client(principal=fixture.actor)
     experiment, (run_id,), _ = _experiment_with_runs(client, fixture.engine, runs=1)
     with Session(fixture.engine) as db:

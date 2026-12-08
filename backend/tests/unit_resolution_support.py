@@ -11,7 +11,6 @@ import pytest
 from fastapi import Depends
 from sqlalchemy import func, select
 
-from app.api.endpoints import upload as upload_endpoint
 from app.core.authorization import require_workspace_role
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
@@ -352,7 +351,7 @@ def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     """Set an API key, isolate the upload directory, seed the catalog, and return the key."""
     api_key = "test-unit-resolution-key"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     prepare_catalog()
     register_ingest_principal(api_key)

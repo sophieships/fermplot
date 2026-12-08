@@ -25,8 +25,6 @@ from app.models.domain import (
     Job,
     Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
-    MeasurementRaw,
     MetricMapping,
     Run,
     Sample,
@@ -48,6 +46,8 @@ from app.workers.ingestion import (
 )
 from app.workers.thread_death import exit_on_thread_death
 from tests.ingestion_job_fixtures import (
+    _generation_counts,
+    _write_timeseries,
     expire_ingestion_lease,
     ingestion_job_loop,
     make_ingestion_job_due,
@@ -55,6 +55,12 @@ from tests.ingestion_job_fixtures import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
+
+
+@pytest.fixture(autouse=True)
+def upload_storage_root(monkeypatch, tmp_path):
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
+
 
 # Bounds only the failure path. The six-worker integration lane inside Docker Desktop's
 # two-CPU VM is far slower than a lone `-n 1` run, so leave headroom.
@@ -185,10 +191,6 @@ def _race_worker(
         engine.dispose()
 
 
-def _write_timeseries(path: Path) -> None:
-    path.write_text("Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n")
-
-
 def _enqueue_timeseries_job(
     database_url: str,
     file_path: Path,
@@ -216,7 +218,7 @@ def _enqueue_timeseries_job(
                     id=uploaded_file_id,
                     workspace_id=LEGACY_QUARANTINE_ID,
                     filename=file_path.name,
-                    file_path=str(file_path),
+                    file_path=file_path.name,
                     file_size=file_path.stat().st_size if file_path.exists() else 0,
                     status="processing",
                 )
@@ -375,18 +377,6 @@ def _recover_expired_job(
             return recovered
     finally:
         engine.dispose()
-
-
-def _generation_counts(db: Session, job_id: UUID) -> tuple[int, int, int]:
-    return (
-        len(db.scalars(select(MeasurementRaw).where(MeasurementRaw.job_id == job_id)).all()),
-        len(
-            db.scalars(
-                select(MeasurementNormalized).where(MeasurementNormalized.job_id == job_id)
-            ).all()
-        ),
-        len(db.scalars(select(Measurement).where(Measurement.ingestion_job_id == job_id)).all()),
-    )
 
 
 def test_process_kill_mid_write_recovers_without_partial_generation(

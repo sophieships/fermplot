@@ -28,7 +28,7 @@ from app.db.routing_guard import (
     without_libpq_routing_environment,
 )
 from app.services.retained_storage import assert_no_retained_evidence, retained_file_exclusion
-from app.services.upload_storage import DEFAULT_UPLOAD_STORAGE_DIR
+from app.services.upload_storage import UPLOAD_STORAGE_DIR
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
@@ -193,7 +193,7 @@ def _effective_upload_root(
             "UPLOAD_STORAGE_DIR differs between the validated configuration and the child "
             "environment"
         )
-    return configured if configured is not None else DEFAULT_UPLOAD_STORAGE_DIR.resolve()
+    return configured if configured is not None else UPLOAD_STORAGE_DIR.resolve()
 
 
 def refuse_pinned_development_database(

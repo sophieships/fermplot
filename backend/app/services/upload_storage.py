@@ -6,14 +6,16 @@ import os
 from pathlib import Path
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-DEFAULT_UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
+UPLOAD_STORAGE_DIR = BACKEND_DIR / "storage" / "uploads"
+
+MAX_FILE_SIZE = 50 * 1024 * 1024
 
 
 def resolve_upload_storage_dir() -> Path:
     """Resolve configured upload storage without creating filesystem state."""
     configured_dir = os.getenv("UPLOAD_STORAGE_DIR")
     if not configured_dir:
-        return DEFAULT_UPLOAD_STORAGE_DIR
+        return UPLOAD_STORAGE_DIR
     storage_dir = Path(configured_dir)
     if storage_dir.is_absolute():
         return storage_dir
@@ -22,8 +24,11 @@ def resolve_upload_storage_dir() -> Path:
 
 def resolve_upload_path(relative_path: str, *, storage_root: Path | None = None) -> Path:
     """Resolve a database-relative upload path inside the configured root."""
+    path = Path(relative_path)
+    if path.is_absolute():
+        raise ValueError(f"upload path must be relative: {relative_path}")
     root = (storage_root or resolve_upload_storage_dir()).resolve()
-    resolved = (root / relative_path).resolve()
+    resolved = (root / path).resolve()
     if not resolved.is_relative_to(root):
         raise ValueError(f"upload path escapes configured storage: {relative_path}")
     return resolved

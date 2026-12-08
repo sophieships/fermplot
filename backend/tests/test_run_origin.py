@@ -519,10 +519,9 @@ def test_publication_compares_the_locked_origin_not_the_one_its_session_holds(
 def test_first_origin_projects_existing_timestamp_only_sample(
     requires_postgres, client, monkeypatch, tmp_path, origin_kind
 ):
-    from app.api.endpoints import upload as upload_endpoint
 
     _authorize(monkeypatch)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = _create_run("timestamp sample before origin")
     headers = {"X-Api-Key": API_KEY}
     response = client.post(

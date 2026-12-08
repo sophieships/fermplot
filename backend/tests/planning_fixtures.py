@@ -8,7 +8,6 @@ import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload
 from app.core.digests import sha256_hex
 from app.core.rate_limit import limiter
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
@@ -302,7 +301,6 @@ def _destination_upload(
 def _destination_fixture(planning, monkeypatch, tmp_path):
 
     client, engine, actor = planning
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     experiment_id, _, units = _design_seed(client)
     return client, engine, actor, experiment_id, units[0]["id"]

@@ -8,9 +8,8 @@ import pytest
 from hypothesis import given
 from schemathesis.specs.openapi import checks as openapi_checks
 
-from app.api.endpoints import upload as upload_endpoint
 from app.schemas.source_files import PREVIEW_BODY_BYTES
-from app.services import source_file_preview
+from app.services import source_file_preview, upload_storage
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -41,12 +40,7 @@ def _staged_source(client):
 @pytest.fixture
 def upload_environment(series_study, authed_client, monkeypatch, tmp_path):
     """Configure retained storage through the shared upload capacity helper."""
-    import app.api.endpoints.upload as upload
-    import app.services.upload_storage as upload_storage
-
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    monkeypatch.setattr(upload_storage, "DEFAULT_UPLOAD_STORAGE_DIR", tmp_path)
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     _upload_capacity(series_study.engine, tmp_path)
     return authed_client(series_study)
 
@@ -295,7 +289,7 @@ def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
     )
     assert promoted.status_code == 202, promoted.text
     if kind == "stage-too-large":
-        monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 2)
+        monkeypatch.setattr(upload_storage, "MAX_FILE_SIZE", 2)
     kwargs = {"headers": keyed({})}
     if isinstance(body, dict) and "staged_file_id" in body:
         body = {**body, "staged_file_id": staged[body["staged_file_id"]], "timezone": "UTC"}

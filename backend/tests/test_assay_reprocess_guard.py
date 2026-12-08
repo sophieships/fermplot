@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import DataSource, IngestionJob, Run
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
@@ -30,7 +29,7 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, 
     """Upload and ingest one assay file, returning its run and data source ids."""
     from app.db.database import SessionLocal
 
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     with SessionLocal() as db:
         run = Run(
@@ -342,7 +341,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     from app.models.domain import AssayResult, MeasurementType, Sample
 
     headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     response = client.post(
         "/api/upload",
         headers=keyed(headers),

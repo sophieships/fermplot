@@ -46,6 +46,7 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.upload_destination import UploadDestination
+from app.services import upload_storage
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiments import visible_experiment
 from app.services.source_profiles import approved_layout, approved_revision
@@ -283,7 +284,7 @@ def _ingest_file(
     file: SourceFileBatchFile,
     layout: LayoutProfile | str,
 ) -> None:
-    root = upload_endpoint.UPLOAD_STORAGE_DIR
+    root = upload_storage.resolve_upload_storage_dir()
     if isinstance(layout, str):
         _run_file_command(request, db, actor, file, None, layout)
         return
@@ -322,7 +323,7 @@ def _ingest_file(
             workspace_id=file.workspace_id,
             staged_source=staged_source,
             storage_root=root,
-            max_bytes=upload_endpoint.MAX_FILE_SIZE,
+            max_bytes=upload_storage.MAX_FILE_SIZE,
             queue=queue,
         )
 

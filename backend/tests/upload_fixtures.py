@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload
 from app.core.digests import sha256_hex
 from app.core.job_status import JobState
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json
@@ -66,7 +65,6 @@ QUEUE_MODELS = (UploadedFile, Run, DataSource, IngestionJob)
 def uploads(planning, monkeypatch, tmp_path):
     """Yield the planning client and engine with uploads stored under ``tmp_path``."""
     client, engine, actor = planning
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     return client, engine, actor
 

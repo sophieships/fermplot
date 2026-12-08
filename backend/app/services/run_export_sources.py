@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import DataSource, Run, UploadedFile
 from app.services.source_profile_references import profile_reference, profiled_revisions
+from app.services.upload_storage import resolve_upload_path
 
 logger = logging.getLogger(__name__)
 
@@ -131,13 +132,9 @@ def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | No
         return None, NO_DURABLE_UPLOAD
     if not uploaded.file_path:
         return None, NO_SOURCE_PATH
-    # Local import keeps this service off the endpoint import path.
-    from app.api.endpoints.upload import resolve_upload_path
-
     try:
         path = resolve_upload_path(uploaded.file_path)
     except ValueError:
-        # ValueError here is a storage-root escape, not a deleted file.
         return None, UNSAFE_SOURCE_PATH
     if not path.is_file():
         return None, MISSING_SOURCE_FILE

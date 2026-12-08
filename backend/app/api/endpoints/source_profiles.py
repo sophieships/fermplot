@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
-from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
@@ -42,7 +41,7 @@ from app.schemas.source_profiles import (
     SourceProfileResultRead,
     SourceProfileRevisionRead,
 )
-from app.services import source_profile_reads
+from app.services import source_profile_reads, upload_storage
 from app.services import source_profiles as service
 from app.services.channel_rules import Rules, pin_rules, rules_digest
 from app.services.command_receipts import (
@@ -210,7 +209,7 @@ def _example(
     return read_example(
         db,
         visible_staged_file(db, workspace_id, body.source_file_id),
-        upload_endpoint.UPLOAD_STORAGE_DIR,
+        upload_storage.resolve_upload_storage_dir(),
         layout,
         body.timezone,
         rules,
@@ -462,7 +461,7 @@ def approve_source_profile_revision(
             profile_id,
             revision_id,
             body,
-            upload_endpoint.UPLOAD_STORAGE_DIR,
+            upload_storage.resolve_upload_storage_dir(),
         )
         db.rollback()
         outcome = run_profile_command(
@@ -476,7 +475,7 @@ def approve_source_profile_revision(
                 profile_id,
                 revision_id,
                 body,
-                upload_endpoint.UPLOAD_STORAGE_DIR,
+                upload_storage.resolve_upload_storage_dir(),
                 preview_epoch=preview_epoch,
             ),
             visible,
@@ -514,7 +513,7 @@ def reject_source_profile_revision(
             body={},
         ),
         lambda context: service.decide_revision(
-            db, context, profile_id, revision_id, None, upload_endpoint.UPLOAD_STORAGE_DIR
+            db, context, profile_id, revision_id, None, upload_storage.resolve_upload_storage_dir()
         ),
         lambda: _visible(db, workspace_id, profile_id, revision_id),
     )

@@ -17,6 +17,7 @@ from app.core.csv_processor import CSVProcessor
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
+from app.services import upload_storage
 from tests.db_doubles import FakeLookupDB
 
 _LOOKUP_DB = FakeLookupDB()
@@ -32,7 +33,7 @@ def _upload(content: bytes, filename: str = "data.csv") -> UploadFile:
 
 
 def _prepare(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(upload_endpoint, "validate_mime_type", lambda file, allowed: None)
     monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
     monkeypatch.setattr(upload_files, "reserve_retained_upload", lambda *args, **kwargs: None)
@@ -72,7 +73,7 @@ def test_stream_upload_to_disk_writes_checksum():
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     destination = io.BytesIO()
     checksum = upload_files.stream_upload_to_disk(
-        _upload(content), destination, max_bytes=upload_endpoint.MAX_FILE_SIZE
+        _upload(content), destination, max_bytes=upload_storage.MAX_FILE_SIZE
     )
     assert checksum == hashlib.sha256(content).hexdigest()
     assert destination.getvalue() == content

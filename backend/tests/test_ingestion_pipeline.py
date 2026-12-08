@@ -954,7 +954,8 @@ class TestFailStep:
 
 
 class TestReprocess:
-    def test_reprocess_uses_uploaded_file_durable_path(self, tmp_path):
+    def test_reprocess_uses_uploaded_file_durable_path(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
         db = MagicMock()
         pipeline = IngestionPipeline(db)
 
@@ -978,7 +979,7 @@ class TestReprocess:
             id=uploaded_file_id,
             workspace_id=LEGACY_QUARANTINE_ID,
             filename="stored.csv",
-            file_path=str(file_path),
+            file_path=file_path.name,
             file_size=file_path.stat().st_size,
             status="completed",
         )
@@ -1059,7 +1060,8 @@ class TestReprocess:
         assert parse_calls == [str(file_path)]
         metric_mapping_query.delete.assert_called_once_with(synchronize_session="fetch")
 
-    def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path):
+    def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
         db = MagicMock()
         pipeline = IngestionPipeline(db)
 
@@ -1082,7 +1084,7 @@ class TestReprocess:
             id=uploaded_file_id,
             workspace_id=LEGACY_QUARANTINE_ID,
             filename="missing.csv",
-            file_path=str(missing_file_path),
+            file_path=missing_file_path.name,
             file_size=0,
             status="completed",
         )

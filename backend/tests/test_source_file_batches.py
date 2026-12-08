@@ -8,7 +8,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     CommandReceipt,
@@ -44,7 +43,6 @@ WORDY = ["Time (h)", "Vessel", "Operator", "Batch", "Media", "Note", "OD 600"]
 @pytest.fixture
 def batching(planning, monkeypatch, tmp_path):
     client, engine, _ = planning
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _upload_capacity(engine, tmp_path)
     return client, engine

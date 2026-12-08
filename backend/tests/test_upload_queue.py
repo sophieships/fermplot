@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.services import upload_storage
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND
 from tests.planning_fixtures import planning as planning
@@ -156,7 +157,7 @@ def _sized_csv(size):
 def test_upload_at_the_size_ceiling_queues(uploads, monkeypatch, tmp_path, excess):
     client, engine, _ = uploads
     ceiling = 4096
-    monkeypatch.setattr(upload, "MAX_FILE_SIZE", ceiling)
+    monkeypatch.setattr(upload_storage, "MAX_FILE_SIZE", ceiling)
     before = _row_counts(engine)
 
     response = _plain_upload(client, content=_sized_csv(ceiling + excess))

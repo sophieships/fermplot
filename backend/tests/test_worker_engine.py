@@ -10,7 +10,7 @@ import sqlalchemy
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.upload import MAX_FILE_SIZE
+from app.services.upload_storage import MAX_FILE_SIZE
 from app.workers import __main__ as worker_main
 from app.workers.engine import (
     WORKER_APPLICATION_NAME,
