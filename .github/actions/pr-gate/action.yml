@@ -14,4 +14,5 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      run: make ci-pr CI_PR_DIFF=--github
+      # No lane of the bounded gate builds the docs, whose group needs Graphviz to install.
+      run: make ci-pr CI_PR_DIFF=--github BACKEND_GROUPS="--group test --group lint"
