@@ -13,7 +13,12 @@ from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.schemas.experiments import CommandReceiptRead, CommandResultRead
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandOutcome,
+    CommandRequest,
+    CommandResult,
+)
 from app.services.experiments import (
     check_references,
     create_experiment,
@@ -62,6 +67,11 @@ def experiment_command_response(
         minimum_role=minimum_role,
         capability=capability,
     )
+    return experiment_receipt_response(response, outcome)
+
+
+def experiment_receipt_response(response: Response, outcome: CommandOutcome) -> CommandReceiptRead:
+    """Render a committed experiment command receipt with its revision headers."""
     receipt = outcome.receipt
     result = CommandResultRead.model_validate(
         {

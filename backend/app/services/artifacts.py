@@ -24,7 +24,6 @@ from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes
 from app.core.listing import after_cursor, encode_cursor, keyset_page, search_keyset
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import engine, scientific_read_session
-from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -80,6 +79,7 @@ from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.command_transactions import InputsChanged
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_dependencies import (
@@ -97,13 +97,6 @@ from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_e
 # number of artifacts and hands back a cursor rather than scanning the workspace.
 FRESHNESS_SCAN_LIMIT = 500
 FRESHNESS_WINDOW = 100
-
-
-class InputsChanged(Refusal):
-    """The frozen input vector no longer matches the current one; nothing was published."""
-
-    def __init__(self) -> None:
-        super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
 
 
 def visible_artifact(

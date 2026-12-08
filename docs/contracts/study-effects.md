@@ -706,6 +706,8 @@ When the experiment has eligible validation runs, the digest also includes each 
 identity, unit, block, replicate declaration, planned levels with their factor unit IDs
 and response cell evidence, and the preparation names of the fitted units.
 [Effects captures](study-planning.md#effects-captures) retain the digest and payload.
+[Plan revisions](analysis-plan.md#labels-and-declarations) fit before the write command, which
+reloads and checks the whole load's digest and refuses changed inputs with `inputs_changed`.
 Candidates that use other responses' limits also include those responses' input
 digests. A response filter still loads the limited responses needed for its
 candidates. Version 17 adds the candidates, support, and block spread to the stored

@@ -5,10 +5,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import BodyLimit, no_store_route
-from app.api.experiment_commands import experiment_command_response, experiment_read_headers
+from app.api.admission import PreparationSlot, deferred_preparation_slot
+from app.api.command_routes import BodyLimit, no_store_route, run_prepared_command
+from app.api.experiment_commands import experiment_read_headers, experiment_receipt_response
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
-from app.core.authorization import require_workspace_scientist, require_workspace_viewer
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.core.commands import require_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
@@ -19,7 +24,8 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
-from app.services.effects_captures import capture_revision_effects
+from app.services.effects_captures import capture_revision_effects, prepare_revision_effects
+from app.services.experiments import visible_experiment
 from app.services.study_effects_queries import read_effects_suggestions
 
 _TOO_LARGE = "command_body_too_large"
@@ -92,10 +98,11 @@ def get_analysis_plan(
         ),
         **refusal_responses(
             409,
-            "The Effects cohort cannot be read whole",
+            "The Effects cohort cannot be read whole or its inputs changed",
             coded_refusal("prepared_cohort_incomplete"),
             coded_refusal("prepared_cohort_over_capacity"),
             coded_refusal("scientific_catalogue_changed"),
+            coded_refusal("inputs_changed"),
         ),
         **refusal_responses(
             413,
@@ -118,11 +125,11 @@ def put_analysis_plan(
     if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
+    slot: PreparationSlot = Depends(deferred_preparation_slot),
 ) -> CommandReceiptRead:
     """Revise the analysis plan at the expected experiment revision."""
-    return experiment_command_response(
+    outcome = run_prepared_command(
         request,
-        response,
         db,
         actor,
         CommandRequest(
@@ -132,13 +139,18 @@ def put_analysis_plan(
             body=command_body(body),
             precondition=if_match,
         ),
-        experiment_id,
-        handler=lambda context: revise_analysis_plan(
+        slot,
+        prepare=lambda: prepare_revision_effects(
+            db.get_bind(), actor, experiment_id, body, if_match, admit=slot.acquire
+        ),
+        handler=lambda context, prepared: revise_analysis_plan(
             db,
             context,
             experiment_id,
-            lambda experiment, affected, candidates: capture_revision_effects(
-                db, experiment, affected, candidates
-            ),
+            lambda experiment, scope: capture_revision_effects(db, experiment, scope, prepared),
         ),
+        check_visibility=lambda: visible_experiment(db, active_workspace(actor).id, experiment_id),
+        minimum_role="scientist",
+        capability="planning",
     )
+    return experiment_receipt_response(response, outcome)

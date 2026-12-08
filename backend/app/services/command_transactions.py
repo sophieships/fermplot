@@ -25,6 +25,13 @@ class CommandBusyError(Refusal):
         )
 
 
+class InputsChanged(Refusal):
+    """The command's prepared inputs changed before publication."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.BUSY, "inputs_changed", headers={"Retry-After": "1"})
+
+
 def command_lock_timeout_ms() -> int:
     """Return the per-command ``lock_timeout`` from ``COMMAND_LOCK_TIMEOUT_MS``."""
     return env_int(

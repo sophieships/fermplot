@@ -58666,6 +58666,26 @@
                       "type": "object"
                     },
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "inputs_changed",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -58681,6 +58701,7 @@
                                   "not": {
                                     "enum": [
                                       "command_busy",
+                                      "inputs_changed",
                                       "prepared_cohort_incomplete",
                                       "prepared_cohort_over_capacity",
                                       "scientific_catalogue_changed"
@@ -58697,7 +58718,7 @@
                 }
               }
             },
-            "description": "The Effects cohort cannot be read whole",
+            "description": "The Effects cohort cannot be read whole or its inputs changed",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",

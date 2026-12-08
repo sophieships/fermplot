@@ -1,7 +1,6 @@
 # One line per commit outside the runners; scripts/check_session_commits.py enforces it.
 # Delete a line when its commit moves onto a runner; adding one needs `ratchet-loosen`.
 backend/app/api/admission.py::PreparationSlot.release
-backend/app/api/admission.py::admitted_preparation
 backend/app/api/endpoints/response_preview.py::_admit
 backend/app/api/endpoints/response_preview.py::_cancel
 backend/app/api/endpoints/response_preview.py::_release

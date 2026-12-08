@@ -1,11 +1,11 @@
-"""The shared interactive preparation slot every bounded scientific read takes.
+"""Shared admission for interactive scientific preparation.
 
-Typed queries, artifact previews and artifact command preparation contend for the same
-per-principal and per-workspace allowance, so one caller cannot multiply its allowance
-by moving the same work to another route.
+Typed queries, response previews, artifact preparation and plan revision captures
+contend for the same per-principal and per-workspace allowance.
 """
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import Depends, HTTPException
@@ -16,6 +16,7 @@ from app.db.database import engine
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import ADMISSION_TTL_SECONDS
+from app.services.command_transactions import execute_bounded_command
 from app.services.scientific_admission import (
     AdmissionRefused,
     admit_preparation,
@@ -24,29 +25,65 @@ from app.services.scientific_admission import (
 
 
 class PreparationSlot:
-    """One held slot of the shared interactive allowance, and the release that ends it."""
+    """Admission to the shared interactive preparation allowance."""
 
-    def __init__(self, token: UUID) -> None:
-        self.token = token
-        self._held = True
+    def __init__(self, actor: Principal) -> None:
+        self._actor = actor
+        self._token: UUID | None = None
+
+    def acquire(self) -> None:
+        """Take a slot in its own short transaction when preparation needs one."""
+        if self._token is not None:
+            return
+        with Session(engine) as control:
+            try:
+                self._token = execute_bounded_command(
+                    control,
+                    lambda _: (
+                        admit_preparation(
+                            control,
+                            workspace_id=active_workspace(self._actor).id,
+                            principal_id=self._actor.id,
+                            ttl_seconds=ADMISSION_TTL_SECONDS,
+                        ).token
+                    ),
+                )
+            except AdmissionRefused as exc:
+                raise HTTPException(429, detail=exc.detail, headers=NO_STORE) from exc
 
     def release(self) -> None:
         """Give the slot back in its own short transaction, as soon as preparation ends.
 
-        A route releases explicitly the moment its snapshot closes, so the allowance is
-        free before any command transaction opens; the dependency's teardown releases a
-        slot whose route refused or raised before reaching that point.
+        A route can release explicitly before its command transaction opens. The
+        dependency also releases the slot on teardown if the route raises first.
         """
-        if not self._held:
+        if self._token is None:
             return
-        self._held = False
+        token, self._token = self._token, None
         with Session(engine) as control:
             try:
-                finish_preparation(control, self.token)
+                finish_preparation(control, token)
                 control.commit()
             except Exception:
                 control.rollback()
                 raise
+
+
+@contextmanager
+def _preparation_slot(actor: Principal) -> Generator[PreparationSlot]:
+    slot = PreparationSlot(actor)
+    try:
+        yield slot
+    finally:
+        slot.release()
+
+
+def deferred_preparation_slot(
+    actor: Principal = Depends(get_authorization_context),
+) -> Iterator[PreparationSlot]:
+    """Provide a slot the caller can acquire on demand."""
+    with _preparation_slot(actor) as slot:
+        yield slot
 
 
 def admitted_preparation(
@@ -63,26 +100,9 @@ def admitted_preparation(
     Raises:
         HTTPException: 429 when the principal or workspace allowance is exhausted.
     """
-    with Session(engine) as control:
-        try:
-            token = admit_preparation(
-                control,
-                workspace_id=active_workspace(actor).id,
-                principal_id=actor.id,
-                ttl_seconds=ADMISSION_TTL_SECONDS,
-            ).token
-            control.commit()
-        except AdmissionRefused as exc:
-            control.rollback()
-            raise HTTPException(429, detail=exc.detail, headers=NO_STORE) from exc
-        except Exception:
-            control.rollback()
-            raise
-    slot = PreparationSlot(token)
-    try:
+    with _preparation_slot(actor) as slot:
+        slot.acquire()
         yield slot
-    finally:
-        slot.release()
 
 
 def demo_preparation(

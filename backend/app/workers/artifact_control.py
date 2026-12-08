@@ -51,7 +51,7 @@ from app.services.artifact_requests import MATERIALIZATION_KIND, public_revision
 from app.services.audit import log_event, stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
-from app.services.command_transactions import CommandBusyError
+from app.services.command_transactions import CommandBusyError, InputsChanged
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.initiating_authority import initiating_actor
 from app.services.scientific_admission import admit_job, release_job
@@ -189,7 +189,7 @@ def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArti
         )
         try:
             artifact_service.fence_input_vector(db, claim.workspace_id, prepared)
-        except artifact_service.InputsChanged as exc:
+        except InputsChanged as exc:
             raise JobRefused("inputs_changed") from exc
         materialization = artifact_service.insert_materialization(
             db, context, artifact.id, version, prepared

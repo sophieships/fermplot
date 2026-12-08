@@ -8,12 +8,22 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID, COMPANY_SCIENTIST_USER_ID
-from app.models.domain import Measurement, MeasurementNormalized, Run
+from app.db import transaction_budget
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    COMPANY_SCIENTIST_USER_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
+from app.models.analysis_plans import ExperimentAnalysisPlanRevision
+from app.models.domain import CommandReceipt, Measurement, MeasurementNormalized, Run
+from app.models.effects_captures import ExperimentEffectsCapture
+from app.services import effects_captures, study_effects_inputs
+from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.migration_fixtures import _refused
-from tests.response_fixtures import _versions
+from tests.response_fixtures import _etag, _versions
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_analysis_plans_api import _new_experiment
 
@@ -65,6 +75,149 @@ def _capture_path(study, identity):
 
 def _assert_payload(actual, live):
     assert json.dumps(actual, separators=(",", ":")) == json.dumps(live, separators=(",", ":"))
+
+
+def _model_revision_request(study):
+    path = study.root + "/analysis-plan"
+    body = {"document": {"schema_version": 1, "effects_model": "main_effects"}}
+    headers = {
+        "Idempotency-Key": str(uuid4()),
+        "If-Match": _etag(study.client, study.experiment_id),
+    }
+    return path, body, headers
+
+
+@pytest.mark.parametrize("published", [False, True], ids=["plain_revision", "captures_effects"])
+def test_plan_revision_takes_an_admission_slot_only_for_capture(study, published):
+    if published:
+        study.refresh(study.run_ids)
+    with Session(study.engine) as db, db.begin():
+        tokens = [
+            admit_preparation(
+                db,
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                principal_id=DEVELOPER_USER_ID,
+                ttl_seconds=60,
+            ).token
+            for _ in range(2)
+        ]
+
+    try:
+        path, body, headers = _model_revision_request(study)
+        answer = study.client.put(path, json=body, headers=headers)
+
+        if published:
+            assert answer.status_code == 429, answer.text
+            assert answer.json()["detail"]["code"] == "preparation_concurrency_exceeded"
+        else:
+            assert answer.status_code == 200, answer.text
+            assert _captures(study) == {}
+    finally:
+        with Session(study.engine) as db, db.begin():
+            for token in tokens:
+                finish_preparation(db, token)
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("jump", [0, 3600], ids=["no_jump", "clock_jump"])
+def test_plan_revision_capture_fit_can_outlast_command_budget(study, monkeypatch, jump):
+    study.refresh(study.run_ids)
+    before = _effects(study)
+    (response_id,) = before
+    assert before[response_id]["outcome"] == "fitted"
+    elapsed = 0
+    fits = 0
+    fit = study_effects_inputs.study_effects
+
+    def fit_after_clock_jump(*args, **kwargs):
+        nonlocal elapsed, fits
+        elapsed += jump
+        fits += 1
+        return fit(*args, **kwargs)
+
+    monkeypatch.setattr(transaction_budget, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(study_effects_inputs, "study_effects", fit_after_clock_jump)
+
+    path, body, headers = _model_revision_request(study)
+    answer = study.client.put(path, json=body, headers=headers)
+
+    assert answer.status_code == 200, answer.text
+    kept = study.client.get(_capture_path(study, _captures(study)[response_id]))
+    assert kept.status_code == 200, kept.text
+    _assert_payload(kept.json()["response"], before[response_id])
+    assert fits == 1
+
+
+def test_plan_revision_refuses_changed_inputs_and_accepts_retry_with_same_key(study, monkeypatch):
+    study.refresh(study.run_ids)
+    path, body, headers = _model_revision_request(study)
+    load = effects_captures.load_effects_inputs
+    loads = []
+
+    def load_with_changed_label(*args, **kwargs):
+        inputs = load(*args, **kwargs)
+        loads.append(inputs)
+        if len(loads) == 2:
+            inputs.study.responses[0] = inputs.study.responses[0].model_copy(
+                update={"label": "Changed after preparation"}
+            )
+        return inputs
+
+    monkeypatch.setattr(effects_captures, "load_effects_inputs", load_with_changed_label)
+    revision_ids = select(ExperimentAnalysisPlanRevision.id).where(
+        ExperimentAnalysisPlanRevision.experiment_id == study.experiment_id
+    )
+    capture_ids = select(ExperimentEffectsCapture.id).where(
+        ExperimentEffectsCapture.experiment_id == study.experiment_id
+    )
+    receipt_ids = select(CommandReceipt.id).where(
+        CommandReceipt.idempotency_key == headers["Idempotency-Key"]
+    )
+    with Session(study.engine) as db:
+        before = set(db.scalars(revision_ids))
+
+    refused = study.client.put(path, json=body, headers=headers)
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json() == {"detail": {"code": "inputs_changed"}}
+    assert refused.headers["Retry-After"] == "1"
+    assert len(loads) == 2
+    with Session(study.engine) as db:
+        assert set(db.scalars(revision_ids)) == before
+        assert db.scalars(capture_ids).all() == []
+        assert db.scalars(receipt_ids).all() == []
+
+    retried = study.client.put(path, json=body, headers=headers)
+
+    assert retried.status_code == 200, retried.text
+    with Session(study.engine) as db:
+        assert len(set(db.scalars(revision_ids)) - before) == 1
+        assert len(db.scalars(capture_ids).all()) == 1
+        assert str(db.scalars(receipt_ids).one()) == retried.json()["receipt_id"]
+
+
+def test_plan_revision_replays_its_receipt_without_loading_effects(study, monkeypatch):
+    study.refresh(study.run_ids)
+    path, body, headers = _model_revision_request(study)
+    loads = 0
+    load = effects_captures.load_effects_inputs
+
+    def count_loads(*args, **kwargs):
+        nonlocal loads
+        loads += 1
+        return load(*args, **kwargs)
+
+    monkeypatch.setattr(effects_captures, "load_effects_inputs", count_loads)
+    first = study.client.put(path, json=body, headers=headers)
+    assert first.status_code == 200, first.text
+    assert loads == 2
+
+    replay = study.client.put(path, json=body, headers=headers)
+
+    assert replay.status_code == 200, replay.text
+    assert replay.headers["Command-Replayed"] == "true"
+    assert replay.json() == first.json()
+    assert loads == 2
 
 
 @pytest.mark.parametrize("version", [15, 17])
