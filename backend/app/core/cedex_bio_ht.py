@@ -27,7 +27,6 @@ from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInter
 from app.core.strict_timestamp import parse_iso, place_timestamp
 
 PARSER_VERSION = "fermplot_cedex_bio_ht_v2"
-V1_PARSER_VERSION = "fermplot_cedex_bio_ht_v1"
 # The width of assay_results.method, which keeps the test code.
 TEST_CODE_CHARS = 100
 
@@ -68,10 +67,6 @@ class CedexBioHtOptions(ReaderOptions):
 
     reader: Literal["cedex_bio_ht"]
     analytes: dict[TestCode, MetricCode | None] = Field(min_length=1, max_length=MAX_ANALYTES)
-
-
-class _V1Options(CedexBioHtOptions):
-    parser_version: ClassVar[str] = V1_PARSER_VERSION
 
 
 @dataclass(frozen=True)
@@ -243,13 +238,10 @@ def _result_rows(data: bytes) -> tuple[_Layout, Iterator[tuple[int, list[str]]]]
 class _Read:
     """One pass over the result rows of a file whose title row named its layout."""
 
-    def __init__(
-        self, layout: _Layout, options: CedexBioHtOptions, zone: str | None, *, censored: bool
-    ) -> None:
+    def __init__(self, layout: _Layout, options: CedexBioHtOptions, zone: str | None) -> None:
         self.layout = layout
         self.analytes = options.analytes
         self.zone = zone
-        self.censored = censored
         self.batch: tuple[str, int] | None = None
         self.rows: list[ParsedAssayRow] = []
 
@@ -325,7 +317,7 @@ class _Read:
             column_name=name,
         )
         try:
-            value, censoring = read_result(cells[layout.result], ".", censored=self.censored)
+            value, censoring = read_result(cells[layout.result], ".")
         except CellRejected as exc:
             raise self.refuse(
                 exc.code, exc.rule, index, layout.result, cells[layout.result]
@@ -414,7 +406,6 @@ class CedexBioHtReader:
     parser_version = PARSER_VERSION
     timestamp_policy = CURRENT_TIMESTAMP_POLICY
     options: ClassVar[type[CedexBioHtOptions]] = CedexBioHtOptions
-    censored: ClassVar[bool] = True
 
     @classmethod
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
@@ -430,7 +421,7 @@ class CedexBioHtReader:
         """
         options = stored_options(cls.options, interpretation)
         layout, rows = _result_rows(data)
-        read = _Read(layout, options, interpretation.timezone, censored=cls.censored)
+        read = _Read(layout, options, interpretation.timezone)
         for index, cells in rows:
             read.row(index, cells)
         return AssayRead(columns=layout.fields, rows=read.rows)
@@ -449,11 +440,3 @@ class CedexBioHtReader:
             _check_width(cells, index, len(layout.fields))
             units.setdefault(cells[layout.test].strip(), cells[layout.unit].strip() or None)
         return [ReaderKey(key, unit) for key, unit in units.items()]
-
-
-class CedexBioHtV1Reader(CedexBioHtReader):
-    """Read a source stored under ``fermplot_cedex_bio_ht_v1``, which refuses ``< 10.04``."""
-
-    parser_version = V1_PARSER_VERSION
-    options = _V1Options
-    censored = False

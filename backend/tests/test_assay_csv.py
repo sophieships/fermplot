@@ -503,16 +503,14 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
 
 
 @pytest.mark.parametrize(
-    ("current", "stored_version", "data", "values", "cell"),
+    ("current", "data", "values"),
     [
         (
             CedexBioHtOptions(
                 reader="cedex_bio_ht", analytes={"GLN2B": "glutamine_conc", "AC2B": "acetate_conc"}
             ).interpretation("UTC"),
-            "fermplot_cedex_bio_ht_v1",
             b"\n".join(BIO_HT_V7.read_bytes().split(b"\n")[:3]),
             [(0.241, None), (10.04, "left")],
-            (3, "result", "< 10.04"),
         ),
         (
             samples_interpretation(
@@ -523,10 +521,8 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
                 ),
                 None,
             ),
-            "fermplot_samples_table_v1",
             b"Sample,Time (h),Glucose (g/L)\nS1,0,5\nS2,1,<0.1\n",
             [(5.0, None), (0.1, "left")],
-            (3, "Glucose (g/L)", "<0.1"),
         ),
         (
             ViCellXrOptions(
@@ -537,12 +533,10 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
                     "Total cells / ml (x 10^6)": "total_cell_density",
                 },
             ).interpretation("UTC"),
-            "fermplot_vicell_xr_v1",
             VI_CELL_XR.read_bytes().replace(
                 b"Total cells / ml (x 10^6) : 90.2", b"Total cells / ml (x 10^6) : > 50"
             ),
             [(97.0, None), (50.0, "right")],
-            (20, "Total cells / ml (x 10^6)", "> 50"),
         ),
         (
             NucleoViewOptions(
@@ -553,28 +547,15 @@ def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
                     "Estimated cell diameter [um]": "cell_diameter",
                 },
             ).interpretation(None),
-            "fermplot_nucleoview_v1",
             NUCLEOVIEW.read_bytes(),
             [(68.2, None), (8.0, "left")],
-            (9, "Estimated cell diameter [um]", "<8"),
         ),
     ],
     ids=["cedex_bio_ht", "samples", "vi_cell_xr", "nucleoview"],
 )
-def test_a_source_stored_before_its_reader_read_bounds_still_refuses_one(
-    current, stored_version, data, values, cell, tmp_path
-):
+def test_assay_readers_preserve_reporting_bounds(current, data, values, tmp_path):
     path = tmp_path / "source"
     path.write_bytes(data)
 
     read = parse_assay_csv(str(path), current)
-    with pytest.raises(AssayCSVError) as refused:
-        parse_assay_csv(str(path), replace(current, parser_version=stored_version))
-
     assert [(row.value, row.censoring) for row in read.rows] == values
-    assert refused.value.code == "value_not_numeric"
-    assert (
-        refused.value.context["row"],
-        refused.value.context["column"],
-        refused.value.context["value"],
-    ) == cell

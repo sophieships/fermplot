@@ -54,14 +54,11 @@ class _Execution:
         table: Table | SheetTable,
         timezone: str | None,
         max_records: int = MAX_RECORDS,
-        *,
-        retain_missing_markers: bool = True,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
         self.max_records = max_records
-        self.retain_missing_markers = retain_missing_markers
         self.find = profile.read_header()
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -282,7 +279,7 @@ class _Execution:
         cell = cells[position]
         text = cell_text(cell)
         if isinstance(cell, str) and is_missing(cell, self.missing):
-            if not self.retain_missing_markers or not cell.strip():
+            if not cell.strip():
                 return
             value = None
         else:
@@ -459,7 +456,6 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
     max_records: int = MAX_RECORDS,
-    retain_missing_markers: bool = True,
 ) -> ParseResult:
     """Read an export under a layout profile into raw records, or refuse it whole.
 
@@ -470,7 +466,6 @@ def execute(
         origin_ts_utc: The run's origin, if one is known.
         origin_kind: Whether that origin was declared or derived.
         max_records: The most records the file may yield before it is refused.
-        retain_missing_markers: Whether non-blank missing markers produce unavailable readings.
 
     Returns:
         A successful result with finite and unavailable readings, or a failure whose
@@ -482,7 +477,6 @@ def execute(
             read_file(data, profile),
             timezone,
             max_records,
-            retain_missing_markers=retain_missing_markers,
         )
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)

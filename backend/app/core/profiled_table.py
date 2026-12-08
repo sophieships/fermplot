@@ -27,7 +27,6 @@ from app.core.source_interpretation import (
 )
 
 PARSER_VERSION = "fermplot_table_v2"
-V1_PARSER_VERSION = "fermplot_table_v1"
 TIMESTAMP_POLICY = "declared_format_v1"
 LAYOUT_UNIT_CHANGED = "layout_unit_changed"
 
@@ -132,7 +131,6 @@ class ProfiledTableProducer:
     timestamp_policy = TIMESTAMP_POLICY
     source_format: ClassVar[str] = "profiled table"
     column_noun: ClassVar[str] = "channels"
-    retain_missing_markers: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -183,7 +181,6 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
             max_records=self.max_records,
-            retain_missing_markers=self.retain_missing_markers,
         )
         if not result["success"]:
             return result
@@ -212,17 +209,10 @@ class ProfiledTableProducer:
         return profile.read_header()[profile.positions("value")[0]]
 
 
-class ProfiledTableV1Producer(ProfiledTableProducer):
-    """Read a source stored under ``fermplot_table_v1``, which skips missing markers."""
-
-    parser_version = V1_PARSER_VERSION
-    retain_missing_markers = False
-
-
 def profiled_channel_header(
     db: Session, source: InterpretationSource, column_name: str
 ) -> str | None:
     """Read a profiled channel's value header from its stored layout."""
-    if source.parser_version not in (PARSER_VERSION, V1_PARSER_VERSION):
+    if source.parser_version != PARSER_VERSION:
         return None
     return ProfiledTableProducer(db, stored_interpretation(source)).channel_header(column_name)

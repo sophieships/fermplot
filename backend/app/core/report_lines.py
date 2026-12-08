@@ -171,9 +171,9 @@ def number(line: Line) -> float:
         raise report_refusal(exc.code, exc.rule, line) from exc
 
 
-def _result(line: Line, *, censored: bool) -> tuple[float, Censoring | None]:
+def _result(line: Line) -> tuple[float, Censoring | None]:
     try:
-        return read_result(line.value, ".", censored=censored)
+        return read_result(line.value, ".")
     except CellRejected as exc:
         raise report_refusal(exc.code, exc.rule, line) from exc
 
@@ -206,10 +206,9 @@ def _text_lines(data: bytes) -> list[str]:
 class _Read:
     """One pass over a report's key and value lines under one analyte map."""
 
-    def __init__(self, options: ReportOptions, *, censored: bool) -> None:
+    def __init__(self, options: ReportOptions) -> None:
         self.spec = options.spec
         self.analytes = options.analytes
-        self.censored = censored
         self.seen: dict[str, Line] = {}
         self.results: list[tuple[Line, str, str, tuple[float, Censoring | None]]] = []
 
@@ -255,7 +254,7 @@ class _Read:
                 line,
                 at_key=True,
             )
-        self.results.append((line, metric, unit, _result(line, censored=self.censored)))
+        self.results.append((line, metric, unit, _result(line)))
 
     def rows(self, zone: str | None) -> list[ParsedAssayRow]:
         spec = self.spec
@@ -331,14 +330,12 @@ def read_report(
     data: bytes,
     interpretation: SourceInterpretation,
     options: type[ReportOptions],
-    *,
-    censored: bool,
 ) -> AssayRead:
     """Read a report under the analyte map its interpretation holds.
 
     Every line is accounted for: the format markers are checked before any value is read,
     a known metadata key is checked or read, a result key must be in the analyte map, and
-    any other key refuses the file. With ``censored``, a read result written as a sign and
+    any other key refuses the file. A read result written as a sign and
     a number, such as ``<8``, is that reporting bound with its censoring; a metadata
     number never is.
 
@@ -351,7 +348,7 @@ def read_report(
     stored = stored_options(options, interpretation)
     lines = stored.spec.lines(_text_lines(data))
     _markers(lines, stored.spec)
-    read = _Read(stored, censored=censored)
+    read = _Read(stored)
     for line in lines:
         read.line(line)
     return AssayRead(

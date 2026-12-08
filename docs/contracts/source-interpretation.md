@@ -654,11 +654,6 @@ its metric's catalog name and an unmapped one by that `column_name`; each point'
 observation origin keeps the `column_name`. A channel's unit is its records'
 `unit_raw`, read from the place the profile declares.
 
-A source stored under `fermplot_table_v1` skips missing markers on reprocess.
-Version 2 stores non-blank markers as unavailable readings. The parser version is
-part of the interpretation fingerprint, so uploading the same bytes with the same
-profile on a run whose v1 source is active returns `409 source_interpretation_conflict`.
-
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Before
 storing, the adapter also refuses a record its storage cannot hold: a channel name over
 255 characters, a time cell over 100 or a value cell over 500 is
@@ -692,11 +687,6 @@ produces `assay_unit_incompatible` (`metric-identity.md`). A result's `metadata`
 `source_field`, the header text of its column. The summary's source columns are
 `header.find`. An analyte cell that states a reporting bound, such as `<0.1`, stores the
 bound in the cell's unit and its `censoring` (`metric-identity.md`).
-
-A source stored under `fermplot_samples_table_v1` reprocesses as it was first read: an
-analyte cell holds only a number, so `<0.1` is `value_not_numeric`. The parser version is
-part of the interpretation fingerprint, so the same bytes under the same profile on a run
-whose v1 source is active are `409 source_interpretation_conflict`.
 
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Each fails
 the job on its first attempt, and its safe message names the row, the column and the
@@ -751,11 +741,6 @@ plain assay path (`unknown_analyte`, `unknown_unit`, `assay_unit_incompatible`,
 - `metadata.source_row_number`, the physical line, `metadata.source_field` `result`,
   and `metadata.measured_at`, the row's measurement time placed in the interpretation
   timezone under "Timestamp interpretation" and written as ISO 8601 UTC.
-
-A source stored under `fermplot_cedex_bio_ht_v1` reprocesses as it was first read: a
-result holds only a number, so `< 10.04` is `value_not_numeric`. The same bytes and
-analyte map on a run whose v1 source is active are `409 source_interpretation_conflict`,
-because the parser version is part of the interpretation fingerprint.
 
 The file states no draw time, so the reader gives no sample a time: `sample_time_hours`
 and `sample_ts_utc` are null on every row. A sample the run already holds keeps its
@@ -831,12 +816,6 @@ number (`<abc`, `<<1`, `<=5`), a value carrying a scale or unit such as
 `87.4 x10^6 cells/ml`, and a value carrying a note such as
 `3.58E3 (Out of optimal range)` all refuse with `value_not_numeric` at their line; a
 bound `> inf` is `non_finite_value`. A result set aside is not read.
-
-A source stored under `fermplot_vicell_xr_v1` or `fermplot_nucleoview_v1` reprocesses as
-it was first read: a result holds only a number, so `<8` is `value_not_numeric`. The
-same bytes and analyte map on a run whose v1 source is active are
-`409 source_interpretation_conflict`, because the parser version is part of the
-interpretation fingerprint.
 
 **A read result keeps** the trimmed sample value as its sample code, the number and the
 unit its key states, the dilution as `dilution_factor` (not applied to the value),
