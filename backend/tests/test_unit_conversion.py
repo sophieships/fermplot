@@ -11,6 +11,7 @@ from app.services.unit_conversion import (
     NonFiniteValueError,
     _lineage_to_root,
     conversion_coefficients,
+    conversion_root,
     normalize_value,
 )
 
@@ -111,6 +112,13 @@ def test_a_result_too_large_for_a_float_names_the_value_and_both_units():
         ConversionOverflowError, match=r"^-1e\+308 L is too large to convert to mL$"
     ):
         normalize_value(-1e308, liters, milliliters)
+
+
+def test_conversion_root_distinguishes_transient_units_without_symbols() -> None:
+    root = Unit()
+    child = Unit(base_unit=root)
+
+    assert conversion_root(child) is root
 
 
 def test_lineage_to_root_detects_direct_self_reference_cycle():

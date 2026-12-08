@@ -18,9 +18,12 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import Unit
 
 
-def _unit_key(unit: Unit) -> UUID | str:
+def _unit_key(unit: Unit) -> UUID | str | int:
     unit_id = getattr(unit, "id", None)
-    return unit_id if unit_id is not None else getattr(unit, "symbol", id(unit))
+    if unit_id is not None:
+        return unit_id
+    symbol = getattr(unit, "symbol", None)
+    return symbol if symbol is not None else id(unit)
 
 
 class NonFiniteValueError(ValueError):
@@ -65,7 +68,7 @@ def _as_float(value: float | int | None) -> float | None:
 
 def _lineage_to_root(unit: Unit) -> list[Unit]:
     lineage: list[Unit] = []
-    seen: set[UUID | str] = set()
+    seen: set[UUID | str | int] = set()
     current: Optional[Unit] = unit
 
     while current is not None:
