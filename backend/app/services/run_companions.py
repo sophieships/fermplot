@@ -190,7 +190,12 @@ def read_run_companions(
     unit_ids.update(row.unit_id for row in quality_groups)
     unit_ids.update(row["unit_id"] for row in eligibility_exclusions)
     units = (
-        dict(db.query(Unit.id, Unit.symbol).filter(Unit.id.in_(unit_ids - {None})).all())
+        {
+            identity: symbol
+            for identity, symbol in db.query(Unit.id, Unit.symbol)
+            .filter(Unit.id.in_(unit_ids - {None}))
+            .all()
+        }
         if unit_ids - {None}
         else {}
     )

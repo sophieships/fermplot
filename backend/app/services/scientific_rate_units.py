@@ -68,7 +68,8 @@ def log_chain_compatible(unit_id: UUID, units: dict[UUID, Unit]) -> bool:
         return False
     current = units[unit_id]
     while current.base_unit_id is not None:
-        if _ratio(current, "factor") <= 0:
+        step_factor = _ratio(current, "factor")
+        if step_factor is None or step_factor <= 0:
             return False
         current = units[current.base_unit_id]
     return True
@@ -79,23 +80,22 @@ def rate_approval_error(
 ) -> str | None:
     """Check independently approved observation basis and exact result numerator."""
     basis = rate.input_basis
-    if basis.dimensionless or basis.unit_id not in {
-        approval.canonical_unit_id,
-        *approval.source_unit_ids,
-    }:
+    basis_unit_id = basis.unit_id
+    approved_units = {approval.canonical_unit_id, *approval.source_unit_ids}
+    if basis_unit_id is None or basis.dimensionless or basis_unit_id not in approved_units:
         return "rate_input_basis_not_approved"
     if (
-        _chain_identity(basis.unit_id, units)[0]
+        _chain_identity(basis_unit_id, units)[0]
         != _chain_identity(approval.canonical_unit_id, units)[0]
     ):
         return "rate_input_basis_not_approved"
-    numerator = basis.unit_id if rate.fit == "linear" else None
+    numerator = basis_unit_id if rate.fit == "linear" else None
     if pin.output_unit_id != rate.output_unit_id or pin.numerator_unit_id != numerator:
         return "rate_unit_incompatible"
     if rate.fit == "log_linear":
         if not all(
             log_chain_compatible(unit_id, units)
-            for unit_id in (basis.unit_id, approval.canonical_unit_id)
+            for unit_id in (basis_unit_id, approval.canonical_unit_id)
         ):
             return "log_unit_incompatible"
     return None

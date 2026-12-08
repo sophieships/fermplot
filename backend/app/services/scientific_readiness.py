@@ -492,12 +492,14 @@ class ReadinessInventory:
         return self._historical[1]
 
     def _historical_assay(self, result: AssayResult, approval: PilotMetricApproval) -> bool:
+        source_unit_id = result.unit_id
         if (
-            result.unit_id not in approval.source_unit_ids
+            source_unit_id is None
+            or source_unit_id not in approval.source_unit_ids
             or result.measurement_type_version != self.metrics[approval.metric_id].current_version
         ):
             return False
-        source, target = self.units[result.unit_id], self.units[approval.canonical_unit_id]
+        source, target = self.units[source_unit_id], self.units[approval.canonical_unit_id]
         if result.canonical_unit_id is None:
             return result.value_numeric is None and result.canonical_value_numeric is None
         if result.canonical_unit_id != target.id or result.value_numeric is None:
@@ -707,7 +709,10 @@ def apply_readiness_batch(
             }
         changed += 1
         if enqueue_repair and row.action == "reprocess":
-            repair_sources.add(row.source_id)
+            source_id = row.source_id
+            if source_id is None:
+                raise ValueError("A reprocess repair needs a source_id")
+            repair_sources.add(source_id)
     queued = []
     if repair_sources:
         from app.workers.ingestion import enqueue_reprocess_job
