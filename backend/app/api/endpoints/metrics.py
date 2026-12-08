@@ -2,7 +2,7 @@
 
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import Optional
 from uuid import UUID
@@ -176,7 +176,7 @@ def _require_gas_canonical_unit(
 
 
 @contextmanager
-def _integrity_conflict(code: str, message: str) -> Iterator[None]:
+def _integrity_conflict(code: str, message: str) -> Generator[None]:
     try:
         yield
     except IntegrityError as exc:
@@ -192,14 +192,15 @@ def _run_catalog_command[ResultT](
     operation: str,
     conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
+    def lock_catalogue() -> None:
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK})
+
     return run_platform_command(
         db,
         actor,
         operation=operation,
         handler=lambda _deadline: stage(),
-        serializer=lambda: db.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK}
-        ),
+        serializer=lock_catalogue,
         errors=_integrity_conflict(*conflict),
     )
 

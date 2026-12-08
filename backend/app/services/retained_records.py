@@ -295,10 +295,13 @@ def _observation(record: RetainedObservation) -> Observation:
     origin, output = record.origin, record.output_value
     if origin is None or output is None:
         raise ValueError("an admitted observation needs its origin and output value")
+    acquisition_id = record.acquisition_id
+    if acquisition_id is None:
+        raise ValueError("an admitted observation needs its acquisition_id")
     native = record.evaluation_time_hours.decode()
     return Observation(
         origin_id=canonical_bytes(origin.model_dump(mode="json"), ASCII_COMPACT_FINITE).decode(),
-        acquisition_id=record.acquisition_id,
+        acquisition_id=acquisition_id,
         quality=record.quality,
         value=output.decode(),
         titer_partner=record.titer_partner,

@@ -31,7 +31,7 @@ from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
-from app.core.quality import build_validation_flag
+from app.core.quality import ValidationFlag, build_validation_flag
 from app.core.record_producer_registry import (
     is_current,
     record_producer,
@@ -518,9 +518,10 @@ class IngestionPipeline:
         unresolved_columns = normalize.get("unresolved_columns")
         if not isinstance(unresolved_columns, list):
             unresolved_columns = []
-        producer_type = record_producer_type(
-            stored_interpretation(self._db.get(DataSource, job.data_source_id))
-        )
+        source = self._db.get(DataSource, job.data_source_id)
+        if source is None:
+            raise ValueError(f"Ingestion job {job.id} is missing data source {job.data_source_id}")
+        producer_type = record_producer_type(stored_interpretation(source))
         return unnormalized_failure(
             rows_parsed,
             catalog_size,
@@ -1291,14 +1292,17 @@ class IngestionPipeline:
         measurement_type: MeasurementType,
     ) -> NoReturn:
         """Reject duplicate metric instants within one explicitly identified acquisition."""
+        timestamp, acquisition_id = second.ts_utc, first.acquisition_id
+        if timestamp is None or acquisition_id is None:
+            raise ValueError("Duplicate metric instants require ts_utc and acquisition_id")
         error = DuplicateMetricInstantError(
             metric_code=measurement_type.code,
-            ts_utc=second.ts_utc,
+            ts_utc=timestamp,
             first_column_name=first.column_name,
             first_row_index=first.row_index,
             second_column_name=second.column_name,
             second_row_index=second.row_index,
-            acquisition_id=first.acquisition_id,
+            acquisition_id=acquisition_id,
         )
         self._fail_step(job, step, str(error), code=error.code, context=error.context)
         raise CodedIngestionInputError(
@@ -1355,7 +1359,7 @@ class IngestionPipeline:
                 [row.time_hours for row in sorted_rows],
                 [row.value_numeric for row in sorted_rows],
             )
-            row_flags: dict[MeasurementNormalized, list[dict[str, Any]]] = {}
+            row_flags: dict[MeasurementNormalized, list[ValidationFlag]] = {}
             for evaluation in engine.evaluate(points, mt, mt.quality_rules):
                 row = sorted_rows[evaluation["point"]]
                 flag = evaluation["flag"]
@@ -2135,10 +2139,8 @@ class IngestionPipeline:
         }
         if performance_timing_enabled():
             step_info.update(process_memory_bytes())
-        if job.step_details is None:
-            job.step_details = {}
         # Reassign rather than mutate in place: SQLAlchemy does not detect in-place JSONB changes.
-        updated = dict(job.step_details)
+        updated = dict(job.step_details or {})
         updated[step] = step_info
         job.step_details = updated
         self._db.flush()

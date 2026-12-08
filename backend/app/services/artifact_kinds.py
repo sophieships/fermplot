@@ -23,26 +23,21 @@ from app.core.digests import (
 )
 from app.models.domain import (
     ArtifactEdgeKind,
-    ArtifactKind,
     Run,
 )
 from app.schemas.artifacts import (
-    PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
-    ArtifactScope,
     ArtifactSpec,
     KpiContributor,
     KpiPayload,
     KpiSpec,
-    MarkdownPayload,
     MarkdownSpec,
     ResponseTablePayload,
     ResponseTableSpec,
-    SeriesPayload,
     TimeseriesSpec,
 )
 from app.schemas.auth import Principal
-from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
+from app.schemas.effects_artifacts import EffectsSpec
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
     PreparedCell,
@@ -58,7 +53,7 @@ from app.services.artifact_effects import (
     render_effects_artifact,
 )
 from app.services.artifact_errors import ArtifactPreparationError
-from app.services.artifact_markdown import inline_nodes, prepare_markdown
+from app.services.artifact_markdown import prepare_markdown
 from app.services.artifact_preparation import PreparedArtifact, checked_payload, input_vector_hash
 from app.services.artifact_response_evidence import (
     frozen_cells,
@@ -196,6 +191,32 @@ def _summary_for(
     raise ArtifactPreparationError("artifact_response_not_selected")
 
 
+def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:
+    scalar = cell.scalar
+    if scalar is None or scalar.value is None:
+        raise ValueError("An eligible KPI contributor needs a scalar value")
+    run_id, result_id, manifest_id = (
+        cell.analysis_run_id,
+        cell.analysis_result_id,
+        cell.input_manifest_id,
+    )
+    if run_id is None or result_id is None or manifest_id is None:
+        raise ValueError(
+            "An eligible KPI contributor needs analysis_run_id, analysis_result_id "
+            "and input_manifest_id"
+        )
+    return KpiContributor(
+        run_id=row.id,
+        run_label=row.name,
+        sample_role=row.unit.sample_role if row.unit is not None else None,
+        block_label=row.unit.block_label if row.unit is not None else None,
+        value=scalar.value,
+        analysis_run_id=run_id,
+        analysis_result_id=result_id,
+        input_manifest_id=manifest_id,
+    )
+
+
 def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
@@ -219,19 +240,7 @@ def _prepare_kpi(
         candidate_count=scope.candidate_count,
         eligible_count=len(scope.entries),
         exclusions=scope.exclusions,
-        contributors=[
-            KpiContributor(
-                run_id=row.id,
-                run_label=row.name,
-                sample_role=row.unit.sample_role if row.unit is not None else None,
-                block_label=row.unit.block_label if row.unit is not None else None,
-                value=cell.scalar.value,
-                analysis_run_id=cell.analysis_run_id,
-                analysis_result_id=cell.analysis_result_id,
-                input_manifest_id=cell.input_manifest_id,
-            )
-            for row, cell in scope.entries
-        ],
+        contributors=[_kpi_contributor(row, cell) for row, cell in scope.entries],
     )
     pinned = pinned_cells(study, cohort, {spec.response_id})
     cells = frozen_cells(pinned)
@@ -245,64 +254,6 @@ def _prepare_kpi(
         _prepared_edges(db, workspace_id, study, pinned),
         manifest,
         {"warnings": [], "cells": cells},
-    )
-
-
-# The one place a kind's name, its two schemas and its preparation mode are declared.
-KIND_REGISTRY = (
-    ("timeseries:v1", TimeseriesSpec, SeriesPayload, "Time series", True),
-    ("response_table:v1", ResponseTableSpec, ResponseTablePayload, "Response table", True),
-    ("kpi:v1", KpiSpec, KpiPayload, "Key performance indicator", True),
-    ("markdown:v1", MarkdownSpec, MarkdownPayload, "Narrative", False),
-    (ArtifactKind.EFFECTS.value, EffectsSpec, EffectsPayload, "Effects", False),
-)
-
-
-def supports_async_preparation(kind: str) -> bool:
-    """Report whether this kind's evidence may be prepared in a durable request."""
-    return next(entry[4] for entry in KIND_REGISTRY if entry[0] == kind)
-
-
-def definition_scope(kind: str, spec: dict) -> ArtifactScope:
-    """Count what one stored definition names, for a listing to say what it covers."""
-    model = next(entry[1] for entry in KIND_REGISTRY if entry[0] == kind)
-    definition = model.model_validate(spec)
-    if isinstance(definition, MarkdownSpec):
-        cited = {
-            node.materialization_id
-            for block in definition.blocks
-            for node in inline_nodes(block)
-            if node.type == "citation"
-        }
-        return ArtifactScope(
-            run_count=None,
-            metric_count=None,
-            response_count=None,
-            citation_count=len(cited) or None,
-        )
-    if isinstance(definition, TimeseriesSpec):
-        metrics = definition.query.metric_ids
-        return ArtifactScope(
-            run_count=len(definition.query.run_ids),
-            metric_count=len(metrics) if metrics else None,
-            response_count=None,
-            citation_count=None,
-        )
-    if isinstance(definition, EffectsSpec):
-        return ArtifactScope(
-            run_count=None, metric_count=None, response_count=1, citation_count=None
-        )
-    runs = definition.query.run_ids
-    responses = (
-        [definition.response_id]
-        if isinstance(definition, KpiSpec)
-        else definition.query.response_ids
-    )
-    return ArtifactScope(
-        run_count=len(runs) if runs else None,
-        metric_count=None,
-        response_count=len(responses) if responses else None,
-        citation_count=None,
     )
 
 
@@ -399,19 +350,3 @@ def _assemble_artifact(
         effects=extra.get("effects"),
         **manifest,
     )
-
-
-def kind_catalogue() -> list[dict]:
-    """Describe every implemented kind, its schemas and its preparation options."""
-    return [
-        {
-            "kind": kind,
-            "title": title,
-            "renderer_profile": RENDERER_PROFILE,
-            "renderer_build": PAYLOAD_SCHEMA_BUILD,
-            "supports_async_preparation": asynchronous,
-            "spec_schema": model.model_json_schema(),
-            "payload_schema": payload.model_json_schema(),
-        }
-        for kind, model, payload, title, asynchronous in KIND_REGISTRY
-    ]

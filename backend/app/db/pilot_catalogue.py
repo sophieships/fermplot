@@ -115,11 +115,12 @@ def main() -> int:
         return 1
     engine = create_utc_engine(database_url)
     try:
-        report = (
-            _register(engine, plan, actor=args.actor, activate=args.activate)
-            if writing
-            else _inspect(engine, plan)
-        )
+        if writing:
+            if plan is None:
+                raise ValueError("Missing pilot catalogue plan for registration")
+            report = _register(engine, plan, actor=args.actor, activate=args.activate)
+        else:
+            report = _inspect(engine, plan)
     finally:
         engine.dispose()
     report.pop("definitions", None) if writing else None

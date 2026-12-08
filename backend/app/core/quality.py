@@ -54,14 +54,15 @@ def build_validation_flag(
     )
 
 
-def validate_quality_value(value: str | None) -> str:
+def validate_quality_value(value: str | None) -> MeasurementQuality:
     """Validate a persisted measurement quality value."""
     if value is None:
         raise ValueError("quality must not be None")
-    if value not in QUALITY_VALUES:
-        allowed = ", ".join(QUALITY_VALUES)
-        raise ValueError(f"quality must be one of: {allowed} (got '{value}')")
-    return value
+    for quality in QUALITY_VALUES:
+        if value == quality:
+            return quality
+    allowed = ", ".join(QUALITY_VALUES)
+    raise ValueError(f"quality must be one of: {allowed} (got '{value}')")
 
 
 def validate_validation_flag(flag: Mapping[str, Any]) -> ValidationFlag:

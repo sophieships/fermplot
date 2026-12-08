@@ -6,7 +6,7 @@ import io
 import json
 import logging
 from datetime import datetime
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 from sqlalchemy.orm import Session
 
@@ -60,8 +60,8 @@ class Ambr250Producer:
 
     parser_version = ADAPTER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
-    source_format = "ambr250"
-    column_noun = "channels"
+    source_format: ClassVar[str] = "ambr250"
+    column_noun: ClassVar[str] = "channels"
 
     def __init__(
         self,

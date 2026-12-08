@@ -55,6 +55,7 @@ from app.services.attempt_lease import (
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.audit_snapshots import JsonValue
 from app.services.command_receipts import CommandContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
@@ -296,7 +297,7 @@ def enqueue_remap_metric_job(
     unit_symbol: str | None = None,
     clear_unit: bool = False,
     confirm_mapping: bool = True,
-    selection_query: Mapping[str, object] | None = None,
+    selection_query: Mapping[str, JsonValue] | None = None,
 ) -> IngestionJob:
     """Queue the single-attempt generation that remaps one mapping and reprocesses its source."""
     return _queue(

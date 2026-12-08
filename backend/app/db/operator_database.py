@@ -43,7 +43,10 @@ def inventory(database_url: str) -> dict[str, object]:
                    pg_size_pretty(pg_database_size(current_database()))
             """
         )
-        database, role, size = cursor.fetchone()
+        identity = cursor.fetchone()
+        if identity is None:
+            raise OperatorDatabaseError("Database inventory returned no identity row")
+        database, role, size = identity
         cursor.execute(
             """
             SELECT version_num
@@ -118,9 +121,12 @@ def performance_baseline(
         _psycopg_dsn(database_url), statement_timeout_ms=statement_timeout_ms
     ) as cursor:
         database = _database_performance_metadata(cursor)
+        max_connections = database["max_connections"]
+        if not isinstance(max_connections, int):
+            raise OperatorDatabaseError("Database inventory needs an integer max_connections")
         connections = _connection_inventory(
             cursor,
-            server_max_connections=int(database["max_connections"]),
+            server_max_connections=max_connections,
             api_processes=api_processes,
             worker_processes=worker_processes,
             pool_size=pool_size,
@@ -358,8 +364,9 @@ def _dataset_inventory(
         table_name = relation["table"]
         if table_name not in MEASUREMENT_LAYER_TABLES:
             continue
-        row_count = int(relation["row_count"])
-        total_bytes = int(relation["total_bytes"])
+        row_count, total_bytes = relation["row_count"], relation["total_bytes"]
+        if not isinstance(row_count, int) or not isinstance(total_bytes, int):
+            raise OperatorDatabaseError(f"{table_name} needs integer row_count and total_bytes")
         measurement_total_bytes += total_bytes
         layers[table_name] = {
             "rows": row_count,

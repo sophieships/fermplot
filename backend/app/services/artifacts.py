@@ -55,6 +55,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.scientific_queries import CompareCapture
+from app.services.artifact_catalogue import definition_scope
 from app.services.artifact_choices import read_artifact_choices
 from app.services.artifact_effects import bind_effects_capture
 from app.services.artifact_errors import CompareCaptureChanged
@@ -73,7 +74,7 @@ from app.services.artifact_input_pins import (
     read_edges,
     read_manifest_pins,
 )
-from app.services.artifact_kinds import definition_scope, prepare_artifact, render_artifact
+from app.services.artifact_kinds import prepare_artifact, render_artifact
 from app.services.artifact_preparation import PreparedArtifact
 from app.services.artifact_timeseries import read_series_conditions
 from app.services.attribution import artifact_attribution

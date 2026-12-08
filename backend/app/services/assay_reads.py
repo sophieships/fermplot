@@ -6,6 +6,7 @@ from sqlalchemy import ColumnElement, and_, false, func, or_
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, aliased
 
+from app.core.quality import validate_quality_value
 from app.models.domain import Acquisition, AssayResult, MeasurementType, Sample, Unit
 from app.schemas.samples import AssayResultRead, CanonicalStatus, SampleRead
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
@@ -115,7 +116,7 @@ def assay_result_read(
         repeat_ordinal=result.repeat_ordinal,
         preparation=result.preparation,
         dilution_factor=result.dilution_factor,
-        quality=result.quality,
+        quality=validate_quality_value(result.quality),
         validation_flags=result.validation_flags,
         metadata=result.result_metadata,
         created_at=result.created_at,

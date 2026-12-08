@@ -7,7 +7,7 @@ import logging
 import re
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 import pandas as pd
 from sqlalchemy.exc import IntegrityError
@@ -214,8 +214,8 @@ class CSVProcessor:
 
     parser_version = CURRENT_PARSER_VERSION
     timestamp_policy = CURRENT_TIMESTAMP_POLICY
-    source_format = "CSV"
-    column_noun = "columns"
+    source_format: ClassVar[str] = "CSV"
+    column_noun: ClassVar[str] = "columns"
 
     def __init__(
         self,

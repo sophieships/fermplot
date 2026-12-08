@@ -50,7 +50,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.services import artifacts as service
-from app.services.artifact_kinds import kind_catalogue, supports_async_preparation
+from app.services.artifact_catalogue import kind_catalogue, supports_async_preparation
 from app.services.artifact_requests import enqueue_request
 from app.services.command_receipts import (
     CommandContext,

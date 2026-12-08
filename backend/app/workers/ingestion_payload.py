@@ -8,6 +8,7 @@ from uuid import UUID
 
 from app.core.ingestion_status import WorkerJobKind
 from app.models.domain import IngestionJob
+from app.services.audit_snapshots import JsonValue
 from app.services.curation_errors import CodedCurationError
 
 
@@ -37,7 +38,7 @@ class WorkerJobPayload:
     unit_symbol: str | None = None
     clear_unit: bool | None = None
     confirm_mapping: bool | None = None
-    selection_query: Mapping[str, object] | None = None
+    selection_query: Mapping[str, JsonValue] | None = None
     workspace_id: str | None = None
     destination_intent_id: str | None = None
     operator_retry: bool = False
@@ -76,6 +77,9 @@ def worker_payload(job: IngestionJob) -> WorkerJobPayload:
     kind = raw_payload.get("kind")
     if kind not in {"ingest", "reprocess", "remap_metric", "reverse_remap", "assay"}:
         raise WorkerPayloadError(f"Ingestion job {job.id} has unsupported worker kind {kind!r}")
+    selection_query = raw_payload.get("selection_query")
+    if selection_query is not None and not isinstance(selection_query, dict):
+        raise WorkerPayloadError(f"Ingestion job {job.id} selection_query must be an object")
     destination_intent_id = raw_payload.get("destination_intent_id")
     if destination_intent_id is not None:
         try:
@@ -98,7 +102,7 @@ def worker_payload(job: IngestionJob) -> WorkerJobPayload:
         unit_symbol=raw_payload.get("unit_symbol"),
         clear_unit=raw_payload.get("clear_unit"),
         confirm_mapping=raw_payload.get("confirm_mapping"),
-        selection_query=raw_payload.get("selection_query"),
+        selection_query=selection_query,
         workspace_id=raw_payload.get("workspace_id"),
         operator_retry=raw_payload.get("operator_retry") is True,
     )

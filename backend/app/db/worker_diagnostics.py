@@ -118,8 +118,8 @@ def collect_worker_diagnostics(
         "worker_transactions": transactions,
         "audit_insert_waiters": audit_waiters,
         "signals": {
-            "expired_running_jobs": sum(job["lease_expired"] for job in jobs),
-            "long_worker_transactions": sum(tx["over_warning_age"] for tx in transactions),
+            "expired_running_jobs": sum(1 for job in jobs if job["lease_expired"]),
+            "long_worker_transactions": sum(1 for tx in transactions if tx["over_warning_age"]),
             "blocked_audit_inserts": len(audit_waiters),
         },
         "redaction": {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Sequence
@@ -181,7 +182,7 @@ class SeriesDiagnostic:
 
     code: str
     message: str
-    detail: dict
+    detail: Mapping[str, JsonValue]
 
 
 @dataclass(frozen=True)
@@ -204,7 +205,7 @@ class PreparedSeriesRead:
     discovered_series_count: int
     runs_with_observations: frozenset[str]
     hydrated_measurement_count: int
-    reduction_algorithm: str = SERIES_REDUCTION_ALGORITHM
+    reduction_algorithm: Literal["minmax"] = SERIES_REDUCTION_ALGORITHM
     reduction_version: int = SERIES_REDUCTION_VERSION
 
     @property

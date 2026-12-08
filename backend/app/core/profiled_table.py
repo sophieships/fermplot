@@ -130,8 +130,8 @@ class ProfiledTableProducer:
 
     parser_version = PARSER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
-    source_format = "profiled table"
-    column_noun = "channels"
+    source_format: ClassVar[str] = "profiled table"
+    column_noun: ClassVar[str] = "channels"
     retain_missing_markers: ClassVar[bool] = True
 
     def __init__(

@@ -142,7 +142,9 @@ def accepted_upload_response(
         status=str(job.live_status),
         job_id=str(job.id),
         is_duplicate=is_duplicate,
-        interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
+        interpretation=SourceInterpretationResponse.model_validate(
+            stored_interpretation(data_source).as_dict()
+        ),
         source_profile=source_profile_references(db, [data_source]).get(data_source.id),
     )
 
@@ -265,7 +267,9 @@ def _build_upload_response(
         warnings=warnings,
         job_id=job_id,
         is_duplicate=is_duplicate,
-        interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
+        interpretation=SourceInterpretationResponse.model_validate(
+            stored_interpretation(data_source).as_dict()
+        ),
         source_profile=source_profile_references(db, [data_source]).get(data_source.id),
     )
 

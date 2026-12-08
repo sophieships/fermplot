@@ -24,6 +24,13 @@ CHUNK_POINTS = 100_000
 _FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
 
 
+def _source_origin(point: Measurement) -> dict:
+    origin = point.observation_origin
+    if origin is None:
+        raise ValueError(f"Measurement {point.id} is missing its observation_origin")
+    return origin
+
+
 def _channel_constants(
     point: Measurement, normalized: MeasurementNormalized, zone: str | None
 ) -> dict:
@@ -33,7 +40,7 @@ def _channel_constants(
         "run_id": str(point.run_id),
         "data_source_id": str(normalized.data_source_id),
         "acquisition_id": str(point.acquisition_id),
-        "column_name": point.observation_origin["column_name"],
+        "column_name": _source_origin(point)["column_name"],
         "measurement_type_id": str(point.measurement_type_id),
         "measurement_type_version": point.measurement_type_version,
         "variable_name": metadata.get("variable_name"),
@@ -62,7 +69,7 @@ def _chunks(
 
 
 def _row(point: tuple[Measurement, MeasurementNormalized]) -> int:
-    return point[0].observation_origin["row_index"]
+    return _source_origin(point[0])["row_index"]
 
 
 def _channel_row(
@@ -149,9 +156,16 @@ def write_generation_channels(
     by_id = {row.id: row for row in normalized}
     segments: dict[UUID, list[tuple[Measurement, MeasurementNormalized]]] = defaultdict(list)
     for point in curated:
-        segments[point.acquisition_source_segment_id].append(
-            (point, by_id[point.normalized_measurement_id])
+        segment_id, normalized_id = (
+            point.acquisition_source_segment_id,
+            point.normalized_measurement_id,
         )
+        if segment_id is None or normalized_id is None:
+            raise ValueError(
+                f"Measurement {point.id} needs an acquisition_source_segment_id "
+                f"and a matching normalized_measurement_id (got {segment_id}, {normalized_id})"
+            )
+        segments[segment_id].append((point, by_id[normalized_id]))
     channels = []
     for segment_id, points in segments.items():
         points.sort(key=_row)

@@ -192,13 +192,14 @@ def resolve_metric_codes(db: Session, metric_ids: list[UUID] | None) -> list[str
     """Bind requested metric UUIDs to their exact catalogue codes, or refuse the whole set."""
     if metric_ids is None:
         return None
-    codes = dict(
-        db.execute(
+    codes = {
+        identity: code
+        for identity, code in db.execute(
             select(MeasurementType.id, MeasurementType.code).where(
                 MeasurementType.id.in_(metric_ids)
             )
         ).all()
-    )
+    }
     if set(codes) != set(metric_ids):
         raise HTTPException(404, detail={"code": "metric_not_found"}, headers=NO_STORE)
     return [codes[identity] for identity in metric_ids]
@@ -395,7 +396,9 @@ def _cohort_refusals(prepared: PreparedStudy) -> list[QueryRefusal]:
     return refusals
 
 
-def estimate_prepared(db: Session, actor: Principal, query: PreparedQuery) -> QueryEstimateResponse:
+def estimate_prepared(
+    db: Session, actor: Principal, query: ResponsesQuery | TableQuery
+) -> QueryEstimateResponse:
     """Report complete selected-cohort counts before any page is projected."""
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
