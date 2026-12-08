@@ -39,6 +39,7 @@ from app.db.corpus.assays import (
 from app.db.corpus.entry_run import (
     build_corpus_run,
     create_events_and_phases,
+    declare_corpus_volume,
     record_adopted_operation_mode,
     validate_adopted_run,
 )
@@ -66,6 +67,7 @@ from app.db.corpus.retained_sources import (
     write_retained_source_identity,
 )
 from app.db.corpus.workspace_lock import workspace_corpus_lock
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
@@ -84,7 +86,6 @@ from app.services.retained_storage import (
     reserve_retained_upload,
     retained_file_exclusion,
 )
-from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_status_moves import publish_run_status
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.upload_storage import (
@@ -598,7 +599,6 @@ def _load_or_resume_entry(
                     _complete_item(item, run, "created")
                     if fault_hook is not None:
                         fault_hook("before_entry_commit", key)
-                    bump_run_data_revisions(db, workspace_id=workspace.id, run_ids=[run.id])
                 except Exception:
                     db.rollback()
                     shutil.rmtree(write.directory, ignore_errors=True)
@@ -975,13 +975,9 @@ def _load_entry(
             storage_root=storage_root,
         )
     db.flush()
-    if not publish_run_status(
-        db,
-        run,
-        AuditContext(actor_name=actor, source="system"),
-        source=RunStatus.DRAFT,
-        target=RunStatus.COMPLETED,
-    ):
+    audit = AuditContext(actor_name=actor, source="system", principal_id=SYSTEM_PRINCIPAL_ID)
+    declare_corpus_volume(db, run, audit)
+    if not publish_run_status(db, run, audit, source=RunStatus.DRAFT, target=RunStatus.COMPLETED):
         raise RuntimeError(f"corpus run {entry['corpus_run_key']} has no curated generation")
     return run, source, uploaded
 

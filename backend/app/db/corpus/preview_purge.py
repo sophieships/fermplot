@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.job_status import JobState
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, WORKSPACES
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
 from app.models.domain import (
     Acquisition,
     AnalysisRun,
@@ -193,7 +194,11 @@ def _check_dependencies(
         ),
         (RunCalibration, RunCalibration.id, run(RunCalibration.run_id)),
         (RunSolution, RunSolution.id, run(RunSolution.run_id)),
-        (RunVolumeSource, RunVolumeSource.id, run(RunVolumeSource.run_id)),
+        (
+            RunVolumeSource,
+            RunVolumeSource.id,
+            run(RunVolumeSource.run_id) & (RunVolumeSource.principal_id != SYSTEM_PRINCIPAL_ID),
+        ),
         (SourceClockAlignment, SourceClockAlignment.id, run(SourceClockAlignment.run_id)),
         (
             SourceFileBatchFile,

@@ -23,6 +23,10 @@ tared channel: the empty vessel and what hangs on it are already taken off. A
 `weight_over_density` declaration states this with `broth_mass_tared`; how a tare is
 declared for a channel that still includes the vessel belongs to #207.
 
+The synthetic corpus loader declares `measured` with `reading: ungassed_volume` on
+each imported run's `vessel_volume` channel. The simulator samples its liquid volume
+trajectory into the measurement CSV's `Vessel Volume (L)` column.
+
 **Density.** Weight over density requires a density. Reconstructed volume can declare
 one for the correction. Density is in g/L and has three forms:
 

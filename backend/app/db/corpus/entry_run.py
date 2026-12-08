@@ -6,16 +6,27 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.organisms import corpus_organism
 from app.kernel.refusals import CodedError
-from app.models.domain import DataSource, ProcessPhase, Run, RunEvent, Workspace
+from app.models.domain import (
+    DataSource,
+    MeasurementChannel,
+    MeasurementType,
+    ProcessPhase,
+    Run,
+    RunEvent,
+    Workspace,
+)
 from app.models.run_events import event_kind_aliases, event_kind_from_label, event_kind_rule_origin
+from app.schemas.run_volumes import RunVolumeSourceDeclare
+from app.services.audit_context import AuditContext
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_volume_sources import record_volume_source
 
 # A run shared by two corpora (preview, then full) differs in these and is the same run.
 _CORPUS_SCOPED_FIELDS = frozenset(
@@ -138,6 +149,22 @@ def record_adopted_operation_mode(db: Session, run: Run, entry: dict[str, Any]) 
     )
     if changed is not None:
         bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+
+
+def declare_corpus_volume(db: Session, run: Run, audit: AuditContext) -> None:
+    """Declare the ungassed vessel volume channel written by corpus ingestion."""
+    metric_id = db.scalar(
+        select(MeasurementType.id)
+        .join(MeasurementChannel, MeasurementChannel.measurement_type_id == MeasurementType.id)
+        .where(MeasurementChannel.run_id == run.id, MeasurementType.code == "vessel_volume")
+        .limit(1)
+    )
+    if metric_id is None:
+        raise ValueError(f"Run {run.name!r} has no ingested vessel volume channel")
+    declaration = RunVolumeSourceDeclare(
+        source="measured", metric_id=metric_id, reading="ungassed_volume"
+    )
+    record_volume_source(db, run, declaration, audit)
 
 
 def create_events_and_phases(
