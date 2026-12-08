@@ -191,6 +191,32 @@ def _summary_for(
     raise ArtifactPreparationError("artifact_response_not_selected")
 
 
+def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:
+    scalar = cell.scalar
+    if scalar is None or scalar.value is None:
+        raise ValueError("An eligible KPI contributor needs a scalar value")
+    run_id, result_id, manifest_id = (
+        cell.analysis_run_id,
+        cell.analysis_result_id,
+        cell.input_manifest_id,
+    )
+    if run_id is None or result_id is None or manifest_id is None:
+        raise ValueError(
+            "An eligible KPI contributor needs analysis_run_id, analysis_result_id "
+            "and input_manifest_id"
+        )
+    return KpiContributor(
+        run_id=row.id,
+        run_label=row.name,
+        sample_role=row.unit.sample_role if row.unit is not None else None,
+        block_label=row.unit.block_label if row.unit is not None else None,
+        value=scalar.value,
+        analysis_run_id=run_id,
+        analysis_result_id=result_id,
+        input_manifest_id=manifest_id,
+    )
+
+
 def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
@@ -214,19 +240,7 @@ def _prepare_kpi(
         candidate_count=scope.candidate_count,
         eligible_count=len(scope.entries),
         exclusions=scope.exclusions,
-        contributors=[
-            KpiContributor(
-                run_id=row.id,
-                run_label=row.name,
-                sample_role=row.unit.sample_role if row.unit is not None else None,
-                block_label=row.unit.block_label if row.unit is not None else None,
-                value=cell.scalar.value,
-                analysis_run_id=cell.analysis_run_id,
-                analysis_result_id=cell.analysis_result_id,
-                input_manifest_id=cell.input_manifest_id,
-            )
-            for row, cell in scope.entries
-        ],
+        contributors=[_kpi_contributor(row, cell) for row, cell in scope.entries],
     )
     pinned = pinned_cells(study, cohort, {spec.response_id})
     cells = frozen_cells(pinned)

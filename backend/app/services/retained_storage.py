@@ -6,7 +6,7 @@ import errno
 import fcntl
 import os
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -74,7 +74,7 @@ def fsync_directory(path: Path) -> None:
 
 
 @contextmanager
-def storage_transaction(bind: Engine | Connection) -> Iterator[Session]:
+def storage_transaction(bind: Engine | Connection) -> Generator[Session]:
     """Open a short independent accounting transaction before domain locks."""
     if isinstance(bind, Connection) and bind.in_transaction():
         raise ValueError("retained accounting requires an independent transaction")
@@ -103,7 +103,7 @@ def _safe_path(path: Path, root: Path) -> Path:
 
 
 @contextmanager
-def _file_lock(path: Path, *, exclusive: bool, deadline: float) -> Iterator[None]:
+def _file_lock(path: Path, *, exclusive: bool, deadline: float) -> Generator[None]:
     descriptor = _open_descriptor(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         operation = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
@@ -123,7 +123,7 @@ def _file_lock(path: Path, *, exclusive: bool, deadline: float) -> Iterator[None
 @contextmanager
 def retained_file_exclusion(
     storage_root: Path, paths: tuple[Path, ...] = (), *, whole_volume: bool = False
-) -> Iterator[None]:
+) -> Generator[None]:
     """Exclude publication from source replacement, directory removal or volume reset.
 
     A source directory is the lock identity so deleting its marker or parent cannot

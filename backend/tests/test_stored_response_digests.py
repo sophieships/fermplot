@@ -87,6 +87,7 @@ def test_response_preview_identities_are_unchanged():
 def test_a_retained_observation_origin_id_is_unchanged():
     record = _observation().model_copy(
         update={
+            "acquisition_id": IDENTITY,
             "origin": SourceCellOrigin(
                 kind="source_cell", data_source_id=IDENTITY, row_index=4, column_name="OD µ"
             ),

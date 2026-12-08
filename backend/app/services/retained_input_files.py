@@ -168,9 +168,10 @@ def read_retained_chunk(
         after = os.fstat(descriptor)
         if _identity(before) != _identity(after) or _identity(after) != _identity(path.stat()):
             raise RetainedStorageError("retained_file_changed")
-        if sha256_hex(payload) != expected_sha256:
+        stored_bytes = bytes(payload)
+        if sha256_hex(stored_bytes) != expected_sha256:
             raise RetainedStorageError("retained_digest_mismatch")
-        return _decode_chunk(bytes(payload), format_version)
+        return _decode_chunk(stored_bytes, format_version)
     finally:
         os.close(descriptor)
 
