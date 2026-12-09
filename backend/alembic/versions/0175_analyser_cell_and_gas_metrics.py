@@ -57,7 +57,7 @@ _PLAIN_KINDS = (
 )
 _UNITS = (
     ("kPa", "Kilopascals", "pressure", None, None, None),
-    ("mmHg", "Millimeters of mercury", "pressure", "kPa", 166_653, 1_250_000),
+    ("mmHg", "Millimeters of mercury", "pressure", "kPa", 26_664_477_483, 200_000_000_000),
     (
         "10^5 cells/mL",
         "Hundred thousand cells per milliliter",

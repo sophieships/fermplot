@@ -157,7 +157,8 @@ def test_partial_pressure_metrics_expose_the_pressure_conversion(seeded, client)
     mmhg, kpa = by_symbol["mmHg"], by_symbol["kPa"]
     assert pressures == {"pco2": mmhg["id"], "po2": mmhg["id"]}
     assert mmhg["base_unit_id"] == kpa["id"]
-    assert 100 * mmhg["conversion_factor"] == pytest.approx(13.33224)
+    assert mmhg["conversion_factor_exact"] == "26664477483/200000000000"
+    assert 100 * mmhg["conversion_factor"] == pytest.approx(13.3322387415, rel=1e-12)
 
 
 SPECIES_REQUIRED = {
