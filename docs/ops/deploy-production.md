@@ -17,6 +17,10 @@ and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own fil
 
 ## (a) Topology
 
+AWS hosts alpha, stores its backups and logs, and sends its email. GitHub Pages hosts
+the landing site. Cloudflare carries traffic to both sites. If these providers or the
+data they handle change, update the [privacy notice](https://fermplot.com/privacy).
+
 ```
                     browser
                        |  https
@@ -549,7 +553,9 @@ the account later holds more than `viewer` on one workspace, `/api/auth/demo` an
 Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
 address (each /64 for IPv6) has its own rate budget, and `/forgot-password` never mails
 the demo address. The worker deletes revoked, expired and over-cap session rows every
-`SESSION_PURGE_INTERVAL_SECONDS` (default 3600).
+`SESSION_PURGE_INTERVAL_SECONDS` (3600 seconds by default). If the interval changes,
+update the [privacy notice](https://fermplot.com/privacy).
+
 To close the demo, deactivate the account first, which also revokes every open demo
 session:
 
@@ -783,8 +789,9 @@ logging to `/var/log/fermplot-backup.log`. It builds the bucket name from the ac
 its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 `scripts/ops/pg-restore-rehearsal.sh` does the same. It needs no AWS keys: the instance profile
 `fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
-`s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
-expires current objects at 35.
+`s3:GetObject`. The S3 lifecycle rule expires current versions after 35 days. It deletes
+older versions 7 days after they become noncurrent. If the rule changes, update the
+[privacy notice](https://fermplot.com/privacy).
 
 Install (the script is synced to the box by (d)(2)). Use the
 [backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
@@ -1061,3 +1068,7 @@ recovery path for an expired, used, or superseded invite.
 
 Schema changes do not touch accounts: a revision is applied to the existing data by
 `alembic upgrade head` during a routine deploy (g), never by rebuilding the database.
+
+The [privacy notice](https://fermplot.com/privacy) promises a reply to privacy requests
+within 30 days and an email to account holders about large changes. No one owns those
+duties yet. [Issue #731](https://github.com/sophieships/fermplot/issues/731) tracks them.

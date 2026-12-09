@@ -2,6 +2,7 @@
 
 Alpha sends nightly and pre-migration PostgreSQL dumps to S3. The dumps exclude
 uploads and retained inputs. See [Backups and restore](deploy-production.md#i-backups-and-restore).
+If the S3 backup bucket's lifecycle rule changes, update the [privacy notice](https://fermplot.com/privacy).
 
 The encrypted data volume holds PostgreSQL, uploads and retained inputs. One EBS
 snapshot captures them together. Before admitting the first real user, enable daily
