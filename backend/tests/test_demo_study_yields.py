@@ -1,4 +1,4 @@
-"""Read back authored demo yields against the preview corpus's clean balances."""
+"""Read authored demo yields and productivity against clean corpus balances."""
 
 import json
 from datetime import UTC, datetime
@@ -6,7 +6,12 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
-from app.db.adapt_demo_studies import apply_study_plan, build_study_plan
+from app.db.adapt_demo_studies import (
+    apply_clock_alignments,
+    apply_study_plan,
+    build_study_plan,
+    plan_clock_alignments,
+)
 from app.db.corpus.loader import load_corpus, read_manifest
 from app.db.corpus.studies import StudiesSidecar
 from app.db.demo_study_inputs import load_catalog, resolve_corpus_runs
@@ -29,6 +34,8 @@ from scripts.synth_data.studies.definitions import (
     PICHIA_METHANOL,
     YEAST_CLONES_STUDY,
 )
+from scripts.synth_data.studies.productivity import PRODUCTIVITY_LABEL
+from scripts.synth_data.studies.sidecar import observed_productivity_run
 from tests.corpus_loader_fixtures import PREVIEW_DIR, _seed_demo_author, adopt_corpus_gas_units
 from tests.demo_board_fixtures import ClientApi
 from tests.response_fixtures import claim_response, publish_claimed_response
@@ -62,6 +69,10 @@ def _preview_studies(entries):
                             "position": index,
                             "corpus_run_key": entry["corpus_run_key"],
                             "sample_role": "treatment",
+                            "productivity": observed_productivity_run(
+                                PREVIEW_DIR / entry["csv_path"],
+                                json.loads((PREVIEW_DIR / entry["truth_path"]).read_text()),
+                            ),
                         }
                         for index, entry in enumerate(
                             (entry for entry in entries if entry["model_key"] == model), 1
@@ -69,8 +80,10 @@ def _preview_studies(entries):
                     ],
                     "responses": [
                         response.model_copy(update={"is_primary": True, "position": 1})
-                        for response in study.responses
                         if response.method == "yield:v1"
+                        else response.model_copy(update={"position": 2})
+                        for response in study.responses
+                        if response.method in {"yield:v1", "volumetric_productivity:v1"}
                     ],
                 }
                 for model, study in studies.items()
@@ -115,7 +128,7 @@ def _approve_yield_metrics(db):
     db.commit()
 
 
-def test_preview_corpus_publishes_demo_yields_within_scoring_limits(
+def test_preview_corpus_publishes_demo_balances_within_scoring_limits(
     development_db, guarded_database, api_client, monkeypatch, tmp_path
 ):
     db = development_db
@@ -154,30 +167,56 @@ def test_preview_corpus_publishes_demo_yields_within_scoring_limits(
     api = WorkerApi(client)
     runs = resolve_corpus_runs(api, sidecar)
     plan = build_study_plan(sidecar, runs, load_catalog(api))
-    authored = apply_study_plan(api, plan, Journal(tmp_path / "journal.json", {}))
+    journal = Journal(tmp_path / "journal.json", {})
+    apply_clock_alignments(api, plan_clock_alignments(api, runs), journal, interval_s=0)
+    authored = apply_study_plan(api, plan, journal)
     truth_by_run = {
         runs[entry["corpus_run_key"]]["id"]: json.loads(
             (PREVIEW_DIR / entry["truth_path"]).read_text()
-        )["balance"]["product_yield"]
+        )["balance"]
         for entry in entries
     }
-    errors = []
+    yield_errors = []
+    productivity_errors = []
     for study in authored:
         matrix = api.request("GET", f"/api/experiments/{study['experiment_id']}/matrix")
+        productivity_id = next(
+            response["id"]
+            for response in matrix["responses"]
+            if response["label"] == PRODUCTIVITY_LABEL
+        )
         for row in matrix["rows"]:
-            [cell] = row["cells"]
+            [cell] = [cell for cell in row["cells"] if cell["response_id"] != productivity_id]
             result = cell["scalar"]
             assert cell["freshness"] == "current" and result["outcome"] == "value", result
             assert result["basis"] == "g/g"
-            truth = truth_by_run.pop(row["id"])
+            balance = truth_by_run.pop(row["id"])
+            truth = balance["product_yield"]
             assert result["actual_start_hours"] == pytest.approx(truth["start_hours"])
             assert result["actual_end_hours"] == pytest.approx(truth["end_hours"])
-            errors.append(relative_error(Measured(result["value"], truth["value_g_per_g"])))
+            yield_errors.append(relative_error(Measured(result["value"], truth["value_g_per_g"])))
+            [cell] = [cell for cell in row["cells"] if cell["response_id"] == productivity_id]
+            result = cell["scalar"]
+            truth = balance["volumetric_productivity"]
+            assert cell["freshness"] == "current" and result["outcome"] == "value", result
+            assert result["unit"] == "g/(L·h)"
+            assert result["actual_start_hours"] == pytest.approx(truth["start_hours"])
+            assert result["actual_end_hours"] == pytest.approx(truth["end_hours"])
+            opening = result["opening_amount"]
+            assert opening["source"] == truth["opening_source"]
+            assert opening["time_hours"] == pytest.approx(truth["opening_hours"])
+            productivity_errors.append(
+                relative_error(Measured(result["value"], truth["final_pre_harvest"]))
+            )
     assert not truth_by_run
     tolerances = json.loads(TOLERANCES_PATH.read_text())
-    limits = tolerances["ethanol_yield_on_glucose"]
-    errors.sort()
-    assert len(errors) >= tolerances["minimum_runs"]["median"]
-    assert nearest_rank(errors, MEDIAN) <= limits["median"]
-    if len(errors) >= tolerances["minimum_runs"]["p95"]:
-        assert nearest_rank(errors, P95) <= limits["p95"]
+    for quantity, errors in (
+        ("ethanol_yield_on_glucose", yield_errors),
+        ("volumetric_productivity", productivity_errors),
+    ):
+        limits = tolerances[quantity]
+        errors.sort()
+        assert len(errors) >= tolerances["minimum_runs"]["median"]
+        assert nearest_rank(errors, MEDIAN) <= limits["median"]
+        if len(errors) >= tolerances["minimum_runs"]["p95"]:
+            assert nearest_rank(errors, P95) <= limits["p95"]
