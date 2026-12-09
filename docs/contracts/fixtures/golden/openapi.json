@@ -16984,7 +16984,7 @@
       },
       "GrowthSuggestionRead": {
         "additionalProperties": false,
-        "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice.",
+        "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice. ``available_metrics`` lists the\nmetrics that hold a usable number on the run. ``message`` explains an empty default search.",
         "properties": {
           "accounting": {
             "anyOf": [
@@ -17006,6 +17006,13 @@
               }
             ]
           },
+          "available_metrics": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionMetric"
+            },
+            "title": "Available Metrics",
+            "type": "array"
+          },
           "candidates": {
             "items": {
               "$ref": "#/components/schemas/SuggestionCandidate"
@@ -17021,6 +17028,17 @@
           "evaluator_version": {
             "title": "Evaluator Version",
             "type": "integer"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "metric": {
             "anyOf": [
@@ -17110,7 +17128,9 @@
           "data_revision",
           "quality",
           "evaluator_version",
+          "available_metrics",
           "outcome",
+          "message",
           "metric",
           "acquisition",
           "unit",
@@ -75512,7 +75532,7 @@
                 }
               }
             },
-            "description": "No such run in the active workspace, or the named metric holds no number on it"
+            "description": "No such run in the active workspace, or the named metric holds no usable number on it"
           },
           "409": {
             "content": {

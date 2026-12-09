@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
 from typing import TypedDict
 from uuid import UUID
 
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, Row, func
+from sqlalchemy.orm import Query, Session, aliased
 
+from app.core.elapsed import elapsed_hours
+from app.core.quality import MeasurementQuality, validate_quality_value
 from app.models.domain import (
     Acquisition,
     AssayResult,
@@ -46,6 +50,21 @@ class _RunCompanions(TypedDict):
     assay_censored_total: int
     events: list[RunEventSummary]
     phases: list[ProcessPhaseRead]
+
+
+@dataclass(frozen=True, slots=True)
+class RunAssayObservation:
+    """An independent eligible assay result in its canonical unit on the run clock."""
+
+    acquisition: AcquisitionRead
+    metric_id: UUID
+    metric_version: int | None
+    unit_id: UUID | None
+    unit: str | None
+    method: str | None
+    time_hours: float | None
+    value: float | None
+    quality: MeasurementQuality
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:
@@ -113,23 +132,18 @@ def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[Pr
     return result
 
 
-def read_run_companions(
+def _run_assay_selection(
     db: Session,
     run_id: UUID,
     *,
-    run: Run,
-    catalog_fingerprint: str,
     metric_codes: Sequence[str] | None,
-    qualities: Sequence[str],
-    start_hours: float | None,
-    end_hours: float | None,
-) -> _RunCompanions:
-    """Read independent assay observations and chart annotations in the same snapshot.
-
-    A censored result is counted under ``result_censored`` and returned only on
-    ``assay_censored_results``, apart from the eligible ``assay_results``.
-    """
-    samples = db.query(Sample).filter(Sample.run_id == run_id)
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+) -> tuple[
+    Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]],
+    ColumnElement[bool],
+    ColumnElement[str | None],
+]:
     reason = run_assay_ineligibility_reason(
         AssayResult, MeasurementType, unit_fingerprints=unit_evidence_fingerprints(db)
     )
@@ -148,6 +162,90 @@ def read_run_companions(
         assays = assays.filter(Sample.sample_time_hours >= start_hours)
     if end_hours is not None:
         assays = assays.filter(Sample.sample_time_hours <= end_hours)
+    return assays, projection, reason
+
+
+def read_run_assay_observations(
+    db: Session,
+    run_id: UUID,
+    *,
+    origin: datetime | None,
+) -> Iterable[RunAssayObservation]:
+    """Read eligible assay points at every quality from a workspace-checked run."""
+    assays, projection, reason = _run_assay_selection(db, run_id, metric_codes=None)
+    effective_unit = aliased(Unit)
+    rows = (
+        assays.filter(~projection, reason.is_(None))
+        .outerjoin(
+            effective_unit,
+            effective_unit.id
+            == func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id),
+        )
+        .with_entities(
+            Acquisition,
+            AssayResult.measurement_type_id,
+            AssayResult.measurement_type_version,
+            effective_unit.id,
+            effective_unit.symbol,
+            func.coalesce(AssayResult.method, MeasurementType.method),
+            Sample.sample_time_hours,
+            Sample.sample_ts_utc,
+            AssayResult.canonical_value_numeric,
+            AssayResult.quality,
+        )
+        .order_by(AssayResult.id)
+        .yield_per(1000)
+    )
+    descriptors: dict[UUID, AcquisitionRead] = {}
+    for (
+        acquisition,
+        metric_id,
+        version,
+        unit_id,
+        unit,
+        method,
+        hours,
+        instant,
+        value,
+        quality,
+    ) in rows:
+        if acquisition.id not in descriptors:
+            descriptors[acquisition.id] = AcquisitionRead.model_validate(acquisition)
+        if hours is None and instant is not None and origin is not None:
+            hours = elapsed_hours(instant, origin)
+        yield RunAssayObservation(
+            acquisition=descriptors[acquisition.id],
+            metric_id=metric_id,
+            metric_version=version,
+            unit_id=unit_id,
+            unit=unit,
+            method=method,
+            time_hours=hours,
+            value=value,
+            quality=validate_quality_value(quality),
+        )
+
+
+def read_run_companions(
+    db: Session,
+    run_id: UUID,
+    *,
+    run: Run,
+    catalog_fingerprint: str,
+    metric_codes: Sequence[str] | None,
+    qualities: Sequence[str],
+    start_hours: float | None,
+    end_hours: float | None,
+) -> _RunCompanions:
+    """Read independent assay observations and chart annotations in the same snapshot.
+
+    A censored result is counted under ``result_censored`` and returned only on
+    ``assay_censored_results``, apart from the eligible ``assay_results``.
+    """
+    samples = db.query(Sample).filter(Sample.run_id == run_id)
+    assays, projection, reason = _run_assay_selection(
+        db, run_id, metric_codes=metric_codes, start_hours=start_hours, end_hours=end_hours
+    )
     projected_count = assays.filter(projection).count()
     independent = assays.filter(~projection)
     effective_unit = func.coalesce(AssayResult.canonical_unit_id, MeasurementType.default_unit_id)

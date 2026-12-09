@@ -12,6 +12,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
 )
 
@@ -64,6 +65,25 @@ def seed_run(client, auth: str, *files: str) -> str:
         detail = ingest(client, auth, f"growth-{index}.csv", content, run_id)
         assert detail["status"] == "completed", detail
     return run_id
+
+
+def record_assay(
+    client, auth: str, run_id: str, *, sample_time: dict[str, float | str], **result: float | str
+) -> dict:
+    """Record a manual sample and assay through the run API."""
+    headers = {"Authorization": auth}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "Growth sample", **sample_time},
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["result"]["id"]
+    assay = client.post(
+        f"/api/samples/{sample_id}/assay-results", headers=keyed(headers), json=result
+    )
+    assert assay.status_code == 201, assay.text
+    return assay.json()["result"]
 
 
 def source_id(run_id: str) -> str:

@@ -192,10 +192,10 @@ The molar respiratory quotient metric `rq` has canonical unit `mol/mol`. The
 and can flag agreement with a mass basis.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
-assay. The catalog does not rank them. Dry cell weight and viable cell density can both
-qualify for the [growth suggestion](run-data.md#growth-rate-window). If both
-qualify and the caller omits `metric_id`, it returns `metric_choice_required` with both
-candidates.
+assay. The catalog does not rank them. Dry cell weight, viable cell density and optical
+density can qualify for the [growth suggestion](run-data.md#growth-rate-window). When
+several qualify and the caller omits `metric_id`, the route returns
+`metric_choice_required` with all candidates.
 
 The metric history records the classification and reporting basis. Changes to
 either advance the catalog epoch and change `scientific_catalog_fingerprint` and

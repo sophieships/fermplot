@@ -5,7 +5,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
-import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { GrowthSuggestionCard } from '../growth-suggestion-card';
 import {
   DCW_METRIC,
@@ -14,10 +13,18 @@ import {
   fixtureSuggestionAcquisition,
   fixtureSuggestionCandidate,
   SUGGESTION_RUN_ID,
-  VCD_METRIC,
 } from './growth-suggestion-fixtures';
 
-const OD_METRIC_ID = '123e4567-e89b-42d3-a456-426614174012';
+const OD_METRIC = {
+  id: '123e4567-e89b-42d3-a456-426614174012',
+  code: 'od_600',
+  name: 'Optical density (600nm)',
+};
+const GLUCOSE_METRIC = {
+  id: '123e4567-e89b-42d3-a456-426614174013',
+  code: 'glucose',
+  name: 'Glucose concentration',
+};
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 vi.mock(
@@ -27,18 +34,6 @@ vi.mock(
       runsAPI: { growthSuggestion: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
-vi.mock('@/features/runs/hooks/use-run-data', () => ({
-  useRunData: () => ({
-    availableVariables: [
-      {
-        descriptor: fixtureDescriptor(SUGGESTION_RUN_ID, { metric_id: OD_METRIC_ID }),
-        variable_display_name: 'OD 600 (AU)',
-        unit: 'AU',
-      },
-    ],
-  }),
-}));
-
 const { runsAPI } = await import('@/lib/api/endpoints/runs');
 const read = vi.mocked(runsAPI.growthSuggestion);
 
@@ -128,7 +123,11 @@ describe('GrowthSuggestionCard', () => {
     read.mockResolvedValue(
       fixtureGrowthSuggestion({
         outcome: 'log_unit_incompatible',
-        metric: { id: OD_METRIC_ID, code: 'temperature', name: 'Temperature' },
+        metric: {
+          id: '123e4567-e89b-42d3-a456-426614174014',
+          code: 'temperature',
+          name: 'Temperature',
+        },
         acquisition: fixtureSuggestionAcquisition('123e4567-e89b-42d3-a456-426614174023'),
         unit: 'C',
       })
@@ -159,49 +158,59 @@ describe('GrowthSuggestionCard', () => {
   });
 
   it('offers the metrics with data when the run has no biomass metric', async () => {
-    renderCardWith(fixtureGrowthSuggestion());
+    const message = 'No biomass, viable-cell or optical-density data on this run';
+    renderCardWith(fixtureGrowthSuggestion({ message, available_metrics: [GLUCOSE_METRIC] }));
 
-    expect(await screen.findByText('No biomass metric on this run')).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
     read.mockResolvedValue(
       fixtureSuggestedGrowth({
-        metric: { id: OD_METRIC_ID, code: 'od_600', name: 'OD 600' },
-        unit: 'AU',
+        available_metrics: [GLUCOSE_METRIC],
+        metric: GLUCOSE_METRIC,
       })
     );
-    await chooseMetric('OD 600');
+    await chooseMetric('Glucose concentration');
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
-      'SeriesOD 600 (AU)'
+      'SeriesGlucose concentration (g/L)'
     );
     expect(read).toHaveBeenLastCalledWith(
       SUGGESTION_RUN_ID,
-      { metric_id: OD_METRIC_ID, quality: 'good' },
+      { metric_id: GLUCOSE_METRIC.id, quality: 'good' },
       expect.anything()
     );
   });
 
-  it('asks for a metric when the run has more than one biomass metric', async () => {
+  it('shows the dry weight and optical density candidates on first open', async () => {
+    const metrics = [DCW_METRIC, GLUCOSE_METRIC, OD_METRIC];
     renderCardWith(
       fixtureGrowthSuggestion({
         outcome: 'metric_choice_required',
-        candidates: [
-          fixtureSuggestionCandidate(DCW_METRIC),
-          fixtureSuggestionCandidate(VCD_METRIC),
-        ],
+        available_metrics: metrics,
+        candidates: [fixtureSuggestionCandidate(DCW_METRIC), fixtureSuggestionCandidate(OD_METRIC)],
       })
     );
 
     expect(await screen.findByText('More than one biomass metric')).toBeInTheDocument();
+    const candidates = screen.getByRole('list', { name: 'Biomass candidates' });
+    expect(
+      within(candidates)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent)
+    ).toEqual([DCW_METRIC.name, OD_METRIC.name]);
     expect(screen.getByRole('combobox', { name: 'Metric' })).toHaveTextContent('Choose a metric');
-    read.mockResolvedValue(fixtureSuggestedGrowth({ metric: VCD_METRIC, unit: 'cells/mL' }));
-    await chooseMetric('Viable Cell Density');
+    read.mockResolvedValue(fixtureSuggestedGrowth({ available_metrics: metrics }));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Metric' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(
+      metrics.map((metric) => metric.name)
+    );
+    await userEvent.click(screen.getByRole('option', { name: DCW_METRIC.name }));
 
     expect(await screen.findByTestId('growth-suggestion-result')).toHaveTextContent(
-      'SeriesViable Cell Density (cells/mL)'
+      'SeriesDry Cell Weight (g/L)'
     );
     expect(read).toHaveBeenLastCalledWith(
       SUGGESTION_RUN_ID,
-      { metric_id: VCD_METRIC.id, quality: 'good' },
+      { metric_id: DCW_METRIC.id, quality: 'good' },
       expect.anything()
     );
   });
