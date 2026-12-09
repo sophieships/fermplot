@@ -81,7 +81,7 @@ describe('starter template catalogue', () => {
     });
     expect(within(items).getByText(/1\. Run comparison/)).toBeInTheDocument();
     expect(within(items).getByText(/cites Run comparison/)).toBeInTheDocument();
-    expect(screen.queryByText(/run-comparison:v1/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/run-comparison:v2/)).not.toBeInTheDocument();
   });
 
   it('names the items a narrative cites by their titles', async () => {

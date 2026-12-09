@@ -113,7 +113,7 @@ def _template_body() -> dict:
 
 
 def _board_body() -> dict:
-    return {"title": "Draft", "mode": "document", "items": []}
+    return {"title": "Draft", "items": []}
 
 
 def _study_body_with_missing_predecessor() -> dict:
@@ -163,7 +163,7 @@ def _response_body() -> dict:
 
 
 ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
-TEMPLATE = "run-comparison:v1"
+TEMPLATE = "run-comparison:v2"
 DRAFT_SCOPES = [
     "data:read",
     "experiments:read",

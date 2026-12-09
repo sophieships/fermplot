@@ -186,10 +186,10 @@ def _write_graph(connection, graph, *, kind="timeseries:v1", dedup_key=DIGEST):
 _INSERT_BOARD = text(
     """
     INSERT INTO boards (
-        id, workspace_id, title, mode, item_count,
+        id, workspace_id, title, item_count,
         principal_id, principal_type, actor_name, credential_kind
     ) VALUES (
-        :id, :workspace_id, :title, :mode, :item_count,
+        :id, :workspace_id, :title, :item_count,
         :principal_id, 'user', 'Synthetic author', 'development'
     )
     """
@@ -241,7 +241,6 @@ def _place(connection, placement):
             "id": placement.board_id,
             "workspace_id": placement.workspace_id,
             "title": "Synthetic board",
-            "mode": "document",
             "item_count": 2,
             "principal_id": placement.principal_id,
         },

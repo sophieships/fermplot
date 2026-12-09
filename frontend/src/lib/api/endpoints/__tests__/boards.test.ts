@@ -21,7 +21,7 @@ function item(key: string) {
     binding: 'current' as const,
     pinned_materialization_id: null,
     caption: null,
-    layout: { column_span: 12, row_span: 1 },
+    layout: { width: 'full', page_break_before: false },
     detached: false,
     citations: [],
   };
@@ -33,7 +33,6 @@ describe('a board document the schema refuses', () => {
   it('is never sent, so no idempotency key is spent on it', async () => {
     const document = {
       title: 'Weekly review',
-      mode: 'document',
       items: Array.from({ length: 25 }, (_unused, index) => item(`chart-${index}`)),
     } as BoardDocument;
 

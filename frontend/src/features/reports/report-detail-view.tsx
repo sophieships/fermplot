@@ -9,23 +9,23 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
+import { DOCUMENT_GRID, documentItemClasses } from '@/lib/render/document-layout';
 import { humanizeCode } from '@/lib/status';
+import { cn } from '@/lib/utils';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
 import { FrozenItem } from './components/frozen-item';
 import { SourceStatus } from './components/source-status';
 import { useReport } from './hooks/use-reports';
 
 export function FrozenEdition({ manifest }: { manifest: PublicationManifest }) {
+  const classes = documentItemClasses(manifest.items.map((item) => item.layout));
   return (
     <article
       aria-label="Frozen edition"
-      className="grid min-w-0 grid-cols-1 gap-6 [overflow-wrap:anywhere] md:grid-cols-2"
+      className={cn(DOCUMENT_GRID, 'gap-6 [overflow-wrap:anywhere]')}
     >
-      {manifest.items.map((item) => (
-        <div
-          key={item.item_key}
-          className={item.layout.width === 'full' ? 'min-w-0 md:col-span-2' : 'min-w-0'}
-        >
+      {manifest.items.map((item, index) => (
+        <div key={item.item_key} className={classes[index]}>
           <FrozenItem item={item} />
         </div>
       ))}

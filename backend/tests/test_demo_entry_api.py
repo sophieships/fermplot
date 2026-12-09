@@ -137,7 +137,7 @@ def test_the_demo_session_reads_the_workspace_and_writes_nothing(demo):
     )
     board = client.post(
         "/api/boards",
-        json={"title": "Draft", "mode": "document", "items": []},
+        json={"title": "Draft", "items": []},
         headers={"Idempotency-Key": f"demo-board-{uuid4().hex}"},
     )
     assert [upload.status_code, board.status_code] == [403, 403]

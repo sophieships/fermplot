@@ -101,7 +101,7 @@ def test_effects_artifact_fit_can_outlast_the_snapshot_budget(study, monkeypatch
 def test_template_previews_and_publishes_effects_after_the_shared_snapshot(study, monkeypatch):
     study.refresh(study.run_ids)
     spec = effects_artifact_spec(study)
-    base = starter_templates.named_template("study-response-review:v3")
+    base = starter_templates.named_template("study-response-review:v4")
     table, indicator, narrative = base.items
     effects = replace(
         indicator,
@@ -356,7 +356,6 @@ def test_a_document_board_publishes_effects_and_its_retained_inputs(
                 id=BOARD,
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 title="Effects",
-                mode="document",
                 state="active",
                 record_revision=1,
                 item_count=0,

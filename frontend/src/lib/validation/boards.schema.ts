@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CAPTION_MAX, TITLE_MAX } from './artifacts.schema';
 import { UuidSchema } from './common.schema';
+import { DEFAULT_PUBLICATION_LAYOUT, PublicationLayoutSchema } from './publication-layout.schema';
 
 /**
  * A board holds arrangement, never evidence: every payload, hash and scientific value on this page comes from the artifact graph.
@@ -9,17 +10,9 @@ export const BOARD_ITEM_LIMIT = 24;
 export const BOARD_PAGE_DEFAULT = 25;
 const ITEM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-export const BoardModeSchema = z.enum(['grid', 'document']);
 const BoardItemBindingSchema = z.enum(['current', 'pinned']);
 
 const ItemKeySchema = z.string().regex(ITEM_KEY);
-
-const BoardItemLayoutSchema = z
-  .object({
-    column_span: z.number().int().min(1).max(12).default(12),
-    row_span: z.number().int().min(1).max(4).default(1),
-  })
-  .strict();
 
 const BoardCitationWriteSchema = z
   .object({ evidence_item_key: ItemKeySchema, materialization_id: UuidSchema })
@@ -32,7 +25,7 @@ export const BoardItemWriteSchema = z
     binding: BoardItemBindingSchema.default('current'),
     pinned_materialization_id: UuidSchema.nullable().default(null),
     caption: z.string().min(1).max(CAPTION_MAX).nullable().default(null),
-    layout: BoardItemLayoutSchema.default({ column_span: 12, row_span: 1 }),
+    layout: PublicationLayoutSchema.default(DEFAULT_PUBLICATION_LAYOUT),
     detached: z.boolean().default(false),
     citations: z.array(BoardCitationWriteSchema).max(256).default([]),
   })
@@ -58,7 +51,6 @@ export const BoardItemWriteSchema = z
 export const BoardDocumentSchema = z
   .object({
     title: z.string().min(1).max(TITLE_MAX),
-    mode: BoardModeSchema,
     items: z.array(BoardItemWriteSchema).max(BOARD_ITEM_LIMIT).default([]),
   })
   .strict()
@@ -73,7 +65,6 @@ export const BoardDocumentSchema = z
     }
   });
 
-export type BoardMode = z.infer<typeof BoardModeSchema>;
 export type BoardItemBinding = z.infer<typeof BoardItemBindingSchema>;
 export type BoardCitationWrite = z.infer<typeof BoardCitationWriteSchema>;
 export type BoardDocument = z.infer<typeof BoardDocumentSchema>;

@@ -19,7 +19,6 @@ export function FrozenItem({ item }: { item: PublicationItem }) {
       id={`item-${item.item_key}`}
       aria-label={item.title}
       className="min-w-0 space-y-4 border-t pt-6"
-      style={{ breakBefore: item.layout.page_break_before ? 'page' : 'auto' }}
     >
       <h2 className="text-xl font-medium">{item.title}</h2>
       {item.author ? (

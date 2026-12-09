@@ -424,21 +424,20 @@ def test_a_treatment_identity_is_unchanged():
     )
 
 
-def test_a_starter_template_hash_is_unchanged():
+def test_a_starter_template_hash_uses_its_canonical_definition():
     template = StarterTemplate(
         key="µ-template",
         version=2,
         title="µ",
         description="ignored",
-        mode="study",
         slots=(TemplateSlot(name="runs", slot_type="run_ids", minimum=1, maximum=4),),
         items=(
             TemplateItem(
-                item_key="a", kind="kpi", title="µ", spec={"z": -0.0, "a": 1e20}, cites=("b",)
+                item_key="a", kind="kpi:v1", title="µ", spec={"z": -0.0, "a": 1e20}, cites=("b",)
             ),
         ),
     )
-    assert template.hash == ("c87ae6300a35d5476ca03e82caf2751f37ee0275976d7cbcf96c1c4117e15d6b")
+    assert template.hash == ("1f1ad32fe19585f2076c1e77f6f10a70dcee43c765e801df33cb80fe4312de3f")
 
 
 def test_a_catalogue_snapshot_digest_includes_empty_species_tables():

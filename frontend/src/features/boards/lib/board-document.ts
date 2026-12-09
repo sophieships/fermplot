@@ -5,8 +5,12 @@ import {
   type BoardCitationWrite,
   type BoardDocument,
   type BoardItemBinding,
-  type BoardMode,
 } from '@/lib/validation/boards.schema';
+
+import {
+  DEFAULT_PUBLICATION_LAYOUT,
+  type PublicationLayout,
+} from '@/lib/validation/publication-layout.schema';
 
 export const NARRATIVE_KIND = 'markdown:v1';
 
@@ -19,6 +23,7 @@ export interface DraftItem {
   binding: BoardItemBinding;
   pinnedMaterializationId: string | null;
   caption: string;
+  layout: PublicationLayout;
   detached: boolean;
   citations: BoardCitationWrite[];
   /** The evidence this item shows: the board read's for a placed item, the artifact head for a new one. */
@@ -29,7 +34,6 @@ export interface DraftItem {
 
 export interface BoardDraft {
   title: string;
-  mode: BoardMode;
   items: DraftItem[];
 }
 
@@ -42,6 +46,7 @@ export function draftItem(item: BoardItemRead): DraftItem {
     binding: item.binding,
     pinnedMaterializationId: item.binding === 'pinned' ? item.materialization_id : null,
     caption: item.caption ?? '',
+    layout: item.layout,
     detached: false,
     citations: item.citations.map((citation) => ({
       evidence_item_key: citation.evidence_item_key,
@@ -68,6 +73,7 @@ export function placedItem(placed: {
     binding: 'current',
     pinnedMaterializationId: null,
     caption: '',
+    layout: DEFAULT_PUBLICATION_LAYOUT,
     detached: false,
     citations: placed.citations,
     shownMaterializationId: placed.materializationId,
@@ -78,7 +84,6 @@ export function placedItem(placed: {
 export function draftFromDetail(detail: BoardDetail): BoardDraft {
   return {
     title: detail.board.title,
-    mode: detail.board.mode,
     items: detail.items.map(draftItem),
   };
 }
@@ -86,14 +91,13 @@ export function draftFromDetail(detail: BoardDetail): BoardDraft {
 export function toDocument(draft: BoardDraft): BoardDocument {
   return {
     title: draft.title.trim(),
-    mode: draft.mode,
     items: draft.items.map((item) => ({
       item_key: item.itemKey,
       artifact_id: item.artifactId,
       binding: item.binding,
       pinned_materialization_id: item.pinnedMaterializationId,
       caption: item.caption.trim() === '' ? null : item.caption.trim(),
-      layout: item.shown?.layout ?? { column_span: 12, row_span: 1 },
+      layout: item.layout,
       detached: item.detached,
       citations: item.citations,
     })),

@@ -105,8 +105,8 @@ def test_a_board_create_returns_the_human_link_and_the_board():
     )
     assert body["human_link"] == f"https://app.example.test/boards/{BOARD_ID}"
     sent = json.loads(recorder.requests[0].content)
-    assert sent["mode"] == "grid"
-    assert sent["items"][0]["layout"] == {"column_span": 12, "row_span": 1}
+
+    assert sent["items"][0]["layout"] == {"width": "full", "page_break_before": False}
 
 
 def test_a_refused_board_releases_its_key_with_the_citation_repair():

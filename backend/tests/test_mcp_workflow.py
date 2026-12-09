@@ -44,7 +44,7 @@ pytestmark = pytest.mark.integration
 
 SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
 HUMAN = {"X-Workspace-ID": SANDBOX}
-COMPARISON = "run-comparison:v1"
+COMPARISON = "run-comparison:v2"
 DRAFT_SCOPES = [
     "data:read",
     "experiments:read",
@@ -537,7 +537,7 @@ def test_the_draft_scope_gates_instantiation_and_nothing_publishes_or_manages(wo
         )
 
     for method, path, payload in (
-        ("POST", "/api/boards", {"title": "x", "mode": "grid", "items": []}),
+        ("POST", "/api/boards", {"title": "x", "items": []}),
         ("POST", "/api/artifacts", {"spec": {"kind": "markdown:v1", "title": "t", "blocks": []}}),
     ):
         drafted = direct(method, path, payload)

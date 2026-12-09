@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';
-import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -24,12 +23,9 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
+import { DOCUMENT_GRID, documentItemClasses } from '@/lib/render/document-layout';
 import { cn } from '@/lib/utils';
-import {
-  BOARD_ITEM_LIMIT,
-  BoardDocumentSchema,
-  BoardModeSchema,
-} from '@/lib/validation/boards.schema';
+import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
@@ -37,7 +33,7 @@ import { BoardTextCell } from './components/board-text-cell';
 import { PublicationDialog } from './components/publication-dialog';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useBoard, useItemMaterializations, useTemplateTitle } from './hooks/use-boards';
-import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
+import { authorshipLabel, authorshipNote } from './lib/board-display';
 import {
   type BoardDraft,
   type DraftItem,
@@ -55,9 +51,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const { principal } = useCurrentUser();
   const query = useBoard(boardId);
   const boardState = query.data?.data.board.state;
-  const knownMode = BoardModeSchema.safeParse(query.data?.data.board.mode).success;
   const canEdit =
-    knownMode &&
     (boardState === 'active' || boardState === 'archived') &&
     permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(boardId);
@@ -186,24 +180,10 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   const composing = writing && canEdit && !archived;
   const pending = dirty || composing;
   const full = items.length >= BOARD_ITEM_LIMIT;
-  const layoutMode = draft.mode === 'grid' ? 'grid' : 'document';
-  const publishable = draft.mode === 'document';
+  const classes = documentItemClasses(items.map((item) => item.layout));
   const notes = [
-    ...(publishable ? [] : ['Only document boards can be published.']),
-    ...(dirty
-      ? [
-          publishable
-            ? 'Save or cancel the changes before publishing or archiving.'
-            : 'Save or cancel the changes before archiving.',
-        ]
-      : []),
-    ...(composing
-      ? [
-          publishable
-            ? 'Add or discard the text before publishing or archiving.'
-            : 'Add or discard the text before archiving.',
-        ]
-      : []),
+    ...(dirty ? ['Save or cancel the changes before publishing or archiving.'] : []),
+    ...(composing ? ['Add or discard the text before publishing or archiving.'] : []),
   ];
   const agentAuthored =
     board.authorship === 'agent' || board.creator.credential_kind === 'delegated';
@@ -240,14 +220,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                   <PublicationDialog
                     boardId={boardId}
                     title={board.title}
-                    disabled={
-                      !publishable ||
-                      archived ||
-                      pending ||
-                      moveOutOfDate ||
-                      command.busy ||
-                      etag === null
-                    }
+                    disabled={archived || pending || moveOutOfDate || command.busy || etag === null}
                     describedBy={notes.length ? notesId : undefined}
                   />
                   <BoardAddItem
@@ -305,7 +278,6 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
             ) : board.state !== 'active' ? (
               <Badge variant="outline">Unknown status</Badge>
             ) : null}
-            {!knownMode ? <Badge variant="outline">Unknown mode</Badge> : null}
             {agentAuthored ? (
               <Badge variant="outline" title={authorshipNote(board.creator)}>
                 {authorshipLabel(board.authorship, board.creator)}
@@ -368,29 +340,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
         ) : null}
 
         {canEdit ? (
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-sm">
-              <span className="text-muted-foreground mb-1 block text-xs">Title</span>
-              <Input
-                value={draft.title}
-                disabled={archived}
-                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-              />
-            </label>
-            <label className="text-sm">
-              <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
-              <OptionSelect
-                className="w-36"
-                value={draft.mode}
-                disabled={archived}
-                onChange={(mode) => setDraft({ ...draft, mode })}
-                options={(['grid', 'document'] as const).map((mode) => ({
-                  value: mode,
-                  label: MODE_LABELS[mode],
-                }))}
-              />
-            </label>
-          </div>
+          <label className="block w-fit text-sm">
+            <span className="text-muted-foreground mb-1 block text-xs">Title</span>
+            <Input
+              value={draft.title}
+              disabled={archived}
+              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+            />
+          </label>
         ) : null}
 
         {items.length === 0 && !composing ? (
@@ -400,20 +357,14 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               : 'This board holds nothing yet.'}
           </p>
         ) : (
-          <div
-            className={cn(
-              layoutMode === 'grid'
-                ? 'grid gap-4 lg:grid-cols-12'
-                : 'mx-auto flex w-full max-w-3xl flex-col gap-10'
-            )}
-          >
+          <div className={cn(DOCUMENT_GRID, 'mx-auto w-full max-w-3xl gap-10')}>
             {items.map((item, index) => (
               <BoardItemCard
                 key={item.itemKey}
+                className={classes[index]}
                 item={item}
                 items={items}
                 index={index}
-                mode={layoutMode}
                 disabled={archived}
                 editable={canEdit}
                 result={{
@@ -431,6 +382,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                     setItems(moved(items, index, direction === 'up' ? -1 : 1));
                   },
                   onRemove: () => setItems(withoutItem(items, item.itemKey)),
+                  onLayout: (layout) => patchItem(item.itemKey, { layout }),
                   onCaption: (caption) => patchItem(item.itemKey, { caption }),
                   onBinding: (binding) =>
                     patchItem(item.itemKey, {
@@ -444,7 +396,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
               />
             ))}
             {composing ? (
-              <div className={layoutMode === 'grid' ? 'lg:col-span-12' : undefined}>
+              <div className="col-span-full">
                 <BoardTextCell
                   items={items}
                   held={command.busy}

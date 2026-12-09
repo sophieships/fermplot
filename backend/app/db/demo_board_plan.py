@@ -30,8 +30,8 @@ LEAD_METRICS = 4
 ANCHOR_EVENTS = ("induction", "temperature_shift", "production_start", "feed_start")
 BOOKEND_EVENTS = frozenset({"inoculation", "harvest"})
 ALIGNED_PHASES = ("production", "feed")
-REVIEW_TEMPLATE = "study-response-review:v3"
-COMPARISON_TEMPLATE = "run-comparison:v1"
+REVIEW_TEMPLATE = "study-response-review:v4"
+COMPARISON_TEMPLATE = "run-comparison:v2"
 KPI_STATISTICS = (
     ("mean", "mean across runs"),
     ("maximum", "highest run"),
@@ -99,7 +99,7 @@ def select_board_studies(
 
 
 def lead_board_title(study_name: str) -> str:
-    """Return the document board title shared by authoring and smoke checks."""
+    """Return the board title shared by authoring and smoke checks."""
     return f"{study_name}: process review"
 
 
@@ -358,23 +358,22 @@ def _notes_spec(
 
 
 def _lead_board(lead: dict[str, Any], alignment: dict[str, str] | None) -> dict[str, object]:
-    def item(key: str, artifact: str, columns: int, rows: int) -> dict[str, object]:
+    def item(key: str, artifact: str) -> dict[str, object]:
         return {
             "item_key": key,
             "artifact": artifact,
-            "layout": {"column_span": columns, "row_span": rows},
+            "layout": {"width": "full", "page_break_before": False},
         }
 
-    items = [{**item("notes", "review-notes", 12, 1), "cites": ["overlay", "responses"]}]
-    items.append(item("overlay", "lead-overlay", 8, 3))
-    items += [item(f"kpi-{name}", f"kpi-{name}", 4, 1) for name, _ in KPI_STATISTICS]
+    items = [{**item("notes", "review-notes"), "cites": ["overlay", "responses"]}]
+    items.append(item("overlay", "lead-overlay"))
+    items += [item(f"kpi-{name}", f"kpi-{name}") for name, _ in KPI_STATISTICS]
     if alignment is not None:
-        items.append(item("aligned", "aligned-overlay", 12, 2))
-    items.append(item("responses", "lead-responses", 12, 2))
+        items.append(item("aligned", "aligned-overlay"))
+    items.append(item("responses", "lead-responses"))
     return {
         "slug": "lead-review",
         "title": lead_board_title(lead["name"]),
-        "mode": "document",
         "publish": True,
         "items": items,
     }

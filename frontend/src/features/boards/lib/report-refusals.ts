@@ -26,8 +26,6 @@ export const REPORT_REFUSALS: Record<string, string> = {
     'A narrative cites evidence that does not match the item on this board. Rebind and review the narrative before publishing.',
   publication_too_large:
     'This report exceeds a publication limit: 24 chart panels, 96,000 retained points or 16 MiB of data. Reduce the selection before publishing.',
-  publication_board_not_document:
-    'Only a document board can be published. Save the board in document mode first.',
   board_archived: 'This board is archived and cannot be published.',
   precondition_failed:
     'This board changed since it was reviewed. Nothing was published. Reload the board and review it again.',

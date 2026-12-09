@@ -43,7 +43,7 @@ def test_the_human_link_comes_from_the_configured_origin_not_the_response():
         _call,
         server,
         "create_draft_evidence",
-        {"template_key": "run-comparison:v1", "bindings": BINDINGS, "draft_key": "draft-0001"},
+        {"template_key": "run-comparison:v2", "bindings": BINDINGS, "draft_key": "draft-0001"},
     )
 
     assert result.is_error is False
@@ -53,7 +53,7 @@ def test_the_human_link_comes_from_the_configured_origin_not_the_response():
     assert body["status"] == "committed"
     assert body["replayed"] is False
     assert [request.url.path for request in recorder.requests] == [
-        "/api/templates/run-comparison:v1/instantiate",
+        "/api/templates/run-comparison:v2/instantiate",
         f"/api/boards/{BOARD_ID}",
     ]
     assert recorder.requests[0].headers[IDEMPOTENCY_KEY_HEADER] == "draft-0001"
@@ -106,7 +106,7 @@ def test_a_lost_response_is_recovered_through_the_same_key():
         httpx.Response(200, json=BOARD),
     )
     arguments = {
-        "template_key": "run-comparison:v1",
+        "template_key": "run-comparison:v2",
         "bindings": BINDINGS,
         "draft_key": "draft-0001",
     }

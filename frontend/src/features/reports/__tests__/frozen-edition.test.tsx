@@ -49,6 +49,22 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+it('pairs frozen half-width items and starts a new row at a frozen page break', async () => {
+  const manifest = manifestFixture();
+  manifest.items.forEach((item, index) => {
+    item.layout = { width: 'half', page_break_before: index === 3 };
+  });
+  await renderWithProviders(<FrozenEdition manifest={manifest} />);
+
+  const edition = screen.getByRole('article', { name: 'Frozen edition' });
+  expect(edition).toHaveClass('md:grid-cols-2');
+  const [first, second, third, fourth] = [...edition.children];
+  expect(first).not.toHaveClass('md:col-span-2');
+  expect(second).not.toHaveClass('md:col-span-2');
+  expect(third).toHaveClass('md:col-span-2');
+  expect(fourth).toHaveClass('md:col-span-2', 'print:break-before-page');
+});
+
 describe.each(['four-kinds', 'twenty-four-items'])('shared %s document', (name) => {
   it('renders all frozen items, retained values and narrative citations without live artifact reads', async () => {
     const manifest = manifestFixture(name);
@@ -201,7 +217,6 @@ it('accepts the current manifest fields recorded by the backend publication test
   }[];
   const edition = PublicationManifestSchema.parse({
     ...manifest,
-    mode: 'document',
     items: manifest.items.map((item, index) => ({
       ...item,
       ...(index === 0

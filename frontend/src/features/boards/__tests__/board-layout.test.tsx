@@ -71,7 +71,33 @@ beforeEach(() => {
 });
 
 describe('board editor layout', () => {
-  it('keeps every item, its evidence and its controls reachable in document mode', async () => {
+  it('pairs consecutive half-width items and starts a new row at a page break', async () => {
+    vi.mocked(boardsAPI.get).mockResolvedValue(
+      versionedBoard(
+        boardDetail(
+          [false, false, false, true].map((page_break_before, index) =>
+            chartItem({
+              item_key: `figure-${index}`,
+              title: `Figure ${index + 1}`,
+              layout: { width: 'half', page_break_before },
+            })
+          )
+        )
+      )
+    );
+    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
+
+    const [first, second, third, fourth] = await screen.findAllByRole('article', {
+      name: /Board item \d: Figure/,
+    });
+    expect(first?.parentElement).toHaveClass('md:grid-cols-2');
+    expect(first).not.toHaveClass('md:col-span-2');
+    expect(second).not.toHaveClass('md:col-span-2');
+    expect(third).toHaveClass('md:col-span-2');
+    expect(fourth).toHaveClass('md:col-span-2', 'print:break-before-page');
+  });
+
+  it('keeps every item, its evidence and its controls reachable', async () => {
     await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
     await screen.findByRole('article', { name: 'Board item 2: Interpretation' });
@@ -109,18 +135,6 @@ describe('board editor layout', () => {
     expect(within(chart).getByRole('textbox', { name: 'Caption' }).closest('details')).toBeNull();
   });
 
-  it('keeps provenance and status on each card in the grid arrangement', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(boardDetail([chartItem()], { mode: 'grid' }))
-    );
-    await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
-    const chart = await screen.findByRole('article', { name: 'Board item 1: Synthetic titer' });
-    await screen.findByTestId('chart');
-
-    expect(within(chart).getByRole('region', { name: 'Provenance' })).toBeInTheDocument();
-    expect(within(chart).queryByText('Item options')).not.toBeInTheDocument();
-  });
-
   it('scrolls a wide retained-point table inside its own container', async () => {
     await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
     await screen.findByTestId('chart');
@@ -131,14 +145,11 @@ describe('board editor layout', () => {
 
   it('shows the run and retained value and reveals copyable provenance for one row at a time', async () => {
     const user = userEvent.setup();
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
-    );
+    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
     vi.mocked(artifactsAPI.materialization).mockResolvedValue(kpiMaterialization());
     await renderWithProviders(<BoardEditorView boardId={boardIds.board} />);
 
     const kpi = await screen.findByRole('article', { name: 'Board item 1: Mean titer' });
-    expect(kpi).toHaveClass('lg:col-span-4');
     const table = await within(kpi).findByRole('table');
     expect(within(kpi).getByRole('region', { name: 'Reported statistic' })).toHaveTextContent(
       'Mean — Mean - all blocks - all roles'
@@ -174,9 +185,7 @@ describe('board editor layout', () => {
   });
 
   it('shows the maximum with its contributing run in the card headline', async () => {
-    vi.mocked(boardsAPI.get).mockResolvedValue(
-      versionedBoard(boardDetail([kpiItem()], { mode: 'grid' }))
-    );
+    vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([kpiItem()])));
     const materialization = kpiMaterialization([
       { run_label: 'KOM510-OPT03-U01', value: 1.234, block_label: 'Week 1' },
       { run_label: 'KOM510-OPT03-U03', value: 2.859, block_label: 'Week 2' },

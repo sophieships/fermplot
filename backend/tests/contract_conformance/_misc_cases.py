@@ -43,7 +43,7 @@ def json_case(operation, study, body):
 def template_case(operation, study, body):
     """Build an idempotent request for the seeded comparison template."""
     case = json_case(operation, study, body)
-    case.path_parameters = {"key": "run-comparison:v1"}
+    case.path_parameters = {"key": "run-comparison:v2"}
     case.headers["Idempotency-Key"] = str(uuid4())
     return case
 
@@ -52,7 +52,7 @@ def _template_slots(case, response):
     if (
         case.operation.path
         not in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}
-        or unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1"
+        or unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v2"
         or response.status_code != 422
     ):
         return False
@@ -97,7 +97,7 @@ def _missing_query_resource(case, response, study):
         return False
     body = case.body
     if case.operation.path in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}:
-        if unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1":
+        if unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v2":
             return False
         body = {"kind": "series", "run_ids": body["bindings"]["run_ids"]}
     elif case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}:

@@ -26,9 +26,9 @@ from tests.artifact_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-COMPARISON = "run-comparison:v1"
-REVIEW = "study-response-review:v3"
-DOCUMENT = "study-review-document:v1"
+COMPARISON = "run-comparison:v2"
+REVIEW = "study-response-review:v4"
+DOCUMENT = "study-review-document:v2"
 
 
 def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_study):
@@ -42,7 +42,6 @@ def test_templates_publish_typed_slots_and_carry_no_private_identity(artifact_st
         entry = entries[template.key]
         assert entry["hash"] == template.hash
         assert entry["key"].endswith(f":v{entry['version']}")
-        assert entry["mode"] == "document"
         assert {slot["slot_type"] for slot in entry["slots"]} <= {
             "run_ids",
             "acquisition_ids",
@@ -173,10 +172,9 @@ def test_instantiate_publishes_the_whole_board_once_per_key(artifact_study):
     detail = _board(artifact_study, board_id)
     template = next(entry for entry in starter_templates.TEMPLATES if entry.key == REVIEW)
     assert detail["board"]["title"] == "Response review"
-    assert detail["board"]["mode"] == "document"
     assert detail["board"]["template"] == {
         "key": REVIEW,
-        "version": 3,
+        "version": 4,
         "hash": template.hash,
         "slot": None,
     }
@@ -223,7 +221,6 @@ def test_detaching_a_generated_item_keeps_its_template_provenance(series_study):
         },
         json={
             "title": "Titer review",
-            "mode": "document",
             "items": [
                 {
                     "item_key": "comparison",
@@ -343,7 +340,6 @@ def test_a_delegated_agent_drafts_a_template_board_and_edits_it(series_study, ap
         },
         json={
             "title": "Agent draft",
-            "mode": "document",
             "items": [
                 {
                     "item_key": "comparison",

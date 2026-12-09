@@ -279,11 +279,11 @@ def test_removing_an_item_keeps_its_artifact_and_every_pinned_dependency(populat
 _INSERT_ATTRIBUTED_BOARD = text(
     """
     INSERT INTO boards (
-        id, workspace_id, title, mode, item_count,
+        id, workspace_id, title, item_count,
         principal_id, principal_type, actor_name, credential_kind,
         session_id, credential_expires_at, api_key_fingerprint
     ) VALUES (
-        :id, :workspace_id, 'Delegated board', 'document', 0,
+        :id, :workspace_id, 'Delegated board', 0,
         :principal_id, :principal_type, 'Bench agent', :credential_kind,
         :session_id, :credential_expires_at, :api_key_fingerprint
     )

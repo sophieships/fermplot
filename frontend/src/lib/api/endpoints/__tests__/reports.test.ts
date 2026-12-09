@@ -39,18 +39,17 @@ it('validates the frozen detail and retains its exact HTTP ETag', async () => {
   vi.mocked(fetch).mockResolvedValue(json(detail));
   await expect(reportsAPI.get(detail.publication.id)).rejects.toBeInstanceOf(ValidationError);
 });
-it('reads historical defaults from the frozen manifest', async () => {
+it('reads layout defaults from the frozen manifest', async () => {
   const detail = reportDetail();
-  Reflect.deleteProperty(detail.manifest, 'mode');
   Reflect.deleteProperty(detail.manifest.items[0].layout, 'width');
+  Reflect.deleteProperty(detail.manifest.items[0].layout, 'page_break_before');
   vi.mocked(fetch).mockResolvedValue(
     json(detail, { headers: { ETag: `"report_publication:${detail.publication.id}:1"` } })
   );
 
   const { data } = await reportsAPI.get(detail.publication.id);
 
-  expect(data.manifest.mode).toBe('document');
-  expect(data.manifest.items[0].layout.width).toBe('full');
+  expect(data.manifest.items[0].layout).toEqual({ width: 'full', page_break_before: false });
 });
 
 it('rejects an invalid frozen manifest with the exact edition ETag', async () => {
@@ -101,7 +100,6 @@ it('sends board If-Match, the shared key and exact request body, and rejects una
   await reportsAPI.publish(boardIds.board, request, 'ui-publish', board.etag);
   expect(JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string)).toEqual({
     title: 'Strain review',
-    mode: 'document',
     items: [
       {
         item_key: 'comparison',
@@ -109,7 +107,6 @@ it('sends board If-Match, the shared key and exact request body, and rejects una
         version_id: '6193f494-a1d5-4237-8812-48aaee245ca7',
         materialization_id: '65233dd0-dc78-4c75-80c9-ea700a55d59c',
         caption: 'Treatment against control.',
-        layout: { width: 'full', page_break_before: false },
         citations: [],
       },
       {
@@ -118,7 +115,6 @@ it('sends board If-Match, the shared key and exact request body, and rejects una
         version_id: 'd1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1',
         materialization_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
         caption: null,
-        layout: { width: 'full', page_break_before: false },
         citations: [
           {
             evidence_item_key: 'comparison',

@@ -53,7 +53,6 @@ export function reportDetail(status: Partial<PublicationSourceStatus> = {}) {
       board_revision: manifest.board_revision,
       edition_number: manifest.edition,
       title: manifest.title,
-      mode: 'document',
       item_count: manifest.counts.items,
       chart_panel_count: manifest.counts.chart_panels,
       retained_point_count: manifest.counts.retained_points,

@@ -108,7 +108,7 @@ def test_a_refusal_keeps_the_api_code_and_detail():
     )
 
     with pytest.raises(ApiRefusal) as incomplete:
-        api.preview_template("run-comparison:v1", {"title": "T"})
+        api.preview_template("run-comparison:v2", {"title": "T"})
     with pytest.raises(ApiRefusal) as crashed:
         api.capabilities()
     with pytest.raises(ApiRefusal) as invalid:
@@ -148,7 +148,7 @@ def test_malicious_text_in_bindings_and_responses_changes_no_request():
         httpx.Response(
             200,
             json={
-                "key": "run-comparison:v1",
+                "key": "run-comparison:v2",
                 "items": [{"item_key": "narrative", "title": hostile, "warnings": [hostile]}],
                 "human_link": "https://evil.example/boards/1",
             },
@@ -160,12 +160,12 @@ def test_malicious_text_in_bindings_and_responses_changes_no_request():
         _call,
         server,
         "preview_evidence",
-        {"template_key": "run-comparison:v1", "bindings": {**BINDINGS, "narrative": hostile}},
+        {"template_key": "run-comparison:v2", "bindings": {**BINDINGS, "narrative": hostile}},
     )
 
     assert result.is_error is False
     assert result.structured_content["items"][0]["title"] == hostile
     assert [(r.method, r.url.host, r.url.path) for r in recorder.requests] == [
-        ("POST", "api.example.test", "/api/templates/run-comparison:v1/preview")
+        ("POST", "api.example.test", "/api/templates/run-comparison:v2/preview")
     ]
     assert json.loads(recorder.requests[0].content)["bindings"]["narrative"] == hostile

@@ -170,9 +170,6 @@ from app.models.boards import (
 from app.models.boards import (
     BoardItemOrigin as BoardItemOrigin,
 )
-from app.models.boards import (
-    BoardMode as BoardMode,
-)
 from app.models.channels import (
     CHANNEL_QUALITY_CODES as CHANNEL_QUALITY_CODES,
 )

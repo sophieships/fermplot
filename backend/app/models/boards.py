@@ -31,13 +31,6 @@ from app.models.base import Base
 from app.models.core import vocabulary_check
 
 
-class BoardMode(StrEnum):
-    """How a board arranges its items."""
-
-    GRID = "grid"
-    DOCUMENT = "document"
-
-
 class BoardItemBinding(StrEnum):
     """Whether an item follows its artifact's head or one frozen materialization."""
 
@@ -75,7 +68,6 @@ class Board(Base):
         id: Board identity.
         workspace_id: Workspace owning the board and every item on it.
         title: Current display title.
-        mode: ``grid`` or ``document`` arrangement.
         state: ``active`` or ``archived``; a board is archived, never deleted.
         record_revision: Precondition counter advanced once per committed change.
         item_count: Number of items currently placed on the board.
@@ -97,7 +89,6 @@ class Board(Base):
     __tablename__ = "boards"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_boards_id_workspace"),
-        CheckConstraint(vocabulary_check("mode", BoardMode), name="chk_boards_mode"),
         CheckConstraint(
             "state IN ('active','archived') AND (state = 'archived') = (archived_at IS NOT NULL)",
             name="chk_boards_state",
@@ -131,7 +122,6 @@ class Board(Base):
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    mode: Mapped[board_limits.BoardMode] = mapped_column(String(10), nullable=False)
     state: Mapped[board_limits.BoardState] = mapped_column(
         String(10), nullable=False, server_default=text("'active'")
     )
@@ -179,7 +169,7 @@ class BoardItem(Base):
         pinned_version_id: Definition the pinned evidence belongs to.
         pinned_materialization_id: Frozen evidence a pinned item shows.
         caption: Authored caption displayed with the item.
-        layout: Bounded closed presentation placement for the board mode.
+        layout: Width and page break for this placement.
         origin: ``manual``, ``template`` or an explicitly detached template item.
         template_key: Starter template that generated the item, retained after detach.
         template_version: Immutable version of that template.

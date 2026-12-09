@@ -3,8 +3,6 @@
 ArtifactKind.RESPONSE_TABLE  # vocabulary_check iterates ArtifactKind for artifact kind CHECKs.
 ArtifactKind.KPI  # vocabulary_check iterates ArtifactKind for artifact kind CHECKs.
 ArtifactKind.MARKDOWN  # vocabulary_check iterates ArtifactKind for artifact kind CHECKs.
-BoardMode.GRID  # vocabulary_check iterates BoardMode for chk_boards_mode.
-BoardMode.DOCUMENT  # vocabulary_check iterates BoardMode for chk_boards_mode.
 BoardItemBinding.CURRENT  # vocabulary_check iterates BoardItemBinding for chk_board_items_binding.
 BoardItemBinding.PINNED  # vocabulary_check iterates BoardItemBinding for chk_board_items_binding.
 BoardItemOrigin.MANUAL  # vocabulary_check iterates BoardItemOrigin for chk_board_items_origin.

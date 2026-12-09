@@ -88,7 +88,7 @@ credential verifier is never stored.
 | `GET /api/boards` | viewer | Newest first, default 25, max 100, stable cursor scoped to the workspace, state, and search. `search` matches a literal, case-insensitive title substring |
 | `POST /api/boards` | technician | 201; creates the identity and its first items |
 | `GET /api/boards/{id}` | viewer | Board, ordered items, evidence, freshness, citation state; `ETag` |
-| `PUT /api/boards/{id}` | technician | Replaces title, mode and the complete ordered item list |
+| `PUT /api/boards/{id}` | technician | Replaces title and the complete ordered item list |
 | `POST /api/boards/{id}/archive` | technician | Archives the identity, preserving every item |
 
 Every response is private and unstored, and a hidden, foreign or absent identity is a
@@ -105,7 +105,8 @@ the loser waits for the winner's commit, reads the advanced revision and is refu
 `PUT` submits the whole document. An item that keeps its key and its artifact keeps its
 identity, placement time and template provenance; the rest is replaced. Positions are the
 ordinal of the submitted list rather than a separate field, so a reorder cannot disagree
-with itself. An item whose artifact has no evidence yet is refused
+with itself. Each item carries a width and a page break using the
+[publication layout](report-publication.md). An item whose artifact has no evidence yet is refused
 `422 board_item_evidence_missing`; a pin naming another artifact's materialization is a
 generic `404`.
 
@@ -115,9 +116,9 @@ Nothing on a board read touches an observation table.
 
 ## Code-owned starter templates (2026-09-06)
 
-Three templates ship in code and nowhere else: `run-comparison:v1` (a chart plus a
-narrative), `study-response-review:v3` (the prepared response table, one KPI for the
-whole selected cohort and a narrative) and `study-review-document:v1` (a chart, the response
+Three templates ship in code and nowhere else: `run-comparison:v2` (a chart plus a
+narrative), `study-response-review:v4` (the prepared response table, one KPI for the
+whole selected cohort and a narrative) and `study-review-document:v2` (a chart, the response
 table and a narrative). Each has a version and a hash over its own canonical declarative
 definition: its typed slots and one spec per generated item, carrying slot placeholders.
 **A template contains no concrete run, acquisition, metric, experiment or response identity.**

@@ -75,14 +75,13 @@ def _item(item_key, artifact_id, **overrides):
 
 
 def _cited_board(study):
-    """A document board showing one chart with a narrative written against its evidence."""
+    """A board showing one chart with a narrative written against its evidence."""
     chart_id = _created_artifact(study, _timeseries_spec(study))
     evidence = _detail(study, chart_id)["head_materialization"]["id"]
     narrative_id = _created_artifact(study, _markdown_spec(evidence))
     created = _create_board(
         study,
         title="Weekly review",
-        mode="document",
         items=[
             _item("chart", chart_id, caption="Titer over time"),
             _item(
@@ -101,7 +100,7 @@ def test_a_board_places_items_in_order_with_their_evidence_and_citations(series_
 
     detail = _board_detail(series_study, board_id)
     assert detail["board"]["item_count"] == 2
-    assert detail["board"]["mode"] == "document"
+
     assert detail["board"]["template"] is None
     assert [item["item_key"] for item in detail["items"]] == ["chart", "narrative"]
     assert [item["position"] for item in detail["items"]] == [1, 2]
@@ -111,7 +110,7 @@ def test_a_board_places_items_in_order_with_their_evidence_and_citations(series_
     assert chart["binding"] == "current"
     assert chart["materialization_id"] == evidence
     assert chart["caption"] == "Titer over time"
-    assert chart["layout"] == {"column_span": 12, "row_span": 1}
+    assert chart["layout"] == {"width": "full", "page_break_before": False}
     assert chart["origin"] == "manual"
     assert chart["authorship"] == "human"
     assert chart["freshness"]["data_state"] == "fresh"
@@ -179,7 +178,6 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
         board_id,
         {
             "title": "Weekly review",
-            "mode": "document",
             "items": [
                 _item(
                     "narrative",
@@ -207,7 +205,6 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
         board_id,
         {
             "title": "Weekly review",
-            "mode": "document",
             "items": [
                 _item(
                     "narrative",
@@ -226,7 +223,6 @@ def test_refreshing_a_chart_never_moves_a_citation_until_an_explicit_rebind(seri
         board_id,
         {
             "title": "Weekly review",
-            "mode": "document",
             "items": [
                 _item(
                     "narrative",
@@ -249,7 +245,6 @@ def test_a_pinned_item_keeps_its_evidence_when_the_artifact_moves(series_study):
     created = _create_board(
         series_study,
         title="Frozen",
-        mode="grid",
         items=[_item("chart", chart_id, binding="pinned", pinned_materialization_id=pinned)],
     )
     assert created.status_code == 201, created.text
@@ -272,7 +267,6 @@ def test_removing_an_item_keeps_its_artifact_and_every_prior_dependency(artifact
     created = _create_board(
         artifact_study,
         title="Two panels",
-        mode="grid",
         items=[_item("chart", chart_id), _item("kpi", kpi_id)],
     )
     assert created.status_code == 201, created.text
@@ -286,7 +280,7 @@ def test_removing_an_item_keeps_its_artifact_and_every_prior_dependency(artifact
     removed = _put(
         artifact_study,
         board_id,
-        {"title": "One panel", "mode": "grid", "items": [_item("chart", chart_id)]},
+        {"title": "One panel", "items": [_item("chart", chart_id)]},
     )
     assert removed.status_code == 200, removed.text
     detail = _board_detail(artifact_study, board_id)
@@ -304,7 +298,7 @@ def test_removing_an_item_keeps_its_artifact_and_every_prior_dependency(artifact
 
 def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_study):
     board_id, chart_id, narrative_id, evidence = _cited_board(series_study)
-    document = {"title": "Weekly review", "mode": "document"}
+    document = {"title": "Weekly review"}
 
     unknown = _put(
         series_study,
@@ -351,7 +345,6 @@ def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_st
     foreign = _create_board(
         series_study,
         title="Foreign pin",
-        mode="grid",
         items=[
             _item(
                 "chart",
@@ -370,7 +363,7 @@ def test_a_board_refuses_a_citation_it_cannot_resolve_on_its_own_items(series_st
 
 def test_board_commands_require_the_current_revision_and_one_key(series_study):
     board_id, chart_id, _narrative_id, _evidence = _cited_board(series_study)
-    document = {"title": "Weekly review", "mode": "grid", "items": [_item("chart", chart_id)]}
+    document = {"title": "Weekly review", "items": [_item("chart", chart_id)]}
 
     missing = series_study.client.put(
         f"/api/boards/{board_id}",
@@ -384,7 +377,7 @@ def test_board_commands_require_the_current_revision_and_one_key(series_study):
     assert stale.status_code == 412
     assert stale.json()["detail"]["code"] == "precondition_failed"
 
-    keyless = series_study.client.post("/api/boards", json={"title": "No key", "mode": "grid"})
+    keyless = series_study.client.post("/api/boards", json={"title": "No key"})
     assert keyless.status_code == 422
     assert keyless.json()["detail"]["code"] == "idempotency_key_required"
 
@@ -398,7 +391,7 @@ def test_board_commands_require_the_current_revision_and_one_key(series_study):
 def test_one_repeated_key_creates_one_board_and_archiving_freezes_it(series_study):
     chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
     key = f"board-{uuid4()}"
-    body = {"title": "Once", "mode": "grid", "items": [_item("chart", chart_id)]}
+    body = {"title": "Once", "items": [_item("chart", chart_id)]}
     first = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
     assert first.status_code == 201, first.text
     replay = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
@@ -424,9 +417,7 @@ def test_one_repeated_key_creates_one_board_and_archiving_freezes_it(series_stud
 def test_board_commands_are_unavailable_while_the_capability_is_disabled(series_study, monkeypatch):
     chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    refused = _create_board(
-        series_study, title="Gated", mode="grid", items=[_item("chart", chart_id)]
-    )
+    refused = _create_board(series_study, title="Gated", items=[_item("chart", chart_id)])
     assert refused.status_code == 404
     assert refused.json()["detail"]["capability"] == "artifacts"
     assert series_study.client.get("/api/boards").status_code == 200
@@ -442,9 +433,7 @@ def test_a_strict_audit_failure_rolls_the_whole_board_back(series_study, monkeyp
 
     monkeypatch.setattr(service, "log_event", refuse)
     with pytest.raises(RuntimeError):
-        _create_board(
-            series_study, title="Rolled back", mode="grid", items=[_item("chart", chart_id)]
-        )
+        _create_board(series_study, title="Rolled back", items=[_item("chart", chart_id)])
     monkeypatch.undo()
     with Session(series_study.engine) as db:
         assert db.query(Board).count() == 0
@@ -480,7 +469,7 @@ def test_a_concurrent_edit_under_another_key_fails_its_precondition(series_study
             _put(
                 series_study,
                 board_id,
-                {"title": "Loser", "mode": "grid", "items": [_item("chart", chart_id)]},
+                {"title": "Loser", "items": [_item("chart", chart_id)]},
                 etag=stale,
             )
         )
@@ -538,7 +527,6 @@ def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(ser
     narrative_id = _created_artifact(series_study, _labelled_narrative_spec(evidence, "left"))
     document = {
         "title": "Two panels",
-        "mode": "document",
         "items": [
             _item("left", chart_id),
             _item("right", chart_id),
@@ -569,10 +557,10 @@ def test_two_items_sharing_one_artifact_are_told_apart_by_the_citation_label(ser
 _INSERT_BARE_BOARD = text(
     """
     INSERT INTO boards (
-        id, workspace_id, title, mode, item_count, created_at,
+        id, workspace_id, title, item_count, created_at,
         principal_id, principal_type, actor_name, credential_kind
     ) VALUES (
-        :id, :workspace_id, :title, 'grid', 0, :created_at,
+        :id, :workspace_id, :title, 0, :created_at,
         :principal_id, 'user', 'Synthetic author', 'development'
     )
     """
@@ -614,7 +602,7 @@ def test_a_board_listing_cursor_keeps_the_rows_that_share_its_timestamp(series_s
 
 def test_board_search_matches_literal_titles_and_scopes_the_cursor(series_study):
     for title in ("FP-510 Methanol %_| review", "FP-510 Methanol AB| review", "Methanol %_| notes"):
-        created = _create_board(series_study, title=title, mode="grid", items=[])
+        created = _create_board(series_study, title=title, items=[])
         assert created.status_code == 201, created.text
 
     params = {"search": "mEtHaNoL %_|", "state": "active", "limit": 1}
@@ -637,7 +625,7 @@ def test_board_search_matches_literal_titles_and_scopes_the_cursor(series_study)
 def test_a_malformed_board_request_is_refused_privately_and_unstored(series_study):
     """Every refusal this router answers is private and unstored, validation included."""
     refused = series_study.client.post(
-        "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json={"title": "No mode"}
+        "/api/boards", headers={"Idempotency-Key": str(uuid4())}, json={"title": ""}
     )
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {"code": "invalid_board_request"}
@@ -680,7 +668,6 @@ def test_a_narrative_placed_first_cites_evidence_placed_after_it(artifact_study)
     created = _create_board(
         artifact_study,
         title="Weekly review",
-        mode="document",
         items=[
             _item(
                 "narrative",
@@ -720,7 +707,6 @@ def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(artifact_s
         board_id,
         {
             "title": "Weekly review",
-            "mode": "document",
             "items": [
                 _item("chart", chart_id),
                 _item(
@@ -768,23 +754,18 @@ def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(artifact_s
 def test_a_board_refuses_to_place_an_archived_artifact_and_names_the_item(series_study):
     chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
     kept_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    created = _create_board(
-        series_study, title="Review", mode="grid", items=[_item("kept", kept_id)]
-    )
+    created = _create_board(series_study, title="Review", items=[_item("kept", kept_id)])
     assert created.status_code == 201, created.text
     board_id = created.json()["result"]["id"]
     _archive_artifact(series_study, chart_id)
     etag = _etag(series_study, board_id)
 
-    refused_create = _create_board(
-        series_study, title="New", mode="grid", items=[_item("chart", chart_id)]
-    )
+    refused_create = _create_board(series_study, title="New", items=[_item("chart", chart_id)])
     refused_put = _put(
         series_study,
         board_id,
         {
             "title": "Review",
-            "mode": "grid",
             "items": [_item("kept", kept_id), _item("chart", chart_id)],
         },
     )

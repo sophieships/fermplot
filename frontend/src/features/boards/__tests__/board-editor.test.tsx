@@ -133,7 +133,7 @@ describe('board editor states', () => {
     get.mockResolvedValue(
       versionedBoard(
         boardDetail([chartItem(), narrativeItem()], {
-          template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+          template: { key: 'run-comparison:v2', version: 2, hash: 'c'.repeat(64), slot: null },
         })
       )
     );
@@ -208,39 +208,18 @@ describe('board access by workspace role', () => {
     'Remove from board',
   ];
 
-  it.each(['document', 'grid'] as const)(
-    'shows a viewer a %s board with no control that writes',
-    async (mode) => {
-      session.role = 'viewer';
-      get.mockResolvedValue(versionedBoard(boardDetail(undefined, { mode })));
-      await open();
-      await screen.findByTestId('chart');
-
-      expect(screen.getByRole('heading', { level: 1, name: 'Strain review' })).toBeInTheDocument();
-      expect(screen.getByText('Treatment against control.')).toBeInTheDocument();
-      for (const name of writes) {
-        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-      }
-      expect(screen.queryAllByRole('textbox')).toEqual([]);
-      expect(screen.queryAllByRole('combobox')).toEqual([]);
-    }
-  );
-
-  it('shows an unfamiliar mode as read-only for a technician', async () => {
-    const board = boardDetail();
-    Reflect.set(board.board, 'mode', '__proto__');
-    get.mockResolvedValue(versionedBoard(board));
-
+  it('shows a viewer a board with no control that writes', async () => {
+    session.role = 'viewer';
     await open();
+    await screen.findByTestId('chart');
 
-    expect(screen.getByText('Unknown mode')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Strain review' })).toBeInTheDocument();
     expect(screen.getByText('Treatment against control.')).toBeInTheDocument();
-    for (const name of [...writes, 'Save board']) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of writes) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
-    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
-    expect(boardsAPI.update).not.toHaveBeenCalled();
+    expect(screen.queryAllByRole('textbox')).toEqual([]);
+    expect(screen.queryAllByRole('combobox')).toEqual([]);
   });
 
   it('gives a technician every board control', async () => {
@@ -251,7 +230,7 @@ describe('board access by workspace role', () => {
       expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
     }
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Strain review');
-    expect(screen.getByRole('combobox', { name: 'Arrangement' })).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toHaveLength(4);
     expect(screen.getAllByRole('textbox', { name: 'Caption' }).length).toBeGreaterThan(0);
   });
 });
@@ -332,7 +311,7 @@ describe('board arrangement', () => {
         boardDetail([
           chartItem({
             origin: 'template',
-            template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+            template: { key: 'run-comparison:v2', version: 2, hash: 'c'.repeat(64), slot: null },
           }),
         ])
       )
@@ -354,8 +333,8 @@ describe('board arrangement', () => {
           chartItem({
             origin: 'detached',
             template: {
-              key: 'run-comparison:v1',
-              version: 1,
+              key: 'run-comparison:v2',
+              version: 2,
               hash: 'c'.repeat(64),
               slot: 'comparison',
             },
@@ -407,7 +386,7 @@ describe('board commands', () => {
       ),
     });
     const submit = result.current.update;
-    const document: BoardDocument = { title: 'Board', mode: 'grid', items: [] };
+    const document: BoardDocument = { title: 'Board', items: [] };
     let submission!: Promise<unknown>;
     act(() => {
       submission = submit(boardIds.board, document, 'revision');
@@ -699,34 +678,13 @@ describe('agent drafts', () => {
   });
 });
 
-it('offers Publish for a saved document and disables it while the board has unsaved edits', async () => {
+it('offers Publish for a saved board and disables it while the board has unsaved edits', async () => {
   await open();
   const publish = screen.getByRole('button', { name: 'Publish' });
   expect(publish).toBeEnabled();
   await userEvent.setup().type(screen.getByRole('textbox', { name: 'Title' }), ' revised');
   expect(publish).toBeDisabled();
 });
-it('keeps Publish on a grid board, disabled with the reason', async () => {
-  get.mockResolvedValue(versionedBoard(boardDetail(undefined, { mode: 'grid' })));
-  await open();
-  const publish = screen.getByRole('button', { name: 'Publish' });
-  expect(publish).toBeDisabled();
-  expect(publish).toHaveAccessibleDescription('Only document boards can be published.');
-});
-
-it('keeps Publish when the arrangement is switched to grid before saving', async () => {
-  await open();
-  await chooseOption(screen.getByRole('combobox', { name: 'Arrangement' }), 'Grid', userEvent);
-
-  expect(screen.getByRole('button', { name: 'Publish' })).toHaveAccessibleDescription(
-    'Only document boards can be published. Save or cancel the changes before archiving.'
-  );
-  expect(screen.getByRole('button', { name: 'Archive' })).toHaveAccessibleDescription(
-    'Only document boards can be published. Save or cancel the changes before archiving.'
-  );
-  expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-});
-
 it('confirms a save in plain words', async () => {
   update.mockResolvedValue(boardReceipt());
   await open();
@@ -734,4 +692,19 @@ it('confirms a save in plain words', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
 
   await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Board saved'));
+});
+
+it('saves the width and page break from the item options', async () => {
+  update.mockResolvedValue(boardReceipt());
+  const user = userEvent.setup();
+  await open();
+  const chart = within(screen.getByRole('article', { name: 'Board item 1: Synthetic titer' }));
+  await user.click(chart.getByText('Item options'));
+  await chooseOption(chart.getByRole('combobox', { name: 'Width' }), 'Half width', user);
+  await user.click(chart.getByRole('checkbox', { name: 'Page break before' }));
+  await user.click(screen.getByRole('button', { name: 'Save board' }));
+
+  await waitFor(() =>
+    expect(submitted().items[0].layout).toEqual({ width: 'half', page_break_before: true })
+  );
 });

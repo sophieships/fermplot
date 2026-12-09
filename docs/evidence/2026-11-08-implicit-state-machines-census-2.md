@@ -285,6 +285,6 @@ read; the API computes staleness, `:319`); `ingestion_upload_destinations`, mani
 and sources, `response_job_batches.admission_kind`, report publication acknowledgements and
 `artifact_versions` (immutable by trigger); `system_settings` (free key-value);
 `ingestion_jobs.current_step` (a label); `is_primary` (a designation held by a CHECK, an
-index and a trigger); board `mode`, `binding` and `layout` (replaced on every write);
+index and a trigger); board item `binding` and `layout` (replaced on every write);
 exclusions, artifact freshness and the demo flag (computed on read); `runs.execution_kind`
 (insert only); the FastAPI lifespan, the rate limiter and the capability registry.

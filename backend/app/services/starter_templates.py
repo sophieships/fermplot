@@ -20,7 +20,6 @@ from app.schemas.artifact_templates import (
     TemplateSlotRead,
     TemplateSlotType,
 )
-from app.schemas.boards import BoardMode
 
 NARRATIVE_KIND = "markdown:v1"
 
@@ -55,7 +54,6 @@ class StarterTemplate:
     version: int
     title: str
     description: str
-    mode: BoardMode
     slots: tuple[TemplateSlot, ...]
     items: tuple[TemplateItem, ...]
 
@@ -65,7 +63,6 @@ class StarterTemplate:
             "key": self.key,
             "version": self.version,
             "title": self.title,
-            "mode": self.mode,
             "slots": [
                 {
                     "name": slot.name,
@@ -138,14 +135,13 @@ _TITLE_SLOTS = (TemplateSlot("title", "title"), TemplateSlot("narrative", "text"
 
 TEMPLATES: tuple[StarterTemplate, ...] = (
     StarterTemplate(
-        key="run-comparison:v1",
-        version=1,
+        key="run-comparison:v2",
+        version=2,
         title="Run comparison with interpretation",
         description=(
             "One chart comparing the selected runs on one metric, with a narrative "
             "written against that chart's exact evidence."
         ),
-        mode="document",
         slots=_COMPARISON_SLOTS + _TITLE_SLOTS,
         items=(
             TemplateItem(
@@ -164,14 +160,13 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
         ),
     ),
     StarterTemplate(
-        key="study-response-review:v3",
-        version=3,
+        key="study-response-review:v4",
+        version=4,
         title="Study response table with indicator",
         description=(
             "The prepared response table, one summary statistic across the selected cohort, "
             "and a narrative written against them."
         ),
-        mode="document",
         slots=(
             TemplateSlot("experiment_id", "experiment_id"),
             TemplateSlot("run_ids", "run_ids", required=False, minimum=1, maximum=500),
@@ -211,14 +206,13 @@ TEMPLATES: tuple[StarterTemplate, ...] = (
         ),
     ),
     StarterTemplate(
-        key="study-review-document:v1",
-        version=1,
+        key="study-review-document:v2",
+        version=2,
         title="Study review document",
         description=(
             "A run comparison, the prepared response table for the same study and a "
             "narrative written against both."
         ),
-        mode="document",
         slots=_COMPARISON_SLOTS + (TemplateSlot("experiment_id", "experiment_id"),) + _TITLE_SLOTS,
         items=(
             TemplateItem(
@@ -259,7 +253,6 @@ def template_catalogue() -> list[TemplateRead]:
             hash=template.hash,
             title=template.title,
             description=template.description,
-            mode=template.mode,
             slots=[
                 TemplateSlotRead(
                     name=slot.name,

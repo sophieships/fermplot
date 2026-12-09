@@ -11,7 +11,6 @@ from app.core.board_limits import (
     BOARD_ITEM_LIMIT,
     BoardItemBinding,
     BoardItemOrigin,
-    BoardMode,
     BoardState,
 )
 from app.schemas.artifacts import (
@@ -22,22 +21,15 @@ from app.schemas.common import (
     Closed,
     CommandReceiptRead,
     Digest,
-    JsonInteger,
     ResponseModel,
     Revision,
 )
+from app.schemas.publication_layout import PublicationLayout
 
 CitationState = Literal["current", "older"]
 BOARD_PAGE_MAX = 100
 CAPTION_MAX = 500
 ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
-
-
-class BoardItemLayout(Closed, ResponseModel):
-    """Bounded placement of one item within its board's arrangement."""
-
-    column_span: JsonInteger = Field(default=12, ge=1, le=12)
-    row_span: JsonInteger = Field(default=1, ge=1, le=4)
 
 
 class BoardCitationWrite(Closed):
@@ -60,7 +52,7 @@ class BoardItemWrite(Closed):
     binding: BoardItemBinding = "current"
     pinned_materialization_id: UUID | None = None
     caption: str | None = Field(default=None, min_length=1, max_length=CAPTION_MAX)
-    layout: BoardItemLayout = BoardItemLayout()
+    layout: PublicationLayout = PublicationLayout()
     detached: bool = False
     citations: list[BoardCitationWrite] = Field(
         default_factory=list,
@@ -81,10 +73,9 @@ class BoardItemWrite(Closed):
 
 
 class BoardDocument(Closed):
-    """The editable part of a board: its title, arrangement and ordered items."""
+    """The editable part of a board: its title and ordered items."""
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
-    mode: BoardMode
     items: list[BoardItemWrite] = Field(default_factory=list, max_length=BOARD_ITEM_LIMIT)
 
     @model_validator(mode="after")
@@ -101,7 +92,7 @@ class BoardCreate(BoardDocument):
 
 
 class BoardUpdate(BoardDocument):
-    """Replace a board's title, arrangement and complete ordered item list."""
+    """Replace a board's title and complete ordered item list."""
 
 
 class BoardTemplateProvenance(Closed, ResponseModel):
@@ -137,7 +128,7 @@ class BoardItemRead(Closed):
     materialization_id: UUID
     pinned_version_id: UUID | None
     caption: str | None
-    layout: BoardItemLayout
+    layout: PublicationLayout
     origin: BoardItemOrigin
     template: BoardTemplateProvenance | None
     author: ArtifactAttribution
@@ -148,11 +139,10 @@ class BoardItemRead(Closed):
 
 
 class BoardRead(Closed):
-    """One board identity, its arrangement and its template provenance."""
+    """One board identity, its state and its template provenance."""
 
     id: UUID
     title: str
-    mode: BoardMode
     state: BoardState
     record_revision: int = Field(ge=1)
     item_count: int = Field(ge=0, le=BOARD_ITEM_LIMIT)

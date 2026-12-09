@@ -10,12 +10,7 @@ import type {
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
-import type { BoardItemBinding, BoardMode } from '@/lib/validation/boards.schema';
-
-export const MODE_LABELS: Record<BoardMode, string> = {
-  grid: 'Grid',
-  document: 'Document',
-};
+import type { BoardItemBinding } from '@/lib/validation/boards.schema';
 
 export const BINDING_LABELS: Record<BoardItemBinding, string> = {
   current: 'Follows the artifact',

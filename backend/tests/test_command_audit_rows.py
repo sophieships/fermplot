@@ -57,7 +57,7 @@ def test_two_workspaces_reusing_one_key_each_audit_their_own_board(
     series_study, api_client, principal_factory
 ):
     key = f"shared-{uuid4()}"
-    body = {"title": "Shared key", "mode": "grid"}
+    body = {"title": "Shared key"}
     sandbox = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
     assert sandbox.status_code == 201, sandbox.text
     company_scientist = principal_factory(
@@ -85,7 +85,7 @@ def test_two_workspaces_reusing_one_key_each_audit_their_own_board(
 
 def test_a_replayed_command_leaves_one_audit_row(series_study):
     key = f"replayed-{uuid4()}"
-    body = {"title": "Once", "mode": "grid"}
+    body = {"title": "Once"}
     first = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
     assert first.status_code == 201, first.text
     replay = series_study.client.post("/api/boards", headers={"Idempotency-Key": key}, json=body)
@@ -98,7 +98,7 @@ def test_a_replayed_command_leaves_one_audit_row(series_study):
 
 def test_a_template_instantiation_audits_every_artifact_and_the_board(series_study):
     instantiated = series_study.client.post(
-        "/api/templates/run-comparison:v1/instantiate",
+        "/api/templates/run-comparison:v2/instantiate",
         headers={"Idempotency-Key": str(uuid4())},
         json={
             "bindings": {

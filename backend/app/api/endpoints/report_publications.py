@@ -49,7 +49,7 @@ def post_board_publish(
     idempotency_key: str = Depends(require_idempotency_key),
     if_match: str | None = Header(None, alias="If-Match"),
 ) -> ReportPublicationReceiptRead:
-    """Freeze the reviewed pins of a document board as one immutable edition, or nothing."""
+    """Freeze the reviewed pins of a board as one immutable edition, or nothing."""
     service.assert_human_publisher(actor)
     outcome = run_scoped_command(
         request,

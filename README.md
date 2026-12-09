@@ -103,7 +103,7 @@ sample withdrawals.
 - **Arrange a board.** A board holds saved results and written notes. Each note pins the
   exact versions of the results it was written against
   ([`docs/contracts/boards.md`](docs/contracts/boards.md)).
-- **Publish a report.** Publishing a document board makes a frozen report edition. Each
+- **Publish a report.** Publishing a board makes a frozen report edition. Each
   figure in it is pinned to the exact data behind it, and each written note cites the
   results it relies on. Only a person can publish ([`docs/contracts/report-publication.md`](docs/contracts/report-publication.md)).
 

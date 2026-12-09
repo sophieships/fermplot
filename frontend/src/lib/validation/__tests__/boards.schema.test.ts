@@ -16,7 +16,7 @@ describe('board items', () => {
     expect(parsed.binding).toBe('current');
     expect(parsed.pinned_materialization_id).toBeNull();
     expect(parsed.caption).toBeNull();
-    expect(parsed.layout).toEqual({ column_span: 12, row_span: 1 });
+    expect(parsed.layout).toEqual({ width: 'full', page_break_before: false });
     expect(parsed.citations).toEqual([]);
   });
 
@@ -54,7 +54,6 @@ describe('board documents', () => {
   it('refuses a repeated item key, because a key identifies a position across an edit', () => {
     const result = BoardDocumentSchema.safeParse({
       title: 'Review',
-      mode: 'document',
       items: [item(), item()],
     });
     expect(result.success).toBe(false);
@@ -62,14 +61,12 @@ describe('board documents', () => {
 
   it('refuses more items than a board may hold', () => {
     const items = Array.from({ length: 25 }, (_, index) => item({ item_key: `item-${index}` }));
-    const result = BoardDocumentSchema.safeParse({ title: 'Review', mode: 'grid', items });
+    const result = BoardDocumentSchema.safeParse({ title: 'Review', items });
     expect(result.success).toBe(false);
   });
 
-  it('accepts an empty board in either mode', () => {
-    for (const mode of ['grid', 'document'] as const) {
-      expect(BoardDocumentSchema.parse({ title: 'Empty', mode, items: [] }).items).toEqual([]);
-    }
+  it('accepts an empty board', () => {
+    expect(BoardDocumentSchema.parse({ title: 'Empty', items: [] }).items).toEqual([]);
   });
 });
 

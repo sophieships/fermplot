@@ -41,13 +41,13 @@ from app.schemas.boards import (
     BoardCitationRead,
     BoardDetail,
     BoardDocument,
-    BoardItemLayout,
     BoardItemRead,
     BoardItemWrite,
     BoardPage,
     BoardRead,
     BoardTemplateProvenance,
 )
+from app.schemas.publication_layout import PublicationLayout
 from app.services.artifacts import freshness_of_many
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
@@ -129,7 +129,6 @@ def _board_read(board: Board) -> BoardRead:
     return BoardRead(
         id=board.id,
         title=board.title,
-        mode=board.mode,
         state=board.state,
         record_revision=board.record_revision,
         item_count=board.item_count,
@@ -235,7 +234,7 @@ def read_board(db: Session, actor: Principal, board_id: UUID) -> BoardDetail:
                 materialization_id=shown[item.id],
                 pinned_version_id=item.pinned_version_id,
                 caption=item.caption,
-                layout=BoardItemLayout(**item.layout),
+                layout=PublicationLayout.model_validate(item.layout),
                 origin=item.origin,
                 template=_provenance(item, slot=True),
                 author=artifact_attribution(item),
@@ -545,7 +544,6 @@ def create_board(
         id=uuid4(),
         workspace_id=context.workspace_id,
         title=document.title,
-        mode=document.mode,
         state="active",
         record_revision=1,
         item_count=len(resolved),
@@ -567,7 +565,6 @@ def create_board(
         AuditAction.CREATE,
         board,
         {
-            "mode": board.mode,
             "item_count": board.item_count,
             "template_key": board.template_key,
             "item_keys": [item.write.item_key for item in resolved],
@@ -655,7 +652,6 @@ def update_board(
     db.flush()
     _write_citations(db, context, board.id, rows, resolved)
     board.title = document.title
-    board.mode = document.mode
     board.item_count = len(resolved)
     board.record_revision += 1
     db.flush()
@@ -665,7 +661,6 @@ def update_board(
         AuditAction.UPDATE,
         board,
         {
-            "mode": board.mode,
             "item_count": board.item_count,
             "item_keys": [item.write.item_key for item in resolved],
             "detached_keys": sorted(

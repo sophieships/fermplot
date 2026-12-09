@@ -55,14 +55,13 @@ def test_the_author_publishes_rendered_artifacts_and_boards_once(
         + ["kpi:v1"] * 4
     )
     board = client.get(f"/api/boards/{created['boards']['lead-review']}").json()
-    assert board["board"]["mode"] == "document"
-    assert [(item["item_key"], item["layout"]["column_span"]) for item in board["items"]] == [
-        ("notes", 12),
-        ("overlay", 8),
-        ("kpi-mean", 4),
-        ("kpi-maximum", 4),
-        ("kpi-minimum", 4),
-        ("responses", 12),
+    assert [(item["item_key"], item["layout"]["width"]) for item in board["items"]] == [
+        ("notes", "full"),
+        ("overlay", "full"),
+        ("kpi-mean", "full"),
+        ("kpi-maximum", "full"),
+        ("kpi-minimum", "full"),
+        ("responses", "full"),
     ]
     notes = board["items"][0]
     assert [(c["evidence_item_key"], c["state"]) for c in notes["citations"]] == [
@@ -77,7 +76,7 @@ def test_the_author_publishes_rendered_artifacts_and_boards_once(
     overlay = client.get(f"/api/artifacts/{created['artifacts']['lead-overlay']}").json()
     assert len(overlay["head_materialization"]["payload"]["series"]) == 2
     review = client.get(f"/api/boards/{created['boards']['study-review']}").json()
-    assert review["board"]["template"]["key"] == "study-response-review:v3"
+    assert review["board"]["template"]["key"] == "study-response-review:v4"
 
 
 def test_a_designed_study_gets_a_grouped_table_and_an_anchored_overlay(

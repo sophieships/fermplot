@@ -48,12 +48,12 @@ FIXTURES = BACKEND.parent / "docs" / "contracts" / "mcp"
 HOSTILE_TEMPLATE_KEYS = (
     "../../api/boards#",
     "../../api/artifacts",
-    "run-comparison:v1/../../boards#",
-    "run-comparison:v1?x=1",
-    "run-comparison:v1#frag",
+    "run-comparison:v2/../../boards#",
+    "run-comparison:v2?x=1",
+    "run-comparison:v2#frag",
     "run-comparison%2Fv1",
     "run-comparison%3Av1",
-    "run-comparison:v1/",
+    "run-comparison:v2/",
     "RUN-COMPARISON:V1",
     "run-comparison:v01",
     "run-comparison",
@@ -437,7 +437,7 @@ def test_a_preview_refusal_is_returned_as_repair_diagnostics():
             _call,
             server,
             "preview_evidence",
-            {"template_key": "run-comparison:v1", "bindings": {"title": "T", "narrative": "N"}},
+            {"template_key": "run-comparison:v2", "bindings": {"title": "T", "narrative": "N"}},
         )
     )
 

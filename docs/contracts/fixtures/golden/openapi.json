@@ -6039,14 +6039,6 @@
             "title": "Items",
             "type": "array"
           },
-          "mode": {
-            "enum": [
-              "grid",
-              "document"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -6055,8 +6047,7 @@
           }
         },
         "required": [
-          "title",
-          "mode"
+          "title"
         ],
         "title": "BoardCreate",
         "type": "object"
@@ -6088,54 +6079,6 @@
           "items"
         ],
         "title": "BoardDetail",
-        "type": "object"
-      },
-      "BoardItemLayout-Input": {
-        "additionalProperties": false,
-        "description": "Bounded placement of one item within its board's arrangement.",
-        "properties": {
-          "column_span": {
-            "default": 12,
-            "maximum": 12.0,
-            "minimum": 1.0,
-            "title": "Column Span",
-            "type": "integer"
-          },
-          "row_span": {
-            "default": 1,
-            "maximum": 4.0,
-            "minimum": 1.0,
-            "title": "Row Span",
-            "type": "integer"
-          }
-        },
-        "title": "BoardItemLayout",
-        "type": "object"
-      },
-      "BoardItemLayout-Output": {
-        "additionalProperties": false,
-        "description": "Bounded placement of one item within its board's arrangement.",
-        "properties": {
-          "column_span": {
-            "default": 12,
-            "maximum": 12.0,
-            "minimum": 1.0,
-            "title": "Column Span",
-            "type": "integer"
-          },
-          "row_span": {
-            "default": 1,
-            "maximum": 4.0,
-            "minimum": 1.0,
-            "title": "Row Span",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "column_span",
-          "row_span"
-        ],
-        "title": "BoardItemLayout",
         "type": "object"
       },
       "BoardItemRead": {
@@ -6213,7 +6156,7 @@
             "type": "string"
           },
           "layout": {
-            "$ref": "#/components/schemas/BoardItemLayout-Output"
+            "$ref": "#/components/schemas/PublicationLayout-Output"
           },
           "materialization_id": {
             "format": "uuid",
@@ -6336,10 +6279,10 @@
             "type": "string"
           },
           "layout": {
-            "$ref": "#/components/schemas/BoardItemLayout-Input",
+            "$ref": "#/components/schemas/PublicationLayout-Input",
             "default": {
-              "column_span": 12,
-              "row_span": 1
+              "page_break_before": false,
+              "width": "full"
             }
           },
           "pinned_materialization_id": {
@@ -6401,7 +6344,7 @@
       },
       "BoardRead": {
         "additionalProperties": false,
-        "description": "One board identity, its arrangement and its template provenance.",
+        "description": "One board identity, its state and its template provenance.",
         "properties": {
           "archived_at": {
             "anyOf": [
@@ -6441,14 +6384,6 @@
             "minimum": 0.0,
             "title": "Item Count",
             "type": "integer"
-          },
-          "mode": {
-            "enum": [
-              "grid",
-              "document"
-            ],
-            "title": "Mode",
-            "type": "string"
           },
           "record_revision": {
             "minimum": 1.0,
@@ -6493,7 +6428,6 @@
         "required": [
           "id",
           "title",
-          "mode",
           "state",
           "record_revision",
           "item_count",
@@ -6617,7 +6551,7 @@
       },
       "BoardUpdate": {
         "additionalProperties": false,
-        "description": "Replace a board's title, arrangement and complete ordered item list.",
+        "description": "Replace a board's title and complete ordered item list.",
         "properties": {
           "items": {
             "items": {
@@ -6627,14 +6561,6 @@
             "title": "Items",
             "type": "array"
           },
-          "mode": {
-            "enum": [
-              "grid",
-              "document"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
           "title": {
             "maxLength": 200,
             "minLength": 1,
@@ -6643,8 +6569,7 @@
           }
         },
         "required": [
-          "title",
-          "mode"
+          "title"
         ],
         "title": "BoardUpdate",
         "type": "object"
@@ -25120,13 +25045,6 @@
             "title": "Item Key",
             "type": "string"
           },
-          "layout": {
-            "$ref": "#/components/schemas/PublicationLayout",
-            "default": {
-              "page_break_before": false,
-              "width": "full"
-            }
-          },
           "materialization_id": {
             "format": "uuid",
             "title": "Materialization Id",
@@ -25147,9 +25065,9 @@
         "title": "PublicationItemPin",
         "type": "object"
       },
-      "PublicationLayout": {
+      "PublicationLayout-Input": {
         "additionalProperties": false,
-        "description": "Where an item sits in the printed document.",
+        "description": "Width and page break for a board or report item.",
         "properties": {
           "page_break_before": {
             "default": false,
@@ -25166,6 +25084,32 @@
             "type": "string"
           }
         },
+        "title": "PublicationLayout",
+        "type": "object"
+      },
+      "PublicationLayout-Output": {
+        "additionalProperties": false,
+        "description": "Width and page break for a board or report item.",
+        "properties": {
+          "page_break_before": {
+            "default": false,
+            "title": "Page Break Before",
+            "type": "boolean"
+          },
+          "width": {
+            "default": "full",
+            "enum": [
+              "full",
+              "half"
+            ],
+            "title": "Width",
+            "type": "string"
+          }
+        },
+        "required": [
+          "width",
+          "page_break_before"
+        ],
         "title": "PublicationLayout",
         "type": "object"
       },
@@ -27132,11 +27076,6 @@
             "title": "Manifest Hash",
             "type": "string"
           },
-          "mode": {
-            "const": "document",
-            "title": "Mode",
-            "type": "string"
-          },
           "published_at": {
             "format": "date-time",
             "title": "Published At",
@@ -27168,7 +27107,6 @@
           "board_revision",
           "edition_number",
           "title",
-          "mode",
           "item_count",
           "chart_panel_count",
           "retained_point_count",
@@ -27254,7 +27192,7 @@
       },
       "ReportPublishRequest": {
         "additionalProperties": false,
-        "description": "Publish one document board as an immutable edition of exactly these pins.",
+        "description": "Publish one board as an immutable edition of exactly these pins.",
         "properties": {
           "acknowledgements": {
             "$ref": "#/components/schemas/PublicationAcknowledgements"
@@ -27267,12 +27205,6 @@
             "minItems": 1,
             "title": "Items",
             "type": "array"
-          },
-          "mode": {
-            "const": "document",
-            "default": "document",
-            "title": "Mode",
-            "type": "string"
           },
           "title": {
             "maxLength": 200,
@@ -45636,14 +45568,6 @@
             "title": "Key",
             "type": "string"
           },
-          "mode": {
-            "enum": [
-              "grid",
-              "document"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
           "renderer_build": {
             "title": "Renderer Build",
             "type": "string"
@@ -45684,7 +45608,6 @@
           "key",
           "version",
           "hash",
-          "mode",
           "items",
           "total_payload_bytes",
           "total_retained_points",
@@ -45720,14 +45643,6 @@
             "title": "Key",
             "type": "string"
           },
-          "mode": {
-            "enum": [
-              "grid",
-              "document"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
           "slots": {
             "items": {
               "$ref": "#/components/schemas/TemplateSlotRead"
@@ -45751,7 +45666,6 @@
           "hash",
           "title",
           "description",
-          "mode",
           "slots",
           "items"
         ],
@@ -53632,7 +53546,7 @@
     },
     "/api/boards/{board_id}/publish": {
       "post": {
-        "description": "Freeze the reviewed pins of a document board as one immutable edition, or nothing.",
+        "description": "Freeze the reviewed pins of a board as one immutable edition, or nothing.",
         "operationId": "publish_board",
         "parameters": [
           {

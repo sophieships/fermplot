@@ -29,6 +29,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.common import Closed, Digest, Revision
 from app.schemas.prepared_study import SampleRole
+from app.schemas.publication_layout import PublicationLayout
 from app.schemas.scientific_queries import QueryRevision
 
 PUBLICATION_RENDERER_PROFILE = "publication-v1"
@@ -68,13 +69,6 @@ class ManifestCoverage(Closed):
     cells: int = Field(ge=0)
     cells_with_result: int = Field(ge=0)
     cells_missing: int = Field(ge=0)
-
-
-class PublicationLayout(Closed):
-    """Where an item sits in the printed document."""
-
-    width: Literal["full", "half"] = "full"
-    page_break_before: bool = False
 
 
 class PublicationItem(Closed):
@@ -212,7 +206,7 @@ def chart_panels(payload: SeriesPayload) -> int:
 
 
 class PublicationManifest(Closed):
-    """One immutable edition of a document-mode board, frozen for rendering."""
+    """One immutable edition of a board, frozen for rendering."""
 
     schema_version: Literal[1] = 1
     manifest_kind: Literal["publication:v1"] = "publication:v1"
@@ -222,7 +216,6 @@ class PublicationManifest(Closed):
     board_revision: int = Field(ge=1)
     edition: int = Field(ge=1)
     title: str = Field(min_length=1, max_length=TITLE_MAX)
-    mode: Literal["document"] = "document"
     items: list[PublicationItem] = Field(min_length=1, max_length=REPORT_ITEM_LIMIT)
     evidence: PublicationEvidence
     counts: PublicationCounts

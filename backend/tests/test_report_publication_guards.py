@@ -34,14 +34,14 @@ _INSERT_RECEIPT = text(
 _INSERT_PUBLICATION = text(
     """
     INSERT INTO report_publications (
-        id, workspace_id, board_id, board_revision, edition_number, title, mode,
+        id, workspace_id, board_id, board_revision, edition_number, title,
         item_count, chart_panel_count, retained_point_count, catalogue_epoch,
         manifest, manifest_bytes, manifest_hash, renderer_profile,
         acknowledged_narrative, acknowledged_sources, acknowledged_warnings, acknowledged_pins,
         principal_id, principal_type, actor_name, credential_kind, session_id,
         credential_expires_at, api_key_fingerprint, receipt_id, published_at
     ) VALUES (
-        :id, :workspace_id, :board_id, 3, :edition, 'Synthetic edition', 'document',
+        :id, :workspace_id, :board_id, 3, :edition, 'Synthetic edition',
         1, 1, 3, 0,
         '{"schema_version": 1}', 21, :manifest_hash, 'publication-v1',
         true, true, true, :acknowledged_pins,
@@ -101,9 +101,9 @@ def _write_edition(
     published = Edition(graph)
     connection.execute(
         text("""INSERT INTO boards
-            (id, workspace_id, title, mode, state, record_revision, item_count,
+            (id, workspace_id, title, state, record_revision, item_count,
              principal_id, principal_type, actor_name, credential_kind)
-            VALUES (:id, :workspace, 'Synthetic board', 'document', 'active', 3, 0,
+            VALUES (:id, :workspace, 'Synthetic board', 'active', 3, 0,
                     :principal, 'user', 'Synthetic publisher', 'development')"""),
         {
             "id": published.board_id,

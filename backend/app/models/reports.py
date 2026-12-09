@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -41,7 +41,7 @@ _REPORT_PUBLISHER = (
 
 
 class ReportPublication(Base):
-    """One immutable edition of a document board, frozen at a single transaction.
+    """One immutable edition of a board, frozen at a single transaction.
 
     The edition names the board it was published from and the revision the publisher
     asserted, and carries the complete frozen manifest: every item's payload, hashes,
@@ -59,7 +59,6 @@ class ReportPublication(Base):
         board_revision: Board revision the publisher asserted with ``If-Match``.
         edition_number: Monotone edition ordinal within the board, from 1.
         title: Board title frozen into this edition.
-        mode: Always ``document``; grid boards are not publishable.
         item_count: Number of ordered item pins.
         chart_panel_count: Number of timeseries items, bounded by the panel limit.
         retained_point_count: Sum of retained series points across every item.
@@ -96,7 +95,7 @@ class ReportPublication(Base):
         UniqueConstraint("id", "workspace_id", name="uq_report_publications_id_workspace"),
         UniqueConstraint("board_id", "edition_number", name="uq_report_publications_edition"),
         CheckConstraint(
-            "mode = 'document' AND board_revision > 0 AND edition_number > 0 "
+            "board_revision > 0 AND edition_number > 0 "
             "AND length(title) BETWEEN 1 AND 200 AND catalogue_epoch >= 0",
             name="chk_report_publications_identity",
         ),
@@ -140,7 +139,6 @@ class ReportPublication(Base):
     board_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
     edition_number: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
-    mode: Mapped[Literal["document"]] = mapped_column(String(10), nullable=False)
     item_count: Mapped[int] = mapped_column(Integer, nullable=False)
     chart_panel_count: Mapped[int] = mapped_column(Integer, nullable=False)
     retained_point_count: Mapped[int] = mapped_column(BigInteger, nullable=False)

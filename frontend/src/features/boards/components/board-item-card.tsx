@@ -4,22 +4,19 @@ import { Link } from '@tanstack/react-router';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
+import { Checkbox } from '@/components/ui/checkbox';
+import { freshnessBadges } from '@/features/artifacts/lib/artifact-display';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { CitationState } from '@/lib/api/endpoints/boards';
 import {
   DEFAULT_RENDER_TIME_ZONE,
   EVIDENCE_CHART_HEIGHT_PX,
-  type EvidenceRenderOptions,
 } from '@/lib/render/artifact-rendering';
 import { textareaClass } from '@/lib/textarea-class';
 import { cn } from '@/lib/utils';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
-import type {
-  BoardCitationWrite,
-  BoardItemBinding,
-  BoardMode,
-} from '@/lib/validation/boards.schema';
+import type { BoardCitationWrite, BoardItemBinding } from '@/lib/validation/boards.schema';
+import type { PublicationLayout } from '@/lib/validation/publication-layout.schema';
 import {
   authorshipLabel,
   authorshipNote,
@@ -32,36 +29,12 @@ import { type DraftItem, NARRATIVE_KIND } from '../lib/board-document';
 import { BoardItemCitations } from './board-item-citations';
 import { BoardItemEvidence, type MaterializationResult } from './board-item-evidence';
 
-const GRID_SPAN: Record<number, string> = {
-  1: 'lg:col-span-1',
-  2: 'lg:col-span-2',
-  3: 'lg:col-span-3',
-  4: 'lg:col-span-4',
-  5: 'lg:col-span-5',
-  6: 'lg:col-span-6',
-  7: 'lg:col-span-7',
-  8: 'lg:col-span-8',
-  9: 'lg:col-span-9',
-  10: 'lg:col-span-10',
-  11: 'lg:col-span-11',
-  12: 'lg:col-span-12',
-};
-
-const ITEM_RENDER: Record<BoardMode, EvidenceRenderOptions> = {
-  grid: {
-    width: 560,
-    height: EVIDENCE_CHART_HEIGHT_PX,
-    locale: 'en-US',
-    timeZone: DEFAULT_RENDER_TIME_ZONE,
-    profile: RENDERER_PROFILE,
-  },
-  document: {
-    width: 880,
-    height: EVIDENCE_CHART_HEIGHT_PX,
-    locale: 'en-US',
-    timeZone: DEFAULT_RENDER_TIME_ZONE,
-    profile: RENDERER_PROFILE,
-  },
+const ITEM_RENDER = {
+  width: 880,
+  height: EVIDENCE_CHART_HEIGHT_PX,
+  locale: 'en-US',
+  timeZone: DEFAULT_RENDER_TIME_ZONE,
+  profile: RENDERER_PROFILE,
 };
 
 export type MoveDirection = 'up' | 'down';
@@ -70,16 +43,17 @@ export interface BoardItemCallbacks {
   onMove: (direction: MoveDirection) => void;
   onRemove: () => void;
   onCaption: (caption: string) => void;
+  onLayout: (layout: PublicationLayout) => void;
   onBinding: (binding: BoardItemBinding) => void;
   onDetach: () => void;
   onRebind: (citations: BoardCitationWrite[]) => void;
 }
 
 type ItemProps = {
+  className: string;
   item: DraftItem;
   items: readonly DraftItem[];
   index: number;
-  mode: BoardMode;
   disabled: boolean;
   editable: boolean;
   result: MaterializationResult;
@@ -145,15 +119,12 @@ function CaptionField({
   disabled,
   editable,
   callbacks,
-  className,
-}: Pick<ItemProps, 'item' | 'disabled' | 'editable' | 'callbacks'> & {
-  className?: string;
-}) {
+}: Pick<ItemProps, 'item' | 'disabled' | 'editable' | 'callbacks'>) {
   if (!editable) {
-    return item.caption ? <p className={cn('text-sm', className)}>{item.caption}</p> : null;
+    return item.caption ? <p className="text-sm">{item.caption}</p> : null;
   }
   return (
-    <label className={cn('block text-sm', className)}>
+    <label className="block text-sm">
       <span className="text-muted-foreground mb-1 block text-xs">Caption</span>
       <textarea
         className={textareaClass}
@@ -190,7 +161,30 @@ function ItemControls({
           }))}
         />
       </label>
-      <div className="flex flex-wrap gap-2 sm:col-span-2">
+      <label className="block text-sm">
+        <span className="text-muted-foreground mb-1 block text-xs">Width</span>
+        <OptionSelect
+          aria-label="Width"
+          disabled={disabled}
+          value={item.layout.width}
+          onChange={(width) => callbacks.onLayout({ ...item.layout, width })}
+          options={[
+            { value: 'full', label: 'Full width' },
+            { value: 'half', label: 'Half width' },
+          ]}
+        />
+      </label>
+      <label className="flex items-center gap-2">
+        <Checkbox
+          checked={item.layout.page_break_before}
+          disabled={disabled}
+          onCheckedChange={(checked) =>
+            callbacks.onLayout({ ...item.layout, page_break_before: checked === true })
+          }
+        />
+        Page break before
+      </label>
+      <div className="flex flex-wrap gap-2">
         <Button
           ref={(node) => registerControl('up', node)}
           variant="outline"
@@ -227,11 +221,14 @@ function ItemControls({
   );
 }
 
-function DocumentItem(props: ItemProps) {
-  const { item, index, editable, result } = props;
+export function BoardItemCard(props: ItemProps) {
+  const { className, item, index, editable, result } = props;
   const narrative = item.kind === NARRATIVE_KIND;
   return (
-    <article aria-label={`Board item ${index + 1}: ${item.title}`} className="space-y-3">
+    <article
+      aria-label={`Board item ${index + 1}: ${item.title}`}
+      className={cn('space-y-3', className)}
+    >
       {narrative ? (
         <h3 className="sr-only">{item.title}</h3>
       ) : (
@@ -241,7 +238,7 @@ function DocumentItem(props: ItemProps) {
           </Link>
         </h3>
       )}
-      <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER.document} reading />
+      <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER} reading />
       {narrative ? null : <CaptionField {...props} />}
       <details className="text-sm">
         <summary className="text-muted-foreground cursor-pointer text-xs">
@@ -265,45 +262,6 @@ function DocumentItem(props: ItemProps) {
           <ItemControls {...props} />
         </div>
       </details>
-    </article>
-  );
-}
-
-export function BoardItemCard(props: ItemProps) {
-  const { item, index, mode, result } = props;
-  if (mode === 'document') return <DocumentItem {...props} />;
-  const span = GRID_SPAN[item.shown?.layout.column_span ?? 12];
-
-  return (
-    <article
-      aria-label={`Board item ${index + 1}: ${item.title}`}
-      className={cn('space-y-3 rounded-md border p-4', span)}
-    >
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span className="text-muted-foreground text-xs tabular-nums">{index + 1}</span>
-          <h3 className="font-medium">
-            <Link to="/artifacts/$id" params={{ id: item.artifactId }} className="hover:underline">
-              {item.title}
-            </Link>
-          </h3>
-          <span className="text-muted-foreground text-xs">
-            {Object.hasOwn(KIND_LABELS, item.kind)
-              ? KIND_LABELS[item.kind]
-              : 'Unknown artifact kind'}
-          </span>
-        </div>
-        <ItemBadges item={item} />
-      </header>
-
-      <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER.grid} />
-
-      <ItemCitations {...props} />
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <CaptionField {...props} className="sm:col-span-2" />
-        <ItemControls {...props} />
-      </div>
     </article>
   );
 }
