@@ -269,7 +269,8 @@ def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
     assert created.status_code == 200, created.text
     before = _versions(client, experiment)
 
-    api_client(principal=commit_platform_admin("Catalog Admin"), client=client)
+    admin = commit_platform_admin("Catalog Admin")
+    api_client(principal=admin, client=client)
     refused = client.put(path, json={"analysis_role": None})
 
     assert refused.status_code == 409, refused.text
@@ -281,3 +282,22 @@ def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
     assert client.get(path).json()["analysis_role"] == "product"
     api_client(principal=scientist, client=client)
     assert _versions(client, experiment) == before
+
+    ethanol = client.get("/api/metrics/ethanol_conc").json()
+    harvest_spec["input"]["metric_id"] = ethanol["id"]
+    revised = _put_responses(
+        client,
+        experiment,
+        {
+            "responses": [
+                {"id": before["First private titer"]["id"], "spec": harvest_spec},
+                {"id": before["Second private titer"]["id"], "retire": True},
+            ]
+        },
+    )
+    assert revised.status_code == 200, revised.text
+
+    api_client(principal=admin, client=client)
+    cleared = client.put(path, json={"analysis_role": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["analysis_role"] is None

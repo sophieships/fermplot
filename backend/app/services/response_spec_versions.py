@@ -38,9 +38,10 @@ def latest_spec_versions(
 
 
 def count_harvest_titer_responses(db: Session, metric_id: UUID) -> int:
-    """Count stored harvest titer responses whose latest spec selects this metric."""
+    """Count non-retired harvest titer responses whose latest spec selects this metric."""
     definitions = select(ExperimentResponseDefinition.id).where(
-        ExperimentResponseDefinition.quantity == HARVEST_TITER.quantity
+        ExperimentResponseDefinition.quantity == HARVEST_TITER.quantity,
+        ExperimentResponseDefinition.retired_at.is_(None),
     )
     spec = ExperimentResponseSpecVersion
     latest = (
