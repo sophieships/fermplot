@@ -46,6 +46,7 @@ BACKEND_SELECTION_CAP = 30
 FRONTEND_SELECTION_CAP = 25
 GATE_TEST_FILES = (
     "backend/tests/test_changed_test_file_selection.py",
+    "backend/tests/test_check_changed_api.py",
     "backend/tests/test_ci_changed.py",
     "backend/tests/test_ci_gate.py",
     "backend/tests/test_conformance_selection.py",
