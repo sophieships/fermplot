@@ -111,8 +111,15 @@ def test_do_calibration_enables_transfer_and_preserves_point_refusals(
             "do_calibration": {**default_calibration, "head_pressure_atm": 1.1}
         }
         assert str(calibrations[1].receipt_id) == pressurized.json()["receipt_id"]
-    out_of_range = client.put(
-        calibration, headers=keyed(headers), json={**declaration, "pressure_atm": 1.5}
-    )
-    assert out_of_range.status_code == 200, out_of_range.text
-    assert points()["kla"][1] == [(None, "do_calibration_out_of_range")] * 6
+    for invalid_pressure in (
+        {"pressure_atm": 2.01},
+        {"head_pressure_atm": 0.49},
+        {"head_pressure_atm": 2.01},
+    ):
+        out_of_range = client.put(
+            calibration, headers=keyed(headers), json={**declaration, **invalid_pressure}
+        )
+        assert out_of_range.status_code == 200, out_of_range.text
+        refused = points()
+        for metric in ("kla", "oxygen_transfer_capacity"):
+            assert refused[metric][1] == [(None, "do_calibration_out_of_range")] * 6

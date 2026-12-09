@@ -7,6 +7,8 @@ from math import exp, isclose, isfinite, ulp
 from app.core.composition import FormulaKind, molar_mass, read_formula
 
 AIR_OXYGEN_FRACTION = 0.2095
+MIN_PRESSURE_ATM = 0.5
+MAX_PRESSURE_ATM = 2.0
 OXYGEN_MOLAR_MASS = molar_mass(read_formula("O2", FormulaKind.MOLECULAR))
 
 
@@ -32,8 +34,12 @@ class OxygenTransfer:
 def freshwater_saturation_mg_per_l(
     temperature_c: float, pressure_atm: float, oxygen_fraction: float = AIR_OXYGEN_FRACTION
 ) -> float | None:
-    """Return freshwater saturation on the declared dry gas blend, within the USGS range."""
-    if not (0 <= temperature_c <= 40 and 0.5 <= pressure_atm <= 1.1 and 0 < oxygen_fraction <= 1):
+    """Return freshwater saturation for the declared dry gas blend in the supported range."""
+    if not (
+        0 <= temperature_c <= 40
+        and MIN_PRESSURE_ATM <= pressure_atm <= MAX_PRESSURE_ATM
+        and 0 < oxygen_fraction <= 1
+    ):
         return None
     kelvin = temperature_c + 273.15
     at_one_atm = exp(

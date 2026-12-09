@@ -197,8 +197,11 @@ u = exp(11.8571 − 3840.70/T − 216961/T²)                                 (1
 C*cal = C₀ F_P (y_cal / 0.2095) / 31.998                              [mmol/L]
 ```
 
-Here `y_cal` is the dry oxygen fraction of the calibration gas. The calibration
-range is 0–40 °C and 0.5–1.1 atm, inclusive.
+Here `y_cal` is the dry oxygen fraction of the calibration gas. The temperature
+range is 0–40 °C and both absolute pressures must be within 0.5–2.0 atm, inclusive.
+fermPlot applies equation (9) up to 2.0 atm, beyond the memo's fitted range of
+0.5–1.1 atm, because its Henry's law pressure factor with a virial correction
+applies at bioreactor process pressures.
 [USGS Technical Memorandum 2011.03, Attachment A4](https://water.usgs.gov/water-resources/memos/documents/WQ.2011.03.pdf),
 [Benson and Krause (1984)](https://doi.org/10.4319/lo.1984.29.3.0620)
 
@@ -222,8 +225,9 @@ to a concentration rate. The first knot, a gas cadence gap, or unavailable or
 ambiguous DO across the interval carries `do_interval_unavailable`. A driving
 fraction below 0.05 carries `driving_fraction_below_threshold`. An absolute
 DO concentration change per hour above 5% of the point's volumetric OUR carries
-`do_not_quasi_steady`. Absent calibration carries `do_calibration_missing`
-and calibration beyond the model's range carries `do_calibration_out_of_range`.
+`do_not_quasi_steady`. Absent calibration carries `do_calibration_missing`.
+Calibration conditions or a head pressure outside the model's range carry
+`do_calibration_out_of_range`.
 Missing dry outlet composition carries `gas_basis_unresolved`. Both derived
 series propagate OUR refusals, including `volume_unavailable`, and a
 nonpositive OUR carries `non_positive_oxygen_uptake`.

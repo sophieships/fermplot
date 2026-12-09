@@ -45,7 +45,14 @@ def test_oxygen_transfer_at_the_reference_calibration():
 
 @pytest.mark.parametrize(
     ("temperature", "pressure", "expected"),
-    [(25, 1, 8.2635), (30, 1, 7.5588), (37, 1.1, 7.4437), (0, 0.5, 7.2696), (40, 1, 6.4127)],
+    [
+        (25, 1, 8.2635),
+        (30, 1, 7.5588),
+        (37, 1.1, 7.4437),
+        (37, 1.5, 10.3098),
+        (0, 0.5, 7.2696),
+        (40, 1, 6.4127),
+    ],
 )
 def test_freshwater_saturation(temperature, pressure, expected):
     assert freshwater_saturation_mg_per_l(temperature, pressure) == pytest.approx(
@@ -55,9 +62,9 @@ def test_freshwater_saturation(temperature, pressure, expected):
 
 @pytest.mark.parametrize(
     ("temperature", "pressure"),
-    [(-0.01, 1), (40.01, 1), (37, 0.49), (37, 1.11), (37, 1.5), (nan, 1)],
+    [(-0.01, 1), (40.01, 1), (37, 0.49), (37, 2.01), (nan, 1)],
 )
-def test_saturation_refuses_extrapolation(temperature, pressure):
+def test_saturation_refuses_out_of_range_conditions(temperature, pressure):
     assert freshwater_saturation_mg_per_l(temperature, pressure) is None
 
 
