@@ -6,12 +6,15 @@ deployment. Follow the [privacy notice](https://fermplot.com/privacy).
 ## Verify and record the request
 
 1. Record the receipt date, the address on the account or request, and what the person
-   wants. Keep the record in the private operations log.
-2. Verify control of the address before disclosing or changing data. If the person no
-   longer controls it, verify their identity through an existing trusted channel.
-   Confirm the scope with them before deleting or restricting an account.
-3. Reply within 30 days of receipt. Give the outcome, any limits, and when the person
-   can expect any remaining steps. Reply by day 30 even if verification is still open.
+   wants.
+2. Keep the record in the private operations log.
+3. Verify control of the address before you disclose or change data.
+4. If the person no longer controls the address, verify their identity through an
+   existing trusted channel.
+5. Confirm the scope with the person before you delete or restrict an account.
+6. Reply within 30 days of receipt, even if verification is still open.
+7. In the reply, give the outcome, any limits, and when the person can expect any
+   remaining steps.
 
 For a correction, use the account editor for display names. For an address or access
 request correction, confirm the replacement values and have the database owner change
@@ -48,9 +51,10 @@ COMMIT;
 The JSON contains the account, access requests, sessions, platform roles and workspace
 memberships. It also holds delegated credentials with their grants and last-use records.
 It also holds the workspace names and slugs generated from the requester's name, and
-the matching audit rows. It
-excludes password and credential hashes and refresh token identifiers. Review the
-file before sending it. Remove other people's details and workspace content the
+the matching audit rows. It excludes password and credential hashes and refresh token
+identifiers.
+
+Review the file before sending it. Remove other people's details and workspace content the
 requester cannot see. Deliver the file over a verified private channel, then remove
 the working copy.
 

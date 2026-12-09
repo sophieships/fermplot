@@ -40,6 +40,7 @@ The instant that is 0 h for a run. fermPlot measures elapsed time from it for ti
 readings. A reading from an elapsed-time column keeps its hour on the source's clock.
 A scientist can declare the origin. Without a declaration, fermPlot derives it from the
 earliest absolute timestamp in successful time-series ingestion.
+
 A scalar response needs both a declared run origin and a recorded clock alignment to
 place a timestamped event on an elapsed-only source. The alignment matches the source's
 0 h to the run's 0 h.

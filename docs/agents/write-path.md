@@ -39,10 +39,11 @@ only shrinks.
   key after a lost response or a `5xx` so the next attempt can replay. It clears the key
   after a refusal the user can act on. `useDurableCommand`
   (`hooks/use-durable-command.ts`) keeps the key and request in the tab's session
-  storage, and the screen sends an unsettled command again when it mounts. A route uses
-  `require_idempotency_key` if a retry could store what the first request did not.
-  Other routes use `optional_idempotency_key`. The runner creates a key if the request
-  lacks one (`docs/contracts/conventions.md`, "Idempotency keys").
+  storage, and the screen sends an unsettled command again when it mounts.
+
+  A route uses `require_idempotency_key` if a retry could store what the first request
+  did not. Other routes use `optional_idempotency_key`. The runner creates a key if the
+  request lacks one (`docs/contracts/conventions.md`, "Idempotency keys").
 - **Lock.** The advisory lock serializes attempts with the same scoped key. After a
   committed attempt, the next matching attempt replays. After rollback it can run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
@@ -51,8 +52,9 @@ only shrinks.
 - **Authority.** Admission resolves the caller's credential, workspace and effective
   role. The runner uses that role, including any delegated ceiling. Changes to the
   caller's access take effect at the next admission. A capability gate applies unless
-  the operation is in `UNGATED_OPERATIONS`. Workers check current authority with
-  plain reads before preparing or publishing work admitted by an earlier request.
+  the operation is in `UNGATED_OPERATIONS`.
+- **Authority in workers.** Workers check current authority with plain reads before
+  preparing or publishing work admitted by an earlier request.
   Ingestion checks the current role of the actor named by each receipted job.
   Remaps and their reversals require scientist authority. Other jobs require technician.
 - **Receipt.** The database allows one receipt per workspace, principal, operation and

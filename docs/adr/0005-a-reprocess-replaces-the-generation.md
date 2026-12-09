@@ -31,9 +31,9 @@ which programs can change a stored generation
 - An override names a source cell. A time-series reprocess checks eligible applied
   corrections against the new generation and records the outcome of each replay.
 - Three programs can change the stored channel rows of a generation:
-  1. a change of the time origin calculates the elapsed times again;
-  2. an operator command replaces the unit evidence;
-  3. a command records the review of the unit of a channel.
+  - A change of the time origin calculates the elapsed times again.
+  - An operator command replaces the unit evidence.
+  - A command records the review of the unit of a channel.
 - Ingestion deletes replaced generation rows. A run archive keeps the run and changes
   its status (ADR-0006).
 

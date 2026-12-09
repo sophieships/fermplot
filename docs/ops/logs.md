@@ -9,8 +9,9 @@ Docker deletes that log when a deploy removes the container.
 Alpha sets `FERMPLOT_LOG_GROUP=fermplot-alpha`. The group is in `us-east-1`, beside the
 alarms, and keeps 30 days of lines. `FERMPLOT_LOG_REGION` names a different Region. The
 `fermplot-alpha-backup` role's `fermplot-logs-write` inline policy allows
-`logs:CreateLogStream` and `logs:PutLogEvents` on that group only. The driver does not
-block: when CloudWatch does not answer, Docker drops lines and the app keeps running.
+`logs:CreateLogStream` and `logs:PutLogEvents` on that group only.
+
+The driver does not block: when CloudWatch does not answer, Docker drops lines and the app keeps running.
 The overlay disables Docker's local log cache. Read these containers' logs in CloudWatch.
 Docker applies log settings when it creates a container. The change to the overlay makes
 Compose recreate the containers when it brings up the live stack during the swap.

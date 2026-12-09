@@ -25,6 +25,8 @@ EXEMPT = "scripts/doc-style-exempt.txt"
 NOT_CHECKED = ("CODE_OF_CONDUCT.md", "docs/evidence/*", "docs/performance/*")
 
 MAX_SENTENCE_WORDS = 25
+MAX_STEP_WORDS = 20
+MAX_PARAGRAPH_SENTENCES = 6
 MAX_ADR_WORDS = 700
 ADR_HEADINGS = [
     "Problem",
@@ -43,8 +45,31 @@ REPLACED_TERMS = (
     r"audit ledger|audit log|biological replicate|data point|tenant|supersed\w+|"
     r"organisation|behaviour|colour|normalis\w+|labell\w+|modell\w+|centre|grey"
 )
-VAGUE_PHRASES = r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
+VAGUE_PHRASES = (
+    r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
+)
 FUTURE = r"will|shall|going to"
+MODALS = re.compile(r"\b(?:[Ss]hould|may|[Mm]ight|[Cc]ould)(?:n['’]t)?(?!\w)")
+
+LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>[0-9]{1,9})[.)])[ \t]+")
+FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
+FRONT_MATTER = re.compile(
+    r"\A---[ \t]*\n.*?^(?:---|\.\.\.)[ \t]*(?=\n|$)", re.DOTALL | re.MULTILINE
+)
+STEP_INTRO = re.compile(
+    r"^(?:after|at|before|during|each|every|for|from|given|if|in|once|on|to|under|unless|until|"
+    r"using|when|while|with|without)\s+[^,]+,\s*",
+    re.IGNORECASE,
+)
+STEP_SUBJECTS = set(
+    "a all an each every he i it she that the these they this those there we you".split()
+)
+STEP_SUFFIX_EXCEPTIONS = set(
+    (
+        "bleed breed bring cling embed exceed feed fling heed need ping proceed reseed ring seed "
+        "shed shred sing sled sling speed spring sting string succeed swing wed weed wing wring"
+    ).split()
+)
 
 _PARTICIPLES = (
     r"\w{2,}ed|built|chosen|done|drawn|fed|found|given|held|kept|known|led|left|lost|made|meant|"
@@ -57,39 +82,75 @@ PASSIVE = re.compile(
 # A participle that describes a state has no actor to name.
 STATE_WORDS = {"closed", "allowed", "required", "fixed", "limited", "signed", "based", "needed"}
 
-SENTENCE_END = re.compile(r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)")
+SENTENCE_END = re.compile(
+    r"(?<!\b(?i:e\.g\.|i\.e\.))(?<!\b(?i:cf\.|vs\.))"
+    r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)"
+)
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
 _SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
 _CONTRACT_REFERENCE = rf"`(?:[\w-]+/)+[\w.-]+\.md`, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?"
 ADR_RULE = re.compile(rf"Rule: {_CONTRACT_REFERENCE}(?:,? and {_CONTRACT_REFERENCE})?\.")
 
 
-def _blocks(text: str) -> list[tuple[int, str]]:
-    """Return (line number, prose) for each paragraph and each list item."""
-    blocks: list[tuple[int, str]] = []
+def _blocks(text: str, *, include_tables: bool = False) -> list[tuple[int, str, int | None]]:
+    """Return each block's line, text and enclosing numbered item's line, if any."""
+    blocks: list[tuple[int, str, int | None]] = []
     current: list[str] = []
+    items: list[tuple[int, int | None]] = []
     start = 0
-    in_code = False
+    step = None
+    fence = ""
 
     def close() -> None:
         if current:
-            blocks.append((start, " ".join(current)))
+            blocks.append((start, " ".join(current), step))
             current.clear()
 
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        if stripped.startswith("```"):
-            in_code = not in_code
+    def end_items(indent: int) -> None:
+        while items and indent < items[-1][0]:
+            items.pop()
+
+    if front_matter := FRONT_MATTER.match(text):
+        first_line = front_matter[0].count("\n") + 1
+    else:
+        first_line = 0
+    for number, line in enumerate(text.splitlines()[first_line:], first_line + 1):
+        expanded = line.expandtabs(4)
+        stripped = expanded.strip()
+        indent = len(expanded) - len(expanded.lstrip())
+        marker = FENCE.fullmatch(stripped)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = ""
+            continue
+        if marker:
             close()
+            end_items(indent)
+            fence = marker[1]
             continue
         is_term = re.fullmatch(r"\*\*[^*]+\*\*:", stripped)
-        if in_code or not stripped or is_term or stripped.startswith(("#", "|", "<!--", "_Avoid_")):
+        if not stripped:
             close()
             continue
-        if re.match(r"(?:[-*]|\d+\.)\s", stripped):
+        if is_term or stripped.startswith(("#", "|", "<!--", "_Avoid_")):
             close()
+            end_items(indent)
+            if include_tables and stripped.startswith("|"):
+                blocks.append((number, stripped, None))
+            continue
+        item = LIST_MARKER.match(stripped)
+        if current and item and item["number"] and int(item["number"]) != 1:
+            if not items or indent >= items[-1][0]:
+                item = None
+        if item:
+            close()
+            end_items(indent)
+            items.append((indent + item.end(), number if item["number"] else None))
         if not current:
+            if not item:
+                end_items(indent)
             start = number
+            step = items[-1][1] if items else None
         current.append(stripped)
     close()
     return blocks
@@ -100,30 +161,69 @@ def _plain(block: str) -> str:
     block = re.sub(r"`[^`]*`", "CODE", block)
     block = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", block)
     block = re.sub(r"\((?:CODE|ADR-\d+|same evidence)[^()]*\)", "", block)
-    block = re.sub(r"^(?:[-*]|\d+\.)\s+", "", block)
+    block = LIST_MARKER.sub("", block)
     block = re.sub(r"^(?:Rule|Reason): .*$", "", block)
     return re.sub(r"[*_]{1,2}", "", block)
 
 
-def _prose_faults(text: str) -> list[tuple[int, str]]:
+def _step_faults(sentences: list[str]) -> list[str]:
+    """Return faults for one numbered item."""
+    faults = []
+    count = sum(len(WORD.findall(sentence)) for sentence in sentences)
+    if count > MAX_STEP_WORDS:
+        faults.append(f"procedure step: {count} words, limit {MAX_STEP_WORDS}")
+    if len(sentences) > 1:
+        faults.append(f"procedure step: one sentence per step (found {len(sentences)})")
+    if sentences and (first := WORD.search(STEP_INTRO.sub("", sentences[0], count=1))):
+        word = first[0].rstrip(".")
+        lower = word.lower()
+        if lower in STEP_SUBJECTS or (
+            lower.endswith(("ing", "ed")) and lower not in STEP_SUFFIX_EXCEPTIONS
+        ):
+            faults.append(f'procedure step: start with a command verb, not "{word}"')
+    return faults
+
+
+def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
     faults: list[tuple[int, str]] = []
-    for line, block in _blocks(text):
+    steps: dict[int, list[str]] = {}
+    rules = [
+        ("working word", WORKING_WORDS),
+        ("replaced term or spelling", REPLACED_TERMS),
+        ("vague phrase", VAGUE_PHRASES),
+        ("future tense", FUTURE),
+    ]
+    for line, block, step in _blocks(text, include_tables=check_modals):
         plain = _plain(block)
-        for sentence in SENTENCE_END.split(plain):
+        if check_modals:
+            for match in MODALS.finditer(plain):
+                faults.append((line, f'modal verb: "{match.group(0)}"'))
+        if block.startswith("|"):
+            continue
+        sentences = [
+            sentence.strip() for sentence in SENTENCE_END.split(plain) if WORD.search(sentence)
+        ]
+        if len(sentences) > MAX_PARAGRAPH_SENTENCES:
+            faults.append(
+                (
+                    line,
+                    f"paragraph length: {len(sentences)} sentences, limit {MAX_PARAGRAPH_SENTENCES}",
+                )
+            )
+        if step is not None:
+            steps.setdefault(step, []).extend(sentences)
+        for sentence in sentences:
             words = WORD.findall(sentence)
             if len(words) > MAX_SENTENCE_WORDS:
                 faults.append((line, f"{len(words)} words in one sentence: {sentence[:70]}..."))
             for match in PASSIVE.finditer(sentence):
                 if match.group(0).split()[-1].lower() not in STATE_WORDS:
                     faults.append((line, f'passive, name the actor: "{match.group(0)}"'))
-        for label, pattern in (
-            ("working word", WORKING_WORDS),
-            ("replaced term or spelling", REPLACED_TERMS),
-            ("vague phrase", VAGUE_PHRASES),
-            ("future tense", FUTURE),
-        ):
+        for label, pattern in rules:
             for match in re.finditer(rf"\b(?:{pattern})(?!\w)", plain, re.IGNORECASE):
                 faults.append((line, f'{label}: "{match.group(0)}"'))
+    for line, sentences in steps.items():
+        faults.extend((line, message) for message in _step_faults(sentences))
     for number, line in enumerate(text.splitlines(), 1):
         if line.startswith("#") and re.search(r"20\d\d-\d\d-\d\d|amendment", line, re.IGNORECASE):
             faults.append((number, "heading holds a date or says amendment"))
@@ -139,7 +239,9 @@ def _adr_faults(text: str) -> list[tuple[int, str]]:
     if headings != ADR_HEADINGS:
         faults.append((1, f"sections are {headings}, expected {ADR_HEADINGS}"))
     decision = re.search(r"^## Decision\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
-    if decision is None or not any(ADR_RULE.fullmatch(block) for _, block in _blocks(decision[1])[1:]):
+    if decision is None or not any(
+        ADR_RULE.fullmatch(block) for _, block, _ in _blocks(decision[1])[1:]
+    ):
         faults.append((1, "no 'Rule: <contract>, \"<section>\".' line after the decision"))
     for number, line in enumerate(lines, 1):
         if re.match(r"\**(?:Status|Date)\**:", line):
@@ -152,8 +254,9 @@ def _adr_faults(text: str) -> list[tuple[int, str]]:
 
 def check(name: str, text: str) -> list[tuple[int, str]]:
     """Return the faults of one document as (line, message)."""
-    faults = _prose_faults(text)
     path = PurePosixPath(name)
+    check_modals = path == PurePosixPath("SECURITY.md") or path.is_relative_to("docs/contracts")
+    faults = _prose_faults(text, check_modals=check_modals)
     if re.fullmatch(r"\d{4}-.*\.md", path.name) and path.parent.name == "adr":
         faults += _adr_faults(text)
     return sorted(faults)

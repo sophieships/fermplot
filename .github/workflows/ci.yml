@@ -37,11 +37,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       issues: read
-      # Cancels this pull request's runs for older heads.
-      actions: write
     # The default shell has no pipefail, so a crashing classifier piped into tee would
     # pass with empty outputs and skip every gate job.
     defaults:
@@ -88,47 +87,11 @@ jobs:
             const sameState = context.payload.pull_request.draft === pull.data.draft;
             core.setOutput('active', String(current && sameState));
 
-      # A run for an older head can no longer gate the merge, and its test jobs would hold
-      # runners the new head is waiting for. Runs for this head are left alone: a
-      # cancelled ready run fails `CI success` for the head it shares with this run. A run
-      # started after this one can be for a head pushed after the live check above.
-      # Fork PR tokens have read-only Actions access.
-      - name: Cancel this pull request's runs for older heads
-        if: >-
-          steps.live.outputs.active == 'true' && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            const head = context.payload.pull_request.head;
-            for (const status of ['queued', 'in_progress']) {
-              const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
-                owner,
-                repo,
-                workflow_id: 'ci.yml',
-                branch: head.ref,
-                event: 'pull_request',
-                status,
-                per_page: 100,
-              });
-              for (const run of runs) {
-                if (run.head_repository?.id !== head.repo.id || run.head_sha === head.sha) continue;
-                if (run.id >= context.runId) continue;
-                try {
-                  await github.rest.actions.cancelWorkflowRun({ owner, repo, run_id: run.id });
-                  core.notice(`Cancelled run ${run.id} for the older head ${run.head_sha}.`);
-                } catch (error) {
-                  // The run finished between the listing and the cancel request.
-                  if (error.status !== 409) throw error;
-                }
-              }
-            }
-
       - name: Checkout
         if: steps.live.outputs.active == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # scripts/ci_probe_files.py says what a probe runs.
@@ -185,6 +148,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Toolchain
@@ -230,6 +194,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Toolchain
@@ -282,6 +247,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ needs.detect-changes.outputs.golden_openapi == 'true' && '0' || '1' }}
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -418,6 +384,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -550,6 +518,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Bun installs and runs the JS gates; Node runs the build, matching
       # docker/frontend/Dockerfile. Both versions are pinned to what that image resolves to.
@@ -609,6 +579,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -642,6 +614,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -662,6 +636,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -694,6 +670,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
@@ -729,6 +707,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Toolchain

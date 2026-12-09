@@ -24,6 +24,7 @@ jobs:
       # The check reads every commit from the base to the head.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0
       # Dependabot and fork pull requests get no secrets, so they run the patterns only.
       - uses: sophieships/repo-gates/public-text@acb8a0163e3dcedbe71497e406925723456eab2b
