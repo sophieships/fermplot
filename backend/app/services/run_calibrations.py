@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import transaction_now
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementType, Run, RunCalibration, TargetType
+from app.schemas.do_calibration import DOCalibrationDeclare
 from app.schemas.ph_calibration import PHCalibrationDeclare
 from app.schemas.run_calibrations import (
     RunCalibrationDeclare,
@@ -175,6 +176,36 @@ def declare_ph_calibration(
                 "ph_calibration_buffers": None if previous is None else list(map(str, previous))
             },
             after={"ph_calibration_buffers": list(map(str, declaration.buffers))},
+            workspace_id=run.workspace_id,
+        )
+        (updated,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+        revision = updated.data_revision
+    return CommandResult(200, "run", run.id, revision, None)
+
+
+def do_calibration(run: Run) -> DOCalibrationDeclare | None:
+    """Read the run's optional dissolved oxygen calibration."""
+    stored = run.do_calibration
+    return None if stored is None else DOCalibrationDeclare.model_validate(stored)
+
+
+def declare_do_calibration(
+    db: Session, context: CommandContext, run_id: UUID, declaration: DOCalibrationDeclare
+) -> CommandResult:
+    """Record changed DO calibration conditions and advance the run revision."""
+    run = locked_run(db, context, run_id)
+    previous, current = run.do_calibration, declaration.model_dump(mode="json")
+    revision = run.data_revision
+    if previous != current:
+        run.do_calibration = current
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id=str(run.id),
+            before={"do_calibration": previous},
+            after={"do_calibration": current},
             workspace_id=run.workspace_id,
         )
         (updated,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])

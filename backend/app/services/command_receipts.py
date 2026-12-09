@@ -74,6 +74,7 @@ UNGATED_OPERATIONS = frozenset(
         "experiment.opening_amount.declare",
         "experiment.opening_amount.remove",
         "run.ph_calibration.declare",
+        "run.do_calibration.declare",
         "run.calibration.remove",
         "run.solution.declare",
         "run.solution.replace",

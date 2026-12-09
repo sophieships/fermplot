@@ -170,6 +170,76 @@ through `GET /api/runs/{run_id}/gas-source`. The series read evaluates the same
 composition exchange at each outlet oxygen observation and integrates the rates
 on that grid. It keeps refusals at individual knots.
 
+## Oxygen transfer
+
+A workspace scientist declares the inline DO probe's calibration with
+`PUT /api/runs/{run_id}/do-calibration` and an `Idempotency-Key`. A viewer reads it
+with `GET` on the same route. The declaration records temperature in °C
+(`temperature_c`), absolute pressure in atm (`pressure_atm`), and the dry oxygen
+fraction (`oxygen_fraction`). Submitting the declaration with the fraction
+omitted confirms air (0.2095). The optional `head_pressure_atm` records the
+run's absolute head pressure. Otherwise the calculation uses calibration
+pressure for the run. The 100% reading corresponds to saturation under the
+calibration conditions. A changed declaration advances the data revision and
+records the prior and new conditions in the run audit.
+
+Let `T = temperature_c + 273.15` in kelvin and `t = temperature_c` in °C.
+For freshwater in equilibrium with moist air at 1 atm, the USGS equation (7)
+gives `C₀` in mg/L. The pressure factor uses equations (9)–(11) and absolute
+calibration pressure `P_cal` in atm.
+
+```text
+C₀ = exp(−139.34411 + 1.575701×10⁵/T − 6.642308×10⁷/T²
+         + 1.243800×10¹⁰/T³ − 8.621949×10¹¹/T⁴)                           (7)
+F_P = (P_cal − u)(1 − θ P_cal) / [(1 − u)(1 − θ)]                         (9)
+θ = 0.000975 − 1.426×10⁻⁵ t + 6.436×10⁻⁸ t²                             (10)
+u = exp(11.8571 − 3840.70/T − 216961/T²)                                 (11)
+C*cal = C₀ F_P (y_cal / 0.2095) / 31.998                              [mmol/L]
+```
+
+Here `y_cal` is the dry oxygen fraction of the calibration gas. The temperature
+range is 0–40 °C and both absolute pressures must be within 0.5–2.0 atm, inclusive.
+fermPlot applies equation (9) up to 2.0 atm, beyond the memo's fitted range of
+0.5–1.1 atm, because its Henry's law pressure factor with a virial correction
+applies at bioreactor process pressures.
+[USGS Technical Memorandum 2011.03, Attachment A4](https://water.usgs.gov/water-resources/memos/documents/WQ.2011.03.pdf),
+[Benson and Krause (1984)](https://doi.org/10.4319/lo.1984.29.3.0620)
+
+The steady-state oxygen balance equates volumetric OUR to
+`kLa (C* − C_L)`. Use the existing composition-based OUR in mmol/(L·h), dry
+outlet oxygen fraction `y_out`, absolute run head pressure `P`, and calibrated
+DO in percent. If the outlet fraction is wet, use the measured outlet water
+fraction to convert it to dry. For both gases, multiply the dry oxygen fraction
+by the absolute pressure minus the water vapor pressure `u` at the calibration
+temperature from equation (11).
+[Garcia-Ochoa and Gomez (2009), equations (4)–(5) and (22)–(24)](https://doi.org/10.1016/j.biotechadv.2008.10.006)
+
+```text
+d = y_out (P − u) / [y_cal (P_cal − u)] − DO/100
+oxygen_transfer_capacity = OUR / d = kLa C*cal                     [mmol/(L·h)]
+kla = oxygen_transfer_capacity / C*cal                                    [1/h]
+```
+
+Both series have origin `derived` and follow the outlet oxygen grid. The capacity
+formula uses the driving fraction directly. The quasi-steady check for both
+series uses `C*cal` to convert the change in DO between successive gas knots
+to a concentration rate. The first knot, a gas cadence gap, or unavailable or
+ambiguous DO across the interval carries `do_interval_unavailable`. A driving
+fraction below 0.05 carries `driving_fraction_below_threshold`. An absolute
+DO concentration change per hour above 5% of the point's volumetric OUR carries
+`do_not_quasi_steady`. Absent calibration carries `do_calibration_missing`.
+Calibration conditions or a head pressure outside the model's range carry
+`do_calibration_out_of_range`.
+Missing dry outlet composition carries `gas_basis_unresolved`. Both derived
+series propagate OUR refusals, including `volume_unavailable`, and a
+nonpositive OUR carries `non_positive_oxygen_uptake`.
+
+For air calibration at 37 °C and 1 atm, `C*cal` is 6.7270 mg/L or
+0.21023 mmol/L. At 1 atm with OUR of 50 mmol/(L·h), outlet oxygen of 19.80%,
+and steady DO of 30%, the driving fraction is 0.64511, the capacity is
+77.506 mmol/(L·h), and kLa is 368.67 1/h. At 93% DO the driving fraction
+is 0.01511 and the point carries `driving_fraction_below_threshold`.
+
 ## Refusals
 
 Every refusal is a closed code:

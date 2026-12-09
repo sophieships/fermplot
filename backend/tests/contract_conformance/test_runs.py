@@ -114,6 +114,13 @@ PINS = sorted(
                 ),
                 (105, "PUT", "/api/runs/{run_id}/gas-source", {"gas": GAS_COMPOSITION}),
                 (106, "PUT", "/api/runs/{run_id}/ph-calibration", {"buffers": [4, 7]}),
+                (107, "GET", "/api/runs/{run_id}/do-calibration", None),
+                (
+                    108,
+                    "PUT",
+                    "/api/runs/{run_id}/do-calibration",
+                    {"temperature_c": 37, "pressure_atm": 1},
+                ),
             )
         ],
         {

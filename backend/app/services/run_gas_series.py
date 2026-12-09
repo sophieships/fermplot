@@ -1,6 +1,6 @@
 """Read the curated inputs and controller channels of a run's gas series."""
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -19,13 +19,21 @@ from app.schemas.auth import Principal
 from app.schemas.gas_specs import GAS_INPUT_UNITS, CompositionGas, gas_inputs
 from app.schemas.run_gas import GasPoint, GasSeries, RunGasSeriesRead
 from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
+from app.schemas.scientific_specs import SpecInput
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
 from app.services.channel_series import ChannelSeries, read_channel_series
-from app.services.off_gas_rates import ValueAt, derived_gas_series, reported_mass_basis
+from app.services.off_gas_rates import (
+    ValueAt,
+    derived_gas_series,
+    oxygen_transfer_series,
+    reported_mass_basis,
+)
 from app.services.reactor_gas import composition_rates
 from app.services.reactor_gas_record import CompositionRate
 from app.services.reactor_record import Series
 from app.services.reactor_refusals import Refusal as ReactorRefusal
+from app.services.run_calibrations import do_calibration
+from app.services.run_commands import visible_run
 from app.services.run_gas_sources import (
     acquisition_for,
     gas_identities,
@@ -76,6 +84,15 @@ class _Trace:
             return None
         left_time, right_time = self.times[right - 1], self.times[right]
         return start + (end - start) * ((time - left_time) / (right_time - left_time))
+
+    def interval(self, start: float, end: float) -> tuple[float, float] | None:
+        start_value, end_value = self.at(start), self.at(end)
+        if start_value is None or end_value is None:
+            return None
+        left, right = bisect_right(self.times, start), bisect_right(self.times, end)
+        if any(self.values[i] is None or self.times[i] in self.breaks for i in range(left, right)):
+            return None
+        return end_value, (end_value - start_value) / (end - start)
 
 
 def _raw_values(series: ChannelSeries) -> list[float | None]:
@@ -200,7 +217,7 @@ def _composition_rates(
     gas: CompositionGas,
     channels: Sequence[ChannelSeries],
     metrics: dict[UUID, MeasurementType],
-) -> tuple[_Trace, list[CompositionRate | ReactorRefusal | None]]:
+) -> tuple[_Trace, list[CompositionRate | ReactorRefusal | None], list[float | None]]:
     given = gas_inputs(gas)
     identities = gas_identities(
         db,
@@ -212,21 +229,25 @@ def _composition_rates(
         },
     )
     unused = unused_gas_inputs(gas)
+
+    def read(field: str, given: SpecInput) -> _Trace | None:
+        acquisition = acquisition_for(given, field, run_id)
+        matches = [
+            channel
+            for channel in channels
+            if channel.identity.measurement_type_id == given.metric_id
+            and (acquisition is None or channel.identity.acquisition.id == acquisition)
+            and channel.eligible
+        ]
+        kind = identities[given.metric_id].quantity_kind
+        return _trace(db, matches, GAS_INPUT_UNITS[kind or ""])
+
     traces = {}
     series = {}
     for field, item in given.items():
         if field in unused:
             continue
-        acquisition = acquisition_for(item.spec_input, field, run_id)
-        matches = [
-            channel
-            for channel in channels
-            if channel.identity.measurement_type_id == item.spec_input.metric_id
-            and (acquisition is None or channel.identity.acquisition.id == acquisition)
-            and channel.eligible
-        ]
-        kind = identities[item.spec_input.metric_id].quantity_kind
-        trace = _trace(db, matches, GAS_INPUT_UNITS[kind or ""])
+        trace = read(field, item.spec_input)
         if trace is None:
             raise invalid_source(
                 field,
@@ -252,7 +273,28 @@ def _composition_rates(
     calculated = iter(
         composition_rates(inlets, out, [time for time in outlet.times if time not in blocked])
     )
-    return outlet, [None if time in blocked else next(calculated) for time in outlet.times]
+    rates = [None if time in blocked else next(calculated) for time in outlet.times]
+    if gas.outlet.fraction_basis == "dry":
+        return outlet, rates, outlet.values
+    water = traces.get("gas.outlet.water")
+    if water is None and gas.outlet.water is not None:
+        water = read("gas.outlet.water", gas.outlet.water)
+    return outlet, rates, _dry_oxygen(outlet, water)
+
+
+def _dry_oxygen(outlet: _Trace, water: _Trace | None) -> list[float | None]:
+    dry = []
+    for time, oxygen in zip(outlet.times, outlet.values, strict=True):
+        wet_water = None if water is None else water.at(time)
+        dry.append(
+            oxygen / (1 - wet_water)
+            if oxygen is not None
+            and wet_water is not None
+            and 0 <= wet_water < 1
+            and 0 <= oxygen <= 1 - wet_water
+            else None
+        )
+    return dry
 
 
 def _constant(value: float) -> ValueAt:
@@ -261,7 +303,9 @@ def _constant(value: float) -> ValueAt:
 
 def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeriesRead:
     """Derive gas series and return eligible native controller series on the same snapshot."""
-    declaration = read_gas_source(db, active_workspace(actor).id, run_id)
+    workspace_id = active_workspace(actor).id
+    declaration = read_gas_source(db, workspace_id, run_id)
+    calibration = do_calibration(visible_run(db, workspace_id, run_id))
     volume = db.scalar(select(RunVolumeSource).where(RunVolumeSource.run_id == run_id))
     metric_ids = {item.spec_input.metric_id for item in gas_inputs(declaration.gas).values()}
     if volume is not None and declaration.volume_l is None:
@@ -287,6 +331,8 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
         if metric.code == "rq" or (metric.quantity_kind, metric.species) in _REPORTED
     }
     codes = reported | {metric.code for metric in metrics.values() if metric.id in metric_ids}
+    if calibration is not None:
+        codes.add("do")
     channels = read_channel_series(
         db,
         actor,
@@ -294,7 +340,7 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
         metric_codes=sorted(codes),
         qualities=DEFAULT_QUALITY_FILTER,
     ).series
-    outlet, rates = _composition_rates(db, run_id, declaration.gas, channels, metrics)
+    outlet, rates, dry_outlet = _composition_rates(db, run_id, declaration.gas, channels, metrics)
     derived = derived_gas_series(
         outlet.times,
         rates,
@@ -303,10 +349,24 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
     )
     quotient = next(item for item in derived if item.metric == "rq")
     rq = _Trace.build(outlet.times, [point.value for point in quotient.points])
+    our = next((item.points for item in derived if item.metric == "our"), None)
+    do = _trace(
+        db,
+        [item for item in channels if item.identity.variable_name == "do" and item.eligible],
+        "%",
+    )
     return RunGasSeriesRead(
         run_id=run_id,
         series=[
             *derived,
+            *oxygen_transfer_series(
+                outlet.times,
+                our,
+                dry_outlet,
+                None if do is None else do.interval,
+                calibration,
+                outlet.breaks,
+            ),
             *(
                 _reported(item, rq)
                 for item in channels

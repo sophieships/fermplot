@@ -881,6 +881,8 @@ basis. An exchange refusal leaves the affected point empty with its reason.
 | `our`, `cer` | mmol/(L·h) | Rate divided by working volume, in millimoles |
 | `rq` | mol/mol | CER divided by OUR |
 | `o2_uptake_total`, `co2_release_total` | mol | Running trapezoid of the vessel rates |
+| `oxygen_transfer_capacity` | mmol/(L·h) | [Oxygen transfer capacity](reactor-gas.md#oxygen-transfer) |
+| `kla` | 1/h | kLa using freshwater solubility at the calibration temperature and pressure |
 
 For volume-normalized rates, the declared `volume_l` takes precedence. Otherwise
 the read uses the run's [working volume source](run-volume.md). Where its series

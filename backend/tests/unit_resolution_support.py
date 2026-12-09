@@ -455,3 +455,74 @@ def glucose_plan(db) -> PilotCataloguePlan:
             }
         )
     )
+
+
+def _run_gas_channels(run):
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(MeasurementType.code, MeasurementChannel.acquisition_id, MeasurementType.id)
+            .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
+            .where(MeasurementChannel.run_id == UUID(run))
+            .distinct()
+        )
+        return {
+            code: {
+                "metric_id": str(metric_id),
+                "source_kind": "measurements",
+                "assay_method": None,
+                "acquisition_selection": {
+                    "policy": "explicit_per_run:v1",
+                    "bindings": [{"run_id": run, "acquisition_id": str(acquisition_id)}],
+                },
+            }
+            for code, acquisition_id, metric_id in rows
+        }
+
+
+def ingest_run_gas(client, key, run, flow_header, rows, extra_header=""):
+    adopt_default_units(
+        {
+            "o2_percent": "%",
+            "co2_percent": "%",
+            "inlet_o2_percent": "%",
+            "vessel_volume": "L",
+            "h2o_percent": "%",
+            "o2_flow": "mol/h",
+            "off_gas_flow": "mol/h",
+        }
+    )
+    job = ingest(
+        client,
+        key,
+        "off-gas.csv",
+        f"Time (h),{flow_header},O2 (%),CO2 (%),Inlet O2 (%),Vessel Volume (L),rq (mol/mol){extra_header}\n"
+        + rows,
+        run,
+    )
+    assert job["status"] == "completed", job
+    return _run_gas_channels(run)
+
+
+def dry_gas_source(channels):
+    return {
+        "form": "composition",
+        "lines": {
+            "air": {
+                "flow": channels["airflow_lpm"],
+                "flow_basis": "dry",
+                "fraction_basis": "dry",
+                "oxygen": {"constant": 0.2095},
+                "carbon_dioxide": {"constant": 0.0004},
+                "inert": None,
+                "water": None,
+            },
+        },
+        "outlet": {
+            "fraction_basis": "dry",
+            "oxygen": channels["o2_percent"],
+            "carbon_dioxide": channels["co2_percent"],
+            "flow": None,
+            "inert": None,
+            "water": None,
+        },
+    }
