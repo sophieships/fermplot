@@ -30,10 +30,10 @@ const scope = vi.hoisted(() => ({ key: 'user:workspace' }));
 let tab: Map<string, string>;
 
 vi.mock(
-  '@/lib/api',
+  '@/lib/api/client',
   () =>
     ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api')
+      typeof import('@/lib/api/client')
     >
 );
 vi.mock(
