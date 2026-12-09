@@ -173,7 +173,7 @@ experiment and revision names, and timestamp column defaults.
   method or standard it follows, cites it in the contract, and adds a reference case where
   the convention changes the answer (leftover substrate, a lost run, several blocks).
 - Bump `DATA_GENERATION` (`core/data_generation.py`) when a release cannot read data
-  the previous release wrote. `deploy.sh` then refuses the in-place deploy, and alpha
+  the previous release wrote. `scripts/ops/deploy.sh` then refuses the in-place deploy, and alpha
   is rebuilt through a slot (`docs/ops/empty-database-bootstrap.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
   fall back to `DATABASE_URL`; the Makefile defaults both to the checkout's database on the compose test server.
