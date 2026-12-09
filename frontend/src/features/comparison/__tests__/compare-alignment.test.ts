@@ -213,6 +213,23 @@ describe('cohortEventBands', () => {
     expect(drawn([...runs].reverse())).toEqual(drawn(runs));
   });
 
+  it('draws a contamination and an incident that share a name and an hour in either run order', () => {
+    const alert = (kind: string) =>
+      events({ Alert: 8 }).map((event) => ({ ...event, event_kind: kind }));
+    const runs = [
+      { runId: RUN_A, originMs: ORIGIN, events: alert('contamination_detected') },
+      { runId: RUN_B, originMs: ORIGIN, events: alert('foam_out') },
+    ];
+    const drawn = (order: typeof runs) =>
+      cohortEventBands(order, 'relative').map(({ from, kind }) => [from, kind]);
+
+    expect(drawn(runs)).toEqual([
+      [8, 'contamination_detected'],
+      [8, 'foam_out'],
+    ]);
+    expect(drawn([...runs].reverse())).toEqual(drawn(runs));
+  });
+
   it('leaves out the event each run is aligned to, whatever its name', () => {
     const anchor = (type: string) => [
       ...events({ [type]: 0 }).map((event) => ({ ...event, event_kind: 'unassigned' })),

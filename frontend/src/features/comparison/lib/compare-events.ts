@@ -70,7 +70,7 @@ export function cohortEventBands(
       // An event drawn as a mark, or a contamination, is marked where it happened in each run:
       // a span would tint the plot between unrelated upsets.
       if (!drawsRule({ kind }) || isFault({ kind })) {
-        const at = JSON.stringify([key, hours]);
+        const at = JSON.stringify([key, kind, hours]);
         const mark = marks.get(at);
         if (mark) mark.runIds.add(run.runId);
         else marks.set(at, { label, from: hours, to: hours, kind, runIds: new Set([run.runId]) });
@@ -92,7 +92,12 @@ export function cohortEventBands(
   const placed = runs.filter((run) => mode === 'clock' || run.originMs !== null).length;
   return [...spans.values(), ...marks.values()]
     .map(({ runIds, ...band }) => ({ ...band, everyRun: runIds.size === placed }))
-    .sort((left, right) => left.from - right.from);
+    .sort(
+      (left, right) =>
+        left.from - right.from ||
+        left.label.localeCompare(right.label) ||
+        (left.kind ?? '').localeCompare(right.kind ?? '')
+    );
 }
 
 export function bandsInDomain(
