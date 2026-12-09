@@ -43,6 +43,7 @@ from app.db.corpus.entry_run import (
     declare_corpus_volume,
     record_adopted_operation_mode,
     validate_adopted_run,
+    validate_corpus_gas_units,
 )
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
@@ -342,7 +343,8 @@ def load_corpus(
 
     Raises:
         ValueError: If the actor label is blank, the limit is negative, the
-            manifest is invalid, or the workspace is not persisted and active.
+            manifest is invalid, a gas metric lacks a canonical unit, or the
+            workspace is not persisted and active.
         MetricCatalogNotReadyError: If the global metric catalog cannot resolve
             a metric the corpus measures.
         CorpusOrganismError: If an entry's organism string is unknown, or its code
@@ -414,6 +416,8 @@ def _load_corpus(
     base_dir = manifest_path.parent
     metric_names = _validate_artifacts(base_dir, entries)
     _validate_metric_readiness(db, metric_names)
+    if any(entry.get("dry_inlet_co2_fraction") is not None for entry in entries):
+        validate_corpus_gas_units(db)
     validate_corpus_organisms(db, entries)
     summary = CorpusLoadSummary(
         corpus_name=first["corpus_name"],

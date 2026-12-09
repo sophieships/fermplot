@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units, main
 from app.db.database import SessionLocal
+from app.db.development_database import CANONICAL_UNIT_PLANS
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan
@@ -18,10 +19,9 @@ from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_ca
 from app.services.pilot_catalogue_plans import active_plan, register_pilot_plan
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.factories.catalogue_metrics import catalog_state
+from tests.factories.catalogue_units import read_canonical_unit_plan
 
-PLAN = Path(__file__).resolve().parents[2] / "docs/ops/canonical-unit-plan-20261027.json"
-PREVIOUS_PLAN = PLAN.with_name("canonical-unit-plan-20260905.json")
-QUANTITY_PLAN = PLAN.with_name("canonical-unit-plan-20261127.json")
+PREVIOUS_PLAN, PLAN, QUANTITY_PLAN = CANONICAL_UNIT_PLANS
 
 
 def _adopt(plan: CanonicalUnitPlan) -> dict:
@@ -29,10 +29,6 @@ def _adopt(plan: CanonicalUnitPlan) -> dict:
         report = adopt_canonical_units(db, plan, actor="bootstrap plan test", apply=True)
         db.commit()
     return report
-
-
-def _file(path: Path) -> CanonicalUnitPlan:
-    return CanonicalUnitPlan.model_validate_json(path.read_text())
 
 
 def _defaults(*codes: str) -> dict[str, str]:
@@ -47,14 +43,14 @@ def _defaults(*codes: str) -> dict[str, str]:
 def _bootstrap() -> None:
     with SessionLocal() as db:
         seed_metrics(db)
-    _adopt(_file(PREVIOUS_PLAN))
+    _adopt(read_canonical_unit_plan(PREVIOUS_PLAN))
 
 
 @pytest.mark.integration
 def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(requires_postgres):
     _bootstrap()
 
-    report = _adopt(_file(PLAN))
+    report = _adopt(read_canonical_unit_plan(PLAN))
 
     assert report["catalog_changes"] == [
         {"code": "amino_acids", "unit": "g/L"},
@@ -64,7 +60,7 @@ def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(re
         {"code": "sampled_volume", "unit": "L"},
     ]
     assert _defaults("ph", "od_600") == {"od_600": "AU", "ph": "pH"}
-    assert _adopt(_file(PLAN))["catalog_changes"] == []
+    assert _adopt(read_canonical_unit_plan(PLAN))["catalog_changes"] == []
 
 
 def _catalogue() -> dict[str, tuple[UUID | None, int]]:
@@ -107,7 +103,7 @@ def test_filling_the_plans_on_every_start_changes_the_catalogue_once(
     assert starts[0] == starts[1]
     assert [code for code, (unit, _) in starts[0].items() if unit is None] == ["foam_proxy"]
     with pytest.raises(ValueError, match="airflow_lpm already has another canonical unit"):
-        _adopt(_file(PREVIOUS_PLAN))
+        _adopt(read_canonical_unit_plan(PREVIOUS_PLAN))
 
 
 @pytest.mark.integration
@@ -273,13 +269,13 @@ def test_the_plan_replaces_a_unit_1_it_names_and_refuses_any_other_unit(requires
     _adopt(CanonicalUnitPlan(workspace_scope="all", units={"od_600": "%", "ph": "1"}))
 
     with pytest.raises(ValueError, match="od_600 already has another canonical unit"):
-        _adopt(_file(PLAN))
+        _adopt(read_canonical_unit_plan(PLAN))
     assert _defaults("ph", "od_600") == {"od_600": "%", "ph": "1"}
 
     _adopt(
         CanonicalUnitPlan(workspace_scope="all", units={"od_600": "1"}, replaces={"od_600": "%"})
     )
-    report = _adopt(_file(PLAN))
+    report = _adopt(read_canonical_unit_plan(PLAN))
 
     changes = {change["code"]: change for change in report["catalog_changes"]}
     assert (changes["ph"], changes["od_600"]) == (
@@ -294,7 +290,7 @@ def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstra
     requires_postgres,
 ):
     _bootstrap()
-    _adopt(_file(PLAN))
+    _adopt(read_canonical_unit_plan(PLAN))
     rules = {"ph": "adopt_canonical", "od_600": "adopt_canonical", "glucose": "withhold"}
     with SessionLocal() as db:
         metrics = db.scalars(select(MeasurementType)).all()

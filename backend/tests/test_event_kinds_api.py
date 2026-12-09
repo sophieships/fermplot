@@ -15,7 +15,7 @@ from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import AuditLog, Run, Workspace
-from tests.corpus_loader_fixtures import _one_entry_manifest
+from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 
 pytestmark = pytest.mark.integration
 
@@ -115,6 +115,7 @@ def test_every_manifest_event_type_is_classified(run_fact_client, recorded_run_e
 def test_corpus_ingestion_assigns_an_event_with_a_retired_alias_to_unassigned(
     run_fact_client, tmp_path
 ):
+    adopt_corpus_gas_units()
     manifest = _one_entry_manifest(
         tmp_path / "source",
         changes={"events": [{"event_type": "harvest", "description": "Recorded", "time_hours": 1}]},
@@ -135,6 +136,7 @@ def test_corpus_ingestion_assigns_an_event_with_a_retired_alias_to_unassigned(
 
 
 def test_corpus_adoption_recovers_the_mode_and_preserves_a_persons_clear(run_fact_client, tmp_path):
+    adopt_corpus_gas_units()
     with SessionLocal() as db:
         workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
 

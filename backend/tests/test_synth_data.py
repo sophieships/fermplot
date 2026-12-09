@@ -18,7 +18,6 @@ from app.db.corpus.loader import load_corpus
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.db.corpus.organisms import CORPUS_ORGANISMS
 from app.db.seeds.runner import seed_metrics
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AssayResult,
     CorpusLoad,
@@ -29,7 +28,6 @@ from app.models.domain import (
     RunEvent,
     Sample,
     UploadedFile,
-    Workspace,
 )
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
@@ -44,6 +42,7 @@ from scripts.synth_data.organisms.parametric import default_phases
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.sensors import sample_metric
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
+from tests.corpus_loader_fixtures import _seed_workspace
 
 pytestmark = pytest.mark.synth
 
@@ -320,17 +319,7 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
     session_factory = sessionmaker(bind=engine)
     db = session_factory()
     try:
-        seed_metrics(db)
-        workspace = Workspace(
-            id=DEVELOPMENT_SANDBOX_ID,
-            slug="corpus-round-trip",
-            name="Corpus Round Trip",
-            status="active",
-        )
-        db.add(workspace)
-        db.flush()
-
-        db.commit()
+        workspace = _seed_workspace(db, "corpus-round-trip")
 
         first_load = load_corpus(
             db,

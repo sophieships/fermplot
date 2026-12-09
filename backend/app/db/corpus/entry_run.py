@@ -171,13 +171,32 @@ def declare_corpus_volume(db: Session, run: Run, audit: AuditContext) -> None:
     record_volume_source(db, run, declaration, audit)
 
 
+_GAS_METRIC_CODES = frozenset({"airflow_lpm", "inlet_o2_percent", "o2_percent", "co2_percent"})
+
+
+def validate_corpus_gas_units(db: Session) -> None:
+    """Require canonical units on the metrics used by corpus gas declarations."""
+    configured = db.scalars(
+        select(MeasurementType.code).where(
+            MeasurementType.code.in_(_GAS_METRIC_CODES),
+            MeasurementType.default_unit_id.is_not(None),
+        )
+    )
+    if missing := _GAS_METRIC_CODES.difference(configured):
+        raise ValueError(
+            f"Corpus gas metrics lack canonical units: {', '.join(sorted(missing))}. "
+            "Apply the canonical unit plans first (python -m app.db.adopt_canonical_units)."
+        )
+
+
 def declare_corpus_gas(db: Session, run: Run, inlet_co2: float, audit: AuditContext) -> None:
     """Declare the gas composition inputs of a generated corpus run."""
-    codes = ("airflow_lpm", "inlet_o2_percent", "o2_percent", "co2_percent")
     metrics = {
         code: SpecInput(metric_id=metric_id, source_kind="measurements")
         for code, metric_id in db.execute(
-            select(MeasurementType.code, MeasurementType.id).where(MeasurementType.code.in_(codes))
+            select(MeasurementType.code, MeasurementType.id).where(
+                MeasurementType.code.in_(_GAS_METRIC_CODES)
+            )
         )
     }
     gas = CompositionGas(

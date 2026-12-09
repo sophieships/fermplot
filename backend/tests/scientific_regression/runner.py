@@ -47,6 +47,7 @@ from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_ca
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.scientific_rate_units import set_rate_unit
+from tests.corpus_loader_fixtures import adopt_corpus_gas_units
 from tests.retained_execution_fixtures import prepare, publish
 from tests.retained_replay import _chunk_records
 from tests.scientific_regression.edge_fixtures import (
@@ -81,6 +82,8 @@ def fixture_setup(engine, root, case, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
     root.mkdir()
+    if case.kind == "preview":
+        adopt_corpus_gas_units()
     actor = Principal(
         id=DEVELOPER_USER_ID,
         display_name="Scientific regression fixture",

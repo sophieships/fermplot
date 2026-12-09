@@ -13,6 +13,7 @@ from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.simulator import simulate_campaign
 from tests.balance_response_fixtures import balance_spec
+from tests.corpus_loader_fixtures import adopt_corpus_gas_units
 from tests.response_fixtures import _experiment_with_runs
 from tests.retained_balance_fixtures import _activate, _post_preview
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -41,12 +42,9 @@ def loaded_gas(gas_corpus, scalar_fixture, api_client, monkeypatch):
     client = api_client(principal=fixture.actor)
     workspace = fixture.actor.active_workspace
     assert workspace is not None
+    adopt_corpus_gas_units()
     adopt_default_units(
         {
-            "airflow_lpm": "mol/h",
-            "inlet_o2_percent": "%",
-            "o2_percent": "%",
-            "co2_percent": "%",
             "our": "mmol/L*hr",
             "cer": "mmol/L*hr",
             "vessel_volume": "L",

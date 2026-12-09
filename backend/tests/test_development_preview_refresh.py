@@ -28,7 +28,7 @@ from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_data import main
 from scripts.synth_data.load_corpus import read_manifest
-from tests.corpus_loader_fixtures import _one_entry_manifest
+from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 from tests.planning_fixtures import _create
 from tests.scientific_read_fixtures import curated_measurement
 
@@ -58,6 +58,7 @@ def _preview_cli(monkeypatch, db, workspace, manifest, retained):
 def test_preview_bootstrap_refreshes_only_its_own_runs(
     development_db, guarded_database, tmp_path, monkeypatch, capsys
 ):
+    adopt_corpus_gas_units()
     db = development_db
     owner = create_engine(guarded_database.migration_database_url)
     try:
@@ -226,6 +227,7 @@ def test_preview_bootstrap_refreshes_only_its_own_runs(
 def test_preview_bootstrap_keeps_a_run_used_as_a_study_reference(
     development_db, tmp_path, monkeypatch, capsys, api_client, principal_factory
 ):
+    adopt_corpus_gas_units()
     db = development_db
     workspace = db.get_one(Workspace, COMPANY_HISTORY_ID)
     retained = tmp_path / "retained"

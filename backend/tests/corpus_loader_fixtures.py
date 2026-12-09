@@ -17,14 +17,32 @@ from app.db.corpus.fingerprint import (
     manifest_fingerprint_payload as _manifest_fingerprint_payload,
 )
 from app.db.corpus.manifest import SyntheticRunManifest
+from app.db.development_database import CANONICAL_UNIT_PLANS
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import DataSource, Workspace
+from tests.factories.catalogue_units import read_canonical_unit_plan
+from tests.unit_resolution_support import adopt_default_units
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
 
+def adopt_corpus_gas_units() -> None:
+    """Give corpus gas inputs their reviewed units while isolating other test evidence."""
+    units = {}
+    for path in CANONICAL_UNIT_PLANS:
+        units.update(read_canonical_unit_plan(path).units)
+    adopt_default_units(
+        {
+            code: symbol
+            for code in ("airflow_lpm", "inlet_o2_percent", "o2_percent", "co2_percent")
+            if (symbol := units[code]) is not None
+        }
+    )
+
+
 def _seed_workspace(db: Session, slug: str = "corpus-loader") -> Workspace:
     seed_metrics(db)
+    adopt_corpus_gas_units()
     workspace = Workspace(slug=slug, name=slug.replace("-", " ").title(), status="active")
     db.add(workspace)
     db.commit()
