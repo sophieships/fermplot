@@ -5,7 +5,6 @@ import os
 import secrets
 import signal
 import socket
-import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,13 +12,66 @@ from uuid import uuid4
 
 from app.db.bootstrap_admin import bootstrap_admin
 from app.db.seed_demo_corpus import DemoSeedApi, UrllibTransport, select_workspace
-from app.db.test_database import apply_test_database_environment, run_forwarding_signals
+from app.db.test_database import apply_test_database_environment
+from app.db.test_processes import Shutdown, handle_shutdown, reap_detached_children
 
 
 def run() -> int:
     """Migrate, bootstrap both workspaces, and run Playwright and the worker."""
+    with (
+        handle_shutdown() as shutdown,
+        TemporaryDirectory(prefix="fermplot-browser-") as scratch,
+        reap_detached_children(),
+    ):
+        returncode = _run(shutdown, Path(scratch))
+    return shutdown.exit_status(returncode)
+
+
+def _run(shutdown: Shutdown, scratch: Path) -> int:
     apply_test_database_environment()
-    subprocess.run(["make", "--no-print-directory", "-C", "..", "test-db-migrate"], check=True)
+    if returncode := shutdown.run(["make", "--no-print-directory", "-C", "..", "test-db-migrate"]):
+        return returncode
+    password = secrets.token_urlsafe(32)
+    _bootstrap(password)
+    if shutdown.signum is not None:
+        return shutdown.exit_status(0)
+
+    with socket.socket() as frontend, socket.socket() as backend:
+        frontend.bind(("127.0.0.1", 0))
+        backend.bind(("127.0.0.1", 0))
+        frontend_port = str(frontend.getsockname()[1])
+        backend_port = str(backend.getsockname()[1])
+    frontend_origin = f"http://127.0.0.1:{frontend_port}"
+
+    env = dict(
+        os.environ,
+        AUTH_MODE="jwt",
+        JWT_SECRET=secrets.token_urlsafe(48),
+        ENV="development",
+        ALLOWED_ORIGINS=frontend_origin,
+        DOCKER_ENV="false",
+        EMAIL_BACKEND="console",
+        RATE_LIMIT_UPLOAD="100/minute",
+        UPLOAD_STORAGE_DIR=str(scratch.resolve() / "uploads"),
+        BROWSER_JOURNEY_PASSWORD=password,
+        BROWSER_FRONTEND_PORT=frontend_port,
+        BROWSER_FRONTEND_ORIGIN=frontend_origin,
+        BROWSER_BACKEND_PORT=backend_port,
+        BACKEND_URL=f"http://127.0.0.1:{backend_port}",
+    )
+    with shutdown.background([sys.executable, "-m", "app.workers"], env=env):
+        # Only SIGINT asks Playwright to tear down its detached web servers.
+        return shutdown.run(
+            ["node", "node_modules/@playwright/test/cli.js", "test"],
+            cwd=Path(__file__).resolve().parents[2] / "frontend",
+            env=env,
+            grace=12,
+            interrupt=signal.SIGINT,
+            signal_group=False,
+        )
+
+
+def _bootstrap(password: str) -> None:
     from app.db.database import SessionLocal
     from app.db.seeds.runner import seed_metrics
     from tests.unit_resolution_support import adopt_default_units
@@ -27,7 +79,6 @@ def run() -> int:
     with SessionLocal() as db:
         seed_metrics(db)
     adopt_default_units({"product_concentration": "g/L", "temperature": "C"})
-    password = secrets.token_urlsafe(32)
     for index, workspace in enumerate(("browser-journey", "browser-journey-other")):
         with SessionLocal() as db:
             bootstrap_admin(
@@ -39,55 +90,6 @@ def run() -> int:
                 workspace_name=workspace,
                 force_add=index > 0,
             )
-
-    with socket.socket() as frontend, socket.socket() as backend:
-        frontend.bind(("127.0.0.1", 0))
-        backend.bind(("127.0.0.1", 0))
-        frontend_port = str(frontend.getsockname()[1])
-        backend_port = str(backend.getsockname()[1])
-    frontend_origin = f"http://127.0.0.1:{frontend_port}"
-
-    with TemporaryDirectory(prefix="fermplot-browser-") as scratch:
-        env = dict(
-            os.environ,
-            AUTH_MODE="jwt",
-            JWT_SECRET=secrets.token_urlsafe(48),
-            ENV="development",
-            ALLOWED_ORIGINS=frontend_origin,
-            DOCKER_ENV="false",
-            EMAIL_BACKEND="console",
-            RATE_LIMIT_UPLOAD="100/minute",
-            UPLOAD_STORAGE_DIR=str(Path(scratch).resolve() / "uploads"),
-            BROWSER_JOURNEY_PASSWORD=password,
-            BROWSER_FRONTEND_PORT=frontend_port,
-            BROWSER_FRONTEND_ORIGIN=frontend_origin,
-            BROWSER_BACKEND_PORT=backend_port,
-            BACKEND_URL=f"http://127.0.0.1:{backend_port}",
-        )
-        with subprocess.Popen([sys.executable, "-m", "app.workers"], env=env) as worker:
-            try:
-                return run_playwright(
-                    ["node", "node_modules/@playwright/test/cli.js", "test"],
-                    cwd=Path(__file__).resolve().parents[2] / "frontend",
-                    env=env,
-                )
-            finally:
-                worker.terminate()
-
-
-def run_playwright(
-    command: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None
-) -> int:
-    """Run the Playwright runner so that SIGINT or SIGTERM stops its web servers."""
-    # The runner stops its detached web servers only on SIGINT; a SIGTERM sent to its process
-    # group would kill it and leave them running, so it gets its own session.
-    return run_forwarding_signals(
-        command,
-        translate={signal.SIGTERM: signal.SIGINT},
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-    )
 
 
 def upload(workspace: str, filenames: list[str]) -> None:

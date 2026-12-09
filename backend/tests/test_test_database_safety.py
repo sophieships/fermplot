@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -655,6 +654,7 @@ with context as ownership:
         text=True,
         start_new_session=True,
     )
+    assert guard.stdout is not None
     try:
         assert select.select([guard.stdout], [], [], 10)[0], "child did not start"
         assert guard.stdout.readline().strip() == "ready"
@@ -672,9 +672,7 @@ with context as ownership:
         assert refused.returncode == 2, refused.stderr
         assert "already has an active run" in refused.stderr
     finally:
-        try:
-            os.killpg(guard.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if guard.poll() is None:
+            guard.terminate()
         guard.communicate(timeout=10)
         test_database.drop_disposable_databases(config, [config.target.database])

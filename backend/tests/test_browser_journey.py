@@ -1,78 +1,239 @@
-"""Tests for stopping the browser journey's Playwright runner."""
+"""Exercise cancellation through the journey runner and the test-database CLI."""
 
 import os
-import select
 import signal
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
-BACKEND_ROOT = Path(__file__).resolve().parents[1]
+from app.db.test_database import (
+    TestDatabaseSafetyError as DatabaseSafetyError,
+)
+from app.db.test_database import (
+    drop_disposable_databases,
+    list_disposable_databases,
+    own_test_database,
+)
 
-# Like the Playwright runner: a detached server that only a SIGINT handler stops.
-RUNNER = """
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+GUARD = [sys.executable, "-m", "app.db.test_database", "run", "--reset", "--"]
+FAKE_JOURNEY = """
+import os, sys
+from tests import browser_journey
+browser_journey._bootstrap = lambda password: None
+sys.executable = os.environ['FAKE_WORKER']
+from pathlib import Path
+Path(os.environ['PROCESS_MARKERS'], 'journey.pid').write_text(str(os.getpid()))
+sys.exit(browser_journey.run())
+"""
+
+CHILD_SETUP = """
 import os, signal, subprocess, sys, time
-server = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+from pathlib import Path
+scratch = Path(os.environ['PROCESS_MARKERS'])
+def mark(name, text=''):
+    path = scratch / name
+    pending = path.with_suffix(path.suffix + '.pending')
+    pending.write_text(str(text))
+    pending.replace(path)
+def wait_for(name):
+    while not (scratch / name).exists():
+        time.sleep(0.02)
+"""
+OPEN_CONNECTION = """
+import psycopg
+from sqlalchemy.engine import make_url
+connection = psycopg.connect(make_url(os.environ['DATABASE_URL']).set(drivername='postgresql')
+                             .render_as_string(hide_password=False))
+"""
+STOP_WORKER = """
 def stop(*_):
-    os.killpg(server.pid, signal.SIGKILL)
+    mark('stopping')
+    wait_for('release')
+    sys.exit(0)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGTERM, stop)
+mark('worker.pid', os.getpid())
+time.sleep(60)
+"""
+STOP_SERVER = """
+wait_for('worker.pid')
+server = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+def stop(*_):
+    if 'STUCK_PLAYWRIGHT' in os.environ:
+        mark('playwright-interrupted')
+        return
+    server.terminate()
     server.wait()
-    sys.exit(130)
+    mark('playwright-interrupted')
+    sys.exit(0)
 signal.signal(signal.SIGINT, stop)
-print(server.pid, flush=True)
+mark('server.pid', server.pid)
 time.sleep(60)
 """
 
-WRAPPER = """
-import sys
-from tests.browser_journey import run_playwright
-sys.exit(run_playwright([sys.executable, "-c", sys.argv[1]]))
-"""
+
+def _await_marker(path):
+    deadline = time.monotonic() + 10
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert path.exists(), f"process did not reach {path.name}"
+    return path.read_text()
 
 
-def _alive(pid: int) -> bool:
+@pytest.fixture
+def process_tree(tmp_path):
+    running = []
+    environment = dict(os.environ, PROCESS_MARKERS=str(tmp_path))
+    environment.pop("FERMPLOT_TEST_DATABASE_OWNER", None)
+    environment["PATH"] = f"{tmp_path}{os.pathsep}{environment.get('PATH', '')}"
+
+    def executable(name, script):
+        path = tmp_path / name
+        path.write_text(f"#!{sys.executable}\n{CHILD_SETUP}\n{script}")
+        path.chmod(0o755)
+        return str(path)
+
+    def start(command, env=environment):
+        process = subprocess.Popen(command, cwd=BACKEND_ROOT, env=env, start_new_session=True)
+        running.append(process)
+        return process
+
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-@pytest.mark.parametrize(
-    ("signum", "whole_group"),
-    [
-        (signal.SIGTERM, True),
-        (signal.SIGTERM, False),
-        (signal.SIGINT, True),
-        (signal.SIGINT, False),
-    ],
-)
-def test_signal_stops_the_runners_detached_server(signum, whole_group):
-    wrapper = subprocess.Popen(
-        [sys.executable, "-c", WRAPPER, RUNNER],
-        cwd=BACKEND_ROOT,
-        stdout=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    assert wrapper.stdout is not None
-    server = None
-    try:
-        assert select.select([wrapper.stdout], [], [], 10)[0], "runner did not start"
-        server = int(wrapper.stdout.readline())
-        if whole_group:
-            os.killpg(wrapper.pid, signum)
-        else:
-            wrapper.send_signal(signum)
-        assert wrapper.wait(timeout=10) != 0
-        deadline = time.monotonic() + 5
-        while _alive(server) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert not _alive(server)
+        yield executable, start, environment
     finally:
-        if server is not None and _alive(server):
-            os.killpg(server, signal.SIGKILL)
-        wrapper.kill()
-        wrapper.communicate()
+        (tmp_path / "release").touch()
+        for marker in tmp_path.glob("*.pid"):
+            with suppress(ProcessLookupError):
+                os.kill(int(marker.read_text()), signal.SIGKILL)
+        for process in running:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=3)
+
+
+@pytest.fixture
+def journey_database(guarded_database):
+    config = guarded_database.for_sibling_database(f"fermplot_test_cancel_{uuid4().hex[:12]}")
+    try:
+        yield config
+    finally:
+        base = config.target.database
+        names = [name for name, _ in list_disposable_databases(config) if name.startswith(base)]
+        drop_disposable_databases(config, names)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("second_signal", [False, True])
+def test_journey_keeps_the_lease_while_the_worker_stops(
+    process_tree, journey_database, tmp_path, second_signal
+):
+    executable, start, env = process_tree
+    executable("make", "sys.exit(0)")
+    executable("node", STOP_SERVER)
+    env["FAKE_WORKER"] = executable("worker", OPEN_CONNECTION + STOP_WORKER)
+    guard = start(
+        [*GUARD, sys.executable, "-c", FAKE_JOURNEY], journey_database.child_environment(env)
+    )
+    server = int(_await_marker(tmp_path / "server.pid"))
+    worker = int(_await_marker(tmp_path / "worker.pid"))
+    journey = int(_await_marker(tmp_path / "journey.pid"))
+    os.killpg(journey, signal.SIGINT)
+    _await_marker(tmp_path / "playwright-interrupted")
+    _await_marker(tmp_path / "stopping")
+    with pytest.raises(DatabaseSafetyError, match="already has an active run"):
+        with own_test_database(journey_database):
+            pytest.fail("the guarded database was available during worker shutdown")
+    os.kill(worker, 0)
+    if second_signal:
+        os.kill(journey, signal.SIGTERM)
+    else:
+        (tmp_path / "release").touch()
+    assert guard.wait(timeout=5) == 130
+    for pid in (journey, worker, server):
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+    with own_test_database(journey_database):
+        assert guard.returncode == 130
+
+
+@pytest.mark.integration
+def test_guard_cancellation_reaches_the_migration_group(process_tree, journey_database, tmp_path):
+    executable, start, env = process_tree
+    migration = executable("alembic", OPEN_CONNECTION + STOP_WORKER)
+    executable(
+        "make",
+        f"""
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+mark('make.pid', os.getpid())
+child = subprocess.Popen([{migration!r}])
+sys.exit(child.wait())
+""",
+    )
+    guard = start(
+        [*GUARD, "uv", "run", "--no-sync", "python", "-m", "tests.browser_journey", "run"],
+        journey_database.child_environment(env),
+    )
+    migration_pid = int(_await_marker(tmp_path / "worker.pid"))
+    make_pid = int(_await_marker(tmp_path / "make.pid"))
+    guard.terminate()
+    _await_marker(tmp_path / "stopping")
+    with pytest.raises(DatabaseSafetyError, match="already has an active run"):
+        with own_test_database(journey_database):
+            pytest.fail("the guarded database was available during migration shutdown")
+    (tmp_path / "release").touch()
+    assert guard.wait(timeout=5) == 143
+    for pid in (migration_pid, make_pid):
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_journey_normalizes_a_playwright_signal_exit(process_tree, tmp_path, signum):
+    executable, start, env = process_tree
+    executable("make", "sys.exit(0)")
+    executable(
+        "node",
+        f"wait_for('worker.pid'); signal.signal({int(signum)}, signal.SIG_DFL); "
+        f"os.kill(os.getpid(), {int(signum)})",
+    )
+    env.update(
+        TEST_DATABASE_URL="postgresql://test@localhost/test",
+        TEST_MIGRATION_DATABASE_URL="postgresql://test@localhost/test",
+        FAKE_WORKER=executable("worker", STOP_WORKER),
+    )
+    process = start([sys.executable, "-c", FAKE_JOURNEY])
+    _await_marker(tmp_path / "stopping")
+    (tmp_path / "release").touch()
+    assert process.wait(timeout=5) == 128 + signum
+
+
+def test_second_signal_stops_an_unresponsive_playwright_tree(process_tree, tmp_path):
+    executable, start, env = process_tree
+    executable("make", "sys.exit(0)")
+    executable("node", STOP_SERVER)
+    env.update(
+        TEST_DATABASE_URL="postgresql://test@localhost/test",
+        TEST_MIGRATION_DATABASE_URL="postgresql://test@localhost/test",
+        FAKE_WORKER=executable("worker", STOP_WORKER),
+        STUCK_PLAYWRIGHT="1",
+    )
+    process = start([sys.executable, "-c", FAKE_JOURNEY])
+    server = int(_await_marker(tmp_path / "server.pid"))
+    worker = int(_await_marker(tmp_path / "worker.pid"))
+    process.terminate()
+    _await_marker(tmp_path / "playwright-interrupted")
+    process.send_signal(signal.SIGINT)
+    assert process.wait(timeout=5) == 143
+    for pid in (server, worker):
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
