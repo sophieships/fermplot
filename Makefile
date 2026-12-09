@@ -32,6 +32,7 @@ help:
 	@echo "  make ci-browser-journey    Chromium journey on the JWT production build and compose test database"
 	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
 	@echo "  make ci-doc-style          Check plain-language documentation"
+	@echo "  make doc-style-prune       Remove the files that now pass from scripts/doc-style-exempt.txt"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"

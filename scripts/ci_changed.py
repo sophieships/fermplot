@@ -75,6 +75,7 @@ INERT_NAMES = {
     ".gitleaks.toml",
     ".gitleaksignore",
     ".repo-gates.toml",
+    "doc-style-exempt.txt",
 }
 CHECKED_ENV_EXAMPLES = {".env.prod.example"}
 

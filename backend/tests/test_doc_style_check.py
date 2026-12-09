@@ -55,6 +55,29 @@ def _check(tmp_path: Path, name: str, text: str) -> subprocess.CompletedProcess[
     )
 
 
+PASSIVE = "The sample is weighed at noon.\n"
+ACTIVE = "A scientist weighs the sample at noon.\n"
+EXEMPT = "scripts/doc-style-exempt.txt"
+
+
+def _repository(root: Path, files: dict[str, str]) -> Path:
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--root", str(root), *args],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+
+
 def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", ADR)
 
@@ -162,14 +185,12 @@ def test_a_dated_heading_fails(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "guide",
-    ["docs/agents/domain.md", "docs/agents/write-path.md", "frontend/README.md"],
+    ["docs/agents/domain.md", "frontend/README.md", "docs/ops/new-runbook.md"],
 )
 def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guide: str
 ) -> None:
-    document = tmp_path / guide
-    document.parent.mkdir(parents=True)
-    document.write_text("The sample is weighed at noon.\n")
+    _repository(tmp_path, {guide: PASSIVE})
 
     def run_doc_lane(command, *, cwd, env):
         if "ci-doc-style" not in command:
@@ -189,3 +210,74 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
 
     assert test_changed.gate([guide], dry_run=False) == 1
     assert f'{guide}:1: passive, name the actor: "is weighed"' in capsys.readouterr().out
+
+
+def test_every_markdown_file_is_checked_except_adopted_text_and_records(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/ops/new-runbook.md": PASSIVE,
+            "CODE_OF_CONDUCT.md": PASSIVE,
+            "docs/evidence/2026-01-01-load.md": PASSIVE,
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[:-1] == [
+        'docs/ops/new-runbook.md:1: passive, name the actor: "is weighed"'
+    ]
+
+
+def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
+    _repository(tmp_path, {"docs/old.md": PASSIVE, EXEMPT: "docs/old.md\n"})
+    skipped = _run(tmp_path)
+    (tmp_path / "docs/old.md").write_text(ACTIVE)
+
+    passing = _run(tmp_path)
+
+    assert skipped.returncode == 0, skipped.stdout
+    assert passing.returncode == 1
+    assert f"docs/old.md: passes, so it leaves {EXEMPT}" in passing.stdout
+
+
+def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/old.md": PASSIVE,
+            "docs/fixed.md": ACTIVE,
+            EXEMPT: "# Header.\ndocs/fixed.md\ndocs/gone.md\ndocs/old.md\n",
+        },
+    )
+    before = _run(tmp_path)
+
+    _run(tmp_path, "--prune")
+
+    assert before.returncode == 1
+    assert (tmp_path / EXEMPT).read_text() == "# Header.\ndocs/old.md\n"
+    assert _run(tmp_path).returncode == 0
+
+
+def test_the_staged_check_reads_the_staged_text(tmp_path: Path) -> None:
+    runbook = "docs/ops/runbook.md"
+    _repository(tmp_path, {runbook: PASSIVE})
+    subprocess.run(["git", "-C", str(tmp_path), "add", runbook], check=True)
+    (tmp_path / runbook).write_text(ACTIVE)
+
+    result = _run(tmp_path, "--staged")
+
+    assert result.returncode == 1
+    assert f'{runbook}:1: passive, name the actor: "is weighed"' in result.stdout
+
+
+def test_a_named_file_outside_the_root_is_checked(tmp_path: Path) -> None:
+    notes = tmp_path / "notes.md"
+    notes.write_text(PASSIVE)
+    root = _repository(tmp_path / "repo", {})
+
+    result = _run(root, str(notes))
+
+    assert result.returncode == 1
+    assert f"{notes.resolve()}:1: passive" in result.stdout
