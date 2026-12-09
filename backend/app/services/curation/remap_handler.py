@@ -229,7 +229,7 @@ class RemapHandler:
                 mapping,
                 target_metric,
                 units,
-                source_header=profiled_channel_header(self._db, source, mapping.column_name),
+                source_header=profiled_channel_header(source, mapping.column_name),
                 chosen_unit=target_unit,
                 clear_unit=target.clear_unit,
             )

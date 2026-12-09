@@ -36,9 +36,7 @@ const MAPPINGS_PAGE_SIZE = 100;
 const RESOLUTION_METHODS = {
   exact: true,
   fuzzy: true,
-  auto_created: true,
   manual: true,
-  fallback: true,
   unresolved: true,
   profile: true,
 } satisfies Record<MetricMapping['resolution_method'], true>;

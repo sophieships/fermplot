@@ -47,6 +47,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
+from app.schemas.bioprocess import ResolutionStatus
 from app.services.attempt_lease import (
     AttemptLease,
     AttemptProgress,
@@ -824,20 +825,13 @@ class IngestionWorker:
         columns = parse.get("original_columns") or assay.get("original_columns")
         if not isinstance(columns, list):
             columns = existing_metadata.get("original_columns", [])
-        resolution_status: dict[str, Any] | None = normalize.get("resolution_status")
-        if not isinstance(resolution_status, dict):
-            resolution_status = existing_metadata.get("resolution_status") or {
-                "resolved": [],
-                "auto_created": [],
-                "ambiguous": {},
-                "fallback": [],
-                "unresolved": [],
-            }
-        unresolved = list(resolution_status.get("unresolved") or [])
-        fallback = list(resolution_status.get("fallback") or [])
+        raw_status = normalize.get("resolution_status")
+        if not isinstance(raw_status, dict):
+            raw_status = existing_metadata.get("resolution_status") or {}
+        status = ResolutionStatus.model_validate(raw_status)
+        resolution_status = status.model_dump()
+        unresolved = status.unresolved
         warnings: list[str] = []
-        if fallback:
-            warnings.append(f"Used fallback naming for {len(fallback)} columns")
         if unresolved:
             warnings.append(f"Left {len(unresolved)} columns unresolved for mapping review")
         unresolved_units = normalize.get("unresolved_units")

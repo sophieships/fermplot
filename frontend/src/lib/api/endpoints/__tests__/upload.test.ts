@@ -138,9 +138,7 @@ describe('uploadAPI.plain', () => {
         is_duplicate: undefined,
         resolution_status: {
           resolved: ['OD 600'],
-          auto_created: [],
           ambiguous: {},
-          fallback: [],
         },
       })
     );

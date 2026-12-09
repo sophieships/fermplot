@@ -22,7 +22,7 @@
  "ignore_lists": {
   "vulture_whitelist": 42,
   "knip_ignores": 1,
-  "importlinter_ignores": 35,
+  "importlinter_ignores": 31,
   "session_commit_allowlist": 42,
   "depcruise_ignores": 8,
   "cross_feature_import_edges": 154

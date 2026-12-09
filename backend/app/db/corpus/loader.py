@@ -256,7 +256,7 @@ def _validate_artifacts(base_dir: Path, entries: list[dict[str, Any]]) -> set[st
     for entry in entries:
         csv_path = _resolve_manifest_artifact(base_dir, entry["csv_path"])
         _require_checksum(csv_path, entry["csv_sha256"])
-        parsed = CSVProcessor(require_db=False).parse_to_raw(str(csv_path))
+        parsed = CSVProcessor().parse_to_raw(str(csv_path))
         if not parsed.get("success"):
             raise ValueError(
                 f"measurement inventory parse failed for "

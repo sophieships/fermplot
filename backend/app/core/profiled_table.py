@@ -6,13 +6,12 @@ from datetime import datetime
 from functools import cached_property
 from typing import ClassVar, Self
 
-from sqlalchemy.orm import Session
-
-from app.core.csv_processor import CSVProcessor
 from app.core.layout_profile.executor import MAX_RECORDS, execute
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal, bound_refusal, cell_refusal, echo
 from app.core.record_producers import (
+    HeaderResolution,
+    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -134,13 +133,11 @@ class ProfiledTableProducer:
 
     def __init__(
         self,
-        db: Session | None,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
         max_records: int = MAX_RECORDS,
     ) -> None:
-        self.db = db
         self.interpretation = interpretation
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
@@ -149,13 +146,12 @@ class ProfiledTableProducer:
     @classmethod
     def for_interpretation(
         cls,
-        db: Session,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None,
         origin_kind: OriginKind | None,
     ) -> Self:
         """Build the producer for one stored layout interpretation and run origin."""
-        return cls(db, interpretation, origin_ts_utc, origin_kind)
+        return cls(interpretation, origin_ts_utc, origin_kind)
 
     def parse_to_raw(self, file_path: str, *, expected_checksum: str | None = None) -> ParseResult:
         """Read the stored file under the stored profile into raw records.
@@ -187,11 +183,11 @@ class ProfiledTableProducer:
         refusal = _unstorable(profile, result)
         return result if refusal is None else _failure(refusal)
 
-    def resolve_variable(self, column_name: str) -> tuple[str, str, list[str] | None]:
+    def resolve_variable(
+        self, column_name: str, resolve_header: HeaderResolver
+    ) -> HeaderResolution:
         """Resolve a header, or a long table's tag, the way a plain CSV header resolves."""
-        return CSVProcessor(
-            db=self.db, require_db=True, allow_metric_creation=False
-        ).resolve_variable(column_name)
+        return resolve_header(column_name)
 
     def column_label(self, column_name: str) -> str:
         """Return the header text or tag, which is already the channel's own name."""
@@ -209,10 +205,8 @@ class ProfiledTableProducer:
         return profile.read_header()[profile.positions("value")[0]]
 
 
-def profiled_channel_header(
-    db: Session, source: InterpretationSource, column_name: str
-) -> str | None:
+def profiled_channel_header(source: InterpretationSource, column_name: str) -> str | None:
     """Read a profiled channel's value header from its stored layout."""
     if source.parser_version != PARSER_VERSION:
         return None
-    return ProfiledTableProducer(db, stored_interpretation(source)).channel_header(column_name)
+    return ProfiledTableProducer(stored_interpretation(source)).channel_header(column_name)

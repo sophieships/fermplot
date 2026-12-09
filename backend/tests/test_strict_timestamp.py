@@ -92,8 +92,6 @@ def test_mixed_date_formats_fail_at_the_offending_csv_row(tmp_path):
         encoding="utf-8",
     )
     result = CSVProcessor(
-        db=None,
-        require_db=False,
         interpretation=current_interpretation("timeseries", "UTC"),
     ).parse_to_raw(str(path))
 
@@ -160,8 +158,6 @@ def test_unavailable_stored_parser_profile_is_coded_before_parsing(tmp_path):
     )
 
     result = CSVProcessor(
-        db=None,
-        require_db=False,
         interpretation=legacy,
     ).parse_to_raw(str(path))
 

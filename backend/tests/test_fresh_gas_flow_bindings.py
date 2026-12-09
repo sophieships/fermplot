@@ -98,10 +98,10 @@ def test_fresh_setpoint_binding_refuses_the_producers_measured_flow_match(
     header = "Air Flow [SL/min 20°C 1 atm] SP"
     resolve_variable = CSVProcessor.resolve_variable
 
-    def proposed_metric(producer, column_name):
+    def proposed_metric(producer, column_name, resolve_header):
         if column_name == header:
             return "airflow_lpm", "resolved", None
-        return resolve_variable(producer, column_name)
+        return resolve_variable(producer, column_name, resolve_header)
 
     monkeypatch.setattr(CSVProcessor, "resolve_variable", proposed_metric)
     detail = ingest(

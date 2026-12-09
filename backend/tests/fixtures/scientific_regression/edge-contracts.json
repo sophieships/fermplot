@@ -97,15 +97,13 @@
               "row_count": 0
             },
             "resolution_status": {
-              "fallback": [],
               "resolved": [
                 "Glucose (g/L)",
                 "Glucose Concentration (g/L)",
                 "Temperature (C)"
               ],
               "ambiguous": {},
-              "unresolved": [],
-              "auto_created": []
+              "unresolved": []
             },
             "unresolved_columns": [],
             "rows_normalization_failed": 0

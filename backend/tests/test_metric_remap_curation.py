@@ -177,7 +177,7 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.mapping.unit_id is None
     assert fixture.mapping.unit_origin is None
-    assert fixture.mapping.resolution_method == "auto_created"
+    assert fixture.mapping.resolution_method == "fuzzy"
     assert fixture.mapping.is_confirmed is False
     assert remap_action.status == "reversed"
     assert remap_action.reversed_by_action_id == reversal.id

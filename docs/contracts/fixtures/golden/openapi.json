@@ -20424,9 +20424,7 @@
             "enum": [
               "exact",
               "fuzzy",
-              "auto_created",
               "manual",
-              "fallback",
               "unresolved",
               "profile"
             ],
@@ -27332,20 +27330,6 @@
             "title": "Ambiguous",
             "type": "object"
           },
-          "auto_created": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Auto Created",
-            "type": "array"
-          },
-          "fallback": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Fallback",
-            "type": "array"
-          },
           "resolved": {
             "items": {
               "type": "string"
@@ -27363,9 +27347,7 @@
         },
         "required": [
           "resolved",
-          "auto_created",
           "ambiguous",
-          "fallback",
           "unresolved"
         ],
         "title": "ResolutionStatus",
@@ -56632,9 +56614,7 @@
                   "enum": [
                     "exact",
                     "fuzzy",
-                    "auto_created",
                     "manual",
-                    "fallback",
                     "unresolved",
                     "profile"
                   ],
@@ -70053,7 +70033,7 @@
     },
     "/api/metrics/{code}/review": {
       "post": {
-        "description": "Mark an auto-created metric as reviewed.",
+        "description": "Mark a metric as reviewed.",
         "operationId": "review_metric_api_metrics__code__review_post",
         "parameters": [
           {
@@ -77572,9 +77552,7 @@
                   "enum": [
                     "exact",
                     "fuzzy",
-                    "auto_created",
                     "manual",
-                    "fallback",
                     "unresolved",
                     "profile"
                   ],

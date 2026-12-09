@@ -79,9 +79,7 @@ const result = {
   time_ranges: { 'OD 600': [0, 24] },
   resolution_status: {
     resolved: ['OD 600'],
-    auto_created: [],
     ambiguous: {},
-    fallback: [],
     unresolved: [],
   },
   skipped_measurements: [],

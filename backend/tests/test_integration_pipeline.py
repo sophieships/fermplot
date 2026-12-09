@@ -254,7 +254,7 @@ class TestParseCsvProcessorMethod:
         )
         file_path = write_csv(df)
 
-        processor = CSVProcessor(db=None, require_db=False)
+        processor = CSVProcessor()
         result = processor.parse_to_raw(file_path)
 
         assert result["success"] is True
@@ -288,7 +288,7 @@ class TestParseCsvProcessorMethod:
         df.columns = ["Time (h)", "OD 600", "Time (h)", "DO (%)"]
         file_path = write_csv(df)
 
-        processor = CSVProcessor(db=None, require_db=False)
+        processor = CSVProcessor()
         result = processor.parse_to_raw(file_path)
 
         assert result["success"] is True
@@ -312,7 +312,7 @@ class TestParseCsvProcessorMethod:
         )
         file_path = write_csv(df)
 
-        processor = CSVProcessor(db=None, require_db=False)
+        processor = CSVProcessor()
         result = processor.parse_to_raw(file_path)
 
         assert result["success"] is True

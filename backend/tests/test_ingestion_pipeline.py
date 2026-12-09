@@ -60,7 +60,7 @@ def _load_fixture_normalized_rows(
     job_id,
 ) -> list[MeasurementNormalized]:
     path = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa" / fixture_name
-    raw_records = CSVProcessor(db=None, require_db=False).parse_to_raw(str(path))["raw_records"]
+    raw_records = CSVProcessor().parse_to_raw(str(path))["raw_records"]
     return [
         MeasurementNormalized(
             id=uuid4(),

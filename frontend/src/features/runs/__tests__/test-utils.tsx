@@ -101,7 +101,7 @@ export const metricMapping = {
   unit_resolution: 'resolved',
   unit_symbol_raw: 'AU',
   admissible_unit_ids: null,
-  resolution_method: 'auto_created',
+  resolution_method: 'fuzzy',
   confidence: 0,
   candidates: [],
   is_confirmed: false,

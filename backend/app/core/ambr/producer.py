@@ -8,8 +8,6 @@ import logging
 from datetime import datetime
 from typing import Any, ClassVar, Self
 
-from sqlalchemy.orm import Session
-
 from app.core.ambr.history import HEADER_LINES, classify_value, parse_tick, read_history
 from app.core.ambr.options import (
     ADAPTER_VERSION,
@@ -20,10 +18,11 @@ from app.core.ambr.options import (
 )
 from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal, echo
-from app.core.csv_processor import CSVProcessor
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin
 from app.core.record_producers import (
+    HeaderResolution,
+    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -65,12 +64,10 @@ class Ambr250Producer:
 
     def __init__(
         self,
-        db: Session | None,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
     ) -> None:
-        self.db = db
         self.interpretation = interpretation
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
@@ -79,13 +76,12 @@ class Ambr250Producer:
     @classmethod
     def for_interpretation(
         cls,
-        db: Session,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None,
         origin_kind: OriginKind | None,
     ) -> Self:
         """Build the producer for one stored station interpretation and run origin."""
-        return cls(db, interpretation, origin_ts_utc, origin_kind)
+        return cls(interpretation, origin_ts_utc, origin_kind)
 
     def _stored_options(self) -> dict[str, Any]:
         try:
@@ -127,12 +123,11 @@ class Ambr250Producer:
             }
         return self._descriptors
 
-    def resolve_variable(self, column_name: str) -> tuple[str, str, list[str] | None]:
+    def resolve_variable(
+        self, column_name: str, resolve_header: HeaderResolver
+    ) -> HeaderResolution:
         """Resolve a channel token through its catalog VariableKey to a metric code."""
-        variable_key = self._channel_descriptors()[column_name]["variable_key"]
-        return CSVProcessor(
-            db=self.db, require_db=True, allow_metric_creation=False
-        ).resolve_variable(variable_key)
+        return resolve_header(self.column_label(column_name))
 
     def column_label(self, column_name: str) -> str:
         """Return the catalog VariableKey a channel token stands for."""

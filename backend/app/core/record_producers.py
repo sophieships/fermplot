@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, ClassVar, Literal, NotRequired, Protocol, Self, TypedDict
-
-from sqlalchemy.orm import Session
 
 from app.core.assay_rows import AssayRead
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
 OriginKind = Literal["declared", "derived"]
+HeaderResolution = tuple[
+    str, Literal["resolved", "fuzzy", "ambiguous", "unresolved"], list[str] | None
+]
+HeaderResolver = Callable[[str], HeaderResolution]
 
 UNIT_RAW_LIMIT = 50
 
@@ -81,7 +84,6 @@ class RecordProducer(Protocol):
     @classmethod
     def for_interpretation(
         cls,
-        db: Session,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None,
         origin_kind: OriginKind | None,
@@ -96,7 +98,9 @@ class RecordProducer(Protocol):
         """
         ...
 
-    def resolve_variable(self, column_name: str) -> tuple[str, str, list[str] | None]:
+    def resolve_variable(
+        self, column_name: str, resolve_header: HeaderResolver
+    ) -> HeaderResolution:
         """Resolve a record's ``column_name`` to a metric code, status and candidates."""
         ...
 

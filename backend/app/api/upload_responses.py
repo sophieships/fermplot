@@ -6,7 +6,6 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.csv_processor import CSVProcessor
 from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED, UploadedFileStatus
 from app.core.source_interpretation import stored_interpretation
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
@@ -17,25 +16,12 @@ from app.schemas.bioprocess import (
     ResolutionStatus,
     SourceInterpretationResponse,
 )
+from app.services.column_resolution import resolve_header
 from app.services.ingestion_failure_messages import safe_failure_message
+from app.services.metric_resolver import MetricResolver
 from app.services.source_profile_references import source_profile_references
 
 logger = logging.getLogger(__name__)
-
-
-def _build_resolution_status(raw_status: dict[str, Any]) -> ResolutionStatus:
-    """Build ResolutionStatus from processor result."""
-    ambiguous_map = {
-        col: AmbiguousResolution(selected=data["selected"], candidates=data["candidates"])
-        for col, data in raw_status.get("ambiguous", {}).items()
-    }
-    return ResolutionStatus(
-        resolved=raw_status.get("resolved", []),
-        auto_created=raw_status.get("auto_created", []),
-        ambiguous=ambiguous_map,
-        fallback=raw_status.get("fallback", []),
-        unresolved=raw_status.get("unresolved", []),
-    )
 
 
 def _build_time_ranges(pre_result: dict[str, Any]) -> dict[str, list[float]]:
@@ -71,7 +57,7 @@ def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> Resol
     """Build response resolution status from stored parse metadata."""
     raw_status = pre_result.get("metadata", {}).get("resolution_status")
     if isinstance(raw_status, dict):
-        return _build_resolution_status(raw_status)
+        return ResolutionStatus.model_validate(raw_status)
 
     columns = [
         variable["column_name"]
@@ -86,30 +72,21 @@ def _resolve_resolution_status(pre_result: dict[str, Any], db: Session) -> Resol
                 if record.get("column_name")
             )
         )
-    processor = CSVProcessor(db=db, require_db=True, allow_metric_creation=False)
-    resolved_status: dict[str, list[str] | dict[str, dict[str, list[str] | str]]] = {
-        "resolved": [],
-        "auto_created": [],
-        "ambiguous": {},
-        "fallback": [],
-        "unresolved": [],
-    }
+    status = ResolutionStatus()
+    if not columns:
+        return status
+    metrics = MetricResolver(db)
     for column_name in columns:
-        resolved_name, resolution, candidates = processor.resolve_variable(column_name)
-        if resolution in {"resolved", "auto_created", "fallback", "unresolved"}:
-            values = resolved_status[resolution]
-            if isinstance(values, list):
-                values.append(column_name)
-        elif (
-            resolution in {"ambiguous", "fuzzy"} and candidates is not None and len(candidates) != 0
-        ):
-            ambiguous = resolved_status["ambiguous"]
-            if isinstance(ambiguous, dict):
-                ambiguous[column_name] = {
-                    "selected": resolved_name,
-                    "candidates": candidates,
-                }
-    return _build_resolution_status(resolved_status)
+        resolved_name, resolution, candidates = resolve_header(metrics, column_name)
+        if resolution == "resolved":
+            status.resolved.append(column_name)
+        elif resolution == "unresolved":
+            status.unresolved.append(column_name)
+        elif candidates:
+            status.ambiguous[column_name] = AmbiguousResolution(
+                selected=resolved_name, candidates=candidates
+            )
+    return status
 
 
 def uploaded_file_for_source(db: Session, data_source: DataSource) -> UploadedFile | None:
@@ -168,12 +145,7 @@ def _load_response_data(
 
     upload_metadata = dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
     metadata_result = {"metadata": upload_metadata, "raw_records": []}
-    raw_status = upload_metadata.get("resolution_status")
-
-    if isinstance(raw_status, dict):
-        resolution_status = _build_resolution_status(raw_status)
-    else:
-        resolution_status = _resolve_resolution_status(metadata_result, db)
+    resolution_status = _resolve_resolution_status(metadata_result, db)
 
     time_ranges = upload_metadata.get("time_ranges")
     if not isinstance(time_ranges, dict):
@@ -248,8 +220,6 @@ def _build_upload_response(
             if ingestion_error not in (None, "")
             else "Ingestion produced no measurements for this upload"
         )
-    if resolution_status.fallback:
-        warnings.append(f"Used fallback naming for {len(resolution_status.fallback)} columns")
     if resolution_status.unresolved:
         warnings.append(
             f"Left {len(resolution_status.unresolved)} columns unresolved for mapping review"

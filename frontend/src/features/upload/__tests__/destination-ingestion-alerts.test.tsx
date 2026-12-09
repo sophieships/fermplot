@@ -130,7 +130,7 @@ describe('FileUpload ingestion alerts for a planned unit', () => {
   it('replaces the queued notice with the binding and its metric resolution', async () => {
     const finished = job('completed');
     if (!finished.result) throw new Error('completed job fixture has no result');
-    const resolution_status = { ...finished.result.resolution_status, auto_created: ['Glucose'] };
+    const resolution_status = { ...finished.result.resolution_status, unresolved: ['Glucose'] };
     mocks.ingestionGet.mockResolvedValue({
       ...finished,
       result: { ...finished.result, resolution_status },
@@ -138,7 +138,7 @@ describe('FileUpload ingestion alerts for a planned unit', () => {
 
     await uploadIntoUnit();
 
-    expect(screen.getByTestId('destination-bound')).toHaveTextContent('Auto-created: Glucose');
+    expect(screen.getByTestId('destination-bound')).toHaveTextContent('Needs mapping: Glucose');
     expect(screen.queryByText('Upload queued')).toBeNull();
     expect(screen.queryByTestId('destination-unconfirmed')).toBeNull();
   });

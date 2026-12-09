@@ -283,7 +283,7 @@ def test_chosen_gas_unit_must_agree_with_stated_volume_rate(stated, chosen, chos
 def test_fresh_binding_and_mapping_edits_read_infors_and_dasgip_labels_the_same_way(
     header, metric_bound, problem
 ):
-    producer = CSVProcessor(require_db=False)
+    producer = CSVProcessor()
     metric = MeasurementType(code="airflow_lpm", name="Airflow", quantity_kind="inlet_gas_flow")
 
     binding = check_channel_binding(

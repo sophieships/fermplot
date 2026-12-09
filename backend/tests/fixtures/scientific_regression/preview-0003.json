@@ -384,7 +384,6 @@
               "row_count": 0
             },
             "resolution_status": {
-              "fallback": [],
               "resolved": [
                 "Agitation (RPM)",
                 "Air Flow (NL/min 0\u00b0C 1 atm)",
@@ -408,8 +407,7 @@
                 "pH"
               ],
               "ambiguous": {},
-              "unresolved": [],
-              "auto_created": []
+              "unresolved": []
             },
             "unresolved_columns": [],
             "rows_normalization_failed": 0

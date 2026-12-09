@@ -262,7 +262,7 @@ def _finalize_manifests(artifacts: list[Artifact]) -> str:
 
 
 def _measurement_count(path: Path) -> int:
-    parsed = CSVProcessor(require_db=False).parse_to_raw(str(path))
+    parsed = CSVProcessor().parse_to_raw(str(path))
     if not parsed.get("success"):
         raise RuntimeError(f"could not inventory generated CSV {path}: {parsed.get('error')}")
     return len(parsed["raw_records"])

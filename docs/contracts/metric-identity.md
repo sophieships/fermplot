@@ -93,8 +93,7 @@ See [Quality and validation flags](measurement-rw.md#quality-and-validation-flag
 
 ## Unknown columns in workspace files
 
-Ingestion of a workspace file never creates or changes a metric. Each reader resolves
-its columns with `allow_metric_creation=False` (`core/csv_processor.py`).
+Ingestion of a workspace file uses the existing metric catalog.
 
 - For a column with no kept mapping and no channel rule ("Channel rules"), only the
   metric resolver binds the column to a metric (`resolve_column`,
@@ -620,6 +619,8 @@ fermPlot stores the bound and withholds it from numeric analysis.
 A metric mapping gives one channel of a source its metric and unit. A technician edits
 and confirms mappings. Both actions change no stored reading until a reprocess of the
 source.
+
+The list filter accepts `exact`, `fuzzy`, `manual`, `profile` and `unresolved`.
 
 A reprocess keeps mappings that a person confirmed, mappings with `resolution_method =
 'manual'`, and mappings with an operator-selected unit (`KEPT_MAPPING`,

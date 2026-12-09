@@ -35,7 +35,7 @@ def _do_history(*rows: str) -> bytes:
 
 def _parse(path, channels, interval=None, timezone="UTC", origin=None, origin_kind=None):
     interpretation = plan_interpretation(path, timezone, channels, interval)
-    producer = record_producer(None, interpretation, origin, origin_kind)
+    producer = record_producer(interpretation, origin, origin_kind)
     return producer, producer.parse_to_raw(str(path))
 
 
@@ -297,7 +297,7 @@ def test_a_zip_that_no_longer_derives_the_stored_options_is_refused(ambr_station
         {"ambr250 Experiment.txt": b"ambr250 Experiment Data, Format Version 0.4\r\n\r\n"}
     )
 
-    result = record_producer(None, interpretation, None, None).parse_to_raw(str(changed))
+    result = record_producer(interpretation, None, None).parse_to_raw(str(changed))
 
     assert result["error_code"] == "ambr_member_manifest_mismatch"
     assert result["raw_records"] == []
@@ -307,20 +307,20 @@ def test_only_the_ambr_timestamp_policy_is_current_for_the_ambr_parser(ambr_stat
     interpretation = plan_interpretation(ambr_station_zip(), "UTC", ["pH (pH)"])
     foreign_policy = replace(interpretation, timestamp_policy="strict_iso8601_v1")
 
-    result = record_producer(None, interpretation, None, None).parse_to_raw(str(ambr_station_zip()))
+    result = record_producer(interpretation, None, None).parse_to_raw(str(ambr_station_zip()))
 
     assert is_current(interpretation)
     assert not is_current(foreign_policy)
     assert result["success"]
     with pytest.raises(ValueError, match="No record producer implements"):
-        record_producer(None, foreign_policy, None, None)
+        record_producer(foreign_policy, None, None)
 
 
 def test_stored_options_that_are_not_an_ambr_option_set_are_refused(ambr_station_zip):
     interpretation = plan_interpretation(ambr_station_zip(), "UTC", ["pH (pH)"])
     broken = replace(interpretation, options="{}")
 
-    result = record_producer(None, broken, None, None).parse_to_raw(str(ambr_station_zip()))
+    result = record_producer(broken, None, None).parse_to_raw(str(ambr_station_zip()))
 
     assert result["error_code"] == "ambr_options_invalid"
 
@@ -344,7 +344,7 @@ def test_a_stored_interval_without_string_bounds_is_refused(ambr_station_zip, in
     options["interval"] = interval
     broken = replace(interpretation, options=json.dumps(options))
 
-    result = record_producer(None, broken, None, None).parse_to_raw(str(path))
+    result = record_producer(broken, None, None).parse_to_raw(str(path))
 
     assert result["error_code"] == "ambr_options_invalid"
 
@@ -353,7 +353,7 @@ def test_a_zip_that_is_not_the_uploaded_zip_is_refused_with_both_digests(ambr_st
     path = ambr_station_zip()
     interpretation = plan_interpretation(path, "UTC", ["pH (pH)"])
     actual = sha256_hex(path.read_bytes())
-    producer = record_producer(None, interpretation, None, None)
+    producer = record_producer(interpretation, None, None)
 
     read = producer.parse_to_raw(str(path), expected_checksum=actual)
     refused = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(b"uploaded"))

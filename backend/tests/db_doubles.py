@@ -279,7 +279,7 @@ class FakeRemapSession(DatabaseClockDouble):
 
 
 def remap_fixture(workspace_id: UUID) -> SimpleNamespace:
-    """A `FakeRemapSession` over one auto-created mapping, its two metrics and a unit."""
+    """A `FakeRemapSession` over a mapping, its two metrics and a unit."""
     data_source_id = uuid4()
     data_source = DataSource(
         id=data_source_id,
@@ -309,7 +309,7 @@ def remap_fixture(workspace_id: UUID) -> SimpleNamespace:
         column_name="OD 600 (AU)",
         measurement_type_id=old_metric.id,
         unit_id=None,
-        resolution_method="auto_created",
+        resolution_method="fuzzy",
         confidence=0.0,
         candidates_json=["old_metric"],
         is_confirmed=False,

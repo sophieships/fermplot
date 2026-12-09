@@ -61,13 +61,11 @@
               "row_count": 0
             },
             "resolution_status": {
-              "fallback": [],
               "resolved": [
                 "Product Concentration (g/L)"
               ],
               "ambiguous": {},
-              "unresolved": [],
-              "auto_created": []
+              "unresolved": []
             },
             "unresolved_columns": [],
             "rows_normalization_failed": 0

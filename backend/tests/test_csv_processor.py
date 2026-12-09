@@ -4,73 +4,35 @@ import pandas as pd
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.services.column_resolution import resolve_header
 from app.services.metric_resolver import ResolveResult
 
 
-def test_auto_create_adds_alternative_names():
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
-        metric=None,
-        confidence=0.0,
-        candidates=[],
-    )
-
-    code, status, _ = processor.resolve_variable("Temperature (°C)")
-
-    assert status == "auto_created"
-    assert code == "temperature"
-
-    processor.db.add.assert_called_once()
-    processor.db.flush.assert_called_once()
-
-    added_metric = processor.db.add.call_args[0][0]
-    assert "Temperature (°C)" in added_metric.alternative_names
-    assert "Temperature" in added_metric.alternative_names
-    assert added_metric.method is None
-    assert added_metric.basis is None
-    assert added_metric.wavelength is None
-    assert added_metric.assay_type is None
-
-
 def test_workspace_resolution_keeps_unknown_metric_private():
-    processor = CSVProcessor(
-        db=MagicMock(),
-        require_db=True,
-        allow_metric_creation=False,
-    )
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
+    metrics = MagicMock()
+    metrics.resolve.return_value = ResolveResult(
         metric=None,
         confidence=0.0,
         candidates=[],
     )
 
-    code, status, candidates = processor.resolve_variable("Private Signal (AU)")
+    code, status, candidates = resolve_header(metrics, "Private Signal (AU)")
 
     assert (code, status, candidates) == ("private_signal", "unresolved", None)
-    processor.db.add.assert_not_called()
-    processor.db.flush.assert_not_called()
 
 
 def test_workspace_resolution_keeps_punctuation_header_for_review():
-    processor = CSVProcessor(
-        db=MagicMock(),
-        require_db=True,
-        allow_metric_creation=False,
-    )
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
+    metrics = MagicMock()
+    metrics.resolve.return_value = ResolveResult(
         metric=None,
         confidence=0.0,
         candidates=[],
     )
 
-    code, status, candidates = processor.resolve_variable("!!!")
+    code, status, candidates = resolve_header(metrics, "!!!")
 
     assert code == "unknown_9a7b006d"
     assert (status, candidates) == ("unresolved", None)
-    processor.db.add.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -79,20 +41,19 @@ def test_workspace_resolution_keeps_punctuation_header_for_review():
 def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate(
     column_name, review_code
 ):
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
+    metrics = MagicMock()
 
     candidate_a = MagicMock()
     candidate_a.code = "glucose_method_hplc"
     candidate_b = MagicMock()
     candidate_b.code = "glucose_method_enzymatic"
-    processor.resolver.resolve.return_value = ResolveResult(
+    metrics.resolve.return_value = ResolveResult(
         metric=None,
         confidence=100.0,
         candidates=[(candidate_a, 100.0), (candidate_b, 100.0)],
     )
 
-    code, status, candidates = processor.resolve_variable(column_name)
+    code, status, candidates = resolve_header(metrics, column_name)
 
     assert status == "ambiguous"
     assert code == review_code
@@ -109,12 +70,11 @@ def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate(
     ],
 )
 def test_bracketed_units_parse_like_parenthesised_ones(column_name, unit, code):
-    processor = CSVProcessor(db=MagicMock(), require_db=True, allow_metric_creation=False)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult()
+    metrics = MagicMock()
+    metrics.resolve.return_value = ResolveResult()
 
-    assert processor.extract_unit(column_name) == unit
-    assert processor.resolve_variable(column_name) == (code, "unresolved", None)
+    assert CSVProcessor().extract_unit(column_name) == unit
+    assert resolve_header(metrics, column_name) == (code, "unresolved", None)
 
 
 @pytest.mark.parametrize(
@@ -122,61 +82,14 @@ def test_bracketed_units_parse_like_parenthesised_ones(column_name, unit, code):
     [(100.0, ("glucose", "resolved", None)), (93.3, ("glucose", "fuzzy", ["glucose"]))],
 )
 def test_only_an_exact_match_resolves(confidence, expected):
-    processor = CSVProcessor(db=MagicMock(), require_db=True, allow_metric_creation=False)
-    processor.resolver = MagicMock()
+    metrics = MagicMock()
     glucose = MagicMock()
     glucose.code = "glucose"
-    processor.resolver.resolve.return_value = ResolveResult(
+    metrics.resolve.return_value = ResolveResult(
         metric=glucose, confidence=confidence, candidates=[(glucose, confidence)]
     )
 
-    assert processor.resolve_variable("Glucosee (mg/L)") == expected
-
-
-def test_empty_standardized_name_returns_fallback():
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
-        metric=None,
-        confidence=0.0,
-        candidates=[],
-    )
-
-    code, status, _ = processor.resolve_variable("(kg)")
-
-    assert status == "fallback"
-    assert code == "unknown_8898ce5d"
-    processor.db.add.assert_not_called()
-
-
-def test_integrity_error_recovery_on_concurrent_create():
-    from sqlalchemy.exc import IntegrityError
-
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
-        metric=None,
-        confidence=0.0,
-        candidates=[],
-    )
-
-    nested_ctx = MagicMock()
-    nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
-    nested_ctx.__exit__ = MagicMock(return_value=False)
-    processor.db.begin_nested.return_value = nested_ctx
-    processor.db.flush.side_effect = IntegrityError(
-        "duplicate key", None, Exception("unique constraint")
-    )
-
-    existing_metric = MagicMock()
-    existing_metric.code = "temperature"
-    processor.db.query.return_value.filter.return_value.first.return_value = existing_metric
-
-    code, status, _ = processor.resolve_variable("Temperature (C)")
-
-    assert status == "resolved"
-    assert code == "temperature"
-    processor.db.begin_nested.assert_called_once()
+    assert resolve_header(metrics, "Glucosee (mg/L)") == expected
 
 
 def test_identify_time_groups_kinds():
@@ -194,38 +107,6 @@ def test_identify_time_groups_kinds():
     assert kinds == {"hours", "timestamp"}
 
 
-def test_non_unique_integrity_error_is_reraised():
-    from sqlalchemy.exc import IntegrityError
-
-    processor = CSVProcessor(db=MagicMock(), require_db=True)
-    processor.resolver = MagicMock()
-    processor.resolver.resolve.return_value = ResolveResult(
-        metric=None,
-        confidence=0.0,
-        candidates=[],
-    )
-
-    nested_ctx = MagicMock()
-    nested_ctx.__enter__ = MagicMock(return_value=nested_ctx)
-    nested_ctx.__exit__ = MagicMock(return_value=False)
-    processor.db.begin_nested.return_value = nested_ctx
-    processor.db.flush.side_effect = IntegrityError(
-        "foreign key violation", None, Exception("fk constraint")
-    )
-
-    with pytest.raises(IntegrityError):
-        processor.resolve_variable("Temperature (C)")
-
-    processor.db.begin_nested.assert_called_once()
-
-
-def test_require_db_raises_runtime_error():
-    processor = CSVProcessor(db=None, require_db=True)
-
-    with pytest.raises(RuntimeError, match="Database session required"):
-        processor.resolve_variable("Any Column")
-
-
 NON_FINITE_CELLS = ["inf", "-inf", "Infinity", "-Infinity", "1e999", "1e309"]
 
 
@@ -234,7 +115,7 @@ def test_parse_to_raw_preserves_source_value_text(write_csv):
         "Time (h),OD 600\n0,0.10\n1,1e-3\n2,+5\n3,1E3\n",
     )
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert [record["value_raw"] for record in result["raw_records"]] == [
@@ -256,7 +137,7 @@ def test_parse_to_raw_preserves_source_time_text(write_csv):
         "Time (h),OD 600\n0,1\n0.50,2\n1e0,3\n+2,4\n",
     )
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert [record["time_raw"] for record in result["raw_records"]] == [
@@ -273,7 +154,7 @@ def test_parse_to_raw_preserves_source_timestamp_text(write_csv):
         "Timestamp,OD 600\n2025-01-01T00:00:00Z,1\n2025-01-01 01:00:00+00:00,2\n",
     )
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert [record["time_raw"] for record in result["raw_records"]] == [
@@ -292,7 +173,7 @@ def test_parse_to_raw_preserves_readings_across_omitted_trailing_cells(write_csv
         ",3,1e-3\r\n"
     )
 
-    result = CSVProcessor(require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert result["metadata"]["total_rows"] == 4
@@ -309,7 +190,7 @@ def test_parse_to_raw_numbers_rows_by_line_in_a_bare_cr_file(write_csv):
     # pandas 2 read these 22 bytes as 262,145 rows and put the second reading at row 262,144.
     path = write_csv("Time (h),OD\r0,1\r\r 1,2\r")
 
-    result = CSVProcessor(require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert result["metadata"]["total_rows"] == 2
@@ -322,7 +203,7 @@ def test_parse_to_raw_numbers_rows_by_line_in_a_bare_cr_file(write_csv):
 def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
     path = write_csv(f"Time (h),OD 600\n0.0,0.1\n1.0,{bad_value}\n")
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_code"] == "non_finite_value"
@@ -348,7 +229,7 @@ def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
     ],
 )
 def test_parse_to_raw_names_where_a_malformed_file_fails(write_csv, csv_text, context):
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(write_csv(csv_text))
+    result = CSVProcessor().parse_to_raw(write_csv(csv_text))
 
     assert result["success"] is False
     assert result["error_code"] == "csv_parse_invalid"
@@ -360,7 +241,7 @@ def test_parse_to_raw_names_where_a_malformed_file_fails(write_csv, csv_text, co
 def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     path = write_csv(f"Time (h),OD 600\n0.0,0.1\n{bad_time},0.5\n")
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_code"] == "non_finite_value"
@@ -384,8 +265,6 @@ def test_relative_projection_requires_a_declared_entirely_relative_source(
         else "Time (h),OD 600\n0.5,0.10\n"
     )
     processor = CSVProcessor(
-        db=None,
-        require_db=False,
         origin_ts_utc=origin if origin_kind else None,
         origin_kind=origin_kind,
     )
@@ -406,8 +285,6 @@ def test_relative_projection_uses_elapsed_utc_across_dst(tmp_path):
     path = tmp_path / "relative-dst.csv"
     path.write_text("Time (h),OD 600\n2,0.10\n")
     processor = CSVProcessor(
-        db=None,
-        require_db=False,
         origin_kind="declared",
         origin_ts_utc=datetime(2025, 11, 2, 0, 30, tzinfo=ZoneInfo("America/Los_Angeles")),
     )
@@ -428,7 +305,7 @@ MIXED_SPARSE_CSV = (
 def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(write_csv):
     path = write_csv(MIXED_SPARSE_CSV.format(late_od="3.5"))
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is True
     assert [
@@ -456,7 +333,7 @@ def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(w
 def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write_csv):
     path = write_csv(MIXED_SPARSE_CSV.format(late_od="inf"))
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_context"] == {
@@ -478,7 +355,7 @@ def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write
 def test_parse_to_raw_rejects_rows_longer_than_the_header(write_csv, body):
     path = write_csv(body)
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_code"] == "csv_parse_invalid"
@@ -488,7 +365,7 @@ def test_parse_to_raw_rejects_rows_longer_than_the_header(write_csv, body):
 def test_parse_to_raw_reports_a_numeric_timestamp_as_written(write_csv):
     path = write_csv("Timestamp,OD\n2025,1.5\n")
 
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
+    result = CSVProcessor().parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_code"] == "timestamp_format_invalid"

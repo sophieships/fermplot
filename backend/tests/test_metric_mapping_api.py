@@ -121,7 +121,7 @@ def _mapping_fixture():
         unit_id=unit_id,
         unit_resolution="resolved",
         unit_symbol_raw="AU",
-        resolution_method="auto_created",
+        resolution_method="fuzzy",
         confidence=0.0,
         candidates_json=["optical_density"],
         is_confirmed=False,
@@ -181,8 +181,8 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     states = {
-        "confirmed auto": (True, "auto_created"),
-        "unconfirmed auto": (False, "auto_created"),
+        "confirmed fuzzy": (True, "fuzzy"),
+        "unconfirmed fuzzy": (False, "fuzzy"),
         "confirmed exact": (True, "exact"),
         "unconfirmed manual": (False, "manual"),
     }
@@ -240,7 +240,7 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
 
         with TestClient(app) as client:
             for confirmation_state in ("all", "confirmed", "unconfirmed"):
-                for resolution_method in (None, "auto_created"):
+                for resolution_method in (None, "fuzzy"):
                     params = {"confirmation_state": confirmation_state}
                     if resolution_method is not None:
                         params["resolution_method"] = resolution_method

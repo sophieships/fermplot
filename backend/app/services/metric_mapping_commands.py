@@ -161,7 +161,7 @@ def _apply_identity(
         mapping,
         metric,
         units,
-        source_header=profiled_channel_header(db, source, mapping.column_name),
+        source_header=profiled_channel_header(source, mapping.column_name),
         chosen_unit=chosen,
         clear_unit=payload.clear_unit,
     )

@@ -97,9 +97,7 @@ export function job(
             columns_detected: ['Time (h)', 'OD 600'],
             resolution_status: {
               resolved: ['OD 600'],
-              auto_created: [],
               ambiguous: {},
-              fallback: [],
               unresolved: [],
             },
             destination: {

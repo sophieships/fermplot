@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import event
 
 from app.core.csv_processor import CSVProcessor
+from app.core.record_producers import ParseResult
 from app.core.source_interpretation import current_interpretation
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
@@ -50,12 +51,10 @@ DUPLICATE_RELATIVE_CSV = "Time (h),OD 600\n0,0.10\n0.5,0.20\n0.5,0.20\n"
 DUPLICATE_METRIC_CSV = "Timestamp,OD 600,OD600\n2025-01-15T08:00:00,0.10,0.30\n"
 
 
-def _parse(tmp_path, content: str, name: str = "duplicate.csv") -> dict:
+def _parse(tmp_path, content: str, name: str = "duplicate.csv") -> ParseResult:
     path = tmp_path / name
     path.write_text(content, encoding="utf-8")
     return CSVProcessor(
-        db=None,
-        require_db=False,
         interpretation=current_interpretation("timeseries", "UTC"),
     ).parse_to_raw(str(path))
 

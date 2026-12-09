@@ -145,24 +145,17 @@ interface ResolutionStatusDisplayProps {
 export function ResolutionStatusDisplay({
   status,
 }: ResolutionStatusDisplayProps): React.ReactElement | null {
-  const hasAutoCreated = status.auto_created.length > 0;
   const hasAmbiguous = Object.keys(status.ambiguous).length > 0;
-  const hasFallback = status.fallback.length > 0;
   const unresolved = status.unresolved ?? [];
   const hasUnresolved = unresolved.length > 0;
 
-  if (!hasAutoCreated && !hasAmbiguous && !hasFallback && !hasUnresolved) {
+  if (!hasAmbiguous && !hasUnresolved) {
     return null;
   }
 
   return (
     <div className="mt-4 border-t border-current/25 pt-3 text-xs">
       <div className="font-medium mb-2">Metric resolution</div>
-      {hasAutoCreated && (
-        <div className="mb-2">
-          <span className="font-medium">Auto-created:</span> {status.auto_created.join(', ')}
-        </div>
-      )}
       {hasAmbiguous && (
         <div className="mb-2">
           <div className="font-medium">Ambiguous:</div>
@@ -179,11 +172,6 @@ export function ResolutionStatusDisplay({
               </li>
             ))}
           </ul>
-        </div>
-      )}
-      {hasFallback && (
-        <div>
-          <span className="font-medium">Fallback:</span> {status.fallback.join(', ')}
         </div>
       )}
       {hasUnresolved && (

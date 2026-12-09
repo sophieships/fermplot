@@ -1767,8 +1767,7 @@ class MetricMapping(Base):
         unit_origin: The decision that supplied the mapping's unit.
         unit_resolution: Persisted resolution state of the unit this mapping carries.
         unit_symbol_raw: Unit text the column header supplied, as supplied.
-        resolution_method: How the mapping was resolved
-            (exact, fuzzy, auto_created, manual, fallback, profile).
+        resolution_method: How the mapping was resolved.
         confidence: Resolution confidence score (0-100).
         candidates_json: Alternative candidates considered during resolution.
         is_confirmed: Whether a user has confirmed this mapping.

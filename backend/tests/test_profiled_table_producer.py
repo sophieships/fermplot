@@ -22,7 +22,7 @@ LONG_UNITS = profile(
 def _read(tmp_path, data, interpretation):
     path = tmp_path / "export.csv"
     path.write_bytes(data)
-    return record_producer(None, interpretation, None, None).parse_to_raw(str(path))
+    return record_producer(interpretation, None, None).parse_to_raw(str(path))
 
 
 def _refused(tmp_path, data, layout):
@@ -300,7 +300,7 @@ def test_a_file_that_is_not_the_uploaded_file_is_refused_with_both_digests(tmp_p
     data = b"Time (h),T\n0,30\n1,31\n"
     path = tmp_path / "export.csv"
     path.write_bytes(data)
-    producer = record_producer(None, profiled_interpretation(TIDY, None), None, None)
+    producer = record_producer(profiled_interpretation(TIDY, None), None, None)
 
     read = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(data))
     refused = producer.parse_to_raw(str(path), expected_checksum=sha256_hex(b"uploaded"))

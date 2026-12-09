@@ -1,4 +1,4 @@
-"""The one canonical JSON encoder and SHA-256 primitive behind every stored digest.
+"""Canonical JSON encoding and digest primitives for stored identities.
 
 Every profile sorts object keys and keeps array order. The profiles differ only where a
 stored digest already depends on the difference, so each family keeps its exact bytes;
@@ -184,6 +184,11 @@ def canonical_object(value: Any, profile: Profile) -> dict[str, object]:
 def sha256_hex(data: bytes) -> str:
     """Return the SHA-256 hex digest of ``data``."""
     return hashlib.sha256(data).hexdigest()
+
+
+def header_review_fingerprint(header: str) -> str:
+    """Return the stable digest prefix stored with unnamed review codes."""
+    return hashlib.sha1(header.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
 
 
 def short_fingerprint(data: bytes) -> str:

@@ -157,13 +157,6 @@ a restore, never a reversal.
 All constraints and duties here are installed by the frozen baseline
 `pre_user_20260827_01`; see `docs/pre-v0-1-migration-policy.md`.
 
-## Metric Identity Amendment
-
-This contract amends the pre-workspace auto-creation rule in
-`metric-identity.md`: ordinary workspace ingestion must not create a global
-`MeasurementType` for an unknown private CSV column. It records an unresolved
-workspace mapping until a platform admin promotes the definition.
-
 ## Acquisition ownership amendment (2026-09-05)
 
 Acquisitions and acquisition source segments are private run-owned product data.

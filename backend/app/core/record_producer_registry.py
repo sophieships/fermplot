@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy.orm import Session
-
 from app.core.ambr.producer import Ambr250Producer
 from app.core.cedex_bio_ht import CedexBioHtReader
 from app.core.csv_processor import CSVProcessor
@@ -62,7 +60,6 @@ def record_producer_type(interpretation: SourceInterpretation) -> type[RecordPro
 
 
 def record_producer(
-    db: Session,
     interpretation: SourceInterpretation,
     origin_ts_utc: datetime | None,
     origin_kind: OriginKind | None,
@@ -73,5 +70,5 @@ def record_producer(
         ValueError: If no registered producer implements the interpretation.
     """
     return record_producer_type(interpretation).for_interpretation(
-        db, interpretation, origin_ts_utc, origin_kind
+        interpretation, origin_ts_utc, origin_kind
     )
