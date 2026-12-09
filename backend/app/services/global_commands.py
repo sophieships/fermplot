@@ -54,11 +54,13 @@ def run_global_command[ResultT](
                 raise
             return refusal
 
-    audit = (
-        audit_system_refusal(db, actor, audit_operation)
-        if actor != "credential" and audit_operation is not None
-        else nullcontext()
-    )
+    audit: AbstractContextManager[object]
+    if actor == "credential":
+        audit = nullcontext()
+    elif audit_operation is None:
+        raise ValueError("A platform command names its audit operation")
+    else:
+        audit = audit_system_refusal(db, actor, audit_operation)
     with errors, audit:
         if actor != "credential":
             require_platform_admin(actor)
