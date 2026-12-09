@@ -1,5 +1,7 @@
 """Fitted and mean rates on integrated biomass through the balance evaluator."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.core.composition import Formula
@@ -110,9 +112,9 @@ def _evaluate_cell_reference(method, *, end=72, volume=True, numerator="product"
     )
     if is_specific:
         spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
-    facts, channels = vessel_facts(
-        RUN, UNIT, [(0, 1.00), (24, 1.00), (48, 1.05), (72, 1.10)] if volume else []
-    )
+    facts, channels = vessel_facts(RUN, UNIT, [(0, 1.00), (24, 1.00), (48, 1.05), (72, 1.10)])
+    if not volume:
+        facts, channels = replace(facts, volume=None), {}
     return retain_balance_result(
         evaluate_balance_spec(
             spec,
