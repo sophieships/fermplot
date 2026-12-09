@@ -96,8 +96,8 @@ export function runEventMarkLine(
   };
 }
 
-const EVENT_MARK_HALF_WIDTH_PX = 3.5;
-const EVENT_MARK_HEIGHT_PX = 5;
+const EVENT_MARK_HALF_WIDTH_PX = 4.5;
+const EVENT_MARK_HEIGHT_PX = 6;
 
 function incidentMark(x: number, plotTopPx: number, theme: ChartTheme) {
   return {
@@ -111,7 +111,8 @@ function incidentMark(x: number, plotTopPx: number, theme: ChartTheme) {
         [x, plotTopPx + EVENT_MARK_HEIGHT_PX],
       ],
     },
-    style: { fill: theme.event },
+    // Outlined in the card colour, so two incidents an hour apart stay two marks.
+    style: { fill: theme.event, stroke: theme.card, lineWidth: 1 },
   };
 }
 
