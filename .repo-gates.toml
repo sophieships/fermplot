@@ -230,7 +230,7 @@ removals_tighten = true
 [metrics.ignore_list.review_rules_allowlist]
 kind = "pattern"
 file = "scripts/review-rules-allowlist.txt"
-pattern = '^[a-z-]+ \S+::\S+$'
+pattern = '^constant-assert backend/tests/[^\s:]+\.py::(?:<module>|[^\W\d]\w*(?:\.[^\W\d]\w*)*)$'
 removals_tighten = true
 
 [metrics.ignore_list.depcruise_ignores]

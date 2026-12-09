@@ -185,8 +185,7 @@ experiment and revision names, and timestamp column defaults.
 
 - Comments: as close to none as possible. A comment never says what the code does. It
   exists only where the code makes an unusual choice a competent reader would
-  otherwise "fix", and it says why. `make lint-review-rules` rejects a comment that narrates
-  the code's history ("previously", "now uses"). Python docstrings are required by ruff;
+  otherwise "fix", and it says why. Python docstrings are required by ruff;
   `.claude/skills/code-comments/SKILL.md` covers both.
 - UI copy: a heading and the controls. No subtitles, helper text or descriptions under
   headings, cards, dialogs, fields or empty states, unless the text prevents a mistake

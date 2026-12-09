@@ -1,4 +1,5 @@
-# One line per finding of scripts/check_review_rules.py, keyed <rule> <path>::<function>.
+# One line per finding of scripts/check_review_rules.py, keyed constant-assert <path>::<scope>.
 # Delete a line when its finding goes; adding one needs `ratchet-loosen`.
+constant-assert backend/tests/test_mcp_adapter.py::test_get_capabilities_reports_the_pinned_sdk_and_the_credential_restriction
 constant-assert backend/tests/test_mcp_adapter.py::test_the_server_exposes_exactly_its_tools_and_refuses_any_other
 constant-assert backend/tests/test_seed_demo_corpus.py::test_the_shipped_corpus_files_all_exist

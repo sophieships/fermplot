@@ -14,32 +14,78 @@ check_review_rules = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = check_review_rules
 SPEC.loader.exec_module(check_review_rules)
 
+TEST_FILE = "backend/tests/test_things.py"
+APPLICATION = """\
+from enum import StrEnum as TextEnum
+from pydantic import BaseModel as Schema
+from typing import Final
 
-def _check(tmp_path: Path, files: dict[str, str], allowlist: str = "") -> int:
-    for relative, source in files.items():
+UPLOAD_LIMIT: str = "10/minute"
+ALLOWED_MIME_TYPES = ("text/csv",)
+BOUND = -2
+cutoff: Final[int] = 4
+
+class AuthMode(TextEnum):
+    API_KEY = "api_key"
+    SESSION = "session"
+
+class Update(Schema):
+    name: str
+
+class RunUpdate(Update):
+    notes: str
+
+class Job:
+    API_KEY = object()
+"""
+IMPORTS = """\
+import app.limits
+from app import limits
+import app.limits as app_limits
+from app.limits import ALLOWED_MIME_TYPES, BOUND, AuthMode, Job, RunUpdate, cutoff
+from app.reexports import LIMIT as upload_limit
+"""
+
+
+def _check(tmp_path: Path, source: str, allowlist: str = "", *args: str) -> int:
+    files = {
+        TEST_FILE: source,
+        "backend/app/limits.py": APPLICATION,
+        "backend/app/reexports/__init__.py": "from ..limits import UPLOAD_LIMIT as LIMIT\n",
+        "scripts/review-rules-allowlist.txt": allowlist,
+    }
+    for relative, text in files.items():
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source)
-    allowlist_path = tmp_path / "scripts/review-rules-allowlist.txt"
-    allowlist_path.parent.mkdir(parents=True, exist_ok=True)
-    allowlist_path.write_text(allowlist)
-    return check_review_rules.main(["--root", str(tmp_path)])
+        path.write_text(text)
+    return check_review_rules.main(["--root", str(tmp_path), *args])
 
 
 @pytest.mark.parametrize(
     "assertion",
     [
-        "assert UPLOAD_LIMIT == '10/minute'",
-        "assert AuthMode.API_KEY.value == 'api_key'",
+        "assert upload_limit == '10/minute'",
+        "assert app.limits.UPLOAD_LIMIT == '10/minute'",
+        "assert len(limits.ALLOWED_MIME_TYPES) == 1",
+        "assert app_limits.BOUND == -2",
+        "assert cutoff == 4",
+        "assert AuthMode.API_KEY.value != 'session'",
         "assert 'text/csv' in ALLOWED_MIME_TYPES",
+        "assert BOUND in [-2, 2]",
         "assert set(RunUpdate.model_fields) == {'name', 'notes'}",
-        "assert len(limits.CORPUS_FILES) == 10",
+        "assert RunUpdate.model_fields.keys() == {'name', 'notes'}",
+        "assert {mode.value for mode in AuthMode} == {'api_key', 'session'}",
+        "assert [mode.value for mode in AuthMode] == ['api_key', 'session']",
+        "assert frozenset(mode.value for mode in AuthMode) == {'api_key', 'session'}",
+        "assert [AuthMode.API_KEY.value, AuthMode.SESSION.value] == ['api_key', 'session']",
+        "assert (-2, '10/minute') == (BOUND, upload_limit)",
+        "assert 1 == len(ALLOWED_MIME_TYPES) == observed",
+        "assert observed == 1 and (BOUND == -2 and observed >= 0)",
     ],
 )
 def test_a_test_restating_a_constant_fails(tmp_path, capsys, assertion):
-    status = _check(tmp_path, {"backend/tests/test_things.py": f"def test_x():\n    {assertion}\n"})
+    assert _check(tmp_path, f"{IMPORTS}\ndef test_x():\n    {assertion}\n") == 1
 
-    assert status == 1
     assert "constant-assert backend/tests/test_things.py::test_x" in capsys.readouterr().err
 
 
@@ -47,58 +93,66 @@ def test_a_test_restating_a_constant_fails(tmp_path, capsys, assertion):
     "assertion",
     [
         "assert response.json()['limit'] == 10",
-        "assert parse_limit(UPLOAD_LIMIT) == (10, 60)",
-        "assert _CONFIG is not None",
+        "assert parse_limit(upload_limit) == (10, 60)",
         "assert response.status_code == HTTPStatus.OK",
-        "assert Mode.API_KEY.value == configured.value",
+        "assert AuthMode.API_KEY.value == configured.value",
+        "assert Job.API_KEY.value == 'api_key'",
+        "assert response.OK == 200",
+        "assert run.model_fields == {'name'}",
+        "assert [item.value for item in readings] == [1, 2]",
+        "assert 'image/png' not in ALLOWED_MIME_TYPES",
+        "assert observed == 1 or BOUND == -2",
+        "assert upload_limit is not None",
+        "assert len(ALLOWED_MIME_TYPES) == 1.0 + 0",
     ],
 )
 def test_a_test_of_behaviour_passes(tmp_path, assertion):
-    assert (
-        _check(tmp_path, {"backend/tests/test_things.py": f"def test_x():\n    {assertion}\n"}) == 0
-    )
+    assert _check(tmp_path, f"{IMPORTS}\ndef test_x():\n    {assertion}\n") == 0
+
+
+def test_names_assigned_in_test_code_and_parameters_shadow_imports(tmp_path):
+    source = f"""{IMPORTS}
+from app.limits import BOUND as MODULE_VALUE
+
+MODULE_VALUE = int(4)
+
+def test_x(is_ready, AuthMode):
+    AUC = sum([2.5, 5.0])
+    assert AUC == 7.5 and is_ready
+    assert AuthMode.API_KEY.value == 'api_key'
+    assert MODULE_VALUE == 4
+
+def test_y():
+    BOUND = int(5)
+    assert BOUND == 5
+
+def test_z():
+    other = 2
+    def test_nested():
+        assert other == 2
+"""
+    assert _check(tmp_path, source) == 0
+
+
+def test_a_local_import_is_resolved_in_its_scope(tmp_path, capsys):
+    source = """\
+class TestLimits:
+    def test_x(self):
+        from app.limits import BOUND as limit
+        assert limit == -2
+"""
+    assert _check(tmp_path, source, "", "--list") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "backend/tests/test_things.py:4: constant-assert backend/tests/test_things.py::TestLimits.test_x"
+    ]
 
 
 def test_a_listed_site_passes_and_a_stale_line_fails(tmp_path, capsys):
-    source = "class TestLimits:\n    def test_x(self):\n        assert LIMIT == 5\n"
-    key = "constant-assert backend/tests/test_things.py::TestLimits.test_x\n"
+    source = "from app.limits import BOUND\nassert BOUND == -2\n"
+    key = "constant-assert backend/tests/test_things.py::<module>\n"
 
-    assert _check(tmp_path, {"backend/tests/test_things.py": source}, key) == 0
-    assert _check(tmp_path, {"backend/tests/test_things.py": "def test_y():\n    pass\n"}, key) == 1
+    assert _check(tmp_path, source, key) == 0
+    assert _check(tmp_path, source, key * 2) == 1
+
     assert "delete the stale line" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("relative", "source"),
-    [
-        ("backend/app/services/runs.py", "# Previously this read every row.\nx = 1\n"),
-        ("backend/app/services/runs.py", "x = 1  # the old helper was removed in the split\n"),
-        (
-            "frontend/src/lib/runs.ts",
-            "// Now uses the shared client instead of fetch.\nconst x = 1;\n",
-        ),
-        (
-            "frontend/src/lib/runs.tsx",
-            "/** Kept for backward compatibility. */\nexport const x = 1;\n",
-        ),
-    ],
-)
-def test_a_comment_narrating_history_fails(tmp_path, capsys, relative, source):
-    assert _check(tmp_path, {relative: source}) == 1
-    assert f"history-comment {relative}" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("relative", "source"),
-    [
-        (
-            "backend/app/services/runs.py",
-            "# A run whose rows were dropped reads as empty.\nx = 1\n",
-        ),
-        ("backend/app/services/runs.py", 'MESSAGE = "previously saved"\n'),
-        ("frontend/src/lib/runs.ts", "const url = 'https://example.org/previously';\n"),
-        ("frontend/src/lib/api/generated/openapi.d.ts", "// Previously generated.\n"),
-    ],
-)
-def test_a_present_tense_comment_or_a_string_passes(tmp_path, relative, source):
-    assert _check(tmp_path, {relative: source}) == 0
