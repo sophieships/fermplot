@@ -676,10 +676,11 @@ draft then refuses the file with `time_missing` unless another answer keeps the 
 being read. A row a workbook holds past the drafted table is such a row only when it has
 no time in any time column, each of its cells in those value columns is blank or a number,
 and a later row past the table has a clock cell that reads as a time in its drafted
-encoding. Rows past the table are asked about only when no row past the table holds a
-cell outside the table's columns, which the executor refuses first, or an error or a
-formula with no cached value, and no other row past the table holds a reading with a
-blank time. Its `columns` holds the label column: the first whose
+encoding. Every other clock cell past the table must also read as a time or count as
+missing under the executor's markers. Rows past the table are asked about only when no
+trailing row holds a cell outside the table's columns, which the executor refuses first,
+or an error or a formula with no cached value, and no other row past the table holds a
+reading with a blank time. Its `columns` holds the label column: the first whose
 cell in every such row is a text that reads as no number or time and is the text the
 executor compares (a typed workbook cell, such as a duration, is compared by its stored
 text, not as it is shown, and an error cell by its error text), and that holds none of

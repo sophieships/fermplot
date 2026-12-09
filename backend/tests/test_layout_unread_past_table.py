@@ -326,6 +326,35 @@ def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
 
 
 @pytest.mark.parametrize(
+    ("clock", "unread", "choices", "outcome"),
+    [
+        ("offline", [], ("1:Run2",), OFFLINE),
+        ("--", [], ("1:Run2",), OFFLINE),
+        (
+            "n/a",
+            [
+                (
+                    "unread_rows",
+                    (0,),
+                    ["Leave out rows labelled Feed, S7", "Read rows labelled Feed, S7"],
+                )
+            ],
+            ("1:Run2", "unread"),
+            (4, 4, [8, 9]),
+        ),
+    ],
+    ids=["offline", "dashes", "missing-marker"],
+)
+def test_leaving_out_rows_when_readings_resume_past_the_table(clock, unread, choices, outcome):
+    feed = ["Feed", "Run1", None, 8.4, "fed 50 mL", "pump 2"]
+    data = one_sheet([*VESSELS, feed, ["S7", "Run2", clock, 7.7], ["S8", "Run2", 3, 7.8]])
+    proposal = _draft(data)
+
+    assert _questions(proposal) == [SERIES, *unread]
+    assert _outcome(data, proposal, choices) == outcome
+
+
+@pytest.mark.parametrize(
     "rows",
     [
         [*VESSELS, [timedelta(hours=-1), *VESSEL_FEED]],
