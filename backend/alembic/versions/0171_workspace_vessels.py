@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import TIMESTAMP
 from alembic import op
 
 revision = "workspace_vessels_20261209"
-down_revision = "service_principal_keys_20261208"
+down_revision = "run_do_calibration_20261209"
 branch_labels = None
 depends_on = None
 
