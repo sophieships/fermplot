@@ -17,14 +17,14 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.services.reactor_record import (
+from app.services.balance.kernel import (
     MeasuredVolume,
     ReactorRecord,
     SampleOrder,
     Series,
     VolumeReading,
+    corrected_log_amounts,
 )
-from app.services.reactor_vessel import Vessel
 
 _GAP_HOURS = 1e6
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
@@ -37,16 +37,25 @@ _shares = st.floats(min_value=1e-4, max_value=0.5)
 _feeds = st.floats(min_value=0.0, max_value=0.5)
 
 
-def _vessel(volume_points, *, order=SampleOrder.BEFORE, withdrawals=(), harvested=(), sampled=None):
+def _correction(
+    volume_points, readings, *, order=SampleOrder.BEFORE, withdrawals=(), harvested=(), sampled=None
+):
+    at = dict(volume_points)
+    # One gram at each reading makes its uncorrected log amount zero.
     record = ReactorRecord(
         MeasuredVolume(Series.from_points(volume_points), VolumeReading.UNGASSED_VOLUME),
-        {},
+        {"tracer": Series(readings, [1 / at[time] for time in readings])},
         sampled_volume_l=sampled,
         withdrawals=None if sampled is not None else tuple(withdrawals),
         harvested=tuple(harvested),
         sample_order=order,
     )
-    return Vessel(record, _GAP_HOURS)
+    result = corrected_log_amounts(
+        record, "tracer", readings[0], readings[-1], max_bracket_gap_hours=_GAP_HOURS
+    )
+    assert isinstance(result, Series), result
+    assert result.times_hours == tuple(readings)
+    return result.values
 
 
 @st.composite
@@ -90,9 +99,7 @@ def test_n_equal_shares_correct_by_n_times_minus_log_of_the_remainder(volume, sh
         current -= taken
     points.append((end, current))
     withdrawals = [(time, share * volume * (1 - share) ** i) for i, time in enumerate(draw_times)]
-    vessel = _vessel(points, order=order, withdrawals=withdrawals)
-
-    correction = vessel.dilution([0.0, end])
+    correction = _correction(points, [0.0, *draw_times, end], order=order, withdrawals=withdrawals)
 
     assert correction[-1] == pytest.approx(-count * math.log1p(-share), rel=1e-12)
 
@@ -104,12 +111,13 @@ def test_readings_before_or_after_the_samples_describe_one_run(run):
     shares = [taken / volume for taken, volume in zip(draws, before, strict=True)]
     withdrawals = list(zip(draw_times, draws, strict=True))
     readings = [0.0, *draw_times, end]
-    before_record = _vessel(
+    reading_before = _correction(
         [(0.0, start_volume), *zip(draw_times, before, strict=True), (end, end_volume)],
+        readings,
         order=SampleOrder.BEFORE,
         withdrawals=withdrawals,
     )
-    after_record = _vessel(
+    reading_after = _correction(
         [
             (0.0, start_volume),
             *(
@@ -118,12 +126,10 @@ def test_readings_before_or_after_the_samples_describe_one_run(run):
             ),
             (end, end_volume),
         ],
+        readings,
         order=SampleOrder.AFTER,
         withdrawals=withdrawals,
     )
-
-    reading_before = before_record.dilution(readings)
-    reading_after = after_record.dilution(readings)
 
     count = len(draw_times)
     assert reading_before == pytest.approx(
@@ -144,20 +150,22 @@ def test_simultaneous_draws_correct_like_one_draw_of_their_sum(run, data, order)
     ]
     points = [(0.0, start_volume), *zip(draw_times, reading, strict=True), (end, end_volume)]
     readings = [0.0, *draw_times, end]
-    whole = _vessel(points, order=order, withdrawals=list(zip(draw_times, draws, strict=True)))
+    whole = _correction(
+        points, readings, order=order, withdrawals=list(zip(draw_times, draws, strict=True))
+    )
     samples, harvests = [], []
     for time, taken in zip(draw_times, draws, strict=True):
         part = data.draw(st.floats(0.0, 1.0)) * taken
         samples.append((time, part))
         (harvests if data.draw(st.booleans()) else samples).append((time, taken - part))
-    split = _vessel(points, order=order, withdrawals=samples, harvested=harvests)
+    split = _correction(points, readings, order=order, withdrawals=samples, harvested=harvests)
 
-    assert split.dilution(readings) == pytest.approx(whole.dilution(readings), rel=1e-12)
+    assert split == pytest.approx(whole, rel=1e-12)
 
 
 @given(
     volume=_volumes,
-    steps=st.lists(st.tuples(st.floats(0.1, 12.0), st.floats(0.0, 0.2)), min_size=1, max_size=10),
+    steps=st.lists(st.tuples(st.floats(0.1, 12.0), st.floats(0.0, 0.2)), min_size=2, max_size=10),
     data=st.data(),
 )
 @_settings
@@ -170,12 +178,11 @@ def test_a_sampled_volume_counter_that_drains_the_vessel_corrects_by_the_volume_
         taken = share * volumes[-1]
         removed.append(removed[-1] + taken)
         volumes.append(volumes[-1] - taken)
-    vessel = _vessel(list(zip(times, volumes, strict=True)), sampled=Series(times, removed))
-    readings = sorted(
-        {0.0, times[-1], *data.draw(st.lists(st.sampled_from(times), max_size=len(times)))}
-    )
+    internal = data.draw(st.lists(st.sampled_from(times[1:-1]), min_size=1, unique=True))
+    readings = [0.0, *sorted(internal), times[-1]]
     at = dict(zip(times, volumes, strict=True))
+    correction = _correction(list(at.items()), readings, sampled=Series(times, removed))
 
-    assert vessel.dilution(readings) == pytest.approx(
+    assert correction == pytest.approx(
         [math.log(volume / at[time]) for time in readings], rel=1e-9, abs=1e-12
     )

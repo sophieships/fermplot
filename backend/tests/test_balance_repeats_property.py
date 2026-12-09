@@ -15,7 +15,7 @@ from uuid import UUID
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.services.balance_repeats import BalanceObservation, reduce_assay_repeats
+from app.services.balance.evaluator import BalanceObservation, reduce_assay_repeats
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(
@@ -36,20 +36,20 @@ def _readings(draw: st.DrawFn) -> list[tuple[float, float, BalanceObservation]]:
         for sample in range(draw(st.integers(min_value=1, max_value=3))):
             for aliquot in draw(st.sampled_from(((None,), ("A",), ("A", "B")))):
                 for injection in draw(st.sampled_from(((None,), ("1",), ("1", "2", "3")))):
-                    readings.append(
-                        BalanceObservation(
-                            value=draw(_concentrations),
-                            time_hours=time,
-                            origin_id=f"{time}-{sample}-{aliquot}-{injection}",
-                            acquisition_id="acquisition",
-                            quality="good",
-                            sample_id=UUID(int=sample + 1),
-                            sample_code=f"S{sample}",
-                            aliquot=aliquot,
-                            injection=injection,
-                        )
+                    value = draw(_concentrations)
+                    reading = BalanceObservation(
+                        value=value,
+                        time_hours=time,
+                        origin_id=f"{time}-{sample}-{aliquot}-{injection}",
+                        acquisition_id=UUID(int=1),
+                        quality="good",
+                        sample_id=UUID(int=sample + 1),
+                        sample_code=f"S{sample}",
+                        aliquot=aliquot,
+                        injection=injection,
                     )
-    return [(reading.time_hours, reading.value, reading) for reading in readings]
+                    readings.append((time, value, reading))
+    return readings
 
 
 def _disagreements(reduction):

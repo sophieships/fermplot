@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 from fractions import Fraction
 from itertools import pairwise, product
+from typing import Literal
 from uuid import uuid4
 
 from hypothesis import example, given, settings
@@ -37,7 +38,12 @@ _readings = st.one_of(
 )
 
 
-def _cell(method: str, observed: list[float], left: list[float], right: list[float]):
+def _cell(
+    method: Literal["max:v1", "min:v1"],
+    observed: list[float],
+    left: list[float],
+    right: list[float],
+):
     extremum = {"max:v1": max, "min:v1": min}[method]
     value = extremum(observed) if observed else None
     scalar = RetainedScalarResult(

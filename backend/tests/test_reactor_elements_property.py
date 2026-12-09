@@ -12,8 +12,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from app.services.reactor_elements import ElementTerms, element_closure_from_terms
-from app.services.reactor_refusals import Refusal
+from app.services.balance.kernel import ElementTerms, Refusal, element_closure_from_terms
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(

@@ -26,17 +26,19 @@ from hypothesis import strategies as st
 
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
-from app.services.study_effects import (
+from app.services.effects.fit import (
+    ComparisonPlan,
+    EffectsPredictor,
+    EquivalenceContrast,
     Scale,
     StudyEffects,
     StudyEffectsDesign,
     StudyUnit,
     fit_effects_design,
 )
-from app.services.study_effects_canonical import canonical_analysis
-from app.services.study_effects_contrasts import ComparisonPlan, EquivalenceContrast
-from app.services.study_effects_optimum import search_optima
-from app.services.study_effects_predictions import block_spread, limit_verdict
+from app.services.effects.fit.canonical import canonical_analysis
+from app.services.effects.fit.optimum import search_optima
+from app.services.effects.fit.predictions import block_spread, limit_verdict
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(
@@ -246,8 +248,14 @@ def _stationary_points(result: StudyEffects) -> list[list[float] | None]:
     ]
 
 
-def _optima(result: StudyEffects, objective: ResponseObjective):
+def _predictor(result: StudyEffects) -> EffectsPredictor:
     predictor = result.predictor
+    assert predictor is not None
+    return predictor
+
+
+def _optima(result: StudyEffects, objective: ResponseObjective):
+    predictor = _predictor(result)
     return search_optima(
         predictor.design,
         predictor.fit,
@@ -283,8 +291,9 @@ def _assert_same_locations(original: StudyEffects, transformed: StudyEffects) ->
             assert other == pytest.approx(point, rel=1e-6, abs=1e-9)
     for objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE):
         _assert_same_optima(_optima(original, objective), _optima(transformed, objective))
-    spread = block_spread(original.predictor.design, original.predictor.fit)
-    other_spread = block_spread(transformed.predictor.design, transformed.predictor.fit)
+    predictor, other_predictor = _predictor(original), _predictor(transformed)
+    spread = block_spread(predictor.design, predictor.fit)
+    other_spread = block_spread(other_predictor.design, other_predictor.fit)
     assert (spread is None) == (other_spread is None)
     if spread is not None and other_spread is not None:
         assert other_spread["residual_sd_multiple"] == pytest.approx(
@@ -326,8 +335,9 @@ def test_log_effects_verdicts_and_block_ratio_do_not_depend_on_the_response_unit
     scaled = _fit(study, lambda y: multiple * y)
 
     _assert_same_locations(original, scaled)
-    spread = block_spread(original.predictor.design, original.predictor.fit)
-    other = block_spread(scaled.predictor.design, scaled.predictor.fit)
+    predictor, scaled_predictor = _predictor(original), _predictor(scaled)
+    spread = block_spread(predictor.design, predictor.fit)
+    other = block_spread(scaled_predictor.design, scaled_predictor.fit)
     if spread is not None and other is not None:
         assert other["ratio"] == pytest.approx(spread["ratio"], rel=1e-9)
     for effect, scaled_effect in zip(original.effects, scaled.effects, strict=True):
@@ -357,11 +367,11 @@ def test_limit_verdicts_do_not_depend_on_the_response_unit(study, multiple, quan
     scaled = _fit(study, lambda y: multiple * y)
     low, high = float(study.analysis.min()), float(study.analysis.max())
     lower, upper = sorted(low + q * (high - low) for q in quantiles)
-    setting = {name: 0.0 for name in study.design.design.factors}
+    setting: dict[str, str | float] = {name: 0.0 for name in study.design.design.factors}
     if study.categorical:
         setting["strain"] = "mutant"
-    prediction = original.predictor.predict(setting)
-    scaled_prediction = scaled.predictor.predict(setting)
+    prediction = _predictor(original).predict(setting)
+    scaled_prediction = _predictor(scaled).predict(setting)
 
     for limits in ({"lower": lower}, {"upper": upper}, {"lower": lower, "upper": upper}):
         if limits.get("lower", -math.inf) >= limits.get("upper", math.inf):
