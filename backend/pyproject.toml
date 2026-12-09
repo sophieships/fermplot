@@ -49,6 +49,7 @@ dev = [
     { include-group = "docs" },
 ]
 lint = [
+    { include-group = "reference" },
     "grimp==3.17",
     "import-linter==2.15",
     "ruff>=0.16",
@@ -95,7 +96,7 @@ branch = true
 source_pkgs = ["app"]
 
 [tool.ty.src]
-include = ["app", "tests"]
+include = ["app", "tests", "scripts"]
 
 [tool.ty.environment]
 # The checks run on a laptop and on Linux runners and must report the same lines.

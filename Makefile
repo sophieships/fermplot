@@ -20,7 +20,7 @@ help:
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
-	@echo "  make ci-backend-types      Type-check app and tests against the ty baseline"
+	@echo "  make ci-backend-types      Type-check Python and verify the backend ty baseline"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
@@ -199,6 +199,7 @@ ci-performance:
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
+TY_ROOT_CHECK := UV_NO_SYNC=1 uv run --project backend ty check --project . --python-platform linux scripts
 # The fresh baseline goes to a temporary file, so the check never rewrites the committed one.
 TY_BASELINE_CHECK := dir=$$(mktemp -d) && (cd backend && UV_NO_SYNC=1 uv run ty check --baseline "$$dir/ty-baseline.json" --update-baseline >/dev/null) && python3 scripts/check_type_baseline.py --fresh "$$dir/ty-baseline.json"; status=$$?; rm -rf "$$dir"; exit $$status
 ci-backend-docstyle:
@@ -207,8 +208,7 @@ ci-backend-docstyle:
 	$(RUFF_FORMAT) --check app/ tests/ scripts/ alembic/
 	$(RUFF_CHECK) --config ruff-clock.toml app/
 	$(RUFF_CHECK) --config ruff-engines.toml app/ tests/ scripts/ alembic/
-	$(TY_CHECK)
-	$(TY_BASELINE_CHECK)
+	$(MAKE) ci-backend-types CI_ENV_READY=1
 
 format-backend:
 	$(BACKEND_SYNC)
@@ -222,6 +222,7 @@ ci-backend-types:
 	$(BACKEND_SYNC)
 	$(TY_CHECK)
 	$(TY_BASELINE_CHECK)
+	$(TY_ROOT_CHECK)
 
 types-baseline:
 	$(BACKEND_SYNC)

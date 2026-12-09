@@ -152,6 +152,7 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
     assert unknown == []
     assert lanes.backend
     assert not lanes.frontend
+    assert ("ci-backend-docstyle" in lanes.make_targets().split()) == path.endswith(".py")
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
