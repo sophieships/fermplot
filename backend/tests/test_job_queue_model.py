@@ -29,13 +29,13 @@ from app.core.attempt_policies import FamilyPolicy
 from app.core.job_status import JobState
 from app.models.domain import Job
 from app.schemas.auth import Principal
-from app.services.jobs import NewJob, request_cancel
+from app.services.jobs import NewJob
 from app.workers import job_kinds, job_queue
 from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobClaim, JobRefused, transact
 from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import wait_until
-from tests.test_job_queue import _enqueue, _lapse
+from tests.test_job_queue import _cancel, _enqueue, _lapse
 
 pytestmark = pytest.mark.integration
 
@@ -81,7 +81,6 @@ class JobQueueMachine(RuleBasedStateMachine):
 
     engine: Engine
     actor: Principal
-    workspace_id: UUID
     kind: JobKind
     backdate_row: Callable[..., None]
 
@@ -296,7 +295,7 @@ class JobQueueMachine(RuleBasedStateMachine):
             st.sampled_from([job_id for job_id, job in self.jobs.items() if job.held_by is None])
         )
         job = self.jobs[job_id]
-        self._transact(lambda db: request_cancel(db, self.workspace_id, job_id))
+        _cancel(self.engine, self.actor, job_id)
         if job.state == "queued":
             job.cancel_requested = True
             self._settle(job, "cancelled")
@@ -396,7 +395,6 @@ def test_the_queue_keeps_its_protocol_under_interleaved_workers(
     bound = {
         "engine": engine,
         "actor": actor,
-        "workspace_id": actor.active_workspace.id,
         "kind": kind,
         "backdate_row": staticmethod(backdate_row),
     }
