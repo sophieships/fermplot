@@ -71,7 +71,7 @@ function decodeOrigins(origins: WireVariable['observation_origins'], count: numb
   ) {
     malformed('observation_origins must be an origin array or a source-cell column');
   }
-  const { row_steps, ...source } = origins;
+  const { row_steps, kind, data_source_id, column_name } = origins;
   checkColumns(count, { row_steps });
   let rowIndex = 0;
   return row_steps.map((step) => {
@@ -79,7 +79,7 @@ function decodeOrigins(origins: WireVariable['observation_origins'], count: numb
     if (!Number.isSafeInteger(step) || !rowIndexIsValid(rowIndex)) {
       malformed('row_steps decodes to an invalid row index');
     }
-    return { ...source, row_index: rowIndex };
+    return { kind, data_source_id, row_index: rowIndex, column_name };
   });
 }
 

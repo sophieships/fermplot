@@ -49,7 +49,7 @@ export function useCompareExports({
           // Imported on demand: a static import would put the export module's ECharts instance in the page chunk.
           const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
           const pngProvenance = provenance && {
-            live_series_representation: provenance.series_representation,
+            series_representation: provenance.series_representation,
             input_revisions: provenance.input_revisions,
             catalog_fingerprint: provenance.catalog_fingerprint,
             fingerprint: provenance.fingerprint,

@@ -296,7 +296,7 @@ export function DataTab({
         // back in the page chunk.
         const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
         const provenance = data && {
-          live_series_representation: data.series_representation,
+          series_representation: data.series_representation,
           series_descriptors: panel.descriptors,
           input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
           catalog_fingerprint: data.catalog_fingerprint,
