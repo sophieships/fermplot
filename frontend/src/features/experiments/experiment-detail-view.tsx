@@ -206,11 +206,6 @@ function ExperimentDetailContent({
                 </dd>
               </div>
             </dl>
-            {experiment.legacy_status && (
-              <p className="text-muted-foreground text-xs">
-                Original status: {experiment.legacy_status}
-              </p>
-            )}
           </section>
           <DescriptionSection experiment={experiment} />
           <ExperimentCompletions experimentId={experiment.id} />

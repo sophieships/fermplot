@@ -26,7 +26,6 @@ from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import ParsedTimestamp, place_timestamp
 
 PARSER_VERSION = "fermplot_vicell_xr_v2"
-V1_PARSER_VERSION = "fermplot_vicell_xr_v1"
 TIMESTAMP_POLICY = "vi_cell_xr_local_time_v1"
 TITLES = ("Vi-CELL XR 2.06.3",)
 
@@ -193,17 +192,12 @@ class ViCellXrOptions(ReportOptions):
     reader: Literal["vi_cell_xr"]
 
 
-class _V1Options(ViCellXrOptions):
-    parser_version: ClassVar[str] = V1_PARSER_VERSION
-
-
 class ViCellXrReader:
     """Read a Vi-CELL XR text report, one sample's results, under its analyte map."""
 
     parser_version = PARSER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
     options: ClassVar[type[ViCellXrOptions]] = ViCellXrOptions
-    censored: ClassVar[bool] = True
 
     @classmethod
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
@@ -219,7 +213,7 @@ class ViCellXrReader:
             TimestampParseError: A ``RunDate``, ``LogDate`` or ``FileDate`` does not read,
                 or a ``RunDate`` has no zone to place it in.
         """
-        return read_report(data, interpretation, cls.options, censored=cls.censored)
+        return read_report(data, interpretation, cls.options)
 
     @classmethod
     def keys(cls, data: bytes) -> list[ReaderKey]:
@@ -229,11 +223,3 @@ class ViCellXrReader:
             LayoutRefusal: The file is not a report this reader supports.
         """
         return report_keys(data, cls.options.spec)
-
-
-class ViCellXrV1Reader(ViCellXrReader):
-    """Read a source stored under ``fermplot_vicell_xr_v1``, which refuses ``< 0.5``."""
-
-    parser_version = V1_PARSER_VERSION
-    options = _V1Options
-    censored = False

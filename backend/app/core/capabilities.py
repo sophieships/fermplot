@@ -40,7 +40,6 @@ PLANNING_OPERATIONS = {
     "experiments.reopen": "scientist",
     "experiments.archive": "admin",
     "experiments.restore": "admin",
-    "experiments.classify_legacy": "admin",
 }
 RESPONSE_LIMITS = {
     "responses": RESPONSE_DEFINITIONS,

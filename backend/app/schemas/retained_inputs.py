@@ -13,7 +13,6 @@ from app.core.assay_rows import Censoring
 from app.core.quality import MeasurementQuality
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.catalogue_readiness import (
-    ConversionExpectation,
     PilotMetricApproval,
     RateApproval,
     RateUnitPin,
@@ -232,30 +231,15 @@ class RetainedUnit(_RetainedModel):
     offset_denominator: int | None
 
 
-class ConsumedApprovalV1(ClosedStrict):
-    """An approval as retained before approvals named ``absent_unit``."""
-
-    metric_id: UUID
-    canonical_unit_id: UUID | None
-    dimensionless: bool
-    source_unit_ids: list[UUID]
-    rationale: str
-    conversions: list[ConversionExpectation]
-    rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
-
-
 class RetainedPlanIdentity(_RetainedModel):
-    """Trusted operator approval identity, never a client-supplied authority grant.
+    """Trusted operator approval identity for the retained computation."""
 
-    Version 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.
-    """
-
-    schema_version: Literal[1, 2]
+    schema_version: Literal[2]
     plan_digest: Digest
     catalogue_digest: Digest
     reviewer: str
     reviewed_at: datetime
-    consumed_approval: PilotMetricApproval | ConsumedApprovalV1
+    consumed_approval: PilotMetricApproval
 
 
 class RetainedAccounting(_RetainedModel):
@@ -433,9 +417,6 @@ class ScalarSnapshotContext(_RetainedModel, ResponseModel):
 
     @model_validator(mode="after")
     def _correspondence(self) -> Self:
-        current = isinstance(self.plan.consumed_approval, PilotMetricApproval)
-        if current != (self.plan.schema_version == 2):
-            raise ValueError("The consumed approval must match the plan identity version")
         if self.spec.calculation.method != "rate:v1":
             if self.rate is not None:
                 raise ValueError("Only rate contexts carry a rate relationship")

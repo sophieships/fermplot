@@ -144,6 +144,7 @@ from app.services.unit_resolution import (
     load_unit_resolver,
     refuse_incompatible_assay_units,
 )
+from app.services.upload_storage import resolve_upload_path
 
 logger = logging.getLogger(__name__)
 
@@ -1847,33 +1848,11 @@ class IngestionPipeline:
         return {metric.code: metric for metric in metrics}, load_unit_resolver(self._db)
 
     def _resolve_file_path_for_data_source(self, data_source: DataSource) -> str:
-        """Resolve the best available source-file path for ingestion or reprocessing."""
+        """Resolve the durable source-file path for reprocessing."""
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if (
-                uploaded_file is not None
-                and (path := uploaded_file.file_path) is not None
-                and path != ""
-            ):
-                from app.api.endpoints.upload import resolve_upload_path
-
-                return str(resolve_upload_path(path))
-
-        logger.warning(
-            "UploadedFile %s has no durable path; falling back to job metadata",
-            data_source.uploaded_file_id,
-        )
-        prev_job = (
-            self._db.query(IngestionJob)
-            .filter(IngestionJob.data_source_id == data_source.id)
-            .order_by(IngestionJob.created_at.desc())
-            .first()
-        )
-        if prev_job is not None and prev_job.step_details and "intake" in prev_job.step_details:
-            file_path = prev_job.step_details["intake"].get("file_path")
-            if file_path:
-                return file_path
-
+            if uploaded_file is not None and uploaded_file.file_path:
+                return str(resolve_upload_path(uploaded_file.file_path))
         raise ValueError(f"Cannot determine file path for DataSource {data_source.id}")
 
     def reprocess(

@@ -113,7 +113,6 @@ def _experiment_read(
         objective=experiment.objective,
         experiment_type=experiment.experiment_type,
         program=experiment.program,
-        legacy_status=experiment.legacy_status,
         owner_membership_id=experiment.owner_membership_id,
         predecessor_id=experiment.predecessor_id,
         record_revision=str(experiment.record_revision),

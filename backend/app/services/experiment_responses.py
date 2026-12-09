@@ -149,12 +149,6 @@ def event_window_authoring_issue(
 def _event_selector_issue(
     db: Session, workspace_id: UUID, selector: EventSelector, pointer: str
 ) -> dict[str, str] | None:
-    if selector.policy == "unique_event_type:v1":
-        return {
-            "pointer": f"{pointer}/policy",
-            "code": "event_type_selector_retired",
-            "message": "Use unique_event_kind:v1 for an event window.",
-        }
     if selector.policy == "unique_event_kind:v1":
         if db.get(EventKind, selector.event_kind) is None:
             return {"pointer": f"{pointer}/event_kind", "code": "event_kind_unknown"}

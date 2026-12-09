@@ -2,14 +2,7 @@ import { z } from 'zod';
 import { DatetimeSchema, UuidSchema } from './common.schema';
 
 export const RevisionSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
-export const ExperimentStatusFilterSchema = z.enum([
-  'planned',
-  'active',
-  'completed',
-  'archived',
-  'legacy',
-]);
-export const LegacyTargetStatusSchema = ExperimentStatusFilterSchema.exclude(['legacy']);
+export const ExperimentStatusFilterSchema = z.enum(['planned', 'active', 'completed', 'archived']);
 export const ArchivedFromStatusSchema = ExperimentStatusFilterSchema.extract([
   'planned',
   'active',

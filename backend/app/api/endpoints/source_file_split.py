@@ -46,6 +46,7 @@ from app.schemas.source_file_split import (
     SourceFileSplitRequest,
 )
 from app.schemas.source_files import IngestedSourceRead
+from app.services import upload_storage
 from app.services.source_file_preview import PREVIEW_BOUND_EXCEEDED, staged_series
 from app.services.source_file_splits import split_outcome
 from app.services.source_profiles import approved_revision, revision_layout, workspace_revision
@@ -200,7 +201,7 @@ def split_source_file(
     workspace_id = active_workspace(actor).id
     staged_source = staged_bytes(db, workspace_id, source_file_id)
     profile, revision_id = _split_layout(db, workspace_id, staged_source.id, body)
-    with open_staged_source(upload_endpoint.UPLOAD_STORAGE_DIR, staged_source) as file:
+    with open_staged_source(upload_storage.resolve_upload_storage_dir(), staged_source) as file:
         try:
             require_splittable(profile)
             workbook = admit_name(staged_source.name, profile)
@@ -228,7 +229,7 @@ def split_source_file(
                 interpretation=profiled_interpretation(profile, body.timezone),
                 file_kind="timeseries",
                 source_kind="timeseries",
-                storage_root=upload_endpoint.UPLOAD_STORAGE_DIR,
+                storage_root=upload_storage.resolve_upload_storage_dir(),
                 created_paths=streamed.created_paths,
                 staged_file_id=staged_source.id,
                 source_profile_revision_id=revision_id,
@@ -250,8 +251,8 @@ def split_source_file(
             file_id=file_id,
             workspace_id=workspace_id,
             staged_source=staged_source,
-            storage_root=upload_endpoint.UPLOAD_STORAGE_DIR,
-            max_bytes=upload_endpoint.MAX_FILE_SIZE,
+            storage_root=upload_storage.resolve_upload_storage_dir(),
+            max_bytes=upload_storage.MAX_FILE_SIZE,
             queue=queue,
         )
 

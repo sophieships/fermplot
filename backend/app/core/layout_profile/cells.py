@@ -105,10 +105,10 @@ def read_value(text: str, decimal: str) -> float:
     return value
 
 
-def read_result(text: str, decimal: str, *, censored: bool) -> tuple[float, Censoring | None]:
+def read_result(text: str, decimal: str) -> tuple[float, Censoring | None]:
     """Return the number a non-missing result cell writes, and its censoring.
 
-    With ``censored``, a leading ``<`` or ``≤`` makes the number after it a reporting
+    A leading ``<`` or ``≤`` makes the number after it a reporting
     bound the true value is below (``left``), and ``>`` or ``≥`` one it is above
     (``right``). The number reads as :func:`read_value` reads a cell.
 
@@ -116,7 +116,7 @@ def read_result(text: str, decimal: str, *, censored: bool) -> tuple[float, Cens
         CellRejected: ``non_finite_value`` or ``value_not_numeric``.
     """
     token = text.strip()
-    censoring = _BOUNDS.get(token[:1]) if censored else None
+    censoring = _BOUNDS.get(token[:1])
     if censoring is None:
         return read_value(text, decimal), None
     return read_value(token[1:], decimal), censoring

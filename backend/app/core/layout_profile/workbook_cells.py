@@ -149,14 +149,14 @@ def cell_value(cell: Cell, decimal: str) -> float:
     return number
 
 
-def cell_result(cell: Cell, decimal: str, *, censored: bool) -> tuple[float, Censoring | None]:
+def cell_result(cell: Cell, decimal: str) -> tuple[float, Censoring | None]:
     """Return a non-missing analyte cell's number and censoring; only text states a bound.
 
     Raises:
         CellRejected: The codes of :func:`cell_value`.
     """
     if isinstance(cell, str):
-        return read_result(cell, decimal, censored=censored)
+        return read_result(cell, decimal)
     return cell_value(cell, decimal), None
 
 

@@ -323,11 +323,7 @@ expected `event_kind`. Authoring checks the kind against the bound event. If tha
 kind later differs, resolution returns `missing` with `event_kind_mismatch`. Existing
 bindings stored without a kind still resolve by event ID.
 
-Stored `unique_event_type:v1` windows retain the comparison anchor's source-label
-match. They trim whitespace and lowercase both the event's `event_type` and the
-selector's. Two labels that match give `event_repeated`. New and edited specs must
-use `unique_event_kind:v1` or an explicit binding. Phase windows still match
-`phase_type` exactly.
+Phase windows match `phase_type` exactly.
 
 ## Titer
 

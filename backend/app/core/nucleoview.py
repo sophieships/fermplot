@@ -27,7 +27,6 @@ from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import ParsedTimestamp, place_timestamp
 
 PARSER_VERSION = "fermplot_nucleoview_v2"
-V1_PARSER_VERSION = "fermplot_nucleoview_v1"
 TIMESTAMP_POLICY = "nucleoview_offset_time_v1"
 MARKERS = {"Instrument type": "NucleoView NC-200", "csv file version": "2"}
 MAX_OFFSET_HOURS = 14
@@ -148,17 +147,12 @@ class NucleoViewOptions(ReportOptions):
     reader: Literal["nucleoview"]
 
 
-class _V1Options(NucleoViewOptions):
-    parser_version: ClassVar[str] = V1_PARSER_VERSION
-
-
 class NucleoViewReader:
     """Read a NucleoView NC-200 result report, one sample's results, under its analyte map."""
 
     parser_version = PARSER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
     options: ClassVar[type[NucleoViewOptions]] = NucleoViewOptions
-    censored: ClassVar[bool] = True
 
     @classmethod
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
@@ -173,7 +167,7 @@ class NucleoViewReader:
                 first rule the file breaks.
             TimestampParseError: The ``Date time`` does not read.
         """
-        return read_report(data, interpretation, cls.options, censored=cls.censored)
+        return read_report(data, interpretation, cls.options)
 
     @classmethod
     def keys(cls, data: bytes) -> list[ReaderKey]:
@@ -183,11 +177,3 @@ class NucleoViewReader:
             LayoutRefusal: The file is not a report this reader supports.
         """
         return report_keys(data, cls.options.spec)
-
-
-class NucleoViewV1Reader(NucleoViewReader):
-    """Read a source stored under ``fermplot_nucleoview_v1``, which refuses ``<8``."""
-
-    parser_version = V1_PARSER_VERSION
-    options = _V1Options
-    censored = False

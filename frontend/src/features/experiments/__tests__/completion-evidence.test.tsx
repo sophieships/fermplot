@@ -101,11 +101,12 @@ const unavailable = snapshot(
 function prepared(pins: CompletionScalarPin[] = [pin()], total = pins.length) {
   return snapshot(
     {
-      schema_version: 2,
+      schema_version: 3,
       availability: 'prepared',
       acknowledge_incomplete: true,
       incomplete_reasons: ['unexecuted_units', 'non_value_response'],
       matrix: PreparedStudySchema.parse(study({ rows: [run()] })),
+      effects: [{ response_id: ids.response, capture_id: null, refusal: 'effects_unavailable' }],
     },
     { pins, total, limit: 50, offset: 0 }
   );

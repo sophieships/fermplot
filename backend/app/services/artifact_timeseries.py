@@ -59,10 +59,10 @@ def _series_edges(
         ArtifactPreparationError: A consumed source has no retained checksum.
     """
     metric_units: dict[UUID, set[UUID]] = defaultdict(set)
-    run_metrics: dict[UUID, set[UUID]] = defaultdict(set)
+    metrics_by_run: dict[UUID, set[UUID]] = defaultdict(set)
     for series in prepared.series:
         metric_id = series.descriptor.metric_id
-        run_metrics[UUID(series.run_id)].add(metric_id)
+        metrics_by_run[UUID(series.run_id)].add(metric_id)
         units = metric_units[metric_id]
         units.update(series.source_unit_ids)
         if series.descriptor.unit_id is not None:
@@ -83,7 +83,7 @@ def _series_edges(
             "run_id": revision.run_id,
             "data_revision": revision.data_revision,
             "catalogue_scopes": {
-                str(metric_id): scopes[metric_id] for metric_id in run_metrics[revision.run_id]
+                str(metric_id): scopes[metric_id] for metric_id in metrics_by_run[revision.run_id]
             },
         }
         for revision in prepared.input_revisions

@@ -346,7 +346,7 @@ def test_physical_windows_keep_original_native_and_evaluator_coordinates(scalar_
         {"kind": "all"},
         {"kind": "interval", "start_hours": 0.0, "end_hours": 1.0},
         {"kind": "phase", "phase": {"policy": "unique_phase_type:v1", "phase_type": "capture"}},
-        {"kind": "event", "event": {"policy": "unique_event_type:v1", "event_type": "capture"}},
+        {"kind": "event", "event": {"policy": "unique_event_kind:v1", "event_kind": "unassigned"}},
     ):
         payload = fixture.spec.model_dump(mode="json")
         payload["selection"]["window"] = window
@@ -1160,7 +1160,7 @@ def test_a_preview_and_a_retained_scalar_agree_on_the_event_value_method(scalar_
             "selection": {
                 "window": {
                     "kind": "event",
-                    "event": {"policy": "unique_event_type:v1", "event_type": "induction"},
+                    "event": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
                 }
             },
             "calculation": {

@@ -1324,7 +1324,8 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
     from pydantic import TypeAdapter, ValidationError
 
     from app.schemas.experiment_lifecycle import (
-        CompletionPreparedManifestV2,
+        CompletionEffectsOutcome,
+        CompletionPreparedManifest,
         CompletionResponseManifest,
     )
     from app.services.completion_responses import (
@@ -1338,8 +1339,14 @@ def test_completion_freezes_closed_full_matrix_and_requires_each_incomplete_sele
         update={"totals": matrix.totals.model_copy(update={"unexecuted_units": 0})}
     )
     assert completion_incomplete_reasons(matrix) == []
-    manifest = CompletionPreparedManifestV2(
-        matrix=matrix, acknowledge_incomplete=False, incomplete_reasons=[]
+    manifest = CompletionPreparedManifest(
+        matrix=matrix,
+        acknowledge_incomplete=False,
+        incomplete_reasons=[],
+        effects=[
+            CompletionEffectsOutcome(response_id=response.id, refusal="effects_unavailable")
+            for response in matrix.responses
+        ],
     )
     assert (
         TypeAdapter(CompletionResponseManifest).validate_json(manifest.model_dump_json())

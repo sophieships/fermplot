@@ -134,7 +134,7 @@ def _add_timeseries_source(db: Session, file_path: Path, label: str) -> tuple[UU
             id=uploaded_file_id,
             workspace_id=LEGACY_QUARANTINE_ID,
             filename=file_path.name,
-            file_path=str(file_path),
+            file_path=file_path.name,
             file_size=file_path.stat().st_size,
             status="processing",
         )

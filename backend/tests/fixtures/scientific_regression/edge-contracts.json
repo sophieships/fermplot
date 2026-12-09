@@ -8,7 +8,7 @@
     },
     {
       "path": "tests/fixtures/scientific_regression/edge-input.json",
-      "sha256": "44e8d5736b19b41dff34e624021f82635743a0adcb1ed2aedbfa01810c78d23c"
+      "sha256": "52bb69d2f9c404dbf0988b47d3ca4babb7028ad7a57816fbe5db3b67bc80f08c"
     }
   ],
   "ingestion": {
@@ -1588,8 +1588,8 @@
           "window": {
             "kind": "event",
             "event": {
-              "policy": "unique_event_type:v1",
-              "event_type": "quarter-past"
+              "policy": "unique_event_kind:v1",
+              "event_kind": "unassigned"
             }
           },
           "quality": [
@@ -1784,8 +1784,8 @@
           "window": {
             "kind": "event",
             "event": {
-              "policy": "unique_event_type:v1",
-              "event_type": "quarter-past"
+              "policy": "unique_event_kind:v1",
+              "event_kind": "unassigned"
             }
           },
           "quality": [
@@ -1961,8 +1961,8 @@
           "window": {
             "kind": "event",
             "event": {
-              "policy": "unique_event_type:v1",
-              "event_type": "midpoint"
+              "policy": "unique_event_kind:v1",
+              "event_kind": "temperature_shift"
             }
           },
           "quality": [

@@ -53,8 +53,6 @@ const errorMessages: Record<string, string> = {
   predecessor_invalid: 'An experiment cannot be its own predecessor.',
   experiment_not_editable:
     'This experiment is now completed or archived. Metadata cannot be edited.',
-  experiment_legacy_unclassified:
-    'An administrator must classify this legacy experiment before editing.',
 };
 
 export type EditorRecovery = {

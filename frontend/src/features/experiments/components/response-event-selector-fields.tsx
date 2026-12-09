@@ -46,11 +46,6 @@ export function ResponseEventSelectorFields({
             })
           }
         >
-          {draft.policy === 'unique_event_type:v1' && (
-            <option value="unique_event_type:v1" disabled>
-              Source label: {draft.legacyType}
-            </option>
-          )}
           <option value="unique_event_kind:v1">The single event of a kind</option>
           <option value="explicit_per_run:v1">Bound explicitly per run</option>
         </select>

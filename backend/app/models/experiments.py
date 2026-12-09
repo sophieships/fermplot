@@ -69,14 +69,13 @@ class Experiment(Base):
         description: Detailed description.
         objective: Scientific/engineering objective.
         status: Lifecycle state from ``ExperimentStatus``.
-        legacy_status: Original stored status when ``status`` is ``legacy``, else null.
         experiment_type: Study classification from ``ExperimentType``.
         program: Program facet used for discovery.
         owner_membership_id: Optional same-workspace human membership; grants nothing.
         predecessor_id: Optional same-workspace experiment this study follows.
         record_revision: Authored-edit counter; 0 for records that predate planning.
         context_revision: Scientific-context counter; 0 for records that predate planning.
-        started_at: First authored start or first binding time, never inferred for legacy rows.
+        started_at: First authored start or first binding time.
         completed_at: Most recent authored completion time, retained after reopening.
         archived_at: Most recent authored archive time, retained after restoring.
         archived_from_status: Exact prior state of a new archive, null when unknown or restored.
@@ -104,10 +103,6 @@ class Experiment(Base):
         ),
         CheckConstraint(
             vocabulary_check("status", ExperimentStatus), name="chk_experiments_status"
-        ),
-        CheckConstraint(
-            "(status = 'legacy') = (legacy_status IS NOT NULL)",
-            name="chk_experiments_legacy_status",
         ),
         CheckConstraint(
             vocabulary_check("experiment_type", ExperimentType),
@@ -152,7 +147,6 @@ class Experiment(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     objective: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
-    legacy_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     experiment_type: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default="unknown"
     )

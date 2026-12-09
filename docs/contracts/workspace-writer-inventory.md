@@ -358,8 +358,6 @@ does:
 - `services/scientific_readiness.py`, run by `db/scientific_readiness.py --apply`, is the
   only writer of unit reviews: `unit_review` on a channel row and
   `scientific_unit_review` metadata on an assay result.
-- `RunMetric` (`run_metrics`) has no writer. Any future writer derives the run from
-  workspace context.
 - `db/operator_database.py` only reads; `db/test_database.py` manages disposable test
   databases.
 

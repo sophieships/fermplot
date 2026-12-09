@@ -15,7 +15,6 @@ from sqlalchemy import create_engine, func, select, tuple_
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload as upload_endpoint
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -33,7 +32,7 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
-from app.services import curation_replay
+from app.services import curation_replay, upload_storage
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation.points import CurationPoint, read_points
@@ -67,7 +66,7 @@ def _upload_and_ingest(
     api_key = f"curation-reprocess-{uuid4()}"
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
     register_ingest_principal(api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     with SessionLocal() as db:
         seed_metrics(db)
@@ -183,7 +182,7 @@ def _run_reprocess(
 
 
 def _stored_path(source_id: str | UUID, filename: str = "curation-reprocess.csv") -> Path:
-    return upload_endpoint.resolve_upload_path(f"{source_id}/{filename}")
+    return upload_storage.resolve_upload_path(f"{source_id}/{filename}")
 
 
 def _replace_stored_source(

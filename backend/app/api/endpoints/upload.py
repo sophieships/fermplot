@@ -91,16 +91,11 @@ from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
+from app.services import upload_storage
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import infer_file_kind
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
-from app.services.upload_storage import (
-    resolve_upload_path as resolve_stored_upload_path,
-)
-from app.services.upload_storage import (
-    resolve_upload_storage_dir,
-)
 from app.workers.ingestion import (
     enqueue_assay_ingestion_job,
     enqueue_audited_reprocess_job,
@@ -110,15 +105,12 @@ from app.workers.ingestion import (
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-UPLOAD_STORAGE_DIR = resolve_upload_storage_dir()
+_storage_root = upload_storage.resolve_upload_storage_dir()
 try:
-    UPLOAD_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    _storage_root.mkdir(parents=True, exist_ok=True)
 except OSError as exc:
-    raise RuntimeError(
-        f"Cannot create upload storage directory {UPLOAD_STORAGE_DIR}: {exc}"
-    ) from exc
+    raise RuntimeError(f"Cannot create upload storage directory {_storage_root}: {exc}") from exc
 
-MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 AMBR_FILE_KIND = "ambr250_station"
 STATION_EXTENSIONS = (".zip",)
@@ -126,15 +118,6 @@ LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
-
-
-def resolve_upload_path(relative_path: str) -> Path:
-    """Resolve a relative upload path to its full filesystem path."""
-    legacy_path = Path(relative_path)
-    if legacy_path.is_absolute():
-        # Historical UploadedFile rows stored absolute paths; new writes are storage-relative.
-        return legacy_path
-    return resolve_stored_upload_path(relative_path, storage_root=UPLOAD_STORAGE_DIR)
 
 
 def _resolve_effective_timezone(
@@ -177,7 +160,7 @@ def get_upload_limits(
 ) -> UploadLimits:
     """Report the size and format the upload route accepts."""
     return UploadLimits(
-        max_file_size_bytes=MAX_FILE_SIZE,
+        max_file_size_bytes=upload_storage.MAX_FILE_SIZE,
         accepted_extensions=[".csv"],
         accepted_media_types=sorted(ALLOWED_MIME_TYPES),
         layout_profile_extensions=list(LAYOUT_PROFILE_EXTENSIONS),
@@ -251,7 +234,7 @@ def _upload_source(
     if file is not None or staged_file_id is None:
         raise Refusal(RefusalKind.INVALID, "upload_source_invalid")
     staged = staged_bytes(db, active_workspace(actor).id, staged_file_id)
-    with open_staged_source(UPLOAD_STORAGE_DIR, staged) as handle:
+    with open_staged_source(upload_storage.resolve_upload_storage_dir(), staged) as handle:
         yield _UploadSource(handle, staged)
 
 
@@ -374,7 +357,7 @@ def upload_file(
     elif profile is None and not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
-    if file.size is not None and file.size > MAX_FILE_SIZE:
+    if file.size is not None and file.size > upload_storage.MAX_FILE_SIZE:
         raise HTTPException(413, detail={"code": "upload_too_large"})
 
     if is_ambr or workbook:
@@ -459,7 +442,7 @@ def upload_file(
             interpretation=interpretation,
             file_kind=file_kind,
             source_kind=source_kind,
-            storage_root=UPLOAD_STORAGE_DIR,
+            storage_root=upload_storage.resolve_upload_storage_dir(),
             created_paths=streamed.created_paths,
             staged_file_id=staged_file_id,
             source_profile_revision_id=layout.revision_id,
@@ -497,7 +480,7 @@ def upload_file(
         file_id=file_id,
         workspace_id=workspace_id,
         staged_source=staged_source,
-        storage_root=UPLOAD_STORAGE_DIR,
-        max_bytes=MAX_FILE_SIZE,
+        storage_root=upload_storage.resolve_upload_storage_dir(),
+        max_bytes=upload_storage.MAX_FILE_SIZE,
         queue=queue,
     )

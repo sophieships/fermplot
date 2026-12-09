@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.upload import resolve_upload_path
 from app.db.database import ScientificReadUnavailable
 from app.db.seeds.runner import seed_development
 from app.models.domain import (
@@ -43,6 +42,7 @@ from app.services.run_export_sources import (
     NO_SOURCE_PATH,
     UNSAFE_SOURCE_PATH,
 )
+from app.services.upload_storage import resolve_upload_path
 from tests.run_export_fixtures import NOW, FakeExportDB, _channel, export_run, use_channel_doubles
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -597,6 +597,7 @@ def test_sources_carry_stored_files_and_name_them_in_the_manifest(principal_fact
         (_upload("gone.csv", f"{uuid4()}/gone.csv"), MISSING_SOURCE_FILE),
         (_upload("nopath.csv", None), NO_SOURCE_PATH),
         (_upload("escape.csv", "../../etc/passwd"), UNSAFE_SOURCE_PATH),
+        (_upload("absolute.csv", "/missing/absolute.csv"), UNSAFE_SOURCE_PATH),
         (None, NO_DURABLE_UPLOAD),
     ],
 )

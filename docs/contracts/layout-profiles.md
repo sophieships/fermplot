@@ -538,8 +538,7 @@ above. The clock rules and `duplicate_timestamp` do not apply: samples come in a
   after the sign is read as any analyte cell is, under the declared `decimal`, and the
   row carries `censoring` `left` or `right`. Any other leading character, a second sign
   (`<<1`, `<=5`) or nothing after the sign is `value_not_numeric`; a bound that is not
-  finite is `non_finite_value`. A typed number never states a bound. Without
-  `censored`, as `fermplot_samples_table_v1` reads, a bound is `value_not_numeric`.
+  finite is `non_finite_value`. A typed number never states a bound.
 
 A row's `row_number` is its one-based physical line or sheet row, `sample_code` the
 trimmed code, `analyte` the column's metric, `unit` the unit above and `source_field`

@@ -8,7 +8,6 @@ export const transitionLabels: Record<TransitionAction, string> = {
   reopen: 'Reopen experiment',
   archive: 'Archive experiment',
   restore: 'Restore experiment',
-  classify_legacy: 'Classify experiment',
 };
 export const transitionOperations: Record<TransitionAction, PlanningOperation> = {
   start: 'experiments.start',
@@ -16,7 +15,6 @@ export const transitionOperations: Record<TransitionAction, PlanningOperation> =
   reopen: 'experiments.reopen',
   archive: 'experiments.archive',
   restore: 'experiments.restore',
-  classify_legacy: 'experiments.classify_legacy',
 };
 export function transitionAvailable(experiment: Experiment, action: TransitionAction): boolean {
   switch (action) {
@@ -30,7 +28,5 @@ export function transitionAvailable(experiment: Experiment, action: TransitionAc
       return ['planned', 'active', 'completed'].includes(experiment.status);
     case 'restore':
       return experiment.status === 'archived';
-    case 'classify_legacy':
-      return experiment.status === 'legacy';
   }
 }

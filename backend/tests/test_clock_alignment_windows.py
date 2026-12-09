@@ -22,7 +22,7 @@ pytestmark = [
 ]
 
 PHASE = {"kind": "phase", "phase": {"policy": "unique_phase_type:v1", "phase_type": "capture"}}
-EVENT = {"kind": "event", "event": {"policy": "unique_event_type:v1", "event_type": "capture"}}
+EVENT = {"kind": "event", "event": {"policy": "unique_event_kind:v1", "event_kind": "unassigned"}}
 INCOMPATIBLE = "native_time_frame_incompatible"
 
 

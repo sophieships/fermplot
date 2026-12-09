@@ -70,7 +70,7 @@ export const ACTIVITY_EVENT_LIMIT = 6;
 
 const FAILED_INGESTION_STATUSES = ['failed', 'dead_letter'] as const;
 
-const OTHER_LISTED_EXPERIMENT_STATUSES = ['planned', 'completed', 'legacy'] as const;
+const OTHER_LISTED_EXPERIMENT_STATUSES = ['planned', 'completed'] as const;
 
 export function useDashboardExperiments() {
   const { scopeKey } = useCurrentUser();

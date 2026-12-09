@@ -8,7 +8,6 @@ from hypothesis import given
 from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload
 from app.models.domain import DataSource, MetricMapping
 from app.models.source_profiles import SourceProfileRevision
 from app.workers.ingestion import IngestionWorker
@@ -38,7 +37,6 @@ def ingestion_study(series_study, authed_client, monkeypatch, tmp_path, write_cs
     """Upload and ingest a real source in the shared study workspace."""
     study = series_study
     client = authed_client(study)
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _upload_capacity(study.engine, tmp_path)
     path = Path(write_csv("Time (h),Glucose (g/L),OD 600\n0,13,0.1\n1,14,0.2\n"))

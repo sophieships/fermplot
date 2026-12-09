@@ -235,7 +235,7 @@ def test_pinned_evidence_stops_the_rebuild_before_the_drop(tmp_path, monkeypatch
         lambda config: pytest.fail("dropped a database that pins retained evidence"),
     )
     monkeypatch.setattr(development_database, "_run", lambda *args: pytest.fail("ran children"))
-    monkeypatch.setattr(development_database, "DEFAULT_UPLOAD_STORAGE_DIR", tmp_path / "default")
+    monkeypatch.setattr(development_database, "UPLOAD_STORAGE_DIR", tmp_path / "default")
 
     for upload_path in (tmp_path / "uploads", None):
         environ = {} if upload_path is None else {"UPLOAD_STORAGE_DIR": str(upload_path)}
@@ -247,7 +247,7 @@ def test_unspecified_storage_fences_the_default_root_but_is_never_cleared(tmp_pa
     monkeypatch.setattr(retained_storage, "LOCK_WAIT_SECONDS", 0.015)
     default_root = tmp_path / "default-uploads"
     (default_root / "kept").mkdir(parents=True)
-    monkeypatch.setattr(development_database, "DEFAULT_UPLOAD_STORAGE_DIR", default_root)
+    monkeypatch.setattr(development_database, "UPLOAD_STORAGE_DIR", default_root)
     steps = []
 
     def while_excluded(name):

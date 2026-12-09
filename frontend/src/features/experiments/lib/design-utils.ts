@@ -64,8 +64,6 @@ export function designReadOnlyReason(
   experiment: Pick<Experiment, 'status' | 'editable'>,
   role?: string
 ): string | null {
-  if (experiment.status === 'legacy')
-    return 'An administrator must classify this legacy experiment before its design can be edited.';
   if (!isKnownExperimentStatus(experiment.status))
     return 'Unknown experiment status. This experiment is read-only.';
   if (!isExperimentEditable(experiment))

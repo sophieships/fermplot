@@ -125,7 +125,7 @@ describe('useDashboardExperiments', () => {
 
     expect(experimentsAPI.list).toHaveBeenCalledWith({ status: ['active'], limit: 5 });
     expect(experimentsAPI.list).toHaveBeenCalledWith({
-      status: ['planned', 'completed', 'legacy'],
+      status: ['planned', 'completed'],
       limit: 5,
     });
     expect(result.current.experiments.map((item) => item.id)).toEqual(['planned-1']);

@@ -113,13 +113,6 @@ class ExplicitPhases(Closed):
 PhaseSelector = Annotated[UniquePhaseType | ExplicitPhases, Field(discriminator="policy")]
 
 
-class UniqueEventType(Closed):
-    """Replay the single event matching a stored spec's source label."""
-
-    policy: Literal["unique_event_type:v1"]
-    event_type: Label
-
-
 class UniqueEventKind(Closed):
     """Take the single event of this catalog kind per run."""
 
@@ -136,9 +129,7 @@ class ExplicitEvents(Closed):
     _unique_runs = field_validator("bindings")(_unique_run_ids)
 
 
-EventSelector = Annotated[
-    UniqueEventType | UniqueEventKind | ExplicitEvents, Field(discriminator="policy")
-]
+EventSelector = Annotated[UniqueEventKind | ExplicitEvents, Field(discriminator="policy")]
 
 
 class AllWindow(Closed, ResponseModel):

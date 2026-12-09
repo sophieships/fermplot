@@ -10,12 +10,12 @@ import pytest
 from sqlalchemy import func, update
 
 from app.api.endpoints import upload as upload_endpoint
-from app.api.endpoints.upload import resolve_upload_path
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import AuditLog, DataSource, IngestionJob, Job, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.upload_storage import resolve_upload_path
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
@@ -156,7 +156,7 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
 
     api_key = "test-naive-zone-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-07-15T08:00:00,0.25\n"
 
@@ -196,7 +196,7 @@ def test_naive_timestamp_without_upload_timezone_fails_with_stable_code(
 ):
     api_key = "test-naive-no-zone-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     response = _post_upload(
         client,
@@ -224,7 +224,7 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
 ):
     api_key = "test-validation-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     def fail_parse(self, file_path: str, **reading):
@@ -257,7 +257,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
 ):
     api_key = "test-pipeline-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     def fail_pipeline(
@@ -338,7 +338,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
 ):
     api_key = "test-existing-run-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("existing-run-attach")
@@ -397,7 +397,7 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 ):
     api_key = "test-duplicate-run-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("duplicate-check-run")
@@ -445,7 +445,7 @@ def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_activ
 ):
     api_key = "test-reinterpreted-source-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("reinterpreted-source-run")
@@ -493,7 +493,7 @@ def test_same_bytes_under_another_timezone_are_accepted_after_the_source_failed(
 ):
     api_key = "test-reinterpreted-failed-source-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("reinterpreted-failed-source-run", timezone=None)
@@ -519,7 +519,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
     """The reused `data_source_id` is what the client navigates to without a file (#490)."""
     api_key = "test-duplicate-null-file-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     csv_content = """Time (h),OD 600
@@ -569,7 +569,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
 ):
     api_key = "test-duplicate-timezone-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     csv_content = """Time (h),OD 600
@@ -640,7 +640,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
 ):
     api_key = "test-force-reprocess-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("force-reprocess-run")
@@ -694,7 +694,7 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
 ):
     api_key = "test-different-run-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_one_id = _create_run("duplicate-across-run-one")
@@ -740,7 +740,7 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
 ):
     api_key = "test-multi-file-run-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("existing-run-multi-file")
@@ -784,7 +784,7 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
     """#650, #661."""
     api_key = "test-malformed-upload-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     response = _post_upload(
@@ -823,7 +823,7 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
 ):
     api_key = "test-missing-source-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     response = _post_upload(

@@ -1146,51 +1146,6 @@ class CurationAction(Base):
     )
 
 
-class RunMetric(Base):
-    """Scalar run-level metrics with no time point, such as final titer or peak OD.
-
-    Attributes:
-        id: Primary key UUID, auto-generated.
-        run_id: Reference to the parent run this metric belongs to.
-        measurement_type_id: Reference to the metric type definition.
-        value_numeric: Numeric value (most common for scalar metrics).
-        value_text: Text value for non-numeric scalars.
-        value_json: Structured data for complex scalar results.
-        run_metadata: JSONB for additional context about this metric value.
-        created_at: Timestamp of metric creation.
-    """
-
-    __tablename__ = "run_metrics"
-    __table_args__ = (
-        Index("idx_run_metrics_run", "run_id"),
-        Index("idx_run_metrics_type", "measurement_type_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    run_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("runs.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("measurement_types.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
-    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    run_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
-    created_at: Mapped[datetime | None] = mapped_column(
-        "created_at",
-        TIMESTAMP(timezone=True),
-        nullable=True,
-        server_default=text("CURRENT_TIMESTAMP"),
-    )
-
-
 class AuditLog(Base):
     """Append-only audit log; the application role holds no UPDATE or DELETE on it.
 

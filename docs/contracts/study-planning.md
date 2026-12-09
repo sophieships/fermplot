@@ -7,12 +7,7 @@ responses are specified in `scientific-response-jobs.md`.
 
 New authoring requires a scientist in the selected workspace. Create accepts an
 explicit known experiment type and starts planned, with both revisions at one.
-Existing experiments retain their IDs, metadata, objectives, home runs and original
-timestamps. Known lifecycle values survive; every other stored status, including a
-literal `legacy`, becomes compatibility state `legacy` with its original value in
-`legacy_status`. Existing revisions start at zero and type is unknown. Legacy
-classification, reopening and restoration are lifecycle transitions
-(`POST /experiments/{id}/transitions`); metadata PATCH refuses those states.
+Reopening and restoration use lifecycle transitions (`POST /experiments/{id}/transitions`).
 
 The first design edit, response edit, execution binding or move, start, or analysis plan
 edit pins the current conventions. A duplicate pins current conventions for the new
@@ -75,12 +70,7 @@ binding, including their correction and clear history. A recorded edit requires 
 binding and refuses an unbound unit with `recorded_condition_requires_binding`. Live design,
 Compare, Results and exports project recorded values from the open binding. New exports and
 completion snapshots carry `binding_id` with the recorded value. Existing frozen evidence
-keeps its original payload. Legacy assignments whose authored revision falls within one
-provable binding are attached to it, including bindings that predate authored history.
-A legacy correction entered during a replacement run's binding belongs to that run and
-retains its supersession of the earlier run's row. Assignments without binding evidence
-are retained with their experiment in `condition_assignments_quarantine` and omitted from
-live reads.
+keeps its original payload.
 Existing home runs receive one unclassified unit in created-at/UUID order, including
 archived runs. Backfilled binding time and authored change are null; migration does
 not invent role, condition, replication, ownership or scientific time.
@@ -168,11 +158,6 @@ Completion refuses an experiment with no non-archived home run (409
 `completion_requires_home_execution`). The frontend offers `complete` on any active experiment
 and shows that refusal.
 
-Classifying a legacy experiment as `archived` names `archived_from_status` (planned, active or
-completed), and restore returns it there. The classification still invents no milestone
-time: `archived_at`, `started_at` and `completed_at` stay unset and no completion snapshot
-is taken.
-
 Planned and active are the only editable states. The experiment read carries this as
 `editable`, and every writer that refuses an edit to a closed experiment uses one predicate.
 
@@ -200,9 +185,6 @@ flush. Existing rows are not judged, and creating an experiment is an insert, no
 | `reopen` | `completed` | `active` | scientist |
 | `archive` | `planned`, `active`, `completed` | `archived` | admin |
 | `restore` | `archived` | `planned`, `active`, `completed` | admin |
-| `classify_legacy` | `legacy` | `planned`, `active`, `completed`, `archived` | admin |
-
-Nothing moves an experiment into `legacy`.
 
 ## Milestone times record the last occurrence (2026-11-07)
 
@@ -223,9 +205,7 @@ Decided for issue #1874 under ADR-0010. Each lifecycle move, including the start
 that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. So
 `started_at`, `completed_at` and `archived_at` are the database clock of the move's
 transaction, the clock its change and audit rows use, not the API process's clock. Each
-move's declaration names every column it writes; classifying a legacy experiment as `archived`
-declares `archived_from_status` as a column its caller chooses. The change and audit rows
-record the same fields as before.
+move's declaration names every column it writes. The change and audit rows record those fields.
 
 
 ## Effects captures
@@ -240,7 +220,7 @@ the Effects inputs and checks their digest. A changed selection or digest return
 `409 inputs_changed` with `Retry-After: 1` and leaves the study and receipt unchanged.
 The caller can retry the same key. A committed key replays its receipt before preparation.
 The completion detail returns the captured payloads alongside the manifest and scalar
-pins. Version 1 and 2 manifests still read. The Effects screen for a completed study
+pins. Version 1 manifests still read. The Effects screen for a completed study
 shows the latest completion's fits and identifies the milestone by its time.
 
 A capture retains the exact response payload, its inputs digest, the model version,

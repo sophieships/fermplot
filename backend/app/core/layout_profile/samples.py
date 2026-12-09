@@ -62,11 +62,9 @@ class _SampleExecution(_Execution):
         table: Table | SheetTable,
         timezone: str | None,
         *,
-        censored: bool,
         preview_limit: int | None = None,
     ) -> None:
         super().__init__(profile, table, timezone)
-        self.censored = censored
         self.preview_limit = preview_limit
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
@@ -164,9 +162,7 @@ class _SampleExecution(_Execution):
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 continue
             try:
-                value, censoring = cell_result(
-                    cell, self.profile.number.decimal, censored=self.censored
-                )
+                value, censoring = cell_result(cell, self.profile.number.decimal)
             except CellRejected as exc:
                 raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
@@ -357,7 +353,7 @@ class _SampleExecution(_Execution):
 
 
 def read_samples(
-    data: bytes, profile: LayoutProfile, *, timezone: str | None, censored: bool = True
+    data: bytes, profile: LayoutProfile, *, timezone: str | None
 ) -> list[ParsedAssayRow]:
     """Read a samples table under its profile: one assay row per non-missing analyte cell.
 
@@ -365,12 +361,11 @@ def read_samples(
         data: The file's bytes.
         profile: A validated profile whose target is ``samples``.
         timezone: The upload's IANA zone, which places naive timestamps.
-        censored: Whether an analyte text cell may state a bound, such as ``<0.1``.
 
     Raises:
         LayoutRefusal: The code of the first rule the file breaks, with the cell it names.
     """
-    execution = _SampleExecution(profile, read_file(data, profile), timezone, censored=censored)
+    execution = _SampleExecution(profile, read_file(data, profile), timezone)
     execution.run()
     return execution.rows
 
@@ -379,8 +374,6 @@ def preview_samples(
     data: bytes, profile: LayoutProfile, timezone: str | None, *, limit: int
 ) -> ParseResult:
     """Read assay channels for a bounded preview, validating the sample fields as well."""
-    execution = _SampleExecution(
-        profile, read_file(data, profile), timezone, censored=True, preview_limit=limit
-    )
+    execution = _SampleExecution(profile, read_file(data, profile), timezone, preview_limit=limit)
     execution.run()
     return execution.result(None, None)

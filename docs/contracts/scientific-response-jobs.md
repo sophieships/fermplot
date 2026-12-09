@@ -118,14 +118,12 @@ role and its required quantity kind. The metric pickers filter by that quantity
 kind and, for a paired role, by the species selected for its partner. A formed
 optical density can supply yield's formed input.
 
-For a supplied event instant or either boundary of an event span, response authoring refuses `unique_event_type:v1` with
-`422 design_validation_failed` and item code `event_type_selector_retired`, naming
-`unique_event_kind:v1`. An unknown catalog code gives `event_kind_unknown`. Explicit
+For a supplied event instant or either boundary of an event span, an unknown catalog code gives `event_kind_unknown`. Explicit
 bindings require `event_kind` and give `event_kind_required` when omitted or
 `event_kind_mismatch` when it differs from the event's current kind. An event outside
 the workspace or the bound run gives a generic 404. Preview applies the same checks
 and returns the issue code and pointer directly. Edits that omit the specification
-can keep a stored label selector or a stored event binding without a kind.
+can keep a stored event binding without a kind.
 
 A batch that changes the experiment advances each affected revision once:
 

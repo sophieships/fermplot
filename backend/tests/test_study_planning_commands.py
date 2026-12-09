@@ -439,15 +439,8 @@ def test_command_budget_expiry_at_commit_rolls_back_staged_receipt(planning, mon
     assert retry.status_code == 201, retry.text
 
 
-@pytest.mark.parametrize(
-    "status, legacy, code",
-    [
-        ("legacy", "prototype", "experiment_legacy_unclassified"),
-        ("completed", None, "experiment_not_editable"),
-        ("archived", None, "experiment_not_editable"),
-    ],
-)
-def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, code):
+@pytest.mark.parametrize("status", ["completed", "archived"])
+def test_noneditable_studies_reject_metadata_mutation(planning, status):
     client, engine, _ = planning
     experiment_id = uuid4()
     with Session(engine) as db:
@@ -457,7 +450,6 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, 
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Historical",
                 status=status,
-                legacy_status=legacy,
             )
         )
         db.commit()
@@ -469,7 +461,7 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status, legacy, 
         json={"name": "Changed"},
     )
     assert response.status_code == 409
-    assert response.json()["detail"]["code"] == code
+    assert response.json()["detail"]["code"] == "experiment_not_editable"
     assert _counts(engine) == (1, 0, 0, 0)
 
 

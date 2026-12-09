@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.api import upload_options
 from app.api.command_routes import no_store_route
-from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.source_file_preview import PAST_BOUND
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
@@ -27,6 +26,7 @@ from app.db.database import get_db
 from app.kernel.refusals import NotVisible
 from app.schemas.assay_reader_keys import AssayReaderKeyRead, AssayReaderKeys, AssayReaderName
 from app.schemas.auth import Principal
+from app.services import upload_storage
 from app.services.source_file_preview import admit_size
 from app.services.staged_source_files import visible_staged_file
 
@@ -94,7 +94,7 @@ def list_assay_reader_keys(
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
     admit_size(row, "delimited")
     try:
-        data = (upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path).read_bytes()
+        data = (upload_storage.resolve_upload_storage_dir() / row.file_path).read_bytes()
     except FileNotFoundError as exc:
         raise NotVisible() from exc
     try:

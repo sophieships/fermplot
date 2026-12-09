@@ -14,11 +14,7 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
-_CLOSED = [
-    ("legacy", "prototype", "experiment_legacy_unclassified"),
-    ("completed", None, "experiment_not_editable"),
-    ("archived", None, "experiment_not_editable"),
-]
+_CLOSED = ["completed", "archived"]
 
 
 def _complete(engine, experiment_id):
@@ -31,10 +27,10 @@ def _complete(engine, experiment_id):
 
 
 @pytest.mark.parametrize(
-    "status, legacy, editable",
-    [("planned", None, True), ("active", None, True)] + [row[:2] + (False,) for row in _CLOSED],
+    "status, editable",
+    [("planned", True), ("active", True)] + [(status, False) for status in _CLOSED],
 )
-def test_the_experiment_read_carries_its_editability(planning, status, legacy, editable):
+def test_the_experiment_read_carries_its_editability(planning, status, editable):
     client, engine, _ = planning
     experiment_id = uuid4()
     with Session(engine) as db:
@@ -44,7 +40,6 @@ def test_the_experiment_read_carries_its_editability(planning, status, legacy, e
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Study",
                 status=status,
-                legacy_status=legacy,
             )
         )
         db.commit()
@@ -53,8 +48,8 @@ def test_the_experiment_read_carries_its_editability(planning, status, legacy, e
     assert [row["editable"] for row in listed if row["id"] == str(experiment_id)] == [editable]
 
 
-@pytest.mark.parametrize("status, legacy, code", _CLOSED)
-def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
+@pytest.mark.parametrize("status", _CLOSED)
+def test_a_move_into_a_closed_study_is_refused(planning, status):
     client, engine, _ = planning
     destination = uuid4()
     with Session(engine) as db:
@@ -64,7 +59,6 @@ def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 name="Closed",
                 status=status,
-                legacy_status=legacy,
             )
         )
         db.commit()
@@ -81,7 +75,7 @@ def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
         ],
     )
     assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == code
+    assert refused.json()["detail"]["code"] == "experiment_not_editable"
 
 
 def test_a_recompute_on_a_closed_study_is_refused(responses):

@@ -154,10 +154,7 @@ describe('scientific spec schema', () => {
 });
 
 describe('response drafts', () => {
-  it.each([
-    { policy: 'unique_event_type:v1', event_type: 'induction' },
-    { policy: 'unique_event_kind:v1', event_kind: 'induction' },
-  ] as const)('round-trips a stored $policy window through the form draft unchanged', (event) => {
+  it('round-trips a stored event-kind window through the form draft unchanged', () => {
     const stored = spec({
       calculation: {
         method: 'event_value:v1',
@@ -166,7 +163,7 @@ describe('response drafts', () => {
       selection: {
         window: {
           kind: 'event',
-          event,
+          event: { policy: 'unique_event_kind:v1', event_kind: 'induction' },
         },
         quality: ['good', 'suspect'],
         missing_policy: 'no_result_with_reason',
@@ -362,7 +359,7 @@ describe('reviewed rate specifications', () => {
         calculation: { method: 'rate:v1', parameters: { ...choice.approval, unexpected: true } },
       }).success
     ).toBe(false);
-    const event = { kind: 'event', event: { policy: 'unique_event_type:v1', event_type: 'Feed' } };
+    const event = { kind: 'event', event: { policy: 'unique_event_kind:v1', event_kind: 'feed' } };
     expect(
       ScientificSpecV1Schema.safeParse({
         ...rateSpec,

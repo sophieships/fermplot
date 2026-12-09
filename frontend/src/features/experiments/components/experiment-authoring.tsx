@@ -40,13 +40,11 @@ function AuthoringSession({
   if (!editable)
     return (
       <p className="text-muted-foreground text-xs">
-        {experiment.status === 'legacy'
-          ? 'An administrator must classify this legacy experiment before metadata can be edited.'
-          : experiment.status === 'completed'
-            ? 'Completed experiment metadata is read-only.'
-            : experiment.status === 'archived'
-              ? 'Archived experiment metadata is read-only.'
-              : 'Experiment metadata is read-only.'}
+        {experiment.status === 'completed'
+          ? 'Completed experiment metadata is read-only.'
+          : experiment.status === 'archived'
+            ? 'Archived experiment metadata is read-only.'
+            : 'Experiment metadata is read-only.'}
       </p>
     );
   if (!role || !['scientist', 'admin'].includes(role)) return null;

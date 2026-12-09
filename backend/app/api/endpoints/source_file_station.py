@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 
 from app.api import upload_options
 from app.api.command_routes import no_store_route
-from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.ambr.catalog import ChannelDefinition
 from app.core.ambr.options import StationChannel, station_channels
@@ -19,6 +18,7 @@ from app.db.database import get_db
 from app.kernel.refusals import NotVisible
 from app.schemas.auth import Principal
 from app.schemas.source_file_station import StationChannelRead, StationChannelsRead
+from app.services import upload_storage
 from app.services.staged_source_files import visible_staged_file
 
 router = APIRouter(route_class=no_store_route("invalid_source_file_request"))
@@ -72,7 +72,7 @@ def list_source_file_ambr_channels(
     """
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
     try:
-        handle = (upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path).open("rb")
+        handle = (upload_storage.resolve_upload_storage_dir() / row.file_path).open("rb")
     except FileNotFoundError as exc:
         raise NotVisible() from exc
     try:

@@ -1,4 +1,4 @@
-"""Event windows resolve catalog identities and replay stored label selectors."""
+"""Event windows resolve catalog identities."""
 
 from datetime import timedelta
 from uuid import uuid4
@@ -28,37 +28,36 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.parametrize("scalar_fixture", [10.0], indirect=True)
 @pytest.mark.parametrize(
-    ("stored_types", "expected_kind", "expected_reason"),
+    ("event_kinds", "expected_kind", "expected_reason"),
     [
-        (["Inoculation"], "event", None),
-        ([" INOCULATION "], "event", None),
-        (["\tInoculation\t"], "event", None),
-        (["inoculation\n"], "event", None),
-        (["Inoculation", "inoculation"], "unresolved", "event_repeated"),
+        (["inoculation"], "event", None),
+        (["inoculation", "inoculation"], "unresolved", "event_repeated"),
         (["induction"], "unresolved", "event_missing"),
     ],
 )
-def test_an_event_window_matches_the_event_type_trimmed_and_lower_cased(
-    scalar_fixture, stored_types, expected_kind, expected_reason
+def test_an_event_window_matches_the_catalog_kind(
+    scalar_fixture, event_kinds, expected_kind, expected_reason
 ):
     fixture = scalar_fixture
     with Session(fixture.engine) as db:
         origin = db.get(Run, fixture.run_id).origin_ts_utc
-        event_ids = [uuid4() for _ in stored_types]
+        event_ids = [uuid4() for _ in event_kinds]
         db.add_all(
             RunEvent(
                 id=event_id,
                 run_id=fixture.run_id,
-                event_type=event_type,
+                event_type="Operation log",
+                event_kind=event_kind,
+                kind_origin={"kind": "person"},
                 event_ts_utc=origin + timedelta(hours=11),
             )
-            for event_id, event_type in zip(event_ids, stored_types, strict=True)
+            for event_id, event_kind in zip(event_ids, event_kinds, strict=True)
         )
         db.commit()
     payload = fixture.spec.model_dump(mode="json")
     payload["selection"]["window"] = {
         "kind": "event",
-        "event": {"policy": "unique_event_type:v1", "event_type": "inoculation"},
+        "event": {"policy": "unique_event_kind:v1", "event_kind": "inoculation"},
     }
     payload["calculation"] = {"method": "event_value:v1", "parameters": {"selection": "exact"}}
     fixture.spec = ScientificSpecV1.model_validate(payload)
@@ -70,7 +69,6 @@ def test_an_event_window_matches_the_event_type_trimmed_and_lower_cased(
     if expected_kind == "event":
         assert (recorded.instance_id, recorded.event_hours) == (event_ids[0], 11.0)
         assert prepared.context.result.value == 3
-    if stored_types == [" INOCULATION "]:
         published = publish(fixture, prepared, guard)
         replayed = replay_retained_scalar(
             fixture.engine,
@@ -240,24 +238,6 @@ def test_an_event_binding_refuses_another_kind_and_stales_on_reclassification(
     assert current["event_kind"]["origin"]["kind"] == "person"
     assert current["event_kind"]["origin"]["level"] == "run"
     assert set(after["non_default_choices"]) == {"response_window", "event_kind"}
-
-
-def test_new_and_edited_specs_refuse_the_source_label_selector(event_window_study):
-    client, experiment_id, response, *_ = event_window_study
-    window = response["spec"]["selection"]["window"]
-    valid = window["event"]
-    for editing in (False, True):
-        if editing:
-            window["event"] = valid
-            written = _put_responses(client, experiment_id, {"responses": [response]})
-            assert written.status_code == 200, written.text
-            response["id"] = _versions(client, experiment_id)["At induction"]["id"]
-        window["event"] = {"policy": "unique_event_type:v1", "event_type": "induction"}
-        refused = _put_responses(client, experiment_id, {"responses": [response]})
-        assert refused.status_code == 422, refused.text
-        (error,) = refused.json()["detail"]["errors"]
-        assert error["pointer"] == "/responses/0/spec/selection/window/event/policy"
-        assert "unique_event_kind:v1" in error["message"]
 
 
 def test_an_event_span_publishes_only_the_runs_with_ordered_unique_events(event_window_study):

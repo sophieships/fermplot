@@ -31,7 +31,6 @@ from app.models.domain import (
     ProcessPhase,
     Run,
     RunEvent,
-    RunMetric,
     Sample,
     UploadedFile,
     Workspace,
@@ -98,7 +97,6 @@ def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
             ProcessPhase.run_id.in_(run_ids),
         ),
         "run_events": _count(db, RunEvent, RunEvent.run_id.in_(run_ids)),
-        "run_metrics": _count(db, RunMetric, RunMetric.run_id.in_(run_ids)),
         "measurements": _count(
             db,
             Measurement,

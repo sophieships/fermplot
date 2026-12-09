@@ -33,7 +33,7 @@ Table groups, by name in `schema.sql`:
 
 - Identity and access: `users`, `user_roles`, `roles`, `user_sessions`, `access_requests`,
   `service_principals`, `service_principal_roles`, `workspaces`, `workspace_memberships`.
-- Runs: `experiments`, `runs`, `run_events`, `process_phases`, `run_metrics`.
+- Runs: `experiments`, `runs`, `run_events`, `process_phases`.
 - Sources and ingestion: `uploaded_files`, `data_sources`, `ingestion_jobs`,
   `corpus_loads`, `corpus_load_items`.
 - Measurements: `measurements_raw` (immutable parsed cells), `measurements_normalized`

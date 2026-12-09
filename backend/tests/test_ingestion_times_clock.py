@@ -48,6 +48,7 @@ def ingestion(guarded_database, tmp_path: Path, monkeypatch):
     The generation has no queue job, as the corpus loader's does: a queued job reaches the
     pipeline only through a worker's claim, whose hooks, not the pipeline, move it.
     """
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     csv_path = tmp_path / "clock.csv"
     _write_timeseries(csv_path)
     engine = create_engine(guarded_database.database_url)

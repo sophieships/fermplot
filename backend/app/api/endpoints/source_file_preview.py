@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
-from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.layout_profile.admission import admit_name
@@ -31,6 +30,7 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     SourceFileSeriesRequest,
 )
+from app.services import upload_storage
 from app.services.channel_rules import RULE_INVALID, pin_rules
 from app.services.source_file_inspection import inspect_staged_file
 from app.services.source_file_preview import (
@@ -67,7 +67,7 @@ RULE_REFUSED = coded_refusal(
 
 def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[StagedSourceFile, Path]:
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
-    return row, upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path
+    return row, upload_storage.resolve_upload_storage_dir() / row.file_path
 
 
 @router.get(

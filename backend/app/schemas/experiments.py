@@ -93,7 +93,6 @@ class ExperimentRead(ResponseModel):
     objective: str | None
     experiment_type: str
     program: str | None
-    legacy_status: str | None
     owner_membership_id: UUID | None
     predecessor_id: UUID | None
     record_revision: Revision

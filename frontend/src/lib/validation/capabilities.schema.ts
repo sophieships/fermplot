@@ -44,5 +44,4 @@ export type PlanningOperation =
   | 'experiments.complete'
   | 'experiments.reopen'
   | 'experiments.archive'
-  | 'experiments.restore'
-  | 'experiments.classify_legacy';
+  | 'experiments.restore';

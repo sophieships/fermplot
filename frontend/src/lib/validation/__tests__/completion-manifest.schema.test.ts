@@ -65,16 +65,19 @@ describe('completion response manifest', () => {
     expect(parsed.response_manifest.availability).toBe('responses_unavailable');
   });
 
-  it('reads a version 2 milestone as the frozen matrix with its pinned lineage', async () => {
+  it('reads a version 3 milestone as the frozen matrix with its pinned lineage', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         ...detail,
         response_manifest: {
-          schema_version: 2,
+          schema_version: 3,
           availability: 'prepared',
           acknowledge_incomplete: true,
           incomplete_reasons: ['uncomputed_response'],
           matrix: study({ rows: [run()] }),
+          effects: [
+            { response_id: ids.response, capture_id: null, refusal: 'effects_unavailable' },
+          ],
         },
         scalar_pins: {
           pins: [
@@ -95,21 +98,22 @@ describe('completion response manifest', () => {
       })
     );
     const parsed = await experimentActionsAPI.snapshot(ids.experiment, snapshotId, 0);
-    if (parsed.response_manifest.schema_version !== 2) throw new Error('expected a v2 manifest');
+    if (parsed.response_manifest.schema_version !== 3) throw new Error('expected a v3 manifest');
     expect(parsed.response_manifest.matrix.rows[0].cells[0].analysis_run_id).toBe(ids.analysisRun);
     expect(parsed.scalar_pins.pins[0].input_manifest_id).toBe(ids.manifest);
   });
 
-  it('refuses a version 2 manifest carrying unknown stored reasons', async () => {
+  it('refuses a version 3 manifest carrying unknown stored reasons', async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse({
         ...detail,
         response_manifest: {
-          schema_version: 2,
+          schema_version: 3,
           availability: 'prepared',
           acknowledge_incomplete: false,
           incomplete_reasons: ['not_a_reason'],
           matrix: study(),
+          effects: [],
         },
       })
     );

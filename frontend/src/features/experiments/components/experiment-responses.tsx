@@ -47,7 +47,6 @@ import { ResponseDefinitionDetails } from './response-definition-details';
 import { ResponseEditor } from './response-editor';
 
 function eventSummary(event: EventSelector): string {
-  if (event.policy === 'unique_event_type:v1') return `event ${event.event_type}`;
   if (event.policy === 'unique_event_kind:v1') return `event ${event.event_kind}`;
   if (event.policy === 'explicit_per_run:v1')
     return `event bound in ${countLabel(event.bindings.length, 'run')}`;

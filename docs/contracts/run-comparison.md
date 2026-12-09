@@ -362,8 +362,7 @@ when the selected kind repeats. Runs without a timed match show “No anchor”.
 replay their `SeriesQuery.event_anchor` against the source label, both trimmed of
 whitespace (spaces, tabs, line breaks, form feeds) and lower-cased, using
 `earliest_timed_event`. That rule orders equal times by creation time and then event ID.
-Stored `unique_event_type:v1` spec windows use the same match
-([event windows](scientific-specifications.md#event-windows)). Compare saves new anchored selections using the effective kind and occurrence.
+Compare saves new anchored selections using the effective kind and occurrence.
 
 Compare CSVs include the observation timestamp and source elapsed hours beside
 the aligned coordinate. Wide CSVs have a timestamp and source elapsed column for

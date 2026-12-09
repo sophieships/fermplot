@@ -18,8 +18,6 @@ type = forbidden
 source_modules = app.services
 forbidden_modules = app.api.endpoints
 ignore_imports =
-    app.services.ingestion_pipeline -> app.api.endpoints.upload
-    app.services.run_export_sources -> app.api.endpoints.upload
 
 [importlinter:contract:services-workers]
 name = services never imports workers

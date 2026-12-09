@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import upload
 from app.models.domain import (
     CommandReceipt,
     DataSource,
@@ -31,7 +30,6 @@ SPLIT_MODELS = (UploadedFile, Run, DataSource, IngestionJob, SourceFileSplitSeri
 @pytest.fixture
 def splitting(planning, monkeypatch, tmp_path):
     client, engine, _ = planning
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     _upload_capacity(engine, tmp_path)
     return client, engine

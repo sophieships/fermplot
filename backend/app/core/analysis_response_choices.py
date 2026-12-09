@@ -239,8 +239,6 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
                 f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].policy",
                 f"{_SPEC}.selection.window[phase].phase[explicit_per_run:v1].bindings.phase_id",
                 f"{_SPEC}.selection.window[event].kind",
-                f"{_SPEC}.selection.window[event].event[unique_event_type:v1].policy",
-                f"{_SPEC}.selection.window[event].event[unique_event_type:v1].event_type",
                 f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].policy",
                 f"{_SPEC}.selection.window[event].event[unique_event_kind:v1].event_kind",
                 f"{_SPEC}.selection.window[event].event[explicit_per_run:v1].policy",
@@ -253,8 +251,6 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
                     for path in (
                         "[unique_event_kind:v1].policy",
                         "[unique_event_kind:v1].event_kind",
-                        "[unique_event_type:v1].policy",
-                        "[unique_event_type:v1].event_type",
                         "[explicit_per_run:v1].policy",
                         "[explicit_per_run:v1].bindings.event_id",
                         "[explicit_per_run:v1].bindings.event_kind",

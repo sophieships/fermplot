@@ -52,6 +52,7 @@ from app.schemas.source_files import (
     SourceFileReceiptRead,
     SourceFileResultRead,
 )
+from app.services import upload_storage
 from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandContext,
@@ -132,7 +133,7 @@ def _admitted(file: UploadFile) -> tuple[str, str]:
         raise Refusal(
             RefusalKind.INVALID, "source_file_type_unsupported", extensions=list(STAGED_EXTENSIONS)
         )
-    if file.size is not None and file.size > upload_endpoint.MAX_FILE_SIZE:
+    if file.size is not None and file.size > upload_storage.MAX_FILE_SIZE:
         raise HTTPException(413, detail={"code": "upload_too_large"})
     if suffix in ARCHIVE_MEDIA_TYPES:
         validate_zip_upload(file)
@@ -212,7 +213,7 @@ def stage_source_file(
     )
     if retried is not None:
         return _staged_receipt(response, retried)
-    root = upload_endpoint.UPLOAD_STORAGE_DIR
+    root = upload_storage.resolve_upload_storage_dir()
     workspace_id = active_workspace(actor).id
     staged_id = uuid.uuid4()
     path = staged_copy_path(root, staged_id)
@@ -227,7 +228,7 @@ def stage_source_file(
                 db.get_bind(),
                 workspace_id=workspace_id,
                 request_id=staged_id,
-                max_bytes=file.size if file.size is not None else upload_endpoint.MAX_FILE_SIZE,
+                max_bytes=file.size if file.size is not None else upload_storage.MAX_FILE_SIZE,
                 storage_root=root,
             )
             with tempfile.NamedTemporaryFile(
@@ -236,7 +237,7 @@ def stage_source_file(
                 temp_path = Path(buffer.name)
                 created.append(temp_path)
                 checksum = stream_upload_to_disk(
-                    file, buffer, max_bytes=upload_endpoint.MAX_FILE_SIZE
+                    file, buffer, max_bytes=upload_storage.MAX_FILE_SIZE
                 )
             sync_staged_upload(temp_path)
 
@@ -454,5 +455,5 @@ def delete_source_file(
         capability=None,
     )
     if removed and not outcome.replayed:
-        release_staged_file(db.get_bind(), upload_endpoint.UPLOAD_STORAGE_DIR, *removed[0])
+        release_staged_file(db.get_bind(), upload_storage.resolve_upload_storage_dir(), *removed[0])
     return _receipt(response, outcome.receipt, replayed=outcome.replayed)

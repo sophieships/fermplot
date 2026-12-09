@@ -48,7 +48,6 @@ function experiment(index: number, overrides: Partial<Experiment> = {}): Experim
     objective: null,
     experiment_type: 'unknown',
     program: null,
-    legacy_status: null,
     owner_membership_id: null,
     predecessor_id: null,
     record_revision: '0',
@@ -118,9 +117,8 @@ describe('Experiment library', () => {
         run_count: 4,
       }),
       experiment(2, {
-        name: 'Legacy pilot',
-        status: 'legacy',
-        legacy_status: 'pilot_2019',
+        name: 'Archived pilot',
+        status: 'archived',
         run_count: 0,
       }),
     ]);
@@ -135,7 +133,7 @@ describe('Experiment library', () => {
     const [first, second] = tableRows();
     expect(within(first).getByText('Active')).toBeInTheDocument();
     expect(within(first).getAllByRole('cell')[2]).toHaveTextContent('4');
-    expect(within(second).getByText('Unclassified')).toBeInTheDocument();
+    expect(within(second).getByText('Archived')).toBeInTheDocument();
     expect(screen.getByText('experiments in this workspace')).toBeInTheDocument();
     expect(lastListParams()).toEqual({ limit: 50, offset: 0 });
   });

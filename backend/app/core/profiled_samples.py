@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 from app.core.assay_rows import ASSAY_REPEAT_FIELDS, AssayRead
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
@@ -13,7 +11,6 @@ from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
 PARSER_VERSION = "fermplot_samples_table_v2"
-V1_PARSER_VERSION = "fermplot_samples_table_v1"
 TIMESTAMP_POLICY = "declared_format_v1"
 
 
@@ -45,7 +42,6 @@ class ProfiledSamplesReader:
 
     parser_version = PARSER_VERSION
     timestamp_policy = TIMESTAMP_POLICY
-    censored: ClassVar[bool] = True
 
     @classmethod
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
@@ -64,16 +60,9 @@ class ProfiledSamplesReader:
             raise _unsupported(interpretation) from exc
         if profile.target != "samples":
             raise _unsupported(interpretation)
-        rows = read_samples(data, profile, timezone=interpretation.timezone, censored=cls.censored)
+        rows = read_samples(data, profile, timezone=interpretation.timezone)
         return AssayRead(
             columns=profile.header.find,
             rows=rows,
             repeat_fields=tuple(role for role in ASSAY_REPEAT_FIELDS if profile.positions(role)),
         )
-
-
-class ProfiledSamplesV1Reader(ProfiledSamplesReader):
-    """Read a source stored under ``fermplot_samples_table_v1``, which refuses ``<0.1``."""
-
-    parser_version = V1_PARSER_VERSION
-    censored = False

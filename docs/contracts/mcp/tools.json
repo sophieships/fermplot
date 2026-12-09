@@ -310,13 +310,12 @@
             "type": "object"
           },
           "ExperimentStatus": {
-            "description": "Lifecycle state of a study; ``legacy`` preserves a pre-planning value verbatim.",
+            "description": "Lifecycle state of a study.",
             "enum": [
               "planned",
               "active",
               "completed",
-              "archived",
-              "legacy"
+              "archived"
             ],
             "title": "ExperimentStatus",
             "type": "string"
@@ -5760,15 +5759,11 @@
                 "discriminator": {
                   "mapping": {
                     "explicit_per_run:v1": "#/$defs/ExplicitEvents",
-                    "unique_event_kind:v1": "#/$defs/UniqueEventKind",
-                    "unique_event_type:v1": "#/$defs/UniqueEventType"
+                    "unique_event_kind:v1": "#/$defs/UniqueEventKind"
                   },
                   "propertyName": "policy"
                 },
                 "oneOf": [
-                  {
-                    "$ref": "#/$defs/UniqueEventType"
-                  },
                   {
                     "$ref": "#/$defs/UniqueEventKind"
                   },
@@ -5787,15 +5782,11 @@
                 "discriminator": {
                   "mapping": {
                     "explicit_per_run:v1": "#/$defs/ExplicitEvents",
-                    "unique_event_kind:v1": "#/$defs/UniqueEventKind",
-                    "unique_event_type:v1": "#/$defs/UniqueEventType"
+                    "unique_event_kind:v1": "#/$defs/UniqueEventKind"
                   },
                   "propertyName": "policy"
                 },
                 "oneOf": [
-                  {
-                    "$ref": "#/$defs/UniqueEventType"
-                  },
                   {
                     "$ref": "#/$defs/UniqueEventKind"
                   },
@@ -5881,15 +5872,11 @@
                 "discriminator": {
                   "mapping": {
                     "explicit_per_run:v1": "#/$defs/ExplicitEvents",
-                    "unique_event_kind:v1": "#/$defs/UniqueEventKind",
-                    "unique_event_type:v1": "#/$defs/UniqueEventType"
+                    "unique_event_kind:v1": "#/$defs/UniqueEventKind"
                   },
                   "propertyName": "policy"
                 },
                 "oneOf": [
-                  {
-                    "$ref": "#/$defs/UniqueEventType"
-                  },
                   {
                     "$ref": "#/$defs/UniqueEventKind"
                   },
@@ -7304,28 +7291,6 @@
               "event_kind"
             ],
             "title": "UniqueEventKind",
-            "type": "object"
-          },
-          "UniqueEventType": {
-            "additionalProperties": false,
-            "description": "Replay the single event matching a stored spec's source label.",
-            "properties": {
-              "event_type": {
-                "minLength": 1,
-                "title": "Event Type",
-                "type": "string"
-              },
-              "policy": {
-                "const": "unique_event_type:v1",
-                "title": "Policy",
-                "type": "string"
-              }
-            },
-            "required": [
-              "policy",
-              "event_type"
-            ],
-            "title": "UniqueEventType",
             "type": "object"
           },
           "UniquePhaseType": {

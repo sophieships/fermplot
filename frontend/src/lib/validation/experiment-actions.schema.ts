@@ -6,12 +6,7 @@ import {
   SampleRoleSchema,
 } from './experiment-design.schema';
 import { BoundUnitCreateSchema } from './experiment-membership.schema';
-import {
-  ArchivedFromStatusSchema,
-  ExperimentTypeSchema,
-  LegacyTargetStatusSchema,
-  RevisionSchema,
-} from './experiments.schema';
+import { ExperimentTypeSchema, RevisionSchema } from './experiments.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
 
 const ReasonSchema = z.string().trim().min(1, 'Enter a reason.').max(2000);
@@ -32,14 +27,6 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
       action: z.literal('restore'),
       reason: ReasonSchema,
       restore_as: z.enum(['planned', 'active']).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('classify_legacy'),
-      reason: ReasonSchema,
-      target_status: LegacyTargetStatusSchema,
-      archived_from_status: ArchivedFromStatusSchema.optional(),
     })
     .strict(),
 ]);
@@ -118,24 +105,21 @@ const IncompleteReasons = [
 ] as const;
 const CompletionIncompleteReasonSchema = z.enum(IncompleteReasons);
 const PreparedResponseManifestSchema = z.object({
-  schema_version: z.literal(2),
+  schema_version: z.literal(3),
   availability: z.literal('prepared'),
   acknowledge_incomplete: z.boolean(),
   incomplete_reasons: z.array(CompletionIncompleteReasonSchema),
   matrix: PreparedStudySchema,
+  effects: z.array(
+    z.union([
+      z.object({ response_id: UuidSchema, capture_id: UuidSchema, refusal: z.null() }),
+      z.object({ response_id: UuidSchema, capture_id: z.null(), refusal: z.string() }),
+    ])
+  ),
 });
 const CompletionResponseManifestSchema = z.discriminatedUnion('schema_version', [
   UnavailableResponseManifestSchema,
   PreparedResponseManifestSchema,
-  PreparedResponseManifestSchema.extend({
-    schema_version: z.literal(3),
-    effects: z.array(
-      z.union([
-        z.object({ response_id: UuidSchema, capture_id: UuidSchema, refusal: z.null() }),
-        z.object({ response_id: UuidSchema, capture_id: z.null(), refusal: z.string() }),
-      ])
-    ),
-  }),
 ]);
 export const COMPLETION_PIN_PAGE_SIZE = 50;
 export const CompletionDocumentsSchema = z.looseObject({

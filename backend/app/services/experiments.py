@@ -303,8 +303,6 @@ def experiment_state_refusal(experiment: Experiment) -> str | None:
     """Return the code refusing an edit to a study in its lifecycle state, or None."""
     if experiment_editable(experiment.status):
         return None
-    if experiment.status == ExperimentStatus.LEGACY:
-        return "experiment_legacy_unclassified"
     return "experiment_not_editable"
 
 

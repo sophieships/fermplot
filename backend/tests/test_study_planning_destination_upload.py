@@ -100,7 +100,6 @@ def test_upload_sync_failure_removes_uncommitted_files(
 
 def test_destination_upload_pins_when_worker_binds_the_run(planning, monkeypatch, tmp_path):
     client, engine, _ = planning
-    monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     created = _create(client)
     assert created.status_code == 201, created.text

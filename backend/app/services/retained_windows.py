@@ -12,9 +12,7 @@ from app.schemas.scientific_specs import (
     EventSelector,
     PhaseSelector,
     RunEventBinding,
-    UniqueEventType,
 )
-from app.services.event_anchors import event_type_matches
 from app.services.scientific_methods import ReasonCode
 
 
@@ -60,8 +58,6 @@ def window_row(
         return row, None
     if selector.policy == "unique_event_kind:v1":
         match = event_model.event_kind == selector.event_kind
-    elif isinstance(selector, UniqueEventType):
-        match = event_type_matches(event_model.event_type, selector.event_type)
     else:
         match = phase_model.phase_type == selector.phase_type
     rows = list(

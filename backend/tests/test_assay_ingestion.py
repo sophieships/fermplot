@@ -435,13 +435,12 @@ def _post_assay_upload(client, api_key, filename, csv_content, run_id):
 def test_assay_upload_creates_linked_samples_and_results(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AuditLog, MeasurementType, Unit
 
     api_key = "test-assay-roundtrip-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     with SessionLocal() as db:
@@ -538,7 +537,6 @@ def test_assay_upload_creates_linked_samples_and_results(
 
 @pytest.mark.integration
 def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monkeypatch, tmp_path):
-    from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import (
         AssayResult,
@@ -549,7 +547,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
 
     api_key = "test-assay-atomic-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = create_run("assay-atomic-run")
@@ -601,13 +599,12 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """#661."""
-    from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
 
     api_key = "test-assay-catalog-retry-key"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = create_run("assay-catalog-retry-run")
@@ -653,13 +650,12 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
 def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AuditLog, Sample
 
     api_key = "timestamp-assay-projection"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = create_run("timestamp CSV reconciliation")
     with SessionLocal() as db:
         run = db.get(Run, run_id)
@@ -709,13 +705,12 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
 ):
     from sqlalchemy.exc import DBAPIError
 
-    from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Sample
 
     api_key = "assay-generation-audit-required"
     _set_api_key(monkeypatch, api_key)
-    monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = create_run("assay generation audit refused")
     response = _post_assay_upload(
         client,
