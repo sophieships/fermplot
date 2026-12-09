@@ -4,11 +4,11 @@ Parameter ranges and trajectory signatures for the six process families in the a
 citation per row. Owned by the literature lane (L1); simulator authors add a citation line next to each
 parameter they take from here.
 
-**Rules used when building this file.** Every cited source was opened and the number read out of it;
-search-result snippets alone were not accepted, and every DOI was resolved against Crossref. Rows tagged **EJ**
-are *engineering judgement*: plausible values that no source in this file supports. Treat EJ rows as tunable,
-not as facts. Where a source measured one strain, one clone or one scale, the row says so — a single measurement
-is not a universal constant.
+**How to read a row.** A number in a row is the value its cited source reports. A row that cites a source for a
+mechanism, a definition or a model structure takes no number from it. Rows tagged **EJ** are *engineering
+judgement*: plausible values that no source in this file supports. Treat EJ rows as tunable, not as facts. Where
+a source measured one strain, one clone or one scale, the row says so — a single measurement is not a universal
+constant.
 
 Abbreviations: DCW dry cell weight, WCW wet cell weight; VCD viable cell density; OUR oxygen uptake rate; CER
 carbon dioxide evolution rate; RQ respiratory quotient; qP specific productivity; IVCD/IVCC integral of viable
@@ -29,6 +29,17 @@ supplies outlet flow, OUR, CER, RQ and the gas terms for closure. The exported
 The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
 [Reactor gas contract](contracts/reactor-gas.md#outlet-flow)
 
+## Elemental composition
+
+`backend/scripts/synth_data/organisms/chemistry.py` holds the molar mass, the carbon and nitrogen atoms and the
+degree of reduction of each simulated compound.
+
+| Parameter | Value / range | Source | DOI / URL |
+|---|---|---|---|
+| Molar mass and atom counts of the pure compounds | from the molecular formula and standard atomic weights | standard values, not cited | — |
+| Degree of reduction, reference state | electrons per C-mol relative to CO2, H2O and NH3; the penicillin and penicilloic acid values also count sulfur at +6 | Roels 1983, *Energetics and Kinetics in Biotechnology*, Elsevier Biomedical Press, Amsterdam, ISBN 0-444-80442-0 | — |
+| Lumped feed amino acids and protein | CH1.9O0.5N0.25 and CH1.58O0.31N0.27 per C-mol | **EJ** — no source recorded | — |
+
 ---
 ## 1. *E. coli* fed-batch, recombinant protein (BL21(DE3) / K-12, glucose, IPTG)
 
@@ -36,11 +47,11 @@ The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
 |---|---|---|---|
 | mu_max, 37 C, glucose batch: BL21 (B) / HMS174 (K-12) / RV308 (K-12) | 0.73 ± 0.01 / 0.42 ± 0.03 / 0.70 ± 0.03 1/h | Marisch et al. 2013, PLOS ONE 8(8):e70516 | [10.1371/journal.pone.0070516](https://doi.org/10.1371/journal.pone.0070516) |
 | mu_max, W3110 and ptsG-knockout derivatives, 37 C, defined medium | 0.36–0.62 1/h | Krausch et al. 2023, Bioengineering 10(7):808 | [10.3390/bioengineering10070808](https://doi.org/10.3390/bioengineering10070808) |
-| mu_max at 30 C / 25 C | ~0.30–0.45 / ~0.20–0.30 1/h | **EJ** — no opened source measured a 25/30/37 C series on one strain | — |
+| mu_max at 30 C / 25 C | ~0.30–0.45 / ~0.20–0.30 1/h | **EJ** — no source in this file measured a 25/30/37 C series on one strain | — |
 | Yxs, aerobic defined medium | 0.39–0.56 g/g (0.45–0.53 typical) | Krausch et al. 2023, Bioengineering | [10.3390/bioengineering10070808](https://doi.org/10.3390/bioengineering10070808) |
 | Yxs, batch on 40 g/L glucose: BL21 / HMS174 / RV308 | 0.45 ± 0.00 / 0.34 ± 0.01 / 0.40 ± 0.04 g/g | Marisch et al. 2013, PLOS ONE | [10.1371/journal.pone.0070516](https://doi.org/10.1371/journal.pone.0070516) |
 | Maintenance coefficient qm, 37 C | 0.044–0.056 g glucose/g DCW/h | Krausch et al. 2023, Bioengineering | [10.3390/bioengineering10070808](https://doi.org/10.3390/bioengineering10070808) |
-| **Acetate** — mechanism | excreted once specific glucose uptake exceeds maximum respiratory capacity | Xu, Jahic & Enfors 1999, Biotechnol Prog 15(1):81–90 (abstract only; paywalled) | [10.1021/bp9801087](https://doi.org/10.1021/bp9801087) |
+| **Acetate** — mechanism | excreted once specific glucose uptake exceeds maximum respiratory capacity | Xu, Jahic & Enfors 1999, Biotechnol Prog 15(1):81–90 (abstract) | [10.1021/bp9801087](https://doi.org/10.1021/bp9801087) |
 | Critical mu for acetate onset, 37 C | ~0.20–0.30 1/h (K-12), ~0.35 1/h (B strains) | **EJ for the figures**; direction supported by Marisch 2013 and Son 2011 below | — |
 | Acetate in a 40 g/L glucose batch: BL21 / HMS174 / RV308 | 1.30 ± 0.10 / 5.93 ± 0.21 / 5.53 ± 0.42 g/L | Marisch et al. 2013, PLOS ONE | [10.1371/journal.pone.0070516](https://doi.org/10.1371/journal.pone.0070516) |
 | Acetate at high density, JM109 (K-12) vs BL21 (B) | 9.0 vs ~3.0 g/L; final OD600 30 vs 44 | Son et al. 2011, Microb Cell Fact 10:52 | [10.1186/1475-2859-10-52](https://doi.org/10.1186/1475-2859-10-52) |
@@ -62,7 +73,7 @@ The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
 | RQ, balanced aerobic growth on glucose | should not exceed 1.0 | Moreno-Cid et al., Bionet | [bionet.com PDF](https://bionet.com/wp-content/uploads/2021/10/WHITE-PAPER_Microbial-respiration.pdf) |
 | RQ during overflow | > 1.1 | **EJ** | — |
 | OUR at high cell density; masked hypoxia | up to ~350 mmol O2/L/h; off-gas O2 below 10 % while DO still reads 30 % under cascade control | Moreno-Cid et al., Bionet | [bionet.com PDF](https://bionet.com/wp-content/uploads/2021/10/WHITE-PAPER_Microbial-respiration.pdf) |
-| kLa, 2 L bench / 250–2,000 L with O2 enrichment | 100–400 / 150–500 1/h | **EJ** — the review that tabulates this (García-Ochoa & Gómez 2009, Biotechnol Adv 27:153–176, [10.1016/j.biotechadv.2008.10.006](https://doi.org/10.1016/j.biotechadv.2008.10.006)) is paywalled and was not opened. Large-scale OTR being lower than bench is stated by Moreno-Cid et al. | — |
+| kLa, 2 L bench / 250–2,000 L with O2 enrichment | 100–400 / 150–500 1/h | **EJ** — the range is not taken from a source; García-Ochoa & Gómez 2009 (Biotechnol Adv 27:153–176, [10.1016/j.biotechadv.2008.10.006](https://doi.org/10.1016/j.biotechadv.2008.10.006)) tabulates kLa by scale. Large-scale OTR being lower than bench is stated by Moreno-Cid et al. | — |
 
 **Trajectory signature.** A lag of half an hour to two hours, then clean exponential growth on batch glucose:
 log(DCW) straight, doubling near one hour at 37 C, DO falling steeply with the agitation cascade stepping up
@@ -126,9 +137,9 @@ steepens rather than flattens.
 
 ## 3. *Komagataella phaffii* / *Pichia pastoris* (glycerol batch → glycerol fed-batch → methanol induction)
 
-"Invitrogen 2002" = *Pichia Fermentation Process Guidelines*, version B 053002, Invitrogen Corp., fetched at
-[assets.thermofisher.com](https://assets.thermofisher.com/TFS-Assets/LSG/manuals/pichiaferm_prot.pdf) (the
-`tools.thermofisher.com` path returns 403). Page numbers are that PDF's.
+"Invitrogen 2002" = *Pichia Fermentation Process Guidelines*, version B 053002, Invitrogen Corp.,
+[PDF at assets.thermofisher.com](https://assets.thermofisher.com/TFS-Assets/LSG/manuals/pichiaferm_prot.pdf).
+Page numbers are that PDF's.
 
 | Parameter | Value / range | Source | DOI / URL |
 |---|---|---|---|
@@ -187,6 +198,7 @@ transfer ceiling was hit and the feed, not the agitation, has to come back first
 | Glycerol as by-product | 7.4 ± 0.37 g/L (anaerobic batch, 1 M glucose); 7.6–9.1 g/L (wine strains); 10.5 g/L under VHG | Guadalupe-Medina 2013; Yalcin & Ozbas 2008, Braz J Microbiol 39:325; Tao et al. 2012 | [PMC3768410](https://pmc.ncbi.nlm.nih.gov/articles/PMC3768410/) |
 | **RQ, purely respiratory** | ≈ 1.0 (1.0 ± 0.0 at steady state; 1.0 for the respiratory-only TM6* strain) | van Hoek 1998, AEM; Hagman, Säll & Piškur 2014, FEBS J 281:4805; Otterstedt et al. 2004 | [10.1111/febs.13019](https://doi.org/10.1111/febs.13019) |
 | **RQ, respiro-fermentative** | 3.4 in aerobic batch on 2 % glucose (vs 1.0 for TM6*); 1.0 → 2.1 within 60 min of a glucose pulse | Otterstedt et al. 2004, EMBO Rep; Hagman et al. 2014, FEBS J | [10.1038/sj.embor.7400132](https://doi.org/10.1038/sj.embor.7400132) |
+| Model structure of `yeast_ethanol.py` | limited respiratory capacity ("bottleneck") model | Sonnleitner & Käppeli 1986, Biotechnol Bioeng 28(6):927–937 | [10.1002/bit.260280620](https://doi.org/10.1002/bit.260280620) |
 | Maximum respiratory (O2 uptake) capacity | 12 mmol O2/g DW/h, reached at D 0.38 1/h | Postma et al. 1989, AEM | [10.1128/aem.55.2.468-477.1989](https://doi.org/10.1128/aem.55.2.468-477.1989) |
 | **Ethanol inhibition** | ~40 g/L gives 50 % growth inhibition (tolerance quoted to 120 g/L); "growth was barely detectable at 8 % v/v" (63 g/L); mu_max 0.0002 1/h at 11 % v/v (87 g/L); 11 % v/v "significantly inhibited" brewing strains | Ji et al. 2025, Microb Cell Fact; Sheikhi et al. 2025, FEMS Yeast Res foaf058; Yang et al. 2022, Front Microbiol 13:976321 | [10.1093/femsyr/foaf058](https://doi.org/10.1093/femsyr/foaf058), [10.3389/fmicb.2022.976321](https://doi.org/10.3389/fmicb.2022.976321) |
 | Temperature and pH | growth optimum 30 C; industrial fermentation 32–35 C; best biomass and mu at pH 4.00; VHG/lab runs at pH 5.0 | Yalcin & Ozbas 2008; Basso et al. 2008; Tao et al. 2012 | [PMC3768410](https://pmc.ncbi.nlm.nih.gov/articles/PMC3768410/) |
@@ -257,13 +269,13 @@ power draw tracks gas hold-up and foam, not rheology.
 
 ## 6. *Penicillium chrysogenum* penicillin fed-batch (IndPenSim / Bajpai–Reuss)
 
-**Provenance.** Elsevier and Wiley full texts were blocked at every route tried. Rows marked "IndPenSim V2.02
-source" come from the authors' own distributed simulator, downloaded and read (`Parameter_list.m`,
-`indpensim_run.m`, `indpensim_ode.m`, `fctrl_indpensim.m`, plus the two shipped reference-batch exports). That
-code's header directs citation to [Goldrick et al. 2015, J Biotechnol 193:70–82](https://doi.org/10.1016/j.jbiotec.2014.10.029)
+**Provenance.** Rows marked "IndPenSim V2.02 source" come from the authors' own distributed simulator
+(`Parameter_list.m`, `indpensim_run.m`, `indpensim_ode.m`, `fctrl_indpensim.m`, plus the two shipped
+reference-batch exports). That code's header directs citation to
+[Goldrick et al. 2015, J Biotechnol 193:70–82](https://doi.org/10.1016/j.jbiotec.2014.10.029)
 and [Goldrick et al. 2019, Comput Chem Eng 130:106471](https://doi.org/10.1016/j.compchemeng.2019.05.037).
-**Bajpai–Reuss 1980 and Birol 2002 numeric parameters are deliberately absent: neither paper could be opened,
-and inventing their constants is the one failure mode that would ruin this file.**
+**This file takes no numeric parameter from Bajpai–Reuss 1980 or Birol 2002; it cites them for model structure
+only.**
 
 | Parameter | Value / range | Source | DOI / URL |
 |---|---|---|---|
@@ -287,9 +299,9 @@ and inventing their constants is the one failure mode that would ruin this file.
 | Sugar feed schedule | 8 → 15 → 30 → 75 → 150 L/h peak over 20–24 h, cut to 30 L/h at 24.2 h, ramp 37 → 90, taper to 30 L/h; feed sugar 600 g/L, soybean oil 1,000 g/L at 22–35 L/h | IndPenSim V2.02 source + reference batch | [IndPenSim source](https://www.industrialpenicillinsimulation.com/) |
 | **Public dataset** | 100 batches, ~2.5 GB, CC BY 4.0: 1–30 recipe-driven, 31–60 operator-controlled, 61–90 APC via Raman, 91–100 faulted. Raman channel 2,200 wavenumbers over 201–2,400 cm⁻¹ | Goldrick, Mendeley Data | [10.17632/pdnjz7zz5x.1](https://doi.org/10.17632/pdnjz7zz5x.1) |
 | Built-in fault library | 8 types: aeration, back-pressure, substrate feed, base flow, coolant flow, all-of-the-above, **temperature-sensor drift (+0.4 K ramp)**, **pH-sensor drift (+0.1 ramp)** | IndPenSim V2.02 source | [IndPenSim source](https://www.industrialpenicillinsimulation.com/) |
-| Bajpai & Reuss 1980 (record only) | J Chem Technol Biotechnol 30:332–344; Contois growth + substrate-inhibited product formation + O2 limitation on both. **No numeric parameters — paper not opened** | Bajpai & Reuß 1980, record verified via Crossref | [10.1002/jctb.503300140](https://doi.org/10.1002/jctb.503300140) |
-| Birol, Ündey & Çinar 2002 PenSim (record only) | Comput Chem Eng 26:1553–1565. **No numeric parameters — paper not opened.** The frequently repeated "120,000 L" PenSim vessel figure appeared only in snippets and is unverified | Birol et al. 2002, record verified via Crossref | [10.1016/S0098-1354(02)00127-8](https://doi.org/10.1016/S0098-1354(02)00127-8) |
-| Industrial titers of 40–70 g/L | not supported — only 22.98 and 31.62 g/L are verified | **EJ**, and treat higher figures as folklore | — |
+| Bajpai & Reuss 1980 (model structure) | J Chem Technol Biotechnol 30:332–344; Contois growth + substrate-inhibited product formation + O2 limitation on both. **No numeric parameters** | Bajpai & Reuß 1980 | [10.1002/jctb.503300140](https://doi.org/10.1002/jctb.503300140) |
+| Birol, Ündey & Çinar 2002 PenSim (model structure) | Comput Chem Eng 26:1553–1565. **No numeric parameters.** The "120,000 L" vessel size often quoted for PenSim has no source in this file | Birol et al. 2002 | [10.1016/S0098-1354(02)00127-8](https://doi.org/10.1016/S0098-1354(02)00127-8) |
+| Industrial titers of 40–70 g/L | not supported — only 22.98 and 31.62 g/L have a source here | **EJ**, and treat higher figures as folklore | — |
 | "Trophophase = 40–50 h" | reference batch shows growth essentially finished by ~48 h (mu < 0.008 1/h), operational feed cut at 24 h | **EJ** rounding, not a quoted value | — |
 | A DO setpoint of 20–40 % | IndPenSim has no DO controller; DO is a free variable driven by the aeration/pressure/agitation recipe | **EJ** — a modelling choice, not an IndPenSim parameter | — |
 

@@ -1,8 +1,23 @@
-The files in this directory come from vessel B01 of the public FCIC_AMBR_05
-run, recorded by ABPDU on an ambr 250 HT station and published as
-FCIC_AMBR_05.zip:
+The files in this directory come from vessel B01 of the FCIC_AMBR_05 run,
+recorded on an ambr 250 HT station by the Advanced Biofuels and Bioproducts
+Process Development Unit (ABPDU) at Lawrence Berkeley National Laboratory.
+ABPDU publishes the run as FCIC_AMBR_05.zip on its "Fermentation Bioreactor
+Sample Data" page:
 
+  https://abpdu.lbl.gov/resources/fermentation-bioreactor-sample-data/
   https://drive.google.com/file/d/1RIcJgbCbgpI_l3BLhA0vihqQze97N32S/view
+
+The data come from Rhodosporidium toruloides studies on feedstocks provided
+by the Feedstock Conversion Interface Consortium (FCIC). John Gladden's group
+made the strains as part of the Agile BioFoundry consortium. The Bioenergy
+Technologies Office of the US Department of Energy, Office of Energy
+Efficiency and Renewable Energy, funds both consortia.
+
+The Apache License 2.0 of this repository does not cover these files.
+ABPDU's resources page offers its data sets for noncommercial use only and
+without warranty, and these files keep those terms:
+
+  https://abpdu.lbl.gov/resources/
 
 No line is edited, reordered or added; each history file is a byte-for-byte
 prefix of the export member of the same name.

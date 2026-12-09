@@ -49,7 +49,7 @@ class Compound:
 
 
 # Degrees of reduction follow the standard NH3/H2O/CO2 reference (Roels 1983).
-# source: TODO L1 (elemental compositions are textbook values)
+# source: docs/synthetic-corpus-sources.md, Elemental composition
 COMPOUNDS: dict[str, Compound] = {
     "glucose": Compound(180.156, 6, 4.0),
     "glycerol": Compound(92.094, 3, 4.667),

@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: fermPlot
+abstract: "fermPlot keeps a shared record of bioprocess runs."
+authors:
+  - name: "fermPlot Contributors"
+repository-code: "https://github.com/sophieships/fermplot"
+license: Apache-2.0
