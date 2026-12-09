@@ -50,7 +50,6 @@ PROCESS_METRICS = [
     "DO (%)",
     "Glucose Delivered (kg)",
     "Feed Delivered (kg)",
-    "CER (mmol/L*hr)",
     "Vessel Weight (kg)",
     "pH",
     "Temperature (C)",
@@ -645,10 +644,8 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         production_start_h=induction,
         production_description="Production induction",
     )
-    process = [*PROCESS_METRICS]
     assay = [*ASSAY_METRICS]
     if recombinant:
-        process = [*PROCESS_METRICS, "OUR (mmol/L*hr)", "O2 (%)", "CO2 (%)"]
         assay = [*ASSAY_METRICS, "Acetate (g/L)"]
     truth_metrics = {
         "mu_max_observed_1_per_h": round(_observed_mu_max(rows), 4),
@@ -690,7 +687,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         },
         phases=phases,
         events=events,
-        series_groups=standard_groups(OFFLINE_METRICS, process, assay),
+        series_groups=standard_groups(OFFLINE_METRICS, PROCESS_METRICS, assay),
         sample_times_h=result.sample_times_h,
         planned_conditions={
             **planned,

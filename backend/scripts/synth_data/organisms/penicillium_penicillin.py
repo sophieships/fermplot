@@ -60,8 +60,6 @@ PROCESS_METRICS = [
     "DO (%)",
     "Feed Delivered (kg)",
     "Glucose Delivered (kg)",
-    "CER (mmol/L*hr)",
-    "OUR (mmol/L*hr)",
     "Vessel Weight (kg)",
     "pH",
     "Temperature (C)",

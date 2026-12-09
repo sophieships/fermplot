@@ -329,7 +329,7 @@ it('marks a reported mass-basis point and gives its flag in the controller’s h
         ],
       },
     ],
-    'Controller respiratory quotient (mol/mol)',
+    'Controller respiratory quotient · Reported (mol/mol)',
     114
   );
   expect(instances.series).toContainEqual(
@@ -339,7 +339,7 @@ it('marks a reported mass-basis point and gives its flag in the controller’s h
       data: [[6, 1.242]],
     })
   );
-  expect(within(card).getByText('Controller respiratory quotient')).toBeVisible();
+  expect(within(card).getByText('Controller respiratory quotient · Reported')).toBeVisible();
   expect(within(card).getByText('consistent with a mass basis')).toBeVisible();
 });
 

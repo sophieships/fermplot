@@ -28,6 +28,7 @@ from scripts.synth_data.models import (
 )
 from scripts.synth_data.observations import DERIVED, derive_observations, observation_aliases
 from scripts.synth_data.organisms.balance import expected_closure
+from scripts.synth_data.organisms.chemistry import AIR_CO2_FRACTION
 from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
@@ -234,6 +235,7 @@ def _manifest_entry(
         csv_sha256=sha256_hex(csv_path.read_bytes()),
         truth_sha256=sha256_hex(truth_path.read_bytes()),
         expected_measurement_count=_measurement_count(csv_path),
+        dry_inlet_co2_fraction=AIR_CO2_FRACTION,
         tags=recipe.tags,
         phases=phases,
         events=events,

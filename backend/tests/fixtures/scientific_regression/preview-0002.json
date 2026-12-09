@@ -4,28 +4,28 @@
   "sources": [
     {
       "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.csv",
-      "sha256": "6c26f252f70fec01369dc12a71a3e46473b49efbd4816d04407a0d7182d6aeb2"
+      "sha256": "06b4e8dbcbec34a99a07b61a5f1288cdc1c3a4436e739ead814cab20f89b0887"
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.truth.json",
-      "sha256": "189c467174cf966455c8de784dc45616f0dbf9de0a9d4c814aece48583d31a01"
+      "sha256": "07015af082c7077ed2f27775ca92e8e85ce0f4a06a54bfe127eb5986b1b850f1"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "ab011db4bba6b8c74af2eddf011c7b6419b49971853e6043ef99ba0d80797359"
+      "sha256": "5ef41b98be13da99a9ff6333cf5f883de15fce8cbe85e0d00695c129b062543d"
     }
   ],
   "ingestion": {
-    "measurements_raw": 2058,
-    "measurements_normalized": 2058,
-    "measurements": 2058,
-    "expected_measurements": 2124,
+    "measurements_raw": 2348,
+    "measurements_normalized": 2348,
+    "measurements": 2348,
+    "expected_measurements": 2414,
     "jobs": [
       {
         "status": "completed",
         "steps": {
           "intake": {
-            "checksum": "6c26f252f70fec01369dc12a71a3e46473b49efbd4816d04407a0d7182d6aeb2"
+            "checksum": "06b4e8dbcbec34a99a07b61a5f1288cdc1c3a4436e739ead814cab20f89b0887"
           },
           "parse": {
             "variables": [
@@ -102,21 +102,6 @@
                   }
                 ],
                 "column_name": "Feed Delivered (kg)",
-                "point_count": 145
-              },
-              {
-                "unit": "mmol/L*hr",
-                "time_range": [
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x0.0p+0"
-                  },
-                  {
-                    "kind": "finite",
-                    "hexadecimal": "0x1.2000000000000p+5"
-                  }
-                ],
-                "column_name": "CER (mmol/L*hr)",
                 "point_count": 145
               },
               {
@@ -225,7 +210,7 @@
                 "point_count": 145
               },
               {
-                "unit": "mmol/L*hr",
+                "unit": "NL/min 0\u00b0C 1 atm",
                 "time_range": [
                   {
                     "kind": "finite",
@@ -236,7 +221,22 @@
                     "hexadecimal": "0x1.2000000000000p+5"
                   }
                 ],
-                "column_name": "OUR (mmol/L*hr)",
+                "column_name": "Air Flow (NL/min 0\u00b0C 1 atm)",
+                "point_count": 145
+              },
+              {
+                "unit": "%",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.2000000000000p+5"
+                  }
+                ],
+                "column_name": "Inlet O2 (%)",
                 "point_count": 145
               },
               {
@@ -268,10 +268,40 @@
                 ],
                 "column_name": "CO2 (%)",
                 "point_count": 145
+              },
+              {
+                "unit": "mmol/L*hr",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.2000000000000p+5"
+                  }
+                ],
+                "column_name": "OUR (mmol/L*hr)",
+                "point_count": 145
+              },
+              {
+                "unit": "mmol/L*hr",
+                "time_range": [
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x0.0p+0"
+                  },
+                  {
+                    "kind": "finite",
+                    "hexadecimal": "0x1.2000000000000p+5"
+                  }
+                ],
+                "column_name": "CER (mmol/L*hr)",
+                "point_count": 145
               }
             ],
             "total_rows": 145,
-            "rows_parsed": 2058,
+            "rows_parsed": 2348,
             "origin_ts_utc": "2025-12-30T12:00:00+00:00",
             "origin_rebased": false,
             "original_columns": [
@@ -282,7 +312,6 @@
               "DO (%)",
               "Glucose Delivered (kg)",
               "Feed Delivered (kg)",
-              "CER (mmol/L*hr)",
               "Vessel Weight (kg)",
               "pH",
               "Temperature (C)",
@@ -290,9 +319,12 @@
               "Base Weight (kg)",
               "Vessel Volume (L)",
               "Sampled Volume (L)",
-              "OUR (mmol/L*hr)",
+              "Air Flow (NL/min 0\u00b0C 1 atm)",
+              "Inlet O2 (%)",
               "O2 (%)",
               "CO2 (%)",
+              "OUR (mmol/L*hr)",
+              "CER (mmol/L*hr)",
               "Time (h).2",
               "Glucose (g/L)",
               "Dry Cell Weight (g/L)",
@@ -306,10 +338,10 @@
           },
           "normalize": {
             "rows_skipped": 0,
-            "columns_matched": 16,
+            "columns_matched": 18,
             "ignored_columns": {},
-            "rows_normalized": 2058,
-            "columns_resolved": 16,
+            "rows_normalized": 2348,
+            "columns_resolved": 18,
             "unresolved_units": {
               "columns": [],
               "row_count": 0
@@ -318,12 +350,14 @@
               "fallback": [],
               "resolved": [
                 "Agitation (RPM)",
+                "Air Flow (NL/min 0\u00b0C 1 atm)",
                 "Base Weight (kg)",
                 "CER (mmol/L*hr)",
                 "CO2 (%)",
                 "DO (%)",
                 "Feed Delivered (kg)",
                 "Glucose Delivered (kg)",
+                "Inlet O2 (%)",
                 "O2 (%)",
                 "OD 600",
                 "OUR (mmol/L*hr)",
@@ -347,10 +381,10 @@
               "groups": [],
               "row_count": 0
             },
-            "rows_validated": 2058
+            "rows_validated": 2348
           },
           "curate": {
-            "rows_curated": 2058
+            "rows_curated": 2348
           }
         }
       },
@@ -382,41 +416,6 @@
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "temperature": {
         "code": "temperature",
         "version": 1,
@@ -503,6 +502,41 @@
             "params": {
               "max": 477,
               "message": "Above pure oxygen at the calibration pressure"
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
             },
             "severity": "warn"
           }

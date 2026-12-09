@@ -201,7 +201,7 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
         assert retried.created == 1
         assert db.query(Run).count() == 1
         run = db.query(Run).one()
-        assert (run.status, run.data_revision) == ("completed", 1)
+        assert (run.status, run.data_revision) == ("completed", 3)
         (move,) = (
             db.query(AuditLog)
             .filter(AuditLog.target_type == "run", AuditLog.target_id == str(run.id))
@@ -240,7 +240,7 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
             )
 
         assert db.query(Run).count() == 1
-        assert db.query(Run).one().data_revision == 1
+        committed_revision = db.query(Run).one().data_revision
         assert db.query(CorpusLoadItem).one().status == "completed"
 
         retried = load_corpus(
@@ -252,7 +252,7 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
         )
 
         assert retried.skipped == 1
-        assert db.query(Run).count() == 1
+        assert db.query(Run).one().data_revision == committed_revision
 
         source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         uploaded = db.get(UploadedFile, source.uploaded_file_id)

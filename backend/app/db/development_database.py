@@ -31,6 +31,10 @@ from app.services.retained_storage import assert_no_retained_evidence, retained_
 from app.services.upload_storage import DEFAULT_UPLOAD_STORAGE_DIR
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
+CANONICAL_UNIT_PLANS = tuple(
+    BACKEND_ROOT.parent / "docs" / "ops" / f"canonical-unit-plan-{date}.json"
+    for date in ("20260905", "20261027", "20261127")
+)
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
 _DEVELOPMENT_DATABASES = frozenset({"fermplot"})
 _DATA_PROFILES = frozenset({"none", "minimal", "demo", "scale"})
@@ -174,6 +178,22 @@ def rebuild_development_database(
     _run([sys.executable, "-m", "app.db.seeds.runner", "metrics"], owner_environment)
 
     _run([sys.executable, "-m", "app.db.workspace_readiness"], environment)
+    plans = environment.get("DEV_CANONICAL_UNIT_PLANS")
+    for plan in plans.split() if plans else CANONICAL_UNIT_PLANS:
+        _run(
+            [
+                sys.executable,
+                "-m",
+                "app.db.adopt_canonical_units",
+                "--plan",
+                str(plan),
+                "--actor",
+                "local-dev-db-rebuild",
+                "--apply",
+                "--fill",
+            ],
+            owner_environment,
+        )
     _run([sys.executable, "-m", "app.db.seeds.runner", "development"], environment)
     if profile != "none":
         _run(_corpus_command("sandbox", "development-sandbox"), environment)

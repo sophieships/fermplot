@@ -13,7 +13,9 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.db.adopt_canonical_units import adopt_canonical_units
 from app.db.corpus.loader import MetricCatalogNotReadyError
+from app.db.development_database import CANONICAL_UNIT_PLANS
 from app.db.load_demo_corpus import (
     CorpusInventory,
     DemoCorpusLoadError,
@@ -24,8 +26,9 @@ from app.db.load_demo_corpus import (
     load_demo_corpus,
     main,
 )
-from app.db.seeds.runner import seed_metrics
-from app.models.domain import CorpusLoad, CorpusLoadItem, Run, Workspace
+from app.models.domain import CorpusLoad, CorpusLoadItem, MeasurementType, Run, Workspace
+from tests.corpus_loader_fixtures import adopt_corpus_gas_units
+from tests.factories.catalogue_units import read_canonical_unit_plan
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 PREVIEW_MANIFEST = PREVIEW_DIR / "manifest.jsonl"
@@ -98,7 +101,7 @@ def test_the_inventory_counts_the_manifest_and_an_empty_ledger(session):
     assert inventory.corpus_name == "company_history_preview"
     assert inventory.entry_count == 12
     assert inventory.selected_count == 12
-    assert inventory.expected_measurement_count == 94497
+    assert inventory.expected_measurement_count == 112389
     assert (inventory.already_completed, inventory.previously_failed) == (0, 0)
     assert inventory.never_attempted == 12
     assert inventory.is_resume is False
@@ -153,7 +156,7 @@ def test_the_inventory_lines_name_the_workspace_and_the_corpus(session):
     lines = "\n".join(build_inventory(session, PREVIEW_MANIFEST, workspace).lines())
     assert "company_history_preview" in lines
     assert "demo-lab" in lines
-    assert "94,497" in lines
+    assert "112,389" in lines
 
 
 def test_an_undeclared_measurement_total_reads_as_undeclared():
@@ -265,7 +268,11 @@ def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(session, 
 @pytest.mark.integration
 def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys):
     _workspace(session)
-    seed_metrics(session)
+    for path in CANONICAL_UNIT_PLANS:
+        adopt_canonical_units(
+            session, read_canonical_unit_plan(path), actor="bootstrap plan test", apply=True
+        )
+        session.commit()
     summary = load_demo_corpus(
         session,
         manifest_path=PREVIEW_MANIFEST,
@@ -278,6 +285,32 @@ def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys
     assert session.query(Run).count() == 0
     assert session.query(CorpusLoad).count() == 0
     assert "Validating demo corpus" in capsys.readouterr().out
+
+
+@pytest.mark.integration
+def test_missing_gas_unit_refuses_before_replacing_workspace(session):
+    workspace = _workspace(session)
+    adopt_corpus_gas_units()
+    metric = session.query(MeasurementType).filter_by(code="inlet_o2_percent").one()
+    metric.default_unit_id = None
+    session.commit()
+    workspace_count = session.query(Workspace).count()
+
+    with pytest.raises(
+        DemoCorpusLoadError, match=r"inlet_o2_percent\. Apply the canonical unit plans first"
+    ):
+        load_demo_corpus(
+            session,
+            manifest_path=PREVIEW_MANIFEST,
+            workspace_selector=workspace.slug,
+            actor="tester",
+            replace=True,
+        )
+
+    assert workspace.status == "active"
+    assert session.query(Workspace).count() == workspace_count
+    assert session.query(CorpusLoad).count() == 0
+    assert session.query(Run).count() == 0
 
 
 def test_the_summary_line_reports_the_corpus_identity():
@@ -323,7 +356,7 @@ def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, caps
 @pytest.mark.integration
 def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys):
     _workspace(session)
-    seed_metrics(session)
+    adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
     code = main(
         [
@@ -381,7 +414,7 @@ def test_main_reports_a_rejected_source_marker(
     session, monkeypatch, capsys, tmp_path, limit, exit_code
 ):
     _workspace(session)
-    seed_metrics(session)
+    adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
     directory = tmp_path / str(uuid4())
     directory.mkdir()

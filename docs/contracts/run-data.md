@@ -899,8 +899,9 @@ later cumulative amounts unknown (`cumulative_gap`).
 
 Each computed series has `origin: derived`. Eligible controller rates, cumulative
 gas exchange, and RQ have `origin: reported`. They retain their acquisition, unit
-and elapsed-hour grid. At a reported RQ reading, fermPlot compares it to the
-derived RQ, using the same interpolation rule when the clocks differ. When both
+and elapsed-hour grid. Compare values when their definitions match. At a reported
+RQ reading, fermPlot compares it to the derived RQ, using the same interpolation
+rule when the clocks differ. When both
 values are positive and the reported-to-derived ratio is within 1% of 44.01/32.00,
 the reading carries `flag: "consistent with a mass basis"`. The flag does not
 change the reading.
@@ -908,7 +909,7 @@ change the reading.
 
 A scientist opens **Gas source** in the run actions menu to declare or correct these
 inputs. The Data tab shows off-gas panels with the units each series carries. Derived
-panels say **Derived** and reported panels use the channel names. Hover over a gap
+panels say **Derived** and the controller channel names carry **Reported**. Hover over a gap
 to see its reason or over a marked controller RQ point to see the basis flag.
 
 ## Working volume sources

@@ -242,9 +242,11 @@ before starting.
 Two prerequisites it enforces rather than assumes:
 
 - the target workspace exists and is active (`app.db.ensure_demo_workspace`);
-- the global metric catalog is seeded (`python -m app.db.seeds.runner metrics`) — the container
-  entrypoint does this on every start now, but the loader still checks, because it will not write
-  measurements it cannot resolve.
+- The metric catalog is seeded (`python -m app.db.seeds.runner metrics`). For gas
+  declarations, `airflow_lpm` needs canonical `mol/h` and the inlet and outlet gas
+  fractions need `%`. New catalogs seed those units. Apply the canonical unit plans
+  to an existing catalog that still lacks them.
+  [Canonical unit setup](ops/empty-database-bootstrap.md)
 
 Measured cost, M-series Mac against local PostgreSQL: generation of the 1,000-run corpus takes
 ~3 min and ~70 MB on disk; the load takes ~10.9 s per run at a flat rate (~3 h for 1,000, after

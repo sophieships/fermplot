@@ -509,7 +509,6 @@
         "DO (%)",
         "Glucose Delivered (kg)",
         "Feed Delivered (kg)",
-        "CER (mmol/L*hr)",
         "Vessel Weight (kg)",
         "pH",
         "Temperature (C)",
@@ -517,9 +516,12 @@
         "Base Weight (kg)",
         "Vessel Volume (L)",
         "Sampled Volume (L)",
-        "OUR (mmol/L*hr)",
+        "Air Flow (NL/min 0\u00b0C 1 atm)",
+        "Inlet O2 (%)",
         "O2 (%)",
-        "CO2 (%)"
+        "CO2 (%)",
+        "OUR (mmol/L*hr)",
+        "CER (mmol/L*hr)"
       ],
       "name": "process",
       "noise_fraction": 0.002,

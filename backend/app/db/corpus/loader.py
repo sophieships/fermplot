@@ -39,9 +39,11 @@ from app.db.corpus.assays import (
 from app.db.corpus.entry_run import (
     build_corpus_run,
     create_events_and_phases,
+    declare_corpus_gas,
     declare_corpus_volume,
     record_adopted_operation_mode,
     validate_adopted_run,
+    validate_corpus_gas_units,
 )
 from app.db.corpus.fingerprint import (
     entry_fingerprint as _entry_fingerprint,
@@ -77,6 +79,7 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.audit_context import AuditContext
+from app.services.clock_alignment import record_clock_alignment
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
 from app.services.retained_storage import (
@@ -340,7 +343,8 @@ def load_corpus(
 
     Raises:
         ValueError: If the actor label is blank, the limit is negative, the
-            manifest is invalid, or the workspace is not persisted and active.
+            manifest is invalid, a gas metric lacks a canonical unit, or the
+            workspace is not persisted and active.
         MetricCatalogNotReadyError: If the global metric catalog cannot resolve
             a metric the corpus measures.
         CorpusOrganismError: If an entry's organism string is unknown, or its code
@@ -412,6 +416,8 @@ def _load_corpus(
     base_dir = manifest_path.parent
     metric_names = _validate_artifacts(base_dir, entries)
     _validate_metric_readiness(db, metric_names)
+    if any(entry.get("dry_inlet_co2_fraction") is not None for entry in entries):
+        validate_corpus_gas_units(db)
     validate_corpus_organisms(db, entries)
     summary = CorpusLoadSummary(
         corpus_name=first["corpus_name"],
@@ -977,6 +983,9 @@ def _load_entry(
     db.flush()
     audit = AuditContext(actor_name=actor, source="system", principal_id=SYSTEM_PRINCIPAL_ID)
     declare_corpus_volume(db, run, audit)
+    if (inlet_co2 := entry.get("dry_inlet_co2_fraction")) is not None:
+        record_clock_alignment(db, run, source, "run_zero", audit)
+        declare_corpus_gas(db, run, inlet_co2, audit)
     if not publish_run_status(db, run, audit, source=RunStatus.DRAFT, target=RunStatus.COMPLETED):
         raise RuntimeError(f"corpus run {entry['corpus_run_key']} has no curated generation")
     return run, source, uploaded

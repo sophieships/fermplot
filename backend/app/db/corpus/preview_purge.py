@@ -199,7 +199,12 @@ def _check_dependencies(
             RunVolumeSource.id,
             run(RunVolumeSource.run_id) & (RunVolumeSource.principal_id != SYSTEM_PRINCIPAL_ID),
         ),
-        (SourceClockAlignment, SourceClockAlignment.id, run(SourceClockAlignment.run_id)),
+        (
+            SourceClockAlignment,
+            SourceClockAlignment.id,
+            run(SourceClockAlignment.run_id)
+            & (SourceClockAlignment.principal_id != SYSTEM_PRINCIPAL_ID),
+        ),
         (
             SourceFileBatchFile,
             SourceFileBatchFile.id,

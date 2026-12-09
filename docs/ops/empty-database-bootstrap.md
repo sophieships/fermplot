@@ -145,7 +145,8 @@ fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "So
 ```
 
 Alpha's plan approves the metrics with a canonical unit, with pH and OD600 at
-`absent_unit: adopt_canonical`.
+`absent_unit: adopt_canonical`. Include `NL/min 0°C 1 atm` as an approved source
+unit for `airflow_lpm` so closure responses can read the demo corpus flow meter.
 
 The active plan stays current while its approved catalogue rows stay the same. A stale
 plan blocks refresh jobs and previews until an operator registers and activates a plan

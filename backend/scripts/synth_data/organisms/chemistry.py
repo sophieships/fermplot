@@ -7,12 +7,18 @@ from functools import cache
 from typing import Any
 
 from app.core.composition import Formula, degree_of_reduction, element_mass_fraction, molar_mass
+from app.core.gas_references import GAS_REFERENCES
 from app.db.seeds.species_rows import seed_rows
 from app.models.domain import Species
 from app.services.species_rules import composition
 
 GAS_REFERENCE = {"temperature_c": 0.0, "pressure_atm": 1.0, "molar_volume_l_per_mol": 22.4}
 GAS_MOL_PER_L_PER_H_PER_VVM = 60.0 / GAS_REFERENCE["molar_volume_l_per_mol"]
+NORMAL_FLOW = next(
+    reference for reference in GAS_REFERENCES if reference.symbol == "NL/min 0°C 1 atm"
+)
+INLET_FLOW_COLUMN = f"Air Flow ({NORMAL_FLOW.symbol})"
+INLET_OXYGEN_COLUMN = "Inlet O2 (%)"
 AIR_O2_FRACTION = 0.2095
 AIR_CO2_FRACTION = 0.0004
 

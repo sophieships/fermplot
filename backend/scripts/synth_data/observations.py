@@ -10,8 +10,7 @@ PRODUCT = "Product Concentration (g/L)"
 VOLUME = "Vessel Volume (L)"
 VCD = "Viable Cell Density (10^6 cells/mL)"
 IVCD = "IVCD (10^6 cell day/mL)"
-QP = "Cell Specific Productivity (pg/cell/day)"
-DERIVED = {"Product (kg)", IVCD, QP}
+DERIVED = {"Product (kg)", IVCD}
 
 
 def observation_aliases(model_key: str) -> dict[str, str]:
@@ -61,21 +60,15 @@ def derive_observations(series: dict[str, list[SamplePoint]], aliases: dict[str,
             integrated = round(total, 5) if complete else None
             integral.append(SamplePoint(time_h=point.time_h, value=integrated))
         series[IVCD] = integral
-    for metric in ("Product (kg)", QP):
-        if metric not in series:
-            continue
+    if "Product (kg)" in series:
         derived = []
-        for point in series[metric]:
+        for point in series["Product (kg)"]:
             t = point.time_h
             value = None
             if point.value is not None:
                 p = value_at(series, PRODUCT, t)
                 v = value_at(series, VOLUME, t)
-                if metric == "Product (kg)" and p is not None and v is not None:
+                if p is not None and v is not None:
                     value = p * v / 1000.0
-                elif metric == QP and p is not None:
-                    ivcd = value_at(series, IVCD, t)
-                    if ivcd is not None:
-                        value = p * 1000 / ivcd if ivcd > 0.05 else 0.0
             derived.append(SamplePoint(time_h=t, value=None if value is None else round(value, 5)))
-        series[metric] = derived
+        series["Product (kg)"] = derived

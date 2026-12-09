@@ -5,12 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from fractions import Fraction
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select, text, update
 
+from app.db.adopt_canonical_units import CanonicalUnitPlan
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, ScientificRateUnit, Unit
+
+
+def read_canonical_unit_plan(path: Path) -> CanonicalUnitPlan:
+    """Read a reviewed canonical unit plan for a test catalogue."""
+    return CanonicalUnitPlan.model_validate_json(path.read_text())
 
 
 def create_unit(

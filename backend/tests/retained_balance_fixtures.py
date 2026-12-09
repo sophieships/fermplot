@@ -74,7 +74,7 @@ def lab(scalar_fixture, api_client, monkeypatch):
     )
 
 
-def _activate(lab, repeat_limit=None, *, unapproved=(), adopting=()):
+def _activate(lab, repeat_limit=None, *, unapproved=(), adopting=(), extra_source_units=None):
     with Session(lab.fixture.engine) as db:
         plan = refresh_fixture_plan(db, lab.fixture.plan)
         approvals = [
@@ -82,7 +82,7 @@ def _activate(lab, repeat_limit=None, *, unapproved=(), adopting=()):
                 metric_id=metric,
                 canonical_unit_id=unit,
                 absent_unit="adopt_canonical" if code in adopting else "withhold",
-                source_unit_ids=[unit],
+                source_unit_ids=[unit, *(extra_source_units or {}).get(code, ())],
                 rationale="Explicit test identity",
                 repeat_limit=repeat_limit if code == "glucose" else None,
             )

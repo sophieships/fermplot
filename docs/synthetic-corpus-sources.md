@@ -14,6 +14,21 @@ Abbreviations: DCW dry cell weight, WCW wet cell weight; VCD viable cell density
 carbon dioxide evolution rate; RQ respiratory quotient; qP specific productivity; IVCD/IVCC integral of viable
 cell density; DO dissolved oxygen; DPI days post-induction; TS temperature shift.
 
+## Gas exports
+
+Every generated process CSV records `Air Flow (NL/min 0°C 1 atm)`, the total dry
+inlet flow at the meter's reference conditions, and `Inlet O2 (%)`, the oxygen mole
+fraction expressed as a percent. The catalogue maps them to `airflow_lpm` (canonical
+`mol/h`) and `inlet_o2_percent` (`%`). The inlet reading includes oxygen enrichment.
+The outlet analyser records `O2 (%)` and `CO2 (%)` on the same dry basis.
+
+The manifest supplies the fixed inlet CO₂ mole fraction of 0.0004. On load, fermPlot
+declares one dry inlet and one dry outlet using the ingested channels. The gas balance
+supplies outlet flow, OUR, CER, RQ and the gas terms for closure. The exported
+`OUR (mmol/L*hr)` and `CER (mmol/L*hr)` appear beside these results as **Reported**.
+The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
+[Reactor gas contract](contracts/reactor-gas.md#outlet-flow)
+
 ---
 ## 1. *E. coli* fed-batch, recombinant protein (BL21(DE3) / K-12, glucose, IPTG)
 

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from scripts.synth_data.models import SamplePoint
+from scripts.synth_data.organisms.chemistry import INLET_FLOW_COLUMN, INLET_OXYGEN_COLUMN
 
 ONLINE_INTERVAL_H = 0.25
 
@@ -72,6 +73,8 @@ ONLINE_SPECS: dict[str, OnlineSpec] = {
     "CER (mmol/L*hr)": OnlineSpec(white_fraction=0.02, drift_fraction=0.01, quantum=0.1),
     "O2 (%)": OnlineSpec(accuracy_abs=0.02, white_abs=0.02, drift_abs=0.03, quantum=0.01),
     "CO2 (%)": OnlineSpec(accuracy_abs=0.01, white_abs=0.01, drift_fraction=0.01, quantum=0.01),
+    INLET_FLOW_COLUMN: OnlineSpec(quantum=0.001),
+    INLET_OXYGEN_COLUMN: OnlineSpec(quantum=0.01),
     "Foam Proxy": OnlineSpec(white_abs=0.01, quantum=0.001),
     "Broth Viscosity (cP)": OnlineSpec(white_fraction=0.02, quantum=0.01),
 }
@@ -98,7 +101,6 @@ OFFLINE_SPECS: dict[str, OfflineSpec] = {
     "Glutamate (mM)": OfflineSpec(cv=0.05, loq=0.05, decimals=2, every=2),
     "Osmolality (mOsm/kg)": OfflineSpec(cv=0.01, decimals=0, every=2),
     "IVCD (10^6 cell day/mL)": OfflineSpec(cv=0.03, decimals=2),
-    "Cell Specific Productivity (pg/cell/day)": OfflineSpec(cv=0.06, decimals=1),
     "Cell Diameter (um)": OfflineSpec(cv=0.015, decimals=1, every=2),
     "Protease Activity (AU/mL)": OfflineSpec(cv=0.08, loq=0.02, decimals=3),
     "Foam Proxy": OfflineSpec(cv=0.08, loq=0.01, decimals=3),

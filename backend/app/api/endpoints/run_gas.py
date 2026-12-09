@@ -26,7 +26,7 @@ from app.services.run_gas_series import read_gas_series
 from app.services.run_gas_sources import (
     GAS_SOURCE_INVALID,
     GAS_SOURCE_MISSING,
-    declare_gas_source,
+    declare_gas_source_command,
     read_gas_source,
 )
 
@@ -81,7 +81,9 @@ def declare_run_gas_source(
         minimum_role="scientist",
         visible=visible_run,
         body=command_body(declaration),
-        handler=lambda context, scoped_id: declare_gas_source(db, context, scoped_id, declaration),
+        handler=lambda context, scoped_id: declare_gas_source_command(
+            db, context, scoped_id, declaration
+        ),
     )
 
 

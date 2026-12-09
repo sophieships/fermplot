@@ -45,10 +45,10 @@ export function RunGasPanels({
         name:
           origin === 'derived'
             ? `${label} · Derived`
-            : withSuffix(
+            : `${withSuffix(
                 metricNameWithoutUnit(channel?.variable_display_name ?? label, unit),
                 suffixes[index]
-              ),
+              )} · Reported`,
         unit,
         descriptors: channel ? [channel.descriptor] : undefined,
         chartPoints: curve.points,

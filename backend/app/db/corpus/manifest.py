@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.common import Digest
+from app.schemas.common import Digest, FiniteNumber
 
 AnomalyProfile = Literal["normal", "process_development", "underperforming", "pathology"]
 
@@ -83,6 +83,9 @@ class SyntheticRunManifest(BaseModel):
     csv_sha256: Digest
     truth_sha256: Digest | None = None
     expected_measurement_count: int | None = Field(default=None, ge=0)
+    dry_inlet_co2_fraction: FiniteNumber | None = Field(
+        default=None, ge=0, le=1, exclude_if=lambda value: value is None
+    )
     tags: list[str]
     phases: list[Phase]
     events: list[Event]

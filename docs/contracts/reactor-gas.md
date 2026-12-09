@@ -130,6 +130,16 @@ inlet lines `j`, with every fraction on its flow's basis:
 
 Inputs that allow none of the three methods are `gas_basis_unresolved`.
 
+Kilikian and Jurkiewicz use the inert balance to infer outlet flow and take the
+ratio of net molar CO₂ release to O₂ uptake (equations 1–3).
+[Gas balance technique](https://www.scielo.br/j/bjce/a/hfLW6m7sVJd6xgt4WS794Fh/?lang=en)
+The demo corpus declares dry inlet and outlet composition. It uses the remainder
+method, keeps the inlet CO₂ term, and reads inlet oxygen from the enriched blend.
+For example, FP-510 U03 has outlet O₂ above 30%, paired with a still higher inlet
+fraction at the same reading. The volume-normalized rates use the run's measured
+working volume. The controller rate columns are reported series.
+[Synthetic corpus exports](../synthetic-corpus-sources.md#gas-exports)
+
 ## Clocks
 
 A composition or rates result uses the common gas interval, from the latest first reading
