@@ -9,10 +9,14 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import statement_time
-from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.executor import read_file
-from app.core.layout_profile.fingerprint import fingerprint, signature
-from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer
+from app.core.layout_profile import (
+    LayoutProfile,
+    WorkbookContainer,
+    admit_name,
+    read_file,
+    signature,
+)
+from app.core.layout_profile import fingerprint_layout as fingerprint
 from app.models.domain import StagedSourceFile, StagedSourceFileLayout
 from app.services.command_receipts import CommandContext
 from app.services.jobs import NewJob, enqueue

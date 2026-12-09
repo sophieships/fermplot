@@ -30,7 +30,7 @@ from app.api.upload_sources import (
     stage_upload_audits,
 )
 from app.core.authorization import active_workspace
-from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile import LayoutProfile
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind

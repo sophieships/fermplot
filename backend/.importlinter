@@ -92,6 +92,12 @@ forbidden_modules =
     app.services
 allow_indirect_imports = True
 
+[importlinter:contract:layout-profile-public]
+name = only app.core.layout_profile imports its submodules
+type = protected
+protected_modules = app.core.layout_profile.*
+allowed_importers = app.core.layout_profile
+
 [importlinter:contract:schemas-services]
 name = schemas never imports services
 type = forbidden

@@ -13,8 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.job_status import JobRefusal, JobState
-from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutProfile, LayoutRefusal
 from app.db.database import DATABASE_URL
 from app.models.domain import SourceProfile, SourceProfileRevision, SourceProfileRevisionState
 from app.models.source_profile_scan import SourceProfileScanProgress

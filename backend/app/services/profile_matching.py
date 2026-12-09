@@ -7,14 +7,21 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.adaptation import Adaptation, kept_rules
-from app.core.layout_profile.fingerprint import draft_signature, fingerprint
-from app.core.layout_profile.grammar import DelimitedContainer, WorkbookContainer
-from app.core.layout_profile.matching import Known, match
-from app.core.layout_profile.proposal import Proposal
-from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.workbook_survey import SheetCells, Survey
-from app.core.layout_profile.xlsx_grid import read_grid
+from app.core.layout_profile import (
+    Adaptation,
+    DelimitedContainer,
+    Known,
+    Proposal,
+    Sheet,
+    SheetCells,
+    Survey,
+    WorkbookContainer,
+    draft_signature,
+    kept_rules,
+    match,
+    read_grid,
+)
+from app.core.layout_profile import fingerprint_layout as fingerprint
 from app.models.domain import (
     SourceProfile,
     SourceProfileRevision,

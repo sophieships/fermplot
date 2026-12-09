@@ -6,8 +6,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutProfile, LayoutRefusal
 from app.kernel.refusals import NotVisible
 from app.models.domain import StagedSourceFile
 from app.schemas.source_files import SourceFileRefusalRead

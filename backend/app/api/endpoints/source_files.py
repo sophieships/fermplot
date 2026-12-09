@@ -30,8 +30,12 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
-from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, LayoutRefusal
+from app.core.layout_profile import (
+    DELIMITED_EXTENSIONS,
+    LAYOUT_WORKBOOK_PROFILE_REQUIRED,
+    LayoutRefusal,
+    admit_name,
+)
 from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind

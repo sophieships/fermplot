@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 from app.core.clock import transaction_time
 from app.core.commands import assert_record_revision
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.fingerprint import fingerprint
-from app.core.layout_profile.grammar import LayoutProfile, parse_profile
+from app.core.layout_profile import LayoutProfile, parse_profile
+from app.core.layout_profile import fingerprint_layout as fingerprint
 from app.core.sample_order import SampleOrder
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
