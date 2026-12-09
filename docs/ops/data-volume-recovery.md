@@ -58,9 +58,8 @@ control.
 
 ## SQL backup retention
 
-At the next rebuild, set the S3 lifecycle rule to expire current versions after 28 days.
-S3 adds a delete marker at expiration and keeps the dump as a noncurrent version.
-Set S3 to delete noncurrent versions after 7 more days. This schedules each dump for
-permanent deletion 35 days after upload. S3 rounds expiration dates up to midnight UTC
-and can take longer to delete a dump. See [S3 lifecycle timing](https://docs.aws.amazon.com/AmazonS3/latest/userguide/troubleshoot-lifecycle.html).
+The S3 lifecycle rule expires current versions after 28 days. At expiration S3 adds a
+delete marker and keeps the dump as a noncurrent version, which it deletes 7 days later,
+so each dump is deleted 35 days after upload. S3 rounds lifecycle dates up to midnight UTC
+and can finish a deletion later; see [S3 lifecycle timing](https://docs.aws.amazon.com/AmazonS3/latest/userguide/troubleshoot-lifecycle.html).
 If the rule changes, update the [privacy notice](https://fermplot.com/privacy).
