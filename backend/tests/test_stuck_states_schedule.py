@@ -1,4 +1,4 @@
-"""The scheduled stuck-state script publishes counts only from a report it can read."""
+"""The scheduled script publishes the root disk's free space, and counts only from a report it can read."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ INSTANCE = "i-0529101d9d28d56be"
 STUBS = {
     "docker": 'cat "$STUB_DIR/report"; exit "$(cat "$STUB_DIR/report-status")"\n',
     "curl": f'case "$*" in *instance-id*) echo {INSTANCE} ;; *) echo token ;; esac\n',
+    "df": 'printf "     Avail\\n%s\\n" 7945689498\n',
     "aws": (
         'while [ "$#" -gt 0 ]; do\n'
         '  [ "$1" = --metric-data ] && printf "%s\\n" "$2" >> "$STUB_DIR/published"\n'
@@ -32,8 +33,10 @@ def _report(**counts: int) -> str:
     return json.dumps({"counts": counts, "rows": rows})
 
 
-def _publish(tmp_path: Path, report: str, status: int = 0) -> tuple[int, list[object], str]:
-    for name, body in STUBS.items():
+def _publish(
+    tmp_path: Path, report: str, status: int = 0, stubs: dict[str, str] | None = None
+) -> tuple[int, list[list[dict[str, object]]], str]:
+    for name, body in (stubs or STUBS).items():
         stub = tmp_path / name
         stub.write_text("#!/bin/sh\n" + body)
         stub.chmod(0o755)
@@ -70,6 +73,9 @@ def _values(batch: list[dict[str, object]]) -> dict[tuple[str, str], object]:
     return values
 
 
+DISK = {("root_disk_free_bytes", ""): 7945689498}
+
+
 def test_a_report_publishes_each_machine_the_total_and_a_heartbeat(tmp_path: Path):
     returncode, batches, log = _publish(
         tmp_path, _report(response_job=2, ingestion_job=1, corpus_load=0)
@@ -77,13 +83,14 @@ def test_a_report_publishes_each_machine_the_total_and_a_heartbeat(tmp_path: Pat
 
     assert returncode == 0, log
     assert [_values(batch) for batch in batches] == [
+        DISK,
         {
             ("stuck_rows", "corpus_load"): 0,
             ("stuck_rows", "ingestion_job"): 1,
             ("stuck_rows", "response_job"): 2,
             ("stuck_rows", ""): 3,
             ("stuck_states_reported", ""): 1,
-        }
+        },
     ]
 
 
@@ -91,8 +98,8 @@ def test_an_all_clear_report_still_publishes_the_heartbeat(tmp_path: Path):
     returncode, batches, _ = _publish(tmp_path, _report(response_job=0, ingestion_job=0))
 
     assert returncode == 0
-    assert _values(batches[0])[("stuck_states_reported", "")] == 1
-    assert _values(batches[0])[("stuck_rows", "")] == 0
+    assert _values(batches[1])[("stuck_states_reported", "")] == 1
+    assert _values(batches[1])[("stuck_rows", "")] == 0
 
 
 @pytest.mark.parametrize(
@@ -107,8 +114,17 @@ def test_an_all_clear_report_still_publishes_the_heartbeat(tmp_path: Path):
         (_report(response_job=0), 1),
     ],
 )
-def test_an_unreadable_report_publishes_nothing(tmp_path: Path, report: str, status: int):
+def test_an_unreadable_report_publishes_only_the_disk(tmp_path: Path, report: str, status: int):
     returncode, batches, log = _publish(tmp_path, report, status)
+
+    assert returncode == 1
+    assert [_values(batch) for batch in batches] == [DISK]
+    assert "FAILED" in log
+
+
+def test_an_unreadable_disk_reading_publishes_nothing(tmp_path: Path):
+    stubs = {**STUBS, "df": 'printf "     Avail\\n7,40\\n"\n'}
+    returncode, batches, log = _publish(tmp_path, _report(response_job=0), stubs=stubs)
 
     assert returncode == 1
     assert batches == []

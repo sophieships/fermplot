@@ -42,12 +42,13 @@ A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
 
 ## Schedule and alarms
 
-`scripts/ops/stuck-states-to-cloudwatch.sh` runs the report inside `worker`,
-then publishes to `fermplot/capacity` in us-east-1, dimensioned by `InstanceId`:
-`stuck_rows` per machine (with a `Machine` dimension), `stuck_rows` total (no `Machine`
+`scripts/ops/stuck-states-to-cloudwatch.sh` first publishes the root disk's free space
+in bytes as `root_disk_free_bytes`, then runs the report inside `worker`. Both go to
+`fermplot/capacity` in us-east-1, dimensioned by `InstanceId`: `stuck_rows` per machine (with a `Machine` dimension), `stuck_rows` total (no `Machine`
 dimension) and the heartbeat `stuck_states_reported` = 1, even when every count is 0. A
 report that exits non-zero or that `scripts/ops/stuck_states_metrics.py` cannot read
-publishes nothing, so a stopped worker raises the missed alarm, not a zero. It reads the
+publishes no counts, so a stopped worker raises the missed alarm, not a zero. The disk
+reading goes out before the report, so it still arrives when the worker is down. It reads the
 instance id from IMDSv2, runs `python3` on the host and logs to
 `/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 because a CloudWatch
 alarm notifies only an SNS topic in its own Region, and `fermplot-ses-events` is there.
@@ -115,6 +116,21 @@ aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-s
   --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
   --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
   --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-root-disk-low \
+  --alarm-description "Alpha root disk under 3 GiB free in two 15-minute checks (docs/ops/stuck-states.md)" \
+  --namespace fermplot/capacity --metric-name root_disk_free_bytes \
+  --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
+  --statistic Minimum --period 900 --evaluation-periods 2 --datapoints-to-alarm 2 \
+  --threshold 3221225472 --comparison-operator LessThanThreshold --treat-missing-data missing \
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
+  --alarm-description "No verified alpha SQL backup in 26 hourly periods (scripts/ops/pg-backup-to-s3.sh)" \
+  --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \
+  --statistic Sum --period 3600 --evaluation-periods 26 --datapoints-to-alarm 26 \
+  --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-alarm-email-errors \
   --alarm-description "The alarm email function failed, so an alarm email may be missing (docs/ops/stuck-states.md)" \
   --namespace AWS/Lambda --metric-name Errors --dimensions Name=FunctionName,Value=fermplot-alarm-email \
@@ -122,7 +138,8 @@ aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-alarm-e
   --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data notBreaching \
   --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch describe-alarms --region us-east-1 \
-  --alarm-names fermplot-stuck-states fermplot-stuck-states-missed fermplot-alarm-email-errors \
+  --alarm-names fermplot-stuck-states fermplot-stuck-states-missed fermplot-root-disk-low \
+  fermplot-backup-missed fermplot-alarm-email-errors \
   --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
 ```
 
@@ -134,7 +151,9 @@ restores the computed state and sends the recovery email. A change from `INSUFFI
 to `OK`, as when an alarm is created, sends a short email that names the period without data.
 
 Two periods let a row stuck only across a deploy's restart clear before it alarms. A
-replaced instance has a new id: update both alarms.
+replaced instance has a new id: update the three alarms dimensioned by `InstanceId`. The
+disk alarm treats missing data as missing, because the missed alarm already reports a
+probe that stopped.
 
 When `fermplot-stuck-states` fires, the per-machine `stuck_rows` names the machine. Run
 the report inside the worker and follow that machine's entry above:

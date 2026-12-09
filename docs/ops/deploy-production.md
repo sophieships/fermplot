@@ -809,10 +809,12 @@ and the script exits 1. A run killed mid-dump can still upload that day's object
 closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
 an error. Check the backup log for a successful run that wrote the key before using the
 object. If the run failed, rerun the script with a fresh `--suffix`. The existing
-`fermplot-cloudwatch-capacity-metric` policy allows the heartbeat. With `backup_alert_email`
-set, the [backup Terraform configuration](data-volume-recovery.md) creates the
-`fermplot-backup-missed` alarm and its dedicated SNS topic in the heartbeat's Region.
-Confirm the email subscription and check the state after a successful backup:
+`fermplot-cloudwatch-capacity-metric` policy allows the heartbeat. The
+`fermplot-backup-missed` alarm fires after 26 hourly periods without it and calls the
+alarm email function; it is created with the CLI, beside the stuck-state alarms
+([stuck-states.md](stuck-states.md#schedule-and-alarms)). Setting `backup_alert_email`
+imports it into the [backup Terraform configuration](data-volume-recovery.md). Check the
+state after a successful backup:
 
 ```bash
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \

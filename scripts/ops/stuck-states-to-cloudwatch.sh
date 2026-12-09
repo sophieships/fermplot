@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Stuck-state report -> CloudWatch, every 15 minutes from root's crontab on the deploy host
-# (docs/ops/stuck-states.md). Publishes nothing when the report cannot be produced or read,
-# so the fermplot-stuck-states-missed alarm fires instead of a false zero.
+# Root disk free space and stuck-state report -> CloudWatch, every 15 minutes from root's
+# crontab on the deploy host (docs/ops/stuck-states.md). Publishes no counts when the report
+# cannot be produced or read, so the fermplot-stuck-states-missed alarm fires instead of a
+# false zero.
 
 set -euo pipefail
 
@@ -37,6 +38,15 @@ INSTANCE_ID="$(curl -sf -H "X-aws-ec2-metadata-token: $token" "$IMDS/meta-data/i
     || fail "no instance id from IMDS"
 [ -n "$INSTANCE_ID" ] || fail "IMDS returned an empty instance id"
 
+# Published before the report, so a worker that is down cannot hide a filling disk. A
+# failure here stops the run on purpose: a broken disk reading then raises the missed
+# alarm instead of leaving the disk alarm without data while the heartbeat continues.
+free_bytes="$(df --output=avail -B1 / | awk 'NR == 2 { print $1 }')"
+[[ "$free_bytes" =~ ^[0-9]+$ ]] || fail "could not read the root disk's free space"
+aws cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
+    --metric-data "[{\"MetricName\":\"root_disk_free_bytes\",\"Dimensions\":[{\"Name\":\"InstanceId\",\"Value\":\"$INSTANCE_ID\"}],\"Value\":$free_bytes,\"Unit\":\"Bytes\"}]" \
+    || fail "the root disk metric was not published"
+
 cd "$DEPLOY_DIR"
 
 report="$(docker compose --env-file "$ENV_FILE" \
@@ -45,7 +55,7 @@ report="$(docker compose --env-file "$ENV_FILE" \
     || fail "the stuck-state report exited non-zero"
 
 metric_data="$(printf '%s' "$report" | python3 -I "$SCRIPT_DIR/stuck_states_metrics.py" "$INSTANCE_ID")" \
-    || fail "the stuck-state report could not be read; nothing published"
+    || fail "the stuck-state report could not be read; no counts published"
 
 aws cloudwatch put-metric-data --region "$METRIC_REGION" --namespace fermplot/capacity \
     --metric-data "$metric_data" \

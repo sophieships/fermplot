@@ -13,6 +13,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 STUCK_STATES_DOC = "docs/ops/stuck-states.md"
+DEPLOY_DOC = "docs/ops/deploy-production.md"
 REPORT_COMMAND = (
     "docker compose --env-file .env.prod -f docker-compose.base.yml "
     "-f docker-compose.prod.yml exec worker python -m app.db.stuck_states"
@@ -94,6 +95,92 @@ MESSAGES = {
                     "stuck-work check did not report or the alarm was just created. If you had "
                     "a stuck-work email before that, the work is no longer stuck."
                 ),
+                "Nothing to do.",
+            ],
+        ),
+    },
+    "fermplot-root-disk-low": {
+        "ALARM": (
+            "fermPlot alpha: the root disk has less than 3 GB free",
+            [
+                "Alpha's root disk had less than 3 GB free in two 15-minute checks in a row.",
+                "Since: {since}",
+                (
+                    "What it means: when the root disk fills, the health checks, deploys and "
+                    "the stuck-work check stop. The site keeps serving, because the database "
+                    "is on the data volume. On 8 December 2026 old release images filled it."
+                ),
+                (
+                    "What to check on the server:\n"
+                    "df -h /\n"
+                    "sudo du -xh --max-depth=2 / | sort -h | tail -15   # what holds the space\n"
+                    "docker system df   # images, containers and build cache"
+                ),
+                (
+                    "Never run docker system prune --volumes. "
+                    f"Runbook: {DEPLOY_DOC}, section (k), 'Image space'."
+                ),
+                "You will get another email when 3 GB or more is free.",
+            ],
+        ),
+        "OK": (
+            "fermPlot alpha: the root disk has space again",
+            [
+                "Alpha's root disk has 3 GB or more free again.",
+                "The alarm was on from {previous} until {since}, for {duration}.",
+                "Nothing to do.",
+            ],
+        ),
+        "OK_AFTER_NO_DATA": (
+            "fermPlot alpha: the root disk has space",
+            [
+                "Alpha's root disk has 3 GB or more free.",
+                "The alarm had no data from {previous} until {since}, as when it is new.",
+                "Nothing to do.",
+            ],
+        ),
+    },
+    "fermplot-backup-missed": {
+        "ALARM": (
+            "fermPlot alpha: no backup heartbeat for 26 hours",
+            [
+                (
+                    "Alpha's nightly database backup has sent no heartbeat for at least 26 "
+                    "hours. The backup normally runs every night at 09:41 UTC and sends one "
+                    "after it verifies the upload to S3."
+                ),
+                "Since: {since}",
+                (
+                    "What it means: the backup failed, did not run, or uploaded but could not "
+                    "send its heartbeat. The log says which. The S3 backups are the only copy "
+                    "of alpha's data."
+                ),
+                (
+                    "What to check on the server:\n"
+                    "sudo tail -20 /var/log/fermplot-backup.log   # a FAILED line names the step\n"
+                    "sudo crontab -l | grep pg-backup   # is the job scheduled?\n"
+                    "df -h / /srv/fermplot\n"
+                    "If no backup uploaded, take one by hand:\n"
+                    "sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh "
+                    "--suffix manual-$(date -u +%H%M)"
+                ),
+                f"Runbook: {DEPLOY_DOC}, section (i), 'Backups and restore'.",
+                "You will get another email when a backup completes.",
+            ],
+        ),
+        "OK": (
+            "fermPlot alpha: database backups are running again",
+            [
+                "Alpha's database backup sent its heartbeat again.",
+                "The alarm was on from {previous} until {since}, for {duration}.",
+                "Nothing to do.",
+            ],
+        ),
+        "OK_AFTER_NO_DATA": (
+            "fermPlot alpha: database backups are running",
+            [
+                "Alpha's nightly database backup is completing.",
+                "The alarm had no data from {previous} until {since}, as when it is new.",
                 "Nothing to do.",
             ],
         ),
