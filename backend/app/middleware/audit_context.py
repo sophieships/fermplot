@@ -11,7 +11,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.access_log import log_request
 from app.core.rate_limit import _get_client_ip
-from app.core.request_logging import RequestLogContext, json_logging_enabled, request_id_context
+from app.core.request_logging import (
+    RequestLogContext,
+    attach_exception_request_id,
+    json_logging_enabled,
+    request_id_context,
+)
 
 
 class AuditContextMiddleware:
@@ -62,6 +67,9 @@ class AuditContextMiddleware:
         token = request_id_context.set(context)
         try:
             await self.app(scope, receive, send_with_request_id)
+        except BaseException as exc:
+            attach_exception_request_id(exc)
+            raise
         finally:
             try:
                 if started is not None and status is not None:

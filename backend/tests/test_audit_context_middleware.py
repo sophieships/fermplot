@@ -15,6 +15,7 @@ from logging.handlers import BufferingHandler
 from pathlib import Path
 from uuid import UUID
 
+import httpx2
 import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
@@ -24,6 +25,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.core.request_logging import RequestIdFilter, configured_formatter
 from app.middleware import AuditContextMiddleware
+from tests.mcp_fixtures import live_api
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +247,33 @@ def test_unhandled_error_response_uses_the_handler_request_id(
         ("Before unhandled error", request_id),
         ("Sending response 500", request_id),
     ]
+
+
+def test_uvicorn_writes_one_json_traceback_with_the_request_id(monkeypatch, request_logs):
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    server_logger = logging.getLogger("uvicorn")
+    monkeypatch.setattr(server_logger, "propagate", True)
+    monkeypatch.setattr(server_logger, "handlers", [])
+    request_logs.setFormatter(configured_formatter("%(message)s"))
+    app = FastAPI()
+
+    @app.get("/fail")
+    async def fail():
+        raise RuntimeError("Unhandled route failure")
+
+    with live_api(AuditContextMiddleware(app), log_config=None) as origin:
+        response = httpx2.get(f"{origin}/fail")
+
+    assert response.status_code == 500
+    (payload,) = [
+        json.loads(request_logs.format(record))
+        for record in request_logs.buffer
+        if record.levelno == logging.ERROR
+    ]
+    assert payload["logger"] == "uvicorn.error"
+    assert payload["message"].strip() == "Exception in ASGI application"
+    assert payload["request_id"] == response.headers["X-Request-ID"]
+    assert "RuntimeError: Unhandled route failure" in payload["traceback"]
 
 
 @pytest.mark.parametrize("log_format", ["text", "json"])

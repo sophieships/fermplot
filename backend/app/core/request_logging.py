@@ -11,6 +11,7 @@ from logging.config import dictConfig
 from pathlib import Path
 
 _json_encoder = json.JSONEncoder(separators=(",", ":"))
+_EXCEPTION_REQUEST_ID = "_fermplot_request_id"
 
 
 @dataclass(slots=True)
@@ -29,6 +30,11 @@ def current_request_id() -> str:
     return context.request_id if context is not None else ""
 
 
+def attach_exception_request_id(exception: BaseException) -> None:
+    """Keep the request ID for the server's traceback after the request context ends."""
+    vars(exception)[_EXCEPTION_REQUEST_ID] = current_request_id()
+
+
 @dataclass(frozen=True, slots=True)
 class RequestLogFields:
     """The HTTP metadata included in a request line."""
@@ -44,7 +50,10 @@ class RequestIdFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Set the request ID or an empty value and keep the record."""
-        record.request_id = current_request_id()
+        request_id = current_request_id()
+        if not request_id and isinstance(record.exc_info, tuple):
+            request_id = getattr(record.exc_info[1], _EXCEPTION_REQUEST_ID, "")
+        record.request_id = request_id
         return True
 
 
