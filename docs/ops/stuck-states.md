@@ -68,36 +68,70 @@ Root's crontab (`sudo crontab -e`) carries:
 7,22,37,52 * * * * FERMPLOT_DEPLOY_DIR=/srv/fermplot/deploy /srv/fermplot/deploy/scripts/ops/stuck-states-to-cloudwatch.sh
 ```
 
-From the Mac, update the SNS topic policy to admit both alarms and the backup alarm, then create or
-replace them. `<aws-account-id>` is the output of
-`aws sts get-caller-identity --query Account --output text`.
+The alarms do not notify SNS themselves. Each calls the Lambda function
+`fermplot-alarm-email` (`scripts/ops/alarm_email.py`), which publishes an email to
+`fermplot-ses-events` whose subject says what happened and whose body says what it means
+and what to check. `DISPLAY_TZ` sets the time zone the email shows beside UTC. When the
+function fails, `fermplot-alarm-email-errors` notifies the topic directly, in AWS's own
+format.
+
+From the Mac, create the function, update the SNS topic policy, then create or replace the
+alarms. `<aws-account-id>` is the output of `aws sts get-caller-identity --query Account --output text`,
+and `<iana-zone>` a time zone name such as `Europe/Berlin`.
 
 ```bash
+aws iam create-role --role-name fermplot-alarm-email --assume-role-policy-document \
+  '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name fermplot-alarm-email \
+  --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+aws iam put-role-policy --role-name fermplot-alarm-email --policy-name publish-alarm-email \
+  --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events"}]}'
+(cd scripts/ops && zip -q /tmp/alarm_email.zip alarm_email.py)
+aws lambda create-function --region us-east-1 --function-name fermplot-alarm-email \
+  --runtime python3.12 --handler alarm_email.handler --timeout 15 \
+  --role arn:aws:iam::<aws-account-id>:role/fermplot-alarm-email --zip-file fileb:///tmp/alarm_email.zip \
+  --environment 'Variables={TOPIC_ARN=arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events,DISPLAY_TZ=<iana-zone>}'
+aws lambda add-permission --region us-east-1 --function-name fermplot-alarm-email \
+  --statement-id cloudwatch-alarms --action lambda:InvokeFunction \
+  --principal lambda.alarms.cloudwatch.amazonaws.com --source-account <aws-account-id> \
+  --source-arn 'arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-*'
 aws sns set-topic-attributes --region us-east-1 \
   --topic-arn arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events --attribute-name Policy \
   --attribute-value '{"Version":"2012-10-17","Statement":[
     {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"<aws-account-id>"}}},
-    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states-missed","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-backup-missed"]}}}]}'
+    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-backup-missed","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-stuck-states-missed","arn:aws:cloudwatch:us-east-1:<aws-account-id>:alarm:fermplot-alarm-email-errors"]}}}]}'
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states \
   --alarm-description "Alpha stuck-state rows for 30 minutes (docs/ops/stuck-states.md)" \
   --namespace fermplot/capacity --metric-name stuck_rows \
   --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
   --statistic Maximum --period 900 --evaluation-periods 2 --datapoints-to-alarm 2 \
   --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data missing \
-  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states-missed \
   --alarm-description "No alpha stuck-state report in 1 hour (scripts/ops/stuck-states-to-cloudwatch.sh)" \
   --namespace fermplot/capacity --metric-name stuck_states_reported \
   --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
   --statistic Sum --period 900 --evaluation-periods 4 --datapoints-to-alarm 4 \
   --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
-  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events \
-  --ok-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-alarm-email-errors \
+  --alarm-description "The alarm email function failed, so an alarm email may be missing (docs/ops/stuck-states.md)" \
+  --namespace AWS/Lambda --metric-name Errors --dimensions Name=FunctionName,Value=fermplot-alarm-email \
+  --statistic Sum --period 300 --evaluation-periods 1 \
+  --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
 aws cloudwatch describe-alarms --region us-east-1 \
-  --alarm-names fermplot-stuck-states fermplot-stuck-states-missed \
+  --alarm-names fermplot-stuck-states fermplot-stuck-states-missed fermplot-alarm-email-errors \
   --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
 ```
+
+After a change to `alarm_email.py`, zip it again and run `aws lambda update-function-code
+--region us-east-1 --function-name fermplot-alarm-email --zip-file fileb:///tmp/alarm_email.zip`.
+To see an email, run `aws cloudwatch set-alarm-state --region us-east-1 --alarm-name
+fermplot-stuck-states-missed --state-value ALARM --state-reason test`; the next evaluation
+restores the computed state and sends the recovery email.
 
 Two periods let a row stuck only across a deploy's restart clear before it alarms. A
 replaced instance has a new id: update both alarms.
