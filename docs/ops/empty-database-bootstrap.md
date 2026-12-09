@@ -269,7 +269,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo readiness
-includes a sweeping or blocked recompute as a failed check. It exits 3 when the
+includes a sweeping or blocked recompute as a failed check. It also reports when the
+latest edition was published from a different revision of the lead board. Publish a
+new edition after editing the board, then rerun the check. It exits 3 when the
 only failure is `pilot plan current`. In that case, `/api/catalogue-status` answers
 `pilot_plan: stale` because approved rows changed, the registration has no approved row
 digest, or its plan schema is older than the release's.

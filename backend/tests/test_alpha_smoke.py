@@ -1,4 +1,4 @@
-"""The smoke check's verdicts against a fake deployment with a fake clock."""
+"""Smoke-check verdicts and the board publication workflow they read."""
 
 from __future__ import annotations
 
@@ -10,6 +10,11 @@ import requests
 
 from app.db import alpha_smoke
 from app.db.alpha_smoke import Smoke, report
+from tests.artifact_fixtures import _timeseries_spec
+from tests.artifact_fixtures import artifact_study as artifact_study
+from tests.artifact_fixtures import series_study as series_study
+from tests.report_publication_fixtures import BOARD, _artifact, _pin, _place, _published
+from tests.report_publication_fixtures import study as study
 
 BASE = "http://127.0.0.1:8081"
 WORKSPACE = "11111111-1111-1111-1111-111111111111"
@@ -261,6 +266,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
     routes["GET", "/api/boards/board"] = _Response(
         200,
         {
+            "board": {"record_revision": 4},
             "items": [
                 {
                     "title": title,
@@ -273,7 +279,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
                     "citations": [],
                 }
                 for title in ("Responses by treatment", "Harvest indicator", "Review notes")
-            ]
+            ],
         },
     )
     routes["GET", "/api/report-publications"] = _Response(
@@ -283,6 +289,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
                 {
                     "title": title,
                     "edition_number": 2,
+                    "board_revision": 4,
                     "source_status": {
                         "source_state": "current",
                         "definition_state": "current",
@@ -343,6 +350,42 @@ def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
     assert "FAIL" not in capsys.readouterr().out
     editions = [sent for sent in transport.sent if sent["path"] == "/api/report-publications"]
     assert [sent["params"] for sent in editions] == [{"board_id": "board", "limit": 1}]
+
+
+@pytest.mark.integration
+def test_demo_readiness_requires_a_new_edition_after_editing_a_caption(study, capsys, monkeypatch):
+    routes = _demo_deployment()
+    title = routes["GET", "/api/boards"].body["items"][1]["title"]
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head, caption="Titer over time")]
+    _place(study, items, title=title)
+    _published(study, items, title=title)
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: _FakeTransport(routes))
+
+    def readiness() -> int:
+        for path, params in (
+            ("/api/boards", {"state": "active"}),
+            (f"/api/boards/{BOARD}", {}),
+            ("/api/report-publications", {"board_id": str(BOARD), "limit": 1}),
+        ):
+            response = study.client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            routes["GET", path] = _Response(200, response.json())
+        return alpha_smoke.main(["--base-url", BASE, "--demo-readiness"])
+
+    assert readiness() == 0
+    capsys.readouterr()
+    items[0]["caption"] = "Titer over elapsed hours"
+    _place(study, items, title=title)
+
+    assert readiness() == 1
+    [failure] = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
+    assert failure.endswith(
+        f"report {title} (edition 1)  published board revision 3 differs from current revision 4"
+    )
+
+    _published(study, items, title=title)
+    assert readiness() == 0
 
 
 @pytest.mark.parametrize(
