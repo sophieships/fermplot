@@ -18,7 +18,7 @@ from app.services.effects.fit.model import (
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.payload import fit_payload, refusal_payload
 from app.services.effects.fit.prediction_read import named_prediction
-from app.services.effects.fit.predictions import TOLERANCE, EffectsPredictor
+from app.services.effects.fit.predictions import TOLERANCE, EffectsPredictor, fitted_grid
 
 __all__ = [
     "CellBudgetExceeded",
@@ -40,6 +40,7 @@ __all__ = [
     "fit_effects_design",
     "fit_payload",
     "fit_study_effects",
+    "fitted_grid",
     "named_prediction",
     "refusal_payload",
     "report_candidates",

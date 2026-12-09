@@ -17,6 +17,9 @@ from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_effects_candidates import (
     EffectsBlockSpread,
     EffectsCandidate,
+    EffectsCandidateRefusal,
+    EffectsCanonicalAnalysis,
+    EffectsFittedGrid,
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
@@ -265,33 +268,6 @@ class EffectsFitChecks(ClosedStrict):
     curvature: EffectsFitCheck
 
 
-_CANONICAL_OUTPUT = NotAChoice("Reports the canonical analysis of the fitted surface.")
-
-
-class EffectsStationaryCoordinate(ClosedStrict):
-    """A stationary coordinate and its position relative to the planned range."""
-
-    factor: Annotated[str, _CANONICAL_OUTPUT]
-    coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
-    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
-    in_range: Annotated[bool, _CANONICAL_OUTPUT]
-
-
-class EffectsStationarySurface(ClosedStrict):
-    """The stationary point at one combination of categorical levels."""
-
-    levels: Annotated[list[str], _CANONICAL_OUTPUT]
-    stationary_point: Annotated[list[EffectsStationaryCoordinate] | None, _CANONICAL_OUTPUT]
-
-
-class EffectsCanonicalAnalysis(ClosedStrict):
-    """Shared curvature and stationary points of a fitted quadratic."""
-
-    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
-    eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
-    surfaces: list[EffectsStationarySurface]
-
-
 class EffectsEquivalenceResult(ClosedStrict):
     """Pointwise two one-sided tests on the response's reporting scale."""
 
@@ -359,7 +335,10 @@ class EffectsFit(ClosedStrict):
         EffectsOutlierTest | EffectsOutlierUnavailable, Field(discriminator="kind")
     ]
     fit_checks: EffectsFitChecks
-    canonical_analysis: Annotated[EffectsCanonicalAnalysis | None, _CANONICAL_OUTPUT]
+    canonical_analysis: EffectsCanonicalAnalysis | None
+    fitted_grid: EffectsFittedGrid | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     warnings: Annotated[list[FitWarning], NotAChoice("Reports fit and prediction warnings.")]
     supported_region: EffectsSupportedRegion | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -369,6 +348,9 @@ class EffectsFit(ClosedStrict):
     )
     candidates: list[EffectsCandidate] = Field(
         default_factory=list, exclude_if=lambda value: not value
+    )
+    candidate_refusal: EffectsCandidateRefusal | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     confirmations: list[EffectsConfirmation] = Field(
         default_factory=list, exclude_if=lambda value: not value

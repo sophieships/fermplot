@@ -75,6 +75,7 @@ class AnalysisPlanV1(ClosedStrict):
     response_limits: list[AnalysisPlanResponseLimit] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    constrain_candidates: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("response_limits")
     @classmethod

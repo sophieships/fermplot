@@ -72,6 +72,7 @@ def revision_capture_scope(
         same_convention
         and before.effects_model == after.effects_model
         and (before.factor_codings == after.factor_codings)
+        and before.constrain_candidates == after.constrain_candidates
     ):
         if any(not responses[identity].retired for identity in changed_limits):
             candidate_dependents = affected - changed_responses

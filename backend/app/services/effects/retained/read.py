@@ -1,6 +1,5 @@
 """Fit current responses of a prepared study under its analysis plan."""
 
-from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -11,7 +10,8 @@ from app.core.analysis_choice_types import FactName
 from app.core.analysis_choices import ChoiceKey
 from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.study_levels import FactorCoding, ordered_study_levels
+from app.core.response_objective import ResponseObjective
+from app.core.study_levels import FactorCoding
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
@@ -49,21 +49,21 @@ from app.services.effects.fit import (
     StudyUnit,
     fit_effects_design,
     fit_payload,
+    fitted_grid,
     refusal_payload,
     report_candidates,
 )
-from app.services.effects.retained.confirmations import confirmation_inputs, report_confirmations
+from app.services.effects.retained.confirmations import report_confirmations
 from app.services.effects.retained.prepared_design import (
     ActiveFactor,
-    EffectsDesignUnit,
     PreparedEffectsDesign,
     prepare_effects_design,
     select_effects_model,
     unexecuted_cell,
 )
+from app.services.effects.retained.provenance import effects_design_facts, effects_inputs_digest
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.prepared_matrix_values import (
-    cell_inputs,
     current_censoring,
     current_value,
     response_cell,
@@ -84,6 +84,7 @@ class EffectsPlan:
     equivalence_targets: tuple[tuple[AnalysisPlanEquivalenceTarget, bool], ...] = ()
     primary_question: PrimaryQuestion | None = None
     response_limits: Mapping[UUID, AnalysisPlanResponseLimit] = field(default_factory=dict)
+    constrain_candidates: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,101 +93,6 @@ class EffectsScale:
 
     scale: Scale
     origin: PersonOrigin | None = None
-
-
-def _digest(
-    design: PreparedEffectsDesign,
-    units: list[EffectsDesignUnit],
-    factors: Sequence[ActiveFactor],
-    response: PreparedResponse,
-    scale: Scale,
-    plan: EffectsPlan,
-    controls: Mapping[str, str],
-) -> str:
-    return canonical_digest(
-        {
-            "model_version": STUDY_MODEL_VERSION,
-            "analysis_plan_revision": plan.revision,
-            "convention_version": plan.convention_version,
-            "response_objective": response.objective,
-            "control_levels": dict(controls),
-            "scale": scale.value,
-            "design_shape": {
-                "response_surface": design.shape.response_surface,
-                "definitive_screening": design.shape.definitive_screening,
-            },
-            "factors": [
-                {
-                    "id": factor.id,
-                    "version": factor.version,
-                    "unit": design.factor_units.get(factor.name),
-                    "numeric": factor.name in design.numeric_factors,
-                    "factorial_levels": design.shape.factorial_levels.get(factor.name),
-                }
-                for factor in factors
-            ],
-            "units": [
-                {
-                    "id": unit.unit_id,
-                    "block": unit.block,
-                    "replicates_declared": unit.declared,
-                    "center": unit.center,
-                    "levels": {
-                        str(factor.id): level
-                        for factor, level in zip(factors, unit.levels, strict=True)
-                    },
-                    "cells": {
-                        str(run.id): cell_inputs(response_cell(run, response.id))
-                        for run in unit.runs
-                    },
-                }
-                for unit in units
-            ],
-            "validation": {
-                "runs": confirmation_inputs(design.validation, response.id),
-                "fitted_preparations": sorted(
-                    {unit.replicate_group for unit in units if unit.replicate_group is not None}
-                ),
-            }
-            if design.validation
-            else None,
-        },
-        ARTIFACT_V1,
-    )
-
-
-def _design_facts(
-    study: PreparedStudy,
-    design: PreparedEffectsDesign,
-    factors: Sequence[ActiveFactor],
-    selection: StudyEffectsDesign | None,
-) -> dict[FactName, JsonValue]:
-    facts: dict[FactName, JsonValue] = {
-        "factor_kinds": {factor.name: factor.kind for factor in factors},
-        "run_cohort_membership": {
-            "home_runs": study.totals.home_runs,
-            "references": study.totals.references,
-        },
-    }
-    if (units := design.units) is not None:
-        blocks = {unit.block for unit in units}
-        facts["design_blocks_and_factors"] = {
-            "blocks": sorted(blocks, key=lambda block: (block is not None, block)),
-            "factors": [factor.name for factor in factors],
-            "screening": selection.screening if selection is not None else None,
-        }
-        levels: dict[str, JsonValue] = {
-            factor.name: list[JsonValue](
-                ordered_study_levels({unit.levels[index] for unit in units})
-            )
-            for index, factor in enumerate(factors)
-        }
-        facts["design_levels"] = levels
-        facts["replicate_membership"] = {
-            "units": len(units),
-            "runs_per_unit": dict(Counter(str(len(unit.runs)) for unit in units)),
-        }
-    return facts
 
 
 def _response_effects(
@@ -267,14 +173,16 @@ def _response_effects(
                 ),
             ],
             inputs_digest=(
-                _digest(
+                effects_inputs_digest(
                     design,
                     units,
                     factors,
                     response,
                     scale,
-                    plan,
-                    controls,
+                    model_version=STUDY_MODEL_VERSION,
+                    plan_revision=plan.revision,
+                    convention_version=plan.convention_version,
+                    controls=controls,
                 )
                 if units is not None and plan is not None
                 else None
@@ -407,7 +315,7 @@ def study_effects(
         unexecuted_units=unexecuted_units,
     )
     selection = select_effects_model(design, factors, model) if plan is not None else None
-    facts = _design_facts(study, design, factors, selection)
+    facts = effects_design_facts(study, design, factors, selection)
     controls = {
         factor.name: control_levels[factor.id]
         for factor in factors
@@ -464,8 +372,15 @@ def study_effects(
         for item in study.responses:
             if response_ids is not None and item.id not in response_ids:
                 continue
-            response = responses[item.id]
-            report_candidates(response, item.objective, responses, predictors, plan.response_limits)
+            response = report_candidates(
+                responses[item.id],
+                item.objective,
+                responses,
+                predictors,
+                plan.response_limits,
+                constrain=plan.constrain_candidates,
+            )
+            responses[item.id] = response
             if design.validation and isinstance(response.fit, EffectsFit):
                 report_confirmations(
                     response,
@@ -474,16 +389,34 @@ def study_effects(
                     plan.response_limits.get(item.id),
                 )
             dependencies = {key: value for key, value in digests.items() if key != str(item.id)}
-            if dependencies and isinstance(response.fit, EffectsFit) and response.fit.candidates:
+            if (
+                dependencies
+                and isinstance(response.fit, EffectsFit)
+                and (
+                    response.fit.candidates
+                    or (
+                        plan.constrain_candidates
+                        and response.fit.model == "full_quadratic"
+                        and item.objective
+                        in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+                    )
+                )
+            ):
                 digest = canonical_digest(
                     {"response": response.inputs_digest, "limits": dependencies}, ARTIFACT_V1
                 )
                 responses[item.id] = response.model_copy(update={"inputs_digest": digest})
-    requested = [
-        response
-        for identity, response in responses.items()
-        if response_ids is None or identity in response_ids
-    ]
+    requested = []
+    for identity, response in responses.items():
+        if response_ids is not None and identity not in response_ids:
+            continue
+        fit = response.fit
+        if isinstance(fit, EffectsFit) and fit.model == "full_quadratic":
+            if (grid := fitted_grid(predictors[identity])) is not None:
+                response = response.model_copy(
+                    update={"fit": fit.model_copy(update={"fitted_grid": grid})}
+                )
+        requested.append(response)
     consumed_runs: set[UUID] = set()
     if any(item.inputs_digest is not None for item in requested):
         consumed_runs.update(run.id for unit in design.units or () for run in unit.runs)

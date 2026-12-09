@@ -450,7 +450,8 @@ coordinates within `10⁻⁶` coded units, the precision SLSQP reaches here. The
 settings, the pointwise prediction and its support, and whether the setting is
 on the leverage boundary or a box face. The label “Run design point” requires the
 same fitted-unit match as tested prediction support. The read reports each searched
-setting as a candidate for confirmation, regardless of its limit verdicts.
+setting as a candidate for confirmation. By default it reports the limit verdicts at
+that setting.
 [Myers, Montgomery, and Anderson-Cook, *Response Surface Methodology*, chapter 6](https://www.wiley.com/en-us/response-surface-methodology-process-and-product-optimization-using-designed-experiments-4th-edition-p-9781118916018).
 [Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-slsqp.html).
 
@@ -463,7 +464,13 @@ when the upper end is at or below the low limit or the lower end is at or above 
 high limit. Every other verdict is unknown. At a candidate setting, each active
 response with a declared limit uses its own fitted model and support. An unsupported
 prediction carries its support warning. An unavailable prediction gives an unknown
-verdict and the reason. Only the optimized response constrains the search.
+verdict and the reason. With `constrain_candidates`, the same SLSQP search requires
+each active limited response to support the setting and to pass. It keeps each
+prediction bound at least 10⁻⁹ × max(1, |limit|) inside its declared limit, with a
+feasibility tolerance of 10⁻¹² on that relative margin. If it finds no feasible setting
+in a categorical combination, it reports no candidate there.
+If a constrained search has no candidate, it names the limited responses that
+could not be fitted or whose limits could not be met together within the tested region.
 
 The block warning applies when the largest difference between block margins on the
 analysis scale exceeds `s`. It gives the difference in response units for a raw
@@ -735,6 +742,8 @@ Version 21 includes units awaiting execution in the read's design.
 Version 22 withholds fits where censoring could change a response value.
 Version 23 applies the comparison budget per response.
 Version 24 admits measured extrema that selected censored observations cannot change.
+Version 25 adds opt-in candidate constraints and the fitted curve or surface for full
+quadratics on one or two numeric factors.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
@@ -769,6 +778,10 @@ per level of the second factor and mark predictions for unrun combinations with
 hollow points. Main-effect plots show the factor margins. Mean plots use the reported
 pointwise intervals and show geometric means for log-scale fits. Plots start collapsed
 when the read includes more than three responses.
+For a full quadratic on one or two numeric factors, the API also samples the same
+block-averaged fit on 25 equally spaced points per axis within the tested ranges.
+The tab draws the fitted curve or a surface heatmap. Settings outside supported
+leverage leave gaps in the plot.
 
 ## Evidence
 

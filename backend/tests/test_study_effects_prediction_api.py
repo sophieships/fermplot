@@ -134,6 +134,10 @@ def test_e2_named_block_changes_the_estimate_and_leverage(study):
     assert average["prediction"]["estimate"] == pytest.approx(5.080167, abs=1e-6)
     assert average["limit"]["verdict"] == "pass"
     assert average["limit"]["bounds"] == pytest.approx([4.954408320, 5.205925014])
+    grid = effects["responses"][0]["fit"]["fitted_grid"]
+    x, y = grid["axes"]
+    cell = y.index(float(center["B"])) * len(x) + x.index(float(center["A"]))
+    assert grid["estimates"][cell] == pytest.approx(average["prediction"]["estimate"])
 
 
 @pytest.mark.parametrize("study", ["mixed"], indirect=True)

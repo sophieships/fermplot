@@ -1,6 +1,6 @@
 """Search the supported region of fitted quadratic Effects responses."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from decimal import Decimal
 from typing import Literal, TypedDict
 
@@ -20,10 +20,11 @@ from app.services.effects.fit.predictions import (
     predict_setting,
 )
 
-__all__ = ["SettingOptimum", "search_optima"]
+__all__ = ["SettingOptimum", "search_optima", "supports_optimum_search"]
 
 OBJECTIVE_TIE_TOLERANCE = 1e-9
 SETTING_TOLERANCE = 1e-6
+type ConstraintSlack = Callable[[Mapping[str, str | float]], float]
 
 
 class SettingOptimum(TypedDict):
@@ -58,6 +59,7 @@ def _search(
     sign: int,
     *,
     coefficients: np.ndarray,
+    constraint: Callable[[Sequence[float]], float] | None,
 ) -> tuple[float, ...] | None:
     objective_scale = max(np.abs(linear).max(), np.abs(quadratic).max()) or 1.0
     scaled_linear = linear / objective_scale
@@ -69,17 +71,27 @@ def _search(
     def gradient(point: np.ndarray) -> np.ndarray:
         return sign * (scaled_linear + 2 * scaled_quadratic @ point)
 
-    def slack(point: np.ndarray) -> float:
+    def leverage_slack(point: np.ndarray) -> float:
         return region.max_leverage - leverage(point)
+
+    def feasible(point: tuple[float, ...]) -> bool:
+        return region.contains(point, leverage(point)) and (
+            constraint is None or constraint(point) >= -1e-12
+        )
+
+    constraints = [{"type": "ineq", "fun": leverage_slack}]
+    if constraint is not None:
+        constraints.append({"type": "ineq", "fun": constraint})
 
     starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
     curvature = sign * np.linalg.eigvalsh(quadratic)
     stationary = None
     if not is_ridge(curvature, coefficients):
         point = tuple(map(float, stationary_point(linear, quadratic)))
+        if feasible(point):
+            stationary = point
         if region.contains(point, leverage(point)):
             starts.add(point)
-            stationary = point
 
     candidates = starts.copy()
     for start in sorted(starts):
@@ -88,16 +100,27 @@ def _search(
             start,
             jac=gradient,
             bounds=region.bounds,
-            constraints={"type": "ineq", "fun": slack},
+            constraints=constraints,
             method="SLSQP",
             options={"ftol": 1e-14},
         )
         # SLSQP can report a line-search failure at a feasible boundary optimum.
         candidates.add(tuple(map(float, result.x)))
-    feasible = [point for point in candidates if region.contains(point, leverage(point))]
+    supported = [point for point in candidates if feasible(point)]
     if stationary is not None and (curvature > 0).all():
         return stationary
-    return _pick(np.array(feasible), scaled_linear, scaled_quadratic, sign) if feasible else None
+    return _pick(np.array(supported), scaled_linear, scaled_quadratic, sign) if supported else None
+
+
+def supports_optimum_search(
+    design: EffectsDesign, model: EffectsModel, objective: ResponseObjective | None
+) -> bool:
+    """Report whether the fitted model and objective admit a confirmation search."""
+    return (
+        model == "full_quadratic"
+        and objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        and bool(design.codes)
+    )
 
 
 def search_optima(
@@ -107,16 +130,13 @@ def search_optima(
     *,
     model: EffectsModel,
     objective: ResponseObjective | None,
+    constraint: ConstraintSlack | None = None,
 ) -> dict[tuple[str, ...], SettingOptimum]:
     """Search each fitted categorical combination for a supported response optimum.
 
     Supply only the (block, levels) pairs that contributed to the response fit.
     """
-    if (
-        model != "full_quadratic"
-        or objective not in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
-        or not design.codes
-    ):
+    if not supports_optimum_search(design, model, objective):
         return {}
     sign = -1 if objective is ResponseObjective.MAXIMIZE else 1
     region = FittedRegion(design, fit, fitted_settings)
@@ -130,6 +150,12 @@ def search_optima(
             row = design.row(fixed | dict(zip(design.codes, numeric, strict=True)))
             return fit.prediction_leverage(row)
 
+        def coded_setting(
+            numeric: Sequence[float], fixed: dict[int, str] = fixed
+        ) -> dict[str, str | float]:
+            point = fixed | dict(zip(design.codes, map(float, numeric), strict=True))
+            return {name: point[i] for i, name in enumerate(design.factors, start=design.offset)}
+
         best = _search(
             region,
             region.points[category],
@@ -138,11 +164,13 @@ def search_optima(
             quadratic,
             sign,
             coefficients=fit.beta,
+            constraint=(lambda numeric: constraint(coded_setting(numeric)))
+            if constraint is not None
+            else None,
         )
         if best is None:
             continue
-        point = fixed | dict(zip(design.codes, best, strict=True))
-        coded = {name: point[i] for i, name in enumerate(design.factors, start=design.offset)}
+        coded = coded_setting(best)
         natural: dict[str, str | Decimal] = {}
         for name, value in coded.items():
             coding = design.coding[name]

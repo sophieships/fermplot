@@ -120,6 +120,102 @@ function tooltip(lines: string[]) {
   return lines.map(escapeHtml).join('<br/>');
 }
 
+export function fittedResponsePlot(
+  fit: EffectsFit,
+  label: string,
+  unit: string | undefined,
+  theme: ChartTheme
+): EffectsPlot[] {
+  const grid = fit.fitted_grid;
+  if (!grid) return [];
+  const [x, y] = grid.axes;
+  const [first, second] = grid.factors;
+  const axis = factorAxis(fit, first);
+  const vertical = labelWithUnit(label, unit);
+  const estimates = grid.estimates.filter((value) => value !== null);
+  if (!x?.length || !estimates.length) return [];
+  if (!y?.length) {
+    const data = x.map((point, index) => [point, grid.estimates[index]]);
+    const series: LineSeriesOption = {
+      type: 'line',
+      data,
+      showSymbol: false,
+      lineStyle: { color: theme.series[0], width: 2 },
+      tooltip: {
+        formatter: (params) => {
+          const { dataIndex } = Array.isArray(params) ? params[0] : params;
+          return tooltip([
+            `${axis.label}: ${formatMeasurementValue(x[dataIndex])}`,
+            `${label}: ${formatMeasurement(grid.estimates[dataIndex], unit)}`,
+          ]);
+        },
+      },
+    };
+    return [
+      {
+        title: 'Fitted dose curve',
+        description: `Fitted ${label} by ${first}.`,
+        option: plotOption(axis, vertical, estimates, [series], theme),
+        legend: [],
+      },
+    ];
+  }
+
+  const secondAxis = factorAxis(fit, second);
+  const data = grid.estimates.flatMap((estimate, index) =>
+    estimate === null ? [] : [[index % x.length, Math.floor(index / x.length), estimate]]
+  );
+  const heatmapAxis = (name: string, values: number[]) => ({
+    type: 'category' as const,
+    name,
+    nameLocation: 'middle' as const,
+    data: values.map(String),
+    axisLabel: {
+      color: theme.axis,
+      interval: 5,
+      formatter: (value: string) => formatMeasurementValue(Number(value)),
+    },
+    nameTextStyle: { color: theme.foreground },
+    axisTick: { show: false },
+  });
+  const minimum = Math.min(...estimates);
+  return [
+    {
+      title: 'Fitted response surface',
+      description: `Heatmap of fitted ${label} by ${first} and ${second}.`,
+      legend: [],
+      option: {
+        animation: CHART_ANIMATION,
+        grid: { left: 80, right: 82, top: 16, bottom: 52 },
+        xAxis: { ...heatmapAxis(axis.label, x), nameGap: 30 },
+        yAxis: { ...heatmapAxis(secondAxis.label, y), nameGap: 58 },
+        visualMap: {
+          min: minimum,
+          max: Math.max(...estimates),
+          right: 0,
+          top: 'middle',
+          textStyle: { color: theme.foreground },
+          inRange: { color: ['#253494', '#2c7fb8', '#7fcdbb', '#ffffcc'] },
+        },
+        tooltip: {
+          trigger: 'item',
+          confine: true,
+          formatter: (params) => {
+            const { dataIndex } = Array.isArray(params) ? params[0] : params;
+            const [column, row, estimate] = data[dataIndex];
+            return tooltip([
+              `${axis.label}: ${formatMeasurementValue(x[column])}`,
+              `${secondAxis.label}: ${formatMeasurementValue(y[row])}`,
+              `${label}: ${formatMeasurement(estimate, unit)}`,
+            ]);
+          },
+        },
+        series: [{ type: 'heatmap', data }],
+      },
+    },
+  ];
+}
+
 export function halfNormalPlot(
   fit: EffectsScreeningFit,
   unit: string | undefined,

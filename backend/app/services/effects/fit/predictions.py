@@ -3,11 +3,15 @@
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import product
 from typing import Literal, NotRequired, TypedDict
 
+import numpy as np
 from scipy.stats import t
 
-from app.services.effects.fit.design import EffectsDesign, Level
+from app.schemas.study_effects import EffectsNumericCoding
+from app.schemas.study_effects_candidates import EffectsFittedGrid
+from app.services.effects.fit.design import EffectsDesign, Level, natural_value
 from app.services.effects.fit.ols import EffectsOLS
 
 __all__ = [
@@ -19,6 +23,7 @@ __all__ = [
     "SettingPrediction",
     "SettingSupport",
     "block_spread",
+    "fitted_grid",
     "limit_verdict",
     "predict_setting",
 ]
@@ -250,6 +255,35 @@ def block_spread(design: EffectsDesign, fit: EffectsOLS) -> BlockSpread | None:
     if fit.log_scale:
         return BlockSpread(ratio=fit.back(spread), residual_sd_multiple=multiple)
     return BlockSpread(difference=spread, residual_sd_multiple=multiple)
+
+
+def fitted_grid(predictor: EffectsPredictor) -> EffectsFittedGrid | None:
+    """Sample the block-averaged fit across one or two fully numeric factors."""
+    design, fit = predictor.design, predictor.fit
+    if design.categorical or len(design.codes) not in (1, 2):
+        return None
+    region = FittedRegion(design, fit, predictor.settings)
+    grid = [tuple(map(float, np.linspace(low, high, 25))) for low, high in region.bounds]
+    axes = []
+    for name, points in zip(design.factors, grid, strict=True):
+        coding = design.coding[name]
+        assert isinstance(coding, EffectsNumericCoding)
+        axis = [float(natural_value(coding, point)) for point in points]
+        if not all(map(math.isfinite, axis)) or len(set(axis)) < 2:
+            return None
+        axes.append(axis)
+    estimates = []
+    for coordinates in product(*reversed(grid)):
+        point = coordinates[::-1]
+        row = design.row(dict(zip(design.codes, point, strict=True)))
+        value = None
+        if region.contains(point, fit.prediction_leverage(row)):
+            try:
+                value = fit.back(fit.estimate(row)[0])
+            except OverflowError:
+                pass
+        estimates.append(value if value is not None and math.isfinite(value) else None)
+    return EffectsFittedGrid(factors=list(design.factors), axes=axes, estimates=estimates)
 
 
 def limit_verdict(

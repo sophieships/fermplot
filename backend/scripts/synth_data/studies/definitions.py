@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from app.db.corpus.manifest import AnomalyProfile
 from app.db.corpus.studies import (
+    StudyAnalysisPlan,
     StudyDefinition,
     StudyLifecycle,
     StudyReference,
@@ -101,6 +102,7 @@ class StudySpec:
     responses: tuple[StudyResponse, ...]
     references: tuple[tuple[str, str], ...] = ()
     lifecycle: StudyLifecycle = field(default_factory=StudyLifecycle)
+    analysis_plan: StudyAnalysisPlan | None = None
     seed_base: int = 0
     run_name_override: Callable[[UnitSpec], str] | None = None
 
@@ -254,6 +256,10 @@ ECOLI_INDUCTION_DOE = StudySpec(
         FactorSpec("IPTG", "numeric", (0.1, 0.5, 1.0), unit="mM", recipe_field="inducer_mm"),
     ),
     units=_ecoli_induction_units(),
+    analysis_plan=StudyAnalysisPlan(
+        effects_model="full_quadratic",
+        factor_codings={"Induction temperature": "number", "IPTG": "number"},
+    ),
     responses=(
         _response(
             "Titer at harvest",
@@ -444,6 +450,11 @@ PICHIA_METHANOL = StudySpec(
         ),
     ),
     units=_pichia_units(),
+    analysis_plan=StudyAnalysisPlan(
+        effects_model="full_quadratic",
+        factor_codings={"Methanol setpoint": "number"},
+        candidate_upper_limit_response="Max methanol",
+    ),
     references=(("history:KOM510-0003", "History reference, 2 g/L methanol"),),
     responses=(
         _response(
@@ -1068,5 +1079,6 @@ def sidecar_study(spec: StudySpec) -> StudyDefinition:
             ],
             responses=list(spec.responses),
             lifecycle=spec.lifecycle,
+            analysis_plan=spec.analysis_plan,
         )
     )

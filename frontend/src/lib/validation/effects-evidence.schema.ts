@@ -244,6 +244,13 @@ const fit = z.strictObject({
       ),
     })
     .nullable(),
+  fitted_grid: z
+    .strictObject({
+      factors: z.array(text).min(1).max(2),
+      axes: z.array(z.array(number)),
+      estimates: z.array(number.nullable()),
+    })
+    .optional(),
   warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved', 'blocks_differ'])),
   supported_region: z
     .strictObject({
@@ -253,6 +260,12 @@ const fit = z.strictObject({
     })
     .optional(),
   candidates: z.array(candidate).optional(),
+  candidate_refusal: z
+    .strictObject({
+      reason: z.enum(['limited_response_not_fitted', 'no_feasible_setting']),
+      response_labels: labels,
+    })
+    .optional(),
   confirmations: z.array(confirmation).optional(),
   blocks_differ: z
     .strictObject({

@@ -5,9 +5,9 @@ from typing import Literal
 
 import numpy as np
 
-from app.schemas.study_effects import (
+from app.schemas.study_effects import EffectsNumericCoding
+from app.schemas.study_effects_candidates import (
     EffectsCanonicalAnalysis,
-    EffectsNumericCoding,
     EffectsStationaryCoordinate,
     EffectsStationarySurface,
 )

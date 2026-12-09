@@ -64,6 +64,21 @@ it('shows the same one-sided bounds for a failed limit and its prediction', asyn
   expect(within(verdict).getByText('2.05 to 2.35 g/L')).toBeVisible();
 });
 
+it.each([
+  ['limited_response_not_fitted', 'Could not fit Max methanol for the candidate search.'],
+  ['no_feasible_setting', 'No setting within the tested region meets the limit for Max methanol.'],
+] as const)('shows the %s search refusal in the candidate section', async (reason, message) => {
+  const effects = structuredClone(effectsPayload);
+  const response = effects.responses[0];
+  response.fit!.candidates = [];
+  response.fit!.candidate_refusal = { reason, response_labels: ['Max methanol'] };
+
+  expect(EffectsEvidenceSchema.safeParse(response).success).toBe(true);
+  await renderAt('/', <EffectsView effects={effects} />);
+  const section = within(screen.getByRole('region', { name: 'Candidate for confirmation' }));
+  expect(section.getByText(message)).toBeVisible();
+});
+
 it('shows the confirmation interval for the current runs and the result of each run', async () => {
   const effects = structuredClone(effectsPayload);
   const response = effects.responses[0];

@@ -13,10 +13,11 @@ from app.schemas.study_effects_candidates import (
     EffectsCandidate,
     EffectsCandidateLimit,
     EffectsCandidatePrediction,
+    EffectsCandidateRefusal,
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
-from app.services.effects.fit.optimum import search_optima
+from app.services.effects.fit.optimum import search_optima, supports_optimum_search
 from app.services.effects.fit.predictions import (
     EffectsPredictor,
     FittedRegion,
@@ -99,22 +100,64 @@ def _limit_payload(
     )
 
 
+def _candidate_refused(
+    response: ResponseEffects, fit: EffectsFit, refusal: EffectsCandidateRefusal
+) -> ResponseEffects:
+    return response.model_copy(
+        update={"fit": fit.model_copy(update={"candidate_refusal": refusal})}
+    )
+
+
 def report_candidates(
     response: ResponseEffects,
     objective: ResponseObjective | None,
     responses: Mapping[UUID, ResponseEffects],
     predictors: Mapping[UUID, EffectsPredictor],
     limits: Mapping[UUID, AnalysisPlanResponseLimit],
-) -> None:
-    """Search one response and evaluate the plan limits at its supported candidates."""
+    *,
+    constrain: bool = False,
+) -> ResponseEffects:
+    """Return the response with its candidates and limit verdicts or search refusal."""
     fit = response.fit
     if not isinstance(fit, EffectsFit):
-        return
+        return response
     predictor = predictors[response.response_id]
-    optima = search_optima(
-        predictor.design, predictor.fit, predictor.settings, model=fit.model, objective=objective
-    )
+    if not supports_optimum_search(predictor.design, fit.model, objective):
+        return response
     limited = [responses[identity] for identity in limits if identity in responses]
+    if constrain and (missing := limits.keys() - predictors.keys()):
+        return _candidate_refused(
+            response,
+            fit,
+            EffectsCandidateRefusal(
+                reason="limited_response_not_fitted",
+                response_labels=[item.label for item in limited if item.response_id in missing],
+            ),
+        )
+
+    def constraint_slack(setting: Mapping[str, str | float]) -> float:
+        return min(
+            _limit_slack(limit, predictors[identity].predict(setting))
+            for identity, limit in limits.items()
+        )
+
+    optima = search_optima(
+        predictor.design,
+        predictor.fit,
+        predictor.settings,
+        model=fit.model,
+        objective=objective,
+        constraint=constraint_slack if constrain and limits else None,
+    )
+    if constrain and limits and not optima:
+        return _candidate_refused(
+            response,
+            fit,
+            EffectsCandidateRefusal(
+                reason="no_feasible_setting",
+                response_labels=[item.label for item in limited],
+            ),
+        )
     for optimum in optima.values():
         verdicts = []
         for item in limited:
@@ -137,11 +180,26 @@ def report_candidates(
             )
         )
     if fit.candidates:
+        search = "SLSQP with response limits" if constrain and limits else "SLSQP"
         response.choices.extend(
             [
                 choice_record("effects_prediction_interval", 1 - fit.test_level),
-                choice_record("effects_optimum_search", "SLSQP"),
+                choice_record("effects_optimum_search", search),
             ]
         )
         if limited:
             response.choices.append(choice_record("effects_limit_verdict", "One new run"))
+    return response
+
+
+def _limit_slack(limit: AnalysisPlanResponseLimit, prediction: SettingPrediction) -> float:
+    if prediction["support"]["status"] not in ("tested", "untested"):
+        return -1.0
+    bounds = limit_verdict(prediction, lower=limit.lower, upper=limit.upper)["bounds"]
+    lower = (
+        math.inf if limit.lower is None else (bounds[0] - limit.lower) / max(1, abs(limit.lower))
+    )
+    upper = (
+        math.inf if limit.upper is None else (limit.upper - bounds[1]) / max(1, abs(limit.upper))
+    )
+    return min(lower, upper) - 1e-9
