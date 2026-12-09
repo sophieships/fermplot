@@ -93,7 +93,7 @@ help:
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
-	@echo "  make hooks                 Enable .githooks (file-size cap, public text) for this clone"
+	@echo "  make hooks                 Enable .githooks (file-size cap, plain language, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"

@@ -30,7 +30,8 @@ that it makes wrong.
   not seen the code must be able to say what the thing is after one read.
 - `make ci-doc-style` checks the sentence length, the passive voice, the replaced words
   and the shape of each ADR. It checks every Markdown file except the adopted Code of
-  Conduct and the dated records in `evidence/` and `performance/`.
+  Conduct and the dated records in `evidence/` and `performance/`. The pre-commit hook
+  checks the staged Markdown files.
 - `scripts/doc-style-exempt.txt` lists the files that do not pass yet, and the check
   skips them. When a listed file passes, `make doc-style-prune` removes it from the list.
   The list can only get shorter.
