@@ -2,9 +2,9 @@
 """Fail when the type-check baseline grows past its recorded metric or lists stale errors.
 
 ``backend/ty-baseline.json`` lists the type errors ``ty`` already knows about, so a
-change could hide a new error by rewriting it. Separate metrics for app and test errors
-keep both counts moving toward zero independently. ``--count`` prints assignments for
-``make types-baseline`` to record.
+change could hide a new error by rewriting it. Test errors and every other file's errors
+have separate metrics, so both counts move toward zero independently. ``--count`` prints
+assignments for ``make types-baseline`` to record.
 
 ``ty`` matches a listed error by file, rule and column span, not by line, so a listed
 error that is gone would hide a new error of the same shape anywhere in its file.
@@ -23,7 +23,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BASELINE = "backend/ty-baseline.json"
 RECORDED = "scripts/metrics-baseline.json"
-METRICS = {"app/": "backend.type_errors", "tests/": "backend.test_type_errors"}
+TESTS = "tests/"
 
 
 def _files(path: Path) -> dict[str, list[dict[str, object]]]:
@@ -33,10 +33,9 @@ def _files(path: Path) -> dict[str, list[dict[str, object]]]:
 def count_errors(root: Path) -> dict[str, int]:
     """Return the baseline error count for each metric."""
     files = _files(root / BASELINE)
-    return {
-        metric: sum(len(errors) for path, errors in files.items() if path.startswith(prefix))
-        for prefix, metric in METRICS.items()
-    }
+    tests = sum(len(errors) for path, errors in files.items() if path.startswith(TESTS))
+    total = sum(len(errors) for errors in files.values())
+    return {"backend.type_errors": total - tests, "backend.test_type_errors": tests}
 
 
 def stale_errors(root: Path, fresh: Path) -> dict[str, int]:
