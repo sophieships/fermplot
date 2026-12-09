@@ -62,17 +62,16 @@ case "$mode" in
         ;;
 esac
 
+SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 # shellcheck source=scripts/ops/deploy-lock.sh
-. "$(dirname "$(readlink -f "$0")")/deploy-lock.sh"
+. "$SCRIPT_DIR/deploy-lock.sh"
+# shellcheck source=scripts/ops/stale-images.sh
+. "$SCRIPT_DIR/stale-images.sh"
 cd "$DEPLOY_DIR"
 
 compose() {
     docker compose --project-directory "$PWD" --env-file "$FERMPLOT_ENV_FILE" \
         -f "$COMPOSE_DIR/docker-compose.base.yml" -f "$COMPOSE_DIR/docker-compose.prod.yml" "$@"
-}
-
-env_value() {
-    awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
 }
 
 # The image entrypoint would migrate and seed. Compose can also recreate db during a probe.
@@ -147,13 +146,13 @@ unfinished() {
 
 container() {
     local prefix
-    prefix="$(env_value CONTAINER_PREFIX)"
+    prefix="$(env_value CONTAINER_PREFIX "${2:-$FERMPLOT_ENV_FILE}")"
     echo "${prefix:-fermplot}-$1"
 }
 
 running_tag() {
     local image
-    image="$(docker inspect --format '{{.Config.Image}}' "$(container backend)" 2> /dev/null || true)"
+    image="$(docker inspect --format '{{.Config.Image}}' "$(container backend "${1:-$FERMPLOT_ENV_FILE}")" 2> /dev/null || true)"
     echo "${image##*:}"
 }
 
@@ -189,8 +188,41 @@ image_digests() {
     echo "$digests"
 }
 
+refuse_a_pull_that_will_not_fit() {
+    local images live_tag="" id bytes docker_root free_kb
+    local ids=()
+    images="$(fermplot_images)"
+    [ -n "$images" ] || return 0
+    if [ -f .env.prod ]; then
+        live_tag="$(running_tag .env.prod)"
+        live_tag="${live_tag:-$(env_value IMAGE_TAG .env.prod)}"
+    fi
+    images="$(awk -v tag="$live_tag" -v services="$*" '
+        {
+            service = $1
+            sub(/^.*[\/-]/, "", service)
+            if (services != "" && !index(" " services " ", " " service " ")) next
+            if (!(service in newest)) newest[service] = $3
+            if (tag != "" && $2 == tag && !(service in live)) live[service] = $3
+        }
+        END {
+            for (service in newest) print (service in live) ? live[service] : newest[service]
+        }
+    ' <<< "$images" | sort -u)"
+    [ -n "$images" ] || return 0
+    while read -r id; do ids+=("$id"); done <<< "$images"
+    bytes="$(docker image inspect --format '{{.Size}}' "${ids[@]}" | awk '{ total += $1 } END { printf "%.0f\n", total }')"
+    docker_root="$(docker info --format '{{.DockerRootDir}}')"
+    free_kb="$(df -Pk "$docker_root" | awk 'NR == 2 { print $4 }')"
+    if [ $((free_kb * 1024)) -lt "$bytes" ]; then
+        echo "Refusing to deploy: $((free_kb / 1024)) MB free in $docker_root is under the $(((bytes + 1048575) / 1048576)) MB needed for the image pull; nothing was stopped." >&2
+        exit 1
+    fi
+}
+
 pin_images() {
-    local image images ref pins=""
+    local image images ref repository pins=""
+    local pulls=() services=()
     images="$(release_images)"
     if [ -z "$images" ]; then
         echo "Refusing to deploy: IMAGE_TAG '${IMAGE_TAG:-}' names no image of this release; nothing was stopped." >&2
@@ -207,10 +239,16 @@ pin_images() {
                 echo "Refusing to deploy: $ref is not on the box; nothing was stopped." >&2
                 exit 1
             fi
-            docker pull "$ref"
+            repository="${ref%@*}"
+            pulls+=("$ref")
+            services+=("${repository##*[/-]}")
         fi
         pins+="$ref $image"$'\n'
     done
+    if [ -n "${pulls[0]:-}" ]; then
+        refuse_a_pull_that_will_not_fit "${services[@]}"
+        for ref in "${pulls[@]}"; do docker pull "$ref"; done
+    fi
     while read -r ref image; do
         docker tag "$ref" "$image"
         echo "Pointed $image at $ref"
@@ -313,8 +351,10 @@ elif [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
 elif [ "$mode" = "--classify" ]; then
     # A pull of every service could bring a newer postgres or nginx image, and the next
     # compose command would then recreate that container.
+    refuse_a_pull_that_will_not_fit backend
     compose pull backend
 else
+    refuse_a_pull_that_will_not_fit
     compose pull
 fi
 release_generation="$(image_generation)"
@@ -430,7 +470,16 @@ elif [ -n "$current" ]; then
 fi
 
 # --remove-orphans: a service dropped from the compose files would otherwise keep running.
-compose up -d --remove-orphans
+compose up -d --wait --remove-orphans
 if [ "$restart_nginx" = yes ]; then
     compose restart nginx
+fi
+if stale_images="$(FERMPLOT_DEPLOY_DIR="$PWD" "$SCRIPT_DIR/stale-images.sh")"; then
+    while read -r image; do
+        if [ -n "$image" ] && ! docker image rm --no-prune "$image"; then
+            echo "deploy.sh: could not remove stale image $image." >&2
+        fi
+    done <<< "$stale_images"
+else
+    echo "deploy.sh: could not select stale images for cleanup." >&2
 fi

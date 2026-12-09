@@ -53,7 +53,7 @@ def test_a_copy_that_leaves_the_db_unhealthy_waits_for_it_then_migrates_once(hos
         "health fermplot-db",
     ]
     assert calls(host).count(UPGRADE) == 1
-    assert calls(host)[-1] == "up -d --remove-orphans"
+    assert calls(host)[-1] == "up -d --wait --remove-orphans"
     assert current(host) == "rev_02"
     assert running(host) == STACK
     assert copy_note(host) == "image_tag=sha-old from=rev_01 to=rev_02 state=migrated"
@@ -83,7 +83,7 @@ def test_a_db_that_stays_unhealthy_after_the_copy_is_refused_with_writers_stoppe
     assert calls(host).count("health fermplot-db") > 1
     assert calls(host)[-1] == "health fermplot-db"
     assert UPGRADE not in calls(host)
-    assert "up -d --remove-orphans" not in calls(host)
+    assert "up -d --wait --remove-orphans" not in calls(host)
     assert running(host) == ["db", "frontend", "nginx"]
     assert current(host) == "rev_01"
     assert copy_note(host) == "image_tag=sha-old from=rev_01 to=rev_02 state=pending"

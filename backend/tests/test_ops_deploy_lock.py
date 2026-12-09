@@ -147,7 +147,7 @@ def test_a_swap_holds_the_lock_for_the_deploy_that_starts_the_new_stack(slot_hos
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert _live_database(slot_host) == "next"
     assert image_tag(slot_host) == "sha-next"
-    assert "up -d --remove-orphans" in calls(slot_host)
+    assert "up -d --wait --remove-orphans" in calls(slot_host)
     assert not (slot_host / "deploy" / ".deploy.lock").exists()
 
 

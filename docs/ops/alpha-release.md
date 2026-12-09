@@ -17,8 +17,8 @@ scripts/ops/alpha-deploy.sh sha-<short>
    previous tag. It stops here when another command holds the deploy lock on the box.
    It also stops here when the two tags differ and the tag to deploy is a third one.
    See "Two tags on the box" below.
-2. It copies `deploy.sh`, `deploy-lock.sh` and `detached.sh` of this checkout to
-   a staging directory under `.alpha-deploy/`. The box classifies, deploys and goes back
+2. It copies `deploy.sh`, `deploy-lock.sh`, `stale-images.sh`, and `detached.sh` of this
+   checkout to a staging directory under `.alpha-deploy/`. The box classifies, deploys and goes back
    with these files, not with the files of the tag. Thus an old tag cannot bring an old
    `deploy.sh`.
 3. It stages the Compose files of the target commit in the same staging directory and asks

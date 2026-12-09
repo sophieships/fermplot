@@ -52,7 +52,27 @@ if [ "$1" = tag ]; then
     echo "${2#*@}" > "$state/digest-${3##*:}"
     exit 0
 fi
+if [ "$1" = ps ] && [ "$2" = -aq ]; then
+    awk '{ print NR }' "$state/containers"
+    exit 0
+fi
+if [ "$1" = container ] && [ "$2" = inspect ]; then
+    for id in "${@:5}"; do sed -n "${id}s/^/container /p" "$state/containers"; done
+    exit 0
+fi
+if [ "$1" = info ]; then echo /var/lib/docker; exit 0; fi
 if [ "$1" = image ]; then
+    case "$2" in
+        ls) cat "$state/images"; exit 0 ;;
+        rm)
+            echo "remove $4" >> "$state/calls"
+            if grep -qxF "$4" "$state/remove-fails"; then exit 1; fi
+            exit 0 ;;
+    esac
+    if [ "${4:-}" = '{{.Size}}' ]; then
+        for id in "${@:5}"; do cat "$state/size-${id#sha256:}"; done
+        exit 0
+    fi
     image="${!#}"
     if [ -e "$state/pruned" ] && grep -qxF "$image" "$state/pruned"; then
         echo "Error: No such image: $image" >&2
@@ -193,8 +213,10 @@ esac
 
 STUBS = {
     "docker": STUB_DOCKER,
-    "df": 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
-    'echo "/dev/stub 0 0 $(cat "$STUB_STATE/free-kb") 0% /"\n',
+    "df": "volume=free-kb\n"
+    'if [ "${!#}" = /var/lib/docker ]; then volume=docker-free-kb; fi\n'
+    'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
+    'echo "/dev/stub 0 0 $(cat "$STUB_STATE/$volume") 0% /"\n',
     "setsid": 'exec "$@"\n',
     "sleep": 'if [ "$*" = 30 ]; then echo "sleep 30" >> "$STUB_STATE/calls"; exit 0; fi\n'
     'exec /bin/sleep "$@"\n',
@@ -235,14 +257,14 @@ def stub_host(tmp_path: Path) -> Path:
         stub.chmod(0o755)
     state = tmp_path / "state"
     state.mkdir()
+    for name in ("images", "containers", "remove-fails", "calls", "compose-calls", "smoke"):
+        (state / name).touch()
     (state / "running").write_text("\n".join(STACK) + "\n")
     (state / "running-image").write_text("ghcr.io/sophieships/fermplot/backend:sha-old\n")
-    (state / "calls").write_text("")
-    (state / "compose-calls").write_text("")
     (state / "databases").write_text("fermplot\n")
     (state / "database-size").write_text(f"{1024 * 1024}\n")
     (state / "free-kb").write_text("4096\n")
-    (state / "smoke").write_text("")
+    (state / "docker-free-kb").write_text("7759462\n")
     (tmp_path / "home").mkdir()
     (tmp_path / "deploy").mkdir()
     (tmp_path / "data").mkdir()
@@ -255,6 +277,23 @@ def stub_host(tmp_path: Path) -> Path:
 def set_revisions(host: Path, *, head: str, current: str) -> None:
     (host / "state" / "head").write_text(head)
     (host / "state" / "current").write_text(current)
+
+
+def add_image(
+    host: Path,
+    ref: str,
+    created_at: str,
+    *,
+    digest: str = "<none>",
+    size_mb: int = 1,
+) -> str:
+    state = host / "state"
+    repo, tag = ref.rsplit(":", 1)
+    image_id = f"{len(list(state.glob('size-*'))) + 1:064x}"
+    with (state / "images").open("a") as images:
+        images.write(f"{repo} {tag} sha256:{image_id} {digest} {created_at} +0000 UTC\n")
+    (state / f"size-{image_id}").write_text(f"{size_mb * 1024 * 1024}\n")
+    return f"sha256:{image_id}"
 
 
 def set_db_health(host: Path, *statuses: str) -> None:
@@ -449,6 +488,7 @@ def releases(tmp_path: Path) -> Releases:
         "alpha-deploy.sh",
         "deploy.sh",
         "deploy-lock.sh",
+        "stale-images.sh",
         "detached.sh",
         "undo-migration.sh",
     ):

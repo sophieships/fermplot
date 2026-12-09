@@ -12,6 +12,7 @@ from tests.ops_host_fixtures import (
     STACK,
     UPGRADE,
     add_copy,
+    add_image,
     calls,
     current,
     databases,
@@ -21,6 +22,9 @@ from tests.ops_host_fixtures import (
     set_revisions,
     stub_host,
 )
+
+BACKEND = "ghcr.io/sophieships/fermplot/backend"
+FRONTEND = "ghcr.io/sophieships/fermplot/frontend"
 
 
 @pytest.fixture
@@ -40,7 +44,61 @@ def test_matching_head_deploys_with_a_single_up(host: Path):
         GENERATION,
         "run alembic heads",
         "run alembic current",
-        "up -d --remove-orphans",
+        "up -d --wait --remove-orphans",
+    ]
+
+
+def test_docker_volume_shortage_refuses_before_a_pull_and_allows_cached_deploy(host: Path):
+    set_revisions(host, head="rev_01", current="rev_01")
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-target\n")
+    add_image(host, f"{BACKEND}:sha-old", "2026-12-01 00:00:00", size_mb=300)
+    add_image(host, f"{FRONTEND}:sha-old", "2026-12-01 00:00:00", size_mb=250)
+    add_image(host, f"{BACKEND}:sha-target", "2026-12-08 00:00:00", size_mb=100)
+    (host / "state" / "docker-free-kb").write_text("512000\n")
+
+    refused = deploy(host)
+
+    assert refused.returncode == 1
+    assert "500 MB free in /var/lib/docker" in refused.stderr
+    assert "550 MB needed for the image pull; nothing was stopped" in refused.stderr
+    assert calls(host) == []
+    assert running(host) == STACK
+
+    completed = deploy(host, FERMPLOT_SKIP_PULL="1")
+
+    assert completed.returncode == 0, completed.stderr
+    assert calls(host) == [
+        GENERATION,
+        "run alembic heads",
+        "run alembic current",
+        "up -d --wait --remove-orphans",
+    ]
+
+
+def test_stale_image_removal_waits_for_health_and_reports_failures(host: Path):
+    set_revisions(host, head="rev_01", current="rev_01")
+    add_image(host, f"{BACKEND}:sha-newest", "2026-12-08 00:00:00")
+    add_image(host, f"{BACKEND}:sha-second", "2026-12-07 00:00:00")
+    add_image(host, f"{BACKEND}:sha-stale", "2026-12-06 00:00:00")
+    add_image(host, f"{FRONTEND}:sha-stale", "2026-12-06 00:00:00")
+    (host / "state" / "remove-fails").write_text(f"{BACKEND}:sha-stale\n")
+    (host / "state" / "crash-up").touch()
+
+    failed = deploy(host)
+
+    assert failed.returncode == 1
+    assert calls(host)[-1] == "up -d --wait --remove-orphans"
+    assert not any(call.startswith("remove ") for call in calls(host))
+
+    completed = deploy(host)
+
+    assert completed.returncode == 0, completed.stderr
+    assert f"could not remove stale image {BACKEND}:sha-stale" in completed.stderr
+    assert calls(host)[-3:] == [
+        "up -d --wait --remove-orphans",
+        f"remove {BACKEND}:sha-stale",
+        f"remove {FRONTEND}:sha-stale",
     ]
 
 
@@ -62,7 +120,7 @@ def test_pending_revision_drains_writers_then_copies_and_migrates_once_before_re
         "health fermplot-db",
         UPGRADE,
         "run alembic current",
-        "up -d --remove-orphans",
+        "up -d --wait --remove-orphans",
     ]
     assert "alembic current: rev_02" in completed.stdout
     assert current(host) == "rev_02"
@@ -264,7 +322,7 @@ def test_writer_still_running_refuses_the_migration(host: Path):
     assert completed.returncode == 1
     assert "Refusing to migrate while running: worker" in completed.stderr
     assert UPGRADE not in calls(host)
-    assert "up -d --remove-orphans" not in calls(host)
+    assert "up -d --wait --remove-orphans" not in calls(host)
     assert current(host) == "rev_01"
     assert databases(host) == ["fermplot"]
 
@@ -277,7 +335,7 @@ def test_stamp_short_of_the_head_keeps_writers_stopped(host: Path):
 
     assert completed.returncode == 1
     assert "alembic current rev_01 is not the image head rev_02" in completed.stderr
-    assert "up -d --remove-orphans" not in calls(host)
+    assert "up -d --wait --remove-orphans" not in calls(host)
     assert running(host) == ["db", "frontend", "nginx"]
 
 
@@ -352,7 +410,7 @@ def test_matching_generation_deploys_from_the_named_env_file(host: Path):
 
     assert completed.returncode == 0, completed.stderr
     assert "Image data generation: 2; data root: 2" in completed.stdout
-    assert calls(host)[-1] == "up -d --remove-orphans"
+    assert calls(host)[-1] == "up -d --wait --remove-orphans"
 
 
 def test_skip_pull_deploys_from_the_images_on_the_box(host: Path):
@@ -365,7 +423,7 @@ def test_skip_pull_deploys_from_the_images_on_the_box(host: Path):
         GENERATION,
         "run alembic heads",
         "run alembic current",
-        "up -d --remove-orphans",
+        "up -d --wait --remove-orphans",
     ]
 
 
@@ -383,7 +441,7 @@ def test_pinned_digests_point_the_tag_at_each_build_and_pull_nothing(host: Path)
         GENERATION,
         "run alembic heads",
         "run alembic current",
-        "up -d --remove-orphans",
+        "up -d --wait --remove-orphans",
     ]
 
 

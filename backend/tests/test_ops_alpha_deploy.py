@@ -12,6 +12,7 @@ from tests.ops_host_fixtures import (
     UPGRADE,
     Releases,
     add_copy,
+    add_image,
     calls,
     commit_release,
     current,
@@ -71,7 +72,7 @@ def test_alpha_undo_starts_with_previous_compose_installs_its_files_and_smokes(
     assert databases(releases.host) == ["fermplot", "fermplot_failed_<time>"]
     state = releases.host / "state"
     compose_calls = (state / "compose-calls").read_text().splitlines()
-    up = [call.split("|") for call in compose_calls if "|up -d --remove-orphans|" in call]
+    up = [call.split("|") for call in compose_calls if "|up -d --wait --remove-orphans|" in call]
     assert len(up) == 1 and up[0][3:] == ["name: new", "name: live"]
     assert up[0][1].startswith(".alpha-deploy/run.")
     assert calls(releases.host)[-1] == "smoke"
@@ -95,7 +96,7 @@ def test_alpha_undo_keeps_the_staged_files_when_starting_the_restored_stack_fail
     assert "Do not run the undo again." in output
     compose_calls = (state / "compose-calls").read_text().splitlines()
     prod_file = next(
-        call.split("|")[1] for call in compose_calls if "|up -d --remove-orphans|" in call
+        call.split("|")[1] for call in compose_calls if "|up -d --wait --remove-orphans|" in call
     )
     assert (releases.host / "deploy" / prod_file).read_text().startswith("name: live\n")
     assert "smoke" not in calls(releases.host)
@@ -142,22 +143,29 @@ def test_a_code_only_release_deploys_the_files_of_its_commit_and_logs_the_deploy
 
 
 def test_a_failed_smoke_check_puts_the_previous_tag_and_its_files_back(releases: Releases):
-    (releases.host / "state" / "smoke").write_text("fail\npass\n")
+    host = releases.host
+    (host / "state" / "smoke").write_text("fail\npass\n")
+    repo = "ghcr.io/sophieships/fermplot/backend"
+    live = f"{repo}:{releases.live}"
+    digest = registry_digest(releases.live)
+    add_image(host, live, "2026-12-06 00:00:00", digest=digest.split("@")[1])
+    for day, tag in ((5, "sha-stale"), (7, "sha-newer"), (8, releases.new)):
+        add_image(host, f"{repo}:{tag}", f"2026-12-0{day} 00:00:00")
 
     completed = releases.deploy(releases.new)
 
     assert completed.returncode == 1
     assert f"{releases.live} is live again" in completed.stderr
-    assert image_tag(releases.host) == releases.live
+    assert image_tag(host) == releases.live
     assert releases.box_compose() == "live"
-    assert calls(releases.host).count("smoke") == 2
-    back = calls(releases.host)[calls(releases.host).index("smoke") :]
-    pin = (
-        f"tag {registry_digest(releases.live)} ghcr.io/sophieships/fermplot/backend:{releases.live}"
-    )
-    assert back.index(pin) < back.index("up -d --remove-orphans")
+    recorded = calls(host)
+    assert recorded.count("smoke") == 2
+    smoke = recorded.index("smoke")
+    forward, back = recorded[:smoke], recorded[smoke:]
+    assert [call for call in forward if call.startswith("remove ")] == [f"remove {repo}:sha-stale"]
+    assert back.index(f"tag {digest} {live}") < back.index("up -d --wait --remove-orphans")
     assert not any(call.startswith("pull") for call in back)
-    assert running(releases.host) == STACK
+    assert running(host) == STACK
     assert releases.log() == [releases.entry("code-only", "fail", "yes")]
 
 
@@ -298,7 +306,7 @@ def test_the_box_runs_the_deploy_script_of_this_checkout_and_not_the_one_of_the_
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert not [call for call in calls(releases.host) if call.startswith("old-deploy")]
-    assert "up -d --remove-orphans" in calls(releases.host)
+    assert "up -d --wait --remove-orphans" in calls(releases.host)
     assert releases.log() == [releases.entry("code-only", "pass", "no", to=old)]
 
 
