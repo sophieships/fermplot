@@ -473,18 +473,21 @@ within one generation, acquisition and metric.
 
 ## Reinterpreted upload amendment (2026-10-15)
 
-A source's interpretation is immutable, and publishing a generation replaces only
-that source's earlier generations. An upload to an existing run is therefore
-refused with `409 source_interpretation_conflict` when the run already has an
-active source with the same checksum and a different interpretation fingerprint.
-The detail carries `data_source_id`, the existing source. A source is active
-unless every ingestion job it has ended `failed` or `dead_letter`; a source with
-no jobs, as the corpus loader writes, is active. The
-check runs under a row lock on the run, so two concurrent uploads of one file
-under two interpretations cannot both create a source. The same bytes under the
-same fingerprint keep the duplicate response. Re-importing a published run under
-a changed interpretation needs a source supersession operation, which does not
-exist yet.
+A source's interpretation is immutable. Publishing a generation replaces only
+that source's earlier generations. Uploading to an existing run, retrying,
+reprocessing, or forcing reprocess through a duplicate upload returns
+`409 source_interpretation_conflict` when another active source in that run has
+the same checksum and a different interpretation fingerprint. The response
+names the active source in `data_source_id`.
+
+A source is active unless all its ingestion jobs ended `failed` or `dead_letter`.
+A source without jobs, as the corpus loader writes, is active. Each request checks
+for a conflicting interpretation under the run row lock. A request that changes
+an existing source, such as applying channel rules, locks the source before the
+run. Uploading the same bytes under the same fingerprint keeps the duplicate
+response unless reprocess is forced and another interpretation is active.
+Re-importing a published run under a changed interpretation needs a source
+supersession operation.
 
 ## AMBR station adapter amendment (2026-10-15)
 

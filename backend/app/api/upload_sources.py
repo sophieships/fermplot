@@ -43,23 +43,25 @@ def find_duplicate_datasource(
     ).first()
 
 
-def find_reinterpreted_source(
+def refuse_reinterpreted_source(
     db: Session,
     run_id: uuid.UUID,
-    checksum: str,
+    checksum: str | None,
     interpretation_fingerprint: str,
-) -> DataSource | None:
-    """Return an active source holding the same bytes under another interpretation.
+) -> None:
+    """Refuse a conflicting active interpretation on the run the caller has locked.
 
     A source is active unless every ingestion job it has ended failed or dead-lettered;
     a source written without jobs, as the corpus loader writes, is active.
     """
+    if checksum is None:
+        return
     has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
     has_live_job = exists().where(
         IngestionJob.data_source_id == DataSource.id,
         ~INGESTION_FAILED.sql(IngestionJob.status),
     )
-    return (
+    reinterpreted = (
         db.query(DataSource)
         .filter(
             DataSource.run_id == run_id,
@@ -70,6 +72,18 @@ def find_reinterpreted_source(
         .order_by(DataSource.created_at, DataSource.id)
         .first()
     )
+    if reinterpreted is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "source_interpretation_conflict",
+                "message": (
+                    f"Source {reinterpreted.id} in this run holds the same file under a "
+                    "different interpretation. Upload this file to a new run instead."
+                ),
+                "data_source_id": str(reinterpreted.id),
+            },
+        )
 
 
 def get_run_or_404(db: Session, run_id: str) -> Run:
@@ -171,19 +185,7 @@ def attach_to_existing_run(
     source_id: uuid.UUID | None = None,
 ) -> DataSource:
     """Create a new data source attached to an existing run the caller has locked."""
-    reinterpreted = find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
-    if reinterpreted is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "source_interpretation_conflict",
-                "message": (
-                    f"Source {reinterpreted.id} in this run holds the same file under a "
-                    "different interpretation. Upload this file to a new run instead."
-                ),
-                "data_source_id": str(reinterpreted.id),
-            },
-        )
+    refuse_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
     db_data_source = _new_source(
         source_id=uploaded_file.id if source_id is None else source_id,
         run_id=run.id,

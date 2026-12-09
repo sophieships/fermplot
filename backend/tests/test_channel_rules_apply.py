@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -16,9 +17,12 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     MetricMapping,
+    Run,
     SourceProfile,
     SourceProfileRevision,
 )
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND
 from tests.channel_rules_fixtures import (
     GLUCOSE,
     IGNORE,
@@ -33,6 +37,7 @@ from tests.channel_rules_fixtures import (
     source_state,
     uploaded,
 )
+from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
@@ -306,6 +311,48 @@ def test_an_apply_that_read_the_pin_before_a_newer_apply_committed_refuses_as_no
         {"code": "channel_rules_revision_not_newer", "channel_rules_revision_id": third},
     )
     assert pins(source_id) == (first, third, 1)
+
+
+@pytest.mark.parametrize("shape", ["correction", "worker"])
+def test_applying_rules_races_a_source_then_run_writer(profiling, client, shape):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    _, newer = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=glucose_rules()
+    )
+    worker = shape == "worker"
+    active_job_id = None
+    with ThreadPoolExecutor(max_workers=1) as pool, Session(engine) as other:
+        if worker:
+            queued = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
+            assert queued.status_code == 202, queued.text
+            active_job_id = queued.json()["id"]
+            claim = job_queue.claim(other, INGESTION_KIND, owner="channel-rules-test")
+            assert claim is not None and str(claim.job_id) == active_job_id
+            other.commit()
+
+        run_id = other.scalars(
+            select(DataSource.run_id)
+            .where(DataSource.id == source_id)
+            .with_for_update(read=True, key_share=worker)
+        ).one()
+        applying = pool.submit(apply, client, headers, source_id, newer)
+        wait_for_blocked_session(other, completed=applying.done if worker else None)
+        other.scalars(
+            select(Run.id).where(Run.id == run_id).with_for_update(read=worker, key_share=worker)
+        ).one()
+        other.commit()
+        response = applying.result(timeout=30)
+
+    if worker:
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "ingestion_already_active", response.text
+        assert detail["job_id"] == active_job_id
+        assert pins(source_id) == (first, first, 2)
+    else:
+        assert response.status_code == 202, response.text
+        assert pins(source_id) == (first, newer, 2)
 
 
 def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its_readings(
