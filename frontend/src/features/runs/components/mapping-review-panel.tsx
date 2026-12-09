@@ -22,6 +22,7 @@ import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
+import { MAPPING_REVIEW_DENIED } from '../lib/metric-mapping-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { UnitPicker } from './unit-picker';
 
@@ -279,6 +280,9 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
+        {!canReview && !loading && mappings.length > 0 && (
+          <p className="text-sm text-muted-foreground">{MAPPING_REVIEW_DENIED}</p>
+        )}
         {loadError != null && <LoadError error={loadError} onRetry={load} />}
         {command.error && (
           <p role="alert" className="text-sm text-destructive">
@@ -316,7 +320,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell>
                     <MetricCell
                       mapping={mapping}
-                      disabled={pendingId !== null}
+                      disabled={!canReview || pendingId !== null}
                       onAssign={(code) =>
                         void applyToRow(
                           mapping,
@@ -367,7 +371,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   <TableCell className="text-right">
                     <MappingState
                       mapping={mapping}
-                      disabled={pendingId !== null}
+                      disabled={!canReview || pendingId !== null}
                       // The confirm route, not PATCH's `confirm` flag: it records a REVIEW in the audit log.
                       onConfirm={() =>
                         void applyToRow(
