@@ -3,9 +3,9 @@
   "disable_existing_loggers": false,
   "filters": {"request_id": {"()": "app.core.request_logging.RequestIdFilter"}},
   "formatters": {
-    "app": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s request_id=%(request_id)s"},
-    "default": {"()": "uvicorn.logging.DefaultFormatter", "fmt": "%(levelprefix)s %(message)s request_id=%(request_id)s"},
-    "access": {"()": "uvicorn.logging.AccessFormatter", "fmt": "%(levelprefix)s %(client_addr)s - \"%(request_line)s\" %(status_code)s request_id=%(request_id)s"}
+    "app": {"()": "app.core.request_logging.configured_formatter", "fmt": "%(asctime)s %(levelname)s %(name)s %(message)s request_id=%(request_id)s"},
+    "default": {"()": "app.core.request_logging.configured_formatter", "text_formatter": "ext://uvicorn.logging.DefaultFormatter", "fmt": "%(levelprefix)s %(message)s request_id=%(request_id)s"},
+    "access": {"()": "app.core.request_logging.configured_formatter", "text_formatter": "ext://uvicorn.logging.AccessFormatter", "fmt": "%(levelprefix)s %(client_addr)s - \"%(request_line)s\" %(status_code)s request_id=%(request_id)s"}
   },
   "handlers": {
     "app": {"class": "logging.StreamHandler", "formatter": "app", "filters": ["request_id"]},

@@ -138,7 +138,7 @@ def resolve_demo_account(db: Session, *, lock: bool = False) -> User:
     user = query.first()
     reason = demo_account_problem(db, user)
     if reason is not None:
-        logger.warning("Demo account %s is not served: %s", email, reason)
+        logger.warning("Demo account is not served: %s", reason)
         raise DemoAccountUnsafeError(reason)
     assert user is not None
     return user

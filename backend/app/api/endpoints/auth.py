@@ -44,7 +44,7 @@ from app.core.passwords import (
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
@@ -132,12 +132,9 @@ def login(
         verified_hash = user.password_hash if user is not None else None
         verified = verify_password(credentials.password, verified_hash)
         if user is None or not verified or not user.is_active:
-            # Keyed on the limiter's own key, not the socket peer: behind nginx every
-            # request has the same peer.
             logger.warning(
-                "Sign-in refused from %s for %s (account_found=%s, verified=%s, active=%s)",
-                _get_client_ip(request),
-                user.id if user is not None else credentials.email,
+                "Sign-in refused (user=%s, account_found=%s, verified=%s, active=%s)",
+                user.id if user is not None else None,
                 user is not None,
                 verified,
                 user.is_active if user is not None else None,
@@ -326,5 +323,5 @@ def start_demo_session(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DEMO_UNAVAILABLE_DETAIL
         ) from None
-    logger.info("Started demo session %s from %s", session.session_id, _get_client_ip(request))
+    logger.info("Started demo session %s", session.session_id)
     return publish_session(response, session)

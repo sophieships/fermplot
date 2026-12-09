@@ -22,6 +22,7 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
+      - LOG_FORMAT=json
       - AUTH_MODE=${AUTH_MODE:-jwt}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
       - POOL_SIZE=${API_DB_POOL_SIZE:-5}
@@ -54,7 +55,7 @@ services:
       # (docs/ops/company-history-corpus.md). Service-level bind so a box with no corpus still starts.
       - ${FERMPLOT_CORPUS_ROOT:-/srv/fermplot/corpus}:/corpus:ro
     entrypoint: ["/app/docker-entrypoint.sh"]
-    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-config", "app/core/logging.json"]
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
     oom_score_adj: ${OOM_SCORE_ADJ:-0}
@@ -68,6 +69,7 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL}
       - ENV=${ENV:-production}
+      - LOG_FORMAT=json
       - LOG_LEVEL
       - AUDIT_STRICT
       - IMAGE_TAG

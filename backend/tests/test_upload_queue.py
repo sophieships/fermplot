@@ -1,5 +1,7 @@
 """A plain upload queues its durable resources and answers duplicates from current state."""
 
+import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
@@ -8,11 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
+from app.core.request_logging import RequestIdFilter, configured_formatter
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services import upload_storage
 from app.workers import job_queue
-from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker, ingestion_loop
 from tests.channel_rules_fixtures import apply
 from tests.database_synchronization import wait_for_blocked_session, wait_for_lock_waiters
 from tests.layout_profile_fixtures import document, timestamp, value
@@ -90,11 +93,32 @@ def test_assay_upload_queues_an_assay_job(uploads, tmp_path):
     assert response.json()["interpretation"]["kind"] == "assay"
 
 
-def test_malformed_csv_is_queued_for_worker_validation(uploads):
-    client, _, _ = uploads
+def test_worker_logs_keep_the_id_of_the_request_that_queued_the_upload(
+    uploads, monkeypatch, caplog
+):
+    client, engine, _ = uploads
     response = _plain_upload(client, content=b"not,a,valid,timeseries\n", filename="malformed.csv")
     assert response.status_code == 202, response.text
     assert response.json()["status"] == "pending"
+    job_id = response.json()["job_id"]
+
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    monkeypatch.setattr(caplog.handler, "filters", [*caplog.handler.filters, RequestIdFilter()])
+    formatter = configured_formatter("%(message)s")
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        assert ingestion_loop(engine).run_once()
+        logging.getLogger("app.workers").info("Worker idle")
+
+    worker_lines = [
+        json.loads(formatter.format(record))
+        for record in caplog.records
+        if record.name.startswith("app.workers")
+    ]
+    assert any(f"Ingestion job {job_id} failed" in line["message"] for line in worker_lines)
+    assert {line["request_id"] for line in worker_lines[:-1]} == {response.headers["X-Request-ID"]}
+    assert worker_lines[-1]["message"] == "Worker idle"
+    assert worker_lines[-1]["request_id"] == ""
 
 
 def test_active_duplicate_answers_202_with_the_same_job(uploads):

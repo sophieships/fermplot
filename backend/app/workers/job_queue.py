@@ -24,6 +24,7 @@ from app.core.job_status import JOB, JobActor, JobRefusal, JobState
 from app.core.state_machine import move_locked
 from app.models.domain import Job
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
+from app.services.jobs import REQUEST_ID_PAYLOAD_KEY
 from app.services.scientific_admission import lock_workspace_control
 from app.workers.attempt_updates import (
     NO_BACKEND,
@@ -64,6 +65,7 @@ class JobClaim:
     wall_deadline_at: datetime | None
     lease_seconds: int
     payload: dict[str, JsonValue] = field(repr=False)
+    request_id: str = ""
 
 
 class JobRefused(Exception):
@@ -165,6 +167,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
         if kind.claimed is not None:
             kind.claimed(db, job)
         attempt.commit()
+        payload = dict(job.payload)
+        request_id = payload.pop(REQUEST_ID_PAYLOAD_KEY, "")
         return JobClaim(
             job_id=job.id,
             workspace_id=workspace_id,
@@ -175,7 +179,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
             sql_deadline_at=job.sql_deadline_at,
             wall_deadline_at=job.wall_deadline_at,
             lease_seconds=kind.lease_seconds,
-            payload=dict(job.payload),
+            payload=payload,
+            request_id=request_id,
         )
     return None
 

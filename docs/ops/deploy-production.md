@@ -104,9 +104,8 @@ anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
 leaves Docker failed with `Dependency failed` and starts no container. Once the volume
 is attached, `sudo systemctl start docker` mounts it and starts the stack.
 
-Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
-three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`
-reads the rotated files too, and anything older is gone.
+Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
+root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
 
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
@@ -471,16 +470,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://alpha.fermplot.com/api/auth/me
 curl -sSI https://alpha.fermplot.com/ | grep -i '^cf-\|^server'                 # served by Cloudflare
 ```
 
-Prove the real client IP survives both proxy hops. The rate limiter buckets on it; if
-it is wrong, every visitor shares one bucket:
-
-```bash
-curl -sS -X POST https://alpha.fermplot.com/api/auth/login \
-  -H 'Content-Type: application/json' -H 'Origin: https://alpha.fermplot.com' \
-  -d '{"email":"nobody@example.com","password":"wrong"}'          # 401
-docker logs --tail 20 fermplot-backend | grep 'Sign-in refused'
-# The address logged must be your public IP, not 127.0.0.1 or a 172.x docker address.
-```
+Once an account exists, [check the client address](logs.md#check-the-client-address).
 
 ---
 
@@ -1006,10 +996,9 @@ them in. Two settings shape what approval grants:
 
 **Alpha sends mail through SES.** Since 2026-10-09 alpha runs `EMAIL_BACKEND=ses` in
 us-east-1, so the notification and every invite and reset message are sent. Sending is
-best effort: the approve response still carries `invite_url` and `invite_expires_at`,
-and the review page shows the link after approving, to forward by hand when a message
-does not arrive. `EMAIL_BACKEND=console` writes messages to the backend log
-(`docker logs fermplot-backend`) instead of sending them.
+best effort: when a message does not arrive, forward `invite_url` from the approve
+response or the review page. With JSON logging, `EMAIL_BACKEND=console` sends nothing
+and logs only a notice, because invite links carry tokens.
 
 ### Sending through SES
 

@@ -20,7 +20,8 @@ approval ([source profiles](source-profiles.md#approving)).
 ## The row
 
 - `kind` names the registered kind. `payload` holds the arguments of a kind that has no
-  subject row; a kind with a subject row keys it by the job's `id`.
+  subject row. A kind with a subject row keys it by the job's `id`. The payload also
+  stores the server's `request_id` when an HTTP request queued the job.
 - `enqueue_order` is the queue position, from a sequence. Creation time does not order
   the queue, because every job of one command shares it.
 - `attempt_count` counts claims and `max_attempts` bounds them. An attempt is not a row:
@@ -148,6 +149,7 @@ statement timeout after the read closed, as in publication, keeps its own code.
 
 The worker starts one thread per registered kind (`KindLoop`). The thread claims one job
 at a time and calls the kind's body in the worker process, with a watch thread beside it.
+The body and its watch use the stored request ID in their logs until the claim ends.
 
 - The body finishes in the same transaction as its final publication and returns, or raises
   `JobRefused` with its failure code. The loop then calls `release` with that code.

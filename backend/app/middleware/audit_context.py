@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+from time import perf_counter
 from uuid import uuid4
 
 from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.access_log import log_request
 from app.core.rate_limit import _get_client_ip
-from app.core.request_logging import RequestLogContext, request_id_context
+from app.core.request_logging import (
+    RequestLogContext,
+    attach_exception_request_id,
+    json_logging_enabled,
+    request_id_context,
+)
 
 
 class AuditContextMiddleware:
@@ -34,10 +41,15 @@ class AuditContextMiddleware:
         request.state.request_id = request_id
         request.state.client_ip = _get_client_ip(request) or ""
         request.state.user_agent = request.headers.get("user-agent", "")
+        started = perf_counter() if json_logging_enabled() else None
+        status: int | None = None
+        completed: float | None = None
 
         async def send_with_request_id(message: Message) -> None:
+            nonlocal status, completed
             if message["type"] == "http.response.start":
                 MutableHeaders(scope=message)["X-Request-ID"] = request_id
+                status = message["status"]
             if message["type"] != "http.response.body" or message.get("more_body", False):
                 await send(message)
                 return
@@ -48,11 +60,21 @@ class AuditContextMiddleware:
                 await send(message)
             finally:
                 request_id_context.reset(send_token)
+            if started is not None:
+                completed = perf_counter()
 
         context = RequestLogContext(request_id)
         token = request_id_context.set(context)
         try:
             await self.app(scope, receive, send_with_request_id)
+        except BaseException as exc:
+            attach_exception_request_id(exc)
+            raise
         finally:
-            context.request_id = ""
-            request_id_context.reset(token)
+            try:
+                if started is not None and status is not None:
+                    duration_ms = round(((completed or perf_counter()) - started) * 1000, 3)
+                    log_request(scope, status, duration_ms)
+            finally:
+                context.request_id = ""
+                request_id_context.reset(token)
