@@ -5491,30 +5491,6 @@
         "startColumn": 15,
         "endColumn": 36,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 36,
-        "lineCount": 1
       }
     ],
     "tests/test_ingestion_times_clock.py": [

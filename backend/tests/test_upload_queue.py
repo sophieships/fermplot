@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
@@ -11,8 +12,10 @@ from app.db.seeds.workspaces import COMPANY_HISTORY_ID
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services import upload_storage
 from app.workers import job_queue
-from app.workers.ingestion import INGESTION_KIND
+from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.database_synchronization import wait_for_blocked_session, wait_for_lock_waiters
 from tests.planning_fixtures import planning as planning
+from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     NAIVE_CSV,
     PLAIN_CSV,
@@ -204,6 +207,104 @@ def test_reinterpretation_conflict_refuses_before_any_write(uploads, tmp_path):
     assert _row_counts(engine) == before
     assert _stored_files(tmp_path) == files
     assert _reservation_states(engine) == ["published", "abandoned"]
+
+
+@pytest.fixture
+def failed_pacific_upload(uploads):
+    client, engine, _ = uploads
+    run_id = _new_run(engine)
+    content = NAIVE_CSV.replace(b"OD 600", b"Zzyzx Flux (zz)")
+    pacific = _attached(client, run_id, content=content, timezone="America/Los_Angeles")
+    with Session(engine) as db:
+        worker = IngestionWorker(db, heartbeat_session_factory=None)
+        job = worker.run_once()
+        assert job is not None and job.id == UUID(pacific["job_id"])
+    first = client.get(f"/api/ingestions/{pacific['job_id']}")
+    assert first.status_code == 200, first.text
+    failed = first.json()
+    assert failed["status"] in ("failed", "dead_letter")
+    assert failed["retry_allowed"] is True
+    assert failed["error_code"] == "no_columns_matched_metric_catalog"
+    return run_id, content, failed
+
+
+def _reactivate(client, run_id, content, failed, operation):
+    if operation == "forced-upload":
+        return _plain_upload(
+            client,
+            run_id=run_id,
+            content=content,
+            timezone="America/Los_Angeles",
+            force_reprocess="true",
+        )
+    target = failed["id"] if operation == "retry" else failed["data_source_id"]
+    return client.post(f"/api/ingestions/{target}/{operation}", headers=keyed({}))
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload"])
+def test_reactivation_refuses_another_active_interpretation(
+    uploads, failed_pacific_upload, operation
+):
+    client, engine, _ = uploads
+    run_id, content, failed = failed_pacific_upload
+    utc = _attached(client, run_id, content=content, timezone="UTC")
+    assert utc["status"] == "pending"
+
+    response = _reactivate(client, run_id, content, failed, operation)
+
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "source_interpretation_conflict"
+    assert detail["data_source_id"] == utc["data_source_id"]
+    assert utc["data_source_id"] in detail["message"]
+    pacific = _job(engine, failed["id"])
+    assert pacific is not None and pacific.status == failed["status"]
+    with Session(engine) as db:
+        jobs = db.execute(
+            select(IngestionJob.id, IngestionJob.data_source_id)
+            .join(DataSource)
+            .where(
+                DataSource.run_id == UUID(run_id),
+                IngestionJob.live_status.in_(("pending", "running")),
+            )
+        ).all()
+        assert jobs == [(UUID(utc["job_id"]), UUID(utc["data_source_id"]))]
+
+
+@pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload"])
+def test_concurrent_upload_and_reactivation_lock_the_run_first(
+    uploads, failed_pacific_upload, operation
+):
+    client, engine, _ = uploads
+    run_id, content, failed = failed_pacific_upload
+
+    with ThreadPoolExecutor(max_workers=2) as pool, Session(engine) as blocker:
+        blocker.execute(select(Run.id).where(Run.id == UUID(run_id)).with_for_update())
+        reactivation = pool.submit(_reactivate, client, run_id, content, failed, operation)
+        wait_for_blocked_session(blocker)
+        blocker.execute(
+            select(DataSource.id)
+            .where(DataSource.id == UUID(failed["data_source_id"]))
+            .with_for_update(nowait=True)
+        ).one()
+        blocker.execute(
+            select(IngestionJob.id)
+            .where(IngestionJob.id == UUID(failed["id"]))
+            .with_for_update(nowait=True)
+        ).one()
+        upload = pool.submit(_plain_upload, client, run_id=run_id, content=content, timezone="UTC")
+        wait_for_lock_waiters(blocker, minimum_waiters=2)
+        blocker.commit()
+        accepted, refused = sorted(
+            (reactivation.result(timeout=30), upload.result(timeout=30)),
+            key=lambda response: response.status_code,
+        )
+
+    assert (accepted.status_code, refused.status_code) == (202, 409), (accepted.text, refused.text)
+    detail = refused.json()["detail"]
+    assert detail["code"] == "source_interpretation_conflict"
+    assert detail["data_source_id"] == accepted.json()["data_source_id"]
 
 
 @pytest.mark.parametrize("target", ["hidden", "unknown", "malformed"])
