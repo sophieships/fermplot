@@ -18,6 +18,7 @@ from hypothesis import strategies as st
 
 from app.models.domain import Unit
 from app.services.unit_conversion import conversion_coefficients, normalize_value
+from tests.test_unit_conversion import _make_unit
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(
@@ -60,10 +61,6 @@ def _trees(draw: st.DrawFn) -> list[Unit]:
     return units
 
 
-def _ulp_bound(value: float) -> float:
-    return math.ulp(abs(value))
-
-
 @given(units=_trees(), data=st.data())
 @_settings
 def test_exact_coefficients_of_a_and_b_compose_to_the_identity(units, data):
@@ -77,6 +74,21 @@ def test_exact_coefficients_of_a_and_b_compose_to_the_identity(units, data):
     assert back_factor * offset + back_offset == 0
 
 
+def _assert_round_trip(value: float, source: Unit, target: Unit) -> None:
+    factor, _ = conversion_coefficients(source, target)
+
+    converted = normalize_value(value, source, target)
+    returned = normalize_value(converted, target, source)
+
+    assert converted is not None and returned is not None
+    if source is target:
+        assert returned == value
+    else:
+        bound = (abs(1 / factor) * Fraction(math.ulp(converted)) + Fraction(math.ulp(returned))) / 2
+        error = abs(Fraction(returned) - Fraction(value))
+        assert error <= bound
+
+
 @given(
     units=_trees(),
     data=st.data(),
@@ -88,14 +100,10 @@ def test_a_value_converted_to_another_unit_and_back_is_unchanged_up_to_two_round
 ):
     source = data.draw(st.sampled_from(units))
     target = data.draw(st.sampled_from(units))
-    factor, _ = conversion_coefficients(source, target)
+    _assert_round_trip(value, source, target)
 
-    converted = normalize_value(value, source, target)
-    returned = normalize_value(converted, target, source)
 
-    assert converted is not None and returned is not None
-    if source is target:
-        assert returned == value
-    else:
-        bound = float(abs(1 / factor)) * _ulp_bound(converted) / 2 + _ulp_bound(returned) / 2
-        assert abs(returned - value) <= bound
+def test_round_trip_bound_includes_subnormal_rounding():
+    base = _make_unit("base")
+    source = _make_unit("source", conversion_factor=Fraction(3, 4), base_unit=base)
+    _assert_round_trip(2 * math.ulp(0.0), source, base)
