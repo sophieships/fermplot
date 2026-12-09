@@ -16,7 +16,7 @@ export function cohortEventBands(
   runs: readonly CohortRunEvents[],
   mode: CohortAxisMode
 ): MetricPanelEventBand[] {
-  const spans = new Map<string, { label: string; from: number; to: number }>();
+  const spans = new Map<string, { label: string; from: number; to: number; runIds: Set<string> }>();
 
   for (const run of runs) {
     for (const event of run.events) {
@@ -35,15 +35,19 @@ export function cohortEventBands(
       // The anchor matches types trimmed and lower-cased; bands group them the same way.
       const key = eventTypeKey(event.event_type);
       const span = spans.get(key);
-      if (!span) spans.set(key, { label, from: hours, to: hours });
+      if (!span) spans.set(key, { label, from: hours, to: hours, runIds: new Set([run.runId]) });
       else {
         span.from = Math.min(span.from, hours);
         span.to = Math.max(span.to, hours);
+        span.runIds.add(run.runId);
       }
     }
   }
 
-  return [...spans.values()].sort((left, right) => left.from - right.from);
+  const placed = runs.filter((run) => mode === 'clock' || run.originMs !== null).length;
+  return [...spans.values()]
+    .map(({ runIds, ...band }) => ({ ...band, everyRun: runIds.size === placed }))
+    .sort((left, right) => left.from - right.from);
 }
 
 export function bandsInDomain(

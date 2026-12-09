@@ -1,4 +1,4 @@
-import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type {
   DataZoomComponentOption,
   GridComponentOption,
@@ -7,19 +7,27 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import { EVENT_LABEL_STRIP_PX } from '@/components/charts/event-label-placement';
+import {
+  axisOriginLabel,
+  EVENT_LABEL_STRIP_PX,
+  hoursFromAxisName,
+} from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
-import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import {
   AXIS_NAME_SIZE_PX,
   assaySeries,
+  axisOriginCandidates,
   dimSeries,
+  type MetricPanelEventBand,
   panelCursorLabel,
   panelSlotColor,
   panelXAxisName,
   panelXAxisTickFormatter,
 } from '@/components/charts/metric-panel-option';
-import { runEventMarkLine } from '@/components/charts/run-event-markers';
+import {
+  type EventAnnotationSeries,
+  eventAnnotationSeries,
+} from '@/components/charts/run-event-markers';
 import {
   baseSeries,
   baseValueAxis,
@@ -42,6 +50,7 @@ import { type CohortPlot, cohortPanelXAxisName, cohortXDomain } from './compare-
 import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
+  | CustomSeriesOption
   | DataZoomComponentOption
   | GridComponentOption
   | LineSeriesOption
@@ -86,8 +95,6 @@ export interface CompareOverlayInput {
   clockOriginMs: number | null;
   eventBands: readonly MetricPanelEventBand[];
   theme: ChartTheme;
-  /** Measured canvas width, which the event labels are placed against. */
-  plotWidthPx: number;
   /** Every other run is faded behind this one. */
   highlightRunId?: string | null;
 }
@@ -207,44 +214,38 @@ export function overlayLockedReason(choice: OverlayMetricChoice): string | null 
 function overlayEventSeries(
   input: CompareOverlayInput,
   xDomain: readonly [number, number],
-  rightPx: number
-): (LineSeriesOption & { id: string }) | undefined {
-  // The overlay's x domain covers only its chosen metrics, so the clock-mode width test runs again here.
-  const bands =
-    input.xMode === 'clock' ? bandsNarrowerThanHalf(input.eventBands, xDomain) : input.eventBands;
-  const markLine = runEventMarkLine(
-    bands.map((band) => ({ hours: band.from, label: band.label })),
-    input.theme,
-    {
-      xDomain,
-      plotWidthPx: input.plotWidthPx,
-      insets: { left: OVERLAY_GUTTER_PX, right: rightPx },
-    }
-  );
-  if (!markLine) return undefined;
-  const areas: MarkAreaDatum[] = bands
+  axisOrigin: string | null
+): EventAnnotationSeries | undefined {
+  const markers = overlayEventMarkers(input, xDomain);
+  if (markers.length === 0) return undefined;
+  const areas: MarkAreaDatum[] = overlayEventBands(input, xDomain)
     .filter((band) => band.to > band.from)
     .map((band) => [
       { xAxis: band.from, itemStyle: { color: withAlpha(input.theme.event, EVENT_BAND_ALPHA) } },
       { xAxis: band.to },
     ]);
-  return {
+  return eventAnnotationSeries({
     id: '__fermplot_compare_events__',
-    name: '__fermplot_compare_events__',
-    type: 'line',
-    data: [],
-    silent: true,
-    showSymbol: false,
-    animation: CHART_ANIMATION,
-    legendHoverLink: false,
-    tooltip: { show: false },
-    xAxisIndex: 0,
-    yAxisIndex: 0,
-    markLine,
-    ...(areas.length > 0
-      ? { markArea: { silent: true, animation: CHART_ANIMATION, data: areas } }
-      : {}),
-  };
+    markers,
+    theme: input.theme,
+    axisOrigin,
+    markArea:
+      areas.length > 0 ? { silent: true, animation: CHART_ANIMATION, data: areas } : undefined,
+  });
+}
+
+// The overlay's x domain covers only its chosen metrics, so the clock-mode width test runs again here.
+function overlayEventBands(
+  input: CompareOverlayInput,
+  xDomain: readonly [number, number]
+): readonly MetricPanelEventBand[] {
+  return input.xMode === 'clock'
+    ? bandsNarrowerThanHalf(input.eventBands, xDomain)
+    : input.eventBands;
+}
+
+function overlayEventMarkers(input: CompareOverlayInput, xDomain: readonly [number, number]) {
+  return overlayEventBands(input, xDomain).map((band) => ({ hours: band.from, label: band.label }));
 }
 
 /** Gap spans belong to their own run's series so the tint attributes the outage. */
@@ -352,9 +353,13 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
   const rightPx = axes.length > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
-  const events = plotted.some((panel) => panel.canUseRunAnnotations)
-    ? overlayEventSeries(input, xDomain, rightPx)
-    : undefined;
+  const annotated = plotted.some((panel) => panel.canUseRunAnnotations);
+  const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
+  const axisOrigin =
+    annotated && !clockAxis
+      ? axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)))
+      : null;
+  const events = annotated ? overlayEventSeries(input, xDomain, axisOrigin) : undefined;
   const yExtents = alignedAxisExtents(axes);
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
@@ -387,7 +392,9 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       splitLine: { show: false },
       axisTick: { show: false },
       axisLine: { onZero: false, lineStyle: { color: theme.border } },
-      name: panelXAxisName(input.xMode, input.clockOriginMs, cohortPanelXAxisName(plotted[0])),
+      name: axisOrigin
+        ? hoursFromAxisName(axisOrigin)
+        : panelXAxisName(input.xMode, input.clockOriginMs, cohortPanelXAxisName(plotted[0])),
       nameLocation: 'middle',
       nameGap: 22,
       nameMoveOverlap: false,

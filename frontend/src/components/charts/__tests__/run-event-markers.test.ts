@@ -110,16 +110,10 @@ describe('runEventMarkers', () => {
 });
 
 describe('runEventMarkLine', () => {
-  const geometry = { xDomain: [0, 4] as const, plotWidthPx: 600 };
-
   it('draws one thin solid rule per event in the event colour, unanimated', () => {
-    const markLine = runEventMarkLine(
-      runEventMarkers(fourUnitRun, EVENTS),
-      TEST_CHART_THEME,
-      geometry
-    );
+    const markLine = runEventMarkLine(runEventMarkers(fourUnitRun, EVENTS), TEST_CHART_THEME);
 
-    expect(markLine?.data).toMatchObject([
+    expect(markLine?.data).toEqual([
       { xAxis: 0, name: 'Inoculation' },
       { xAxis: 2, name: 'Feed start' },
     ]);
@@ -128,12 +122,23 @@ describe('runEventMarkLine', () => {
       type: 'solid',
       width: 1,
     });
-    expect(markLine?.label).toMatchObject({ color: TEST_CHART_THEME.event });
     expect(markLine?.animation).toBe(false);
   });
 
+  it('draws one rule for events at the same hour', () => {
+    const markLine = runEventMarkLine(
+      [
+        { hours: 2, label: 'Feed start' },
+        { hours: 2, label: 'Production start' },
+      ],
+      TEST_CHART_THEME
+    );
+
+    expect(markLine?.data).toEqual([{ xAxis: 2, name: 'Feed start · Production start' }]);
+  });
+
   it('draws nothing at all when the run has no markers', () => {
-    expect(runEventMarkLine([], TEST_CHART_THEME, geometry)).toBeUndefined();
+    expect(runEventMarkLine([], TEST_CHART_THEME)).toBeUndefined();
   });
 });
 
@@ -157,10 +162,8 @@ describe('buildRunTimeSeriesOption event markers', () => {
     expect(annotation).toHaveLength(1);
     expect((annotation[0].markLine as { data: unknown[] }).data).toHaveLength(EVENTS.length);
     expect(annotation[0]).toMatchObject({
-      type: 'line',
-      data: [],
+      type: 'custom',
       silent: true,
-      showSymbol: false,
       animation: false,
       tooltip: { show: false },
       xAxisIndex: 0,

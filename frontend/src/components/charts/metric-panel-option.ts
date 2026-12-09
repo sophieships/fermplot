@@ -1,4 +1,4 @@
-import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type {
   DataZoomComponentOption,
   GridComponentOption,
@@ -27,7 +27,9 @@ import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import {
+  axisOriginLabel,
   EVENT_LABEL_STRIP_PX,
+  hoursFromAxisName,
   PANEL_LABEL_SIZE_PX,
   PANEL_RIGHT_PX,
   PANEL_Y_GUTTER_PX,
@@ -40,10 +42,15 @@ import {
   flaggedAssaySeries,
   flaggedPointSeries,
 } from './flagged-markers';
-import { RUN_EVENT_SERIES_ID, runEventMarkLine } from './run-event-markers';
+import {
+  type EventAnnotationSeries,
+  eventAnnotationSeries,
+  RUN_EVENT_SERIES_ID,
+} from './run-event-markers';
 
 /** The ECharts option for one metric panel: one metric on its own y axis (#568). */
 export type MetricPanelOption = ComposeOption<
+  | CustomSeriesOption
   | DataZoomComponentOption
   | GridComponentOption
   | LineSeriesOption
@@ -54,7 +61,7 @@ export type MetricPanelOption = ComposeOption<
 >;
 
 export const PANEL_PLOT_HEIGHT_PX = 150;
-/** Design desktop panel width, used until the panel has measured its canvas. */
+/** The design's desktop panel width. */
 export const PANEL_WIDTH = 313;
 // Tick labels, then the axis title under them.
 export const PANEL_X_AXIS_BAND_PX = 36;
@@ -101,6 +108,8 @@ export interface MetricPanelEventBand {
   label: string;
   from: number;
   to: number;
+  /** Every run on the time axis records the event. */
+  everyRun?: boolean;
 }
 
 export interface MetricPanelSeriesInput {
@@ -136,7 +145,6 @@ export interface MetricPanelInput {
   phaseBands?: readonly MetricPanelEventBand[];
   productionBand: MetricPanelPhaseBand | null;
   xDomain: [number, number];
-  plotWidthPx: number;
   /** The values the y axis must cover; omitted, the plotted values inside `xDomain`. */
   yDomain?: [number, number] | null;
   xMode: RunTimeAxisMode;
@@ -280,22 +288,33 @@ export function panelCursorLabel(
 
 // Own data-less series: a markLine on `series[0]` disappears when that series is
 // hidden, and an assay-only panel has no line series at all.
+function bandStarts(bands: readonly MetricPanelEventBand[] | undefined): RunEventMarker[] {
+  return (bands ?? []).map((band) => ({ hours: band.from, label: band.label }));
+}
+
+/**
+ * The events that can name the time axis. A cohort band counts only when every run records
+ * the event and it is one rule: otherwise some run's hours do not count from it.
+ */
+export function axisOriginCandidates(
+  events: readonly RunEventMarker[],
+  bands: readonly MetricPanelEventBand[] | undefined
+): RunEventMarker[] {
+  return [
+    ...events,
+    ...bandStarts(bands?.filter((band) => band.everyRun && band.from === band.to)),
+  ];
+}
+
 function panelAnnotationSeries(
-  input: MetricPanelInput
-): (LineSeriesOption & { id: string }) | undefined {
+  input: MetricPanelInput,
+  markers: readonly RunEventMarker[],
+  axisOrigin: string | null
+): EventAnnotationSeries | undefined {
   const bands = input.eventBands ?? [];
   const phases = input.phaseBands ?? [];
-  const markers: RunEventMarker[] = [
-    ...input.events,
-    ...[...bands, ...phases].map((band) => ({ hours: band.from, label: band.label })),
-  ];
-  const markLine = runEventMarkLine(markers, input.theme, {
-    xDomain: input.xDomain,
-    plotWidthPx: input.plotWidthPx,
-  });
   const phase = input.productionBand;
   const gaps = metricPanelSeriesInputs(input).flatMap((entry) => entry.gapSpans);
-  if (!markLine && !phase && gaps.length === 0) return undefined;
 
   const shaded: { from: number; to: number; color: string; alpha: number }[] = [
     ...(phase
@@ -332,21 +351,13 @@ function panelAnnotationSeries(
   const markArea: MarkAreaComponentOption | undefined =
     areas.length > 0 ? { silent: true, animation: CHART_ANIMATION, data: areas } : undefined;
 
-  return {
+  return eventAnnotationSeries({
     id: RUN_EVENT_SERIES_ID,
-    name: RUN_EVENT_SERIES_ID,
-    type: 'line',
-    data: [],
-    silent: true,
-    showSymbol: false,
-    animation: CHART_ANIMATION,
-    legendHoverLink: false,
-    tooltip: { show: false },
-    xAxisIndex: 0,
-    yAxisIndex: 0,
-    ...(markLine ? { markLine } : {}),
-    ...(markArea ? { markArea } : {}),
-  };
+    markers,
+    theme: input.theme,
+    axisOrigin,
+    markArea,
+  });
 }
 
 /** ECharts does not export this type, so it is derived from the option. */
@@ -503,7 +514,16 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   const log = input.yScale === 'log';
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
   const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
-  const annotation = panelAnnotationSeries(input);
+  const events = [...input.events, ...bandStarts(input.eventBands)];
+  const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
+  const axisOrigin = clockAxis
+    ? null
+    : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
+  const annotation = panelAnnotationSeries(
+    input,
+    [...events, ...bandStarts(input.phaseBands)],
+    axisOrigin
+  );
   const yExtent = log
     ? null
     : niceExtent(input.yDomain ?? plottedValueExtent(plotted, input.xDomain));
@@ -553,7 +573,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       splitLine: { show: false },
       axisTick: { show: false },
       axisLine: { onZero: false, lineStyle: { color: theme.border } },
-      name: panelXAxisName(input.xMode, input.clockOriginMs, input.xAxisName),
+      name: axisOrigin
+        ? hoursFromAxisName(axisOrigin)
+        : panelXAxisName(input.xMode, input.clockOriginMs, input.xAxisName),
       nameLocation: 'middle',
       nameGap: X_AXIS_NAME_GAP_PX,
       nameMoveOverlap: false,

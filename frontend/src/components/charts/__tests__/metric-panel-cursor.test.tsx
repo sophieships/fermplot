@@ -28,7 +28,6 @@ function input(overrides: Partial<MetricPanelInput>): MetricPanelInput {
     events: [],
     productionBand: null,
     xDomain: [0, 48],
-    plotWidthPx: PANEL_WIDTH,
     xMode: 'relative',
     clockOriginMs: null,
     slot: 0,

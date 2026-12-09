@@ -1,4 +1,4 @@
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -31,6 +31,7 @@ echarts.use([
   DataZoomComponent,
   MarkAreaComponent,
   MarkLineComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -84,10 +85,9 @@ export function RunTimeSeriesChart({
     datazoom: (event: DataZoomEvent) => zoomRef.current?.(dataZoomWindow(event, domainRef.current)),
   });
 
-  // A single axis without events is never measured: a rebuilt option resets the zoom, and
-  // its margins do not depend on the width; event labels are placed against it. Counted as
-  // drawn, since `hidden` can leave one axis.
-  const needsWidth = drawnAxes(layout).length > 1 || (events?.length ?? 0) > 0;
+  // A single axis is never measured: a rebuilt option resets the zoom, and its margins do not
+  // depend on the width. Counted as drawn, since `hidden` can leave one axis.
+  const needsWidth = drawnAxes(layout).length > 1;
 
   useEffect(() => {
     const element = containerRef.current;

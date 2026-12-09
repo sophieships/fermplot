@@ -967,7 +967,8 @@ const FOUR_EVENTS: RunEventSummary[] = ['inoculation', 'feed_start', 'induction'
   })
 );
 
-const FOUR_EVENT_LABELS = ['Inoculation', 'Feed start', 'Induction', 'Harvest'];
+// Inoculation is at hour 0: the x axis names it and its rule carries no label.
+const FOUR_EVENT_LABELS = ['Feed start', 'Induction', 'Harvest'];
 
 // Without MarkLineComponent registered, ECharts drops the markers with a console note.
 describe('buildRunTimeSeriesOption event markers render', () => {
@@ -991,6 +992,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
 
     expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
+    expect(container.textContent).toContain('Hours from inoculation');
   });
 
   it('keeps the markers when the first variable is hidden from the legend', () => {
