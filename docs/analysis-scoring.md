@@ -26,7 +26,7 @@ A run's columns are read from the CSV by the groups in its truth's `series_group
 metric on its group's time column, empty cells skipped. Biomass is `Dry Cell Weight
 (g/L)`, or `Viable Cell Density (10^6 cells/mL)` in a run without it (the CHO model, whose
 truth growth rate is fitted on viable cell density). The balance rows evaluate a version 2
-spec through `scientific_balance.evaluate_balance`, with `Vessel Volume (L)` as `volume`,
+spec through `balance.evaluator.evaluate_balance`, with `Vessel Volume (L)` as `volume`,
 `Sampled Volume (L)` as `sampled_volume` when the run has it, `Glucose Delivered (kg)` as
 the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 

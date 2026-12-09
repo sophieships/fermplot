@@ -161,7 +161,7 @@ needs no assay and no species.
 The unaccounted mass is signed, in grams, and sits beside the ratio. A positive amount
 left by a way no term counts, such as evaporated water. A negative amount came from a
 source no term counts. Net oxygen uptake and net carbon dioxide release are the signed
-cumulative series of `reactor_gas.py` and enter as they are, never clipped.
+cumulative series of `balance/kernel/gas.py` and enter as they are, never clipped.
 
 In this example, the measured end mass is 1,403.2 g. With 20 g of evaporation omitted,
 the calculated end mass is 1,423.2 g. Mass closure is `1,423.2 / 1,403.2 = 1.014253`,

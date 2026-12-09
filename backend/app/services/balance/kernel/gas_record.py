@@ -1,7 +1,7 @@
 """Inputs and results of gas exchange and its cumulative totals.
 
 Flows arrive in mol/h, a controller rate in mol/(L·h) or mol/h and a controller total in
-grams. Every declaration is required; none has a default. ``reactor_gas`` reads them
+grams. Every declaration is required; none has a default. ``balance.kernel.gas`` reads them
 (``docs/contracts/reactor-gas.md``, "Inputs").
 """
 

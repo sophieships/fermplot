@@ -1,6 +1,6 @@
 """Build a closure's gas totals from its spec's gas form and the run's included readings.
 
-The arithmetic is ``reactor_gas``'. This module turns each declaration into its argument,
+The arithmetic is ``balance.kernel.gas``'. This module turns each declaration into its argument,
 each metric into the series of its ``gas.<path>`` key, and each constant into a number
 (``docs/contracts/scientific-specifications.md``, "Gas form").
 """

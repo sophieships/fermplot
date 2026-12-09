@@ -1,6 +1,6 @@
 """Evaluate an element closure of an open reactor from a version 2 spec's species entries.
 
-The arithmetic is ``reactor_elements``'. This module keys each entry's included readings
+The arithmetic is ``balance.kernel.elements``'. This module keys each entry's included readings
 by the species its metrics name, hands them to the closure and turns a partial closure and
 every refusal into a no-result reason (``docs/contracts/scientific-specifications.md``,
 "Closures").
