@@ -59,10 +59,11 @@ Resolution converts the inputs of every [gas form](reactor-gas.md#inputs) to the
 calculation units before the gas exchange enters these terms.
 
 Withhold the ratio with `too_little_consumed_to_judge` when the amount consumed is zero
-or below 5 % of `in`. Below that share, the amount consumed is a small difference of large
-measured flows, and its relative error is large. A 1 % error in each of two 210 mol flows
-gives about 3 mol of error in their difference, 30 % of a 10 mol consumption. The result
-still gives the signed unaccounted amount in moles of the element. A positive amount can indicate a by-product nobody measured. A negative
+or below 5 % of `in`. The consumed amount can be a small difference between large
+measurements, so its relative uncertainty can be large. For example, independent 1 %
+standard uncertainties on 210 mol in and 200 mol out give about 3 mol of uncertainty
+in the 10 mol consumed. The result still gives the signed unaccounted amount in moles
+of the element. A positive amount can indicate a by-product nobody measured. A negative
 amount can indicate an uncounted source or an overestimated term.
 
 The inventory sums are `in` (start plus delivered), `out` (withdrawn plus removed, with
