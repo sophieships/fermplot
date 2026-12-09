@@ -537,3 +537,21 @@ def effects_prediction_fit(monkeypatch):
         return (*fit, settings), result.factors
 
     return from_inputs
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    """Return a git runner for a new repository in ``tmp_path`` with one base commit on main."""
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.test")
+    git("config", "user.name", "ci")
+    (tmp_path / "README.md").write_text("base\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    return git

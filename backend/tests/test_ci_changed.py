@@ -132,8 +132,10 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
         "make/gates.mk",
         "make/test-db.mk",
         "make/scientific.mk",
+        ".github/actions/check-changed-api/action.yml",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
+        "scripts/check_changed_api.py",
         "scripts/test_changed.py",
         "scripts/test_sets.py",
         "scripts/ci_gate.py",
@@ -239,22 +241,6 @@ def test_a_new_root_script_fails_open():
 
 
 @pytest.fixture
-def git_repo(tmp_path):
-    def git(*args):
-        return subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
-        ).stdout.strip()
-
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "ci@example.test")
-    git("config", "user.name", "ci")
-    (tmp_path / "README.md").write_text("base\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "base")
-    return git
-
-
-@pytest.fixture
 def github_diff(tmp_path, git_repo):
     def commit(path):
         base = git_repo("rev-parse", "HEAD")
@@ -311,7 +297,7 @@ def test_train_dispatch_selects_lanes_from_the_batch_diff(
     monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
 
     assert ci_changed.main() == 0
-    assert capsys.readouterr().out.strip() == expected
+    assert capsys.readouterr().out.strip() == expected + "\ngolden_openapi=false"
 
 
 def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
@@ -372,7 +358,8 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
 
     assert (
         result.stdout.strip()
-        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true"
+        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
+        "golden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"
 

@@ -13,6 +13,7 @@ root prints the same target list with one-line descriptions.
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration, frontend fallback the full frontend unit suite; gate-definition changes add the gate's own test files; migrations run their full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`). Migration diffs also use the bounded plan. Not merge evidence |
+| Changed API operations | root | `make check-changed-api BASE_REF=origin/main` | Build Schemathesis cases for changed golden OpenAPI operations. Sends no requests |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run by every full CI run with a backend change and by pull requests that change the generator or analysis scoring |
@@ -154,6 +155,10 @@ that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
 `.github/dependabot.yml` holds each version update until the release is a week old.
+When a pull request changes the golden OpenAPI schema, its gate builds a valid
+Schemathesis case for each added or changed operation. It also builds an invalid case
+when the operation has a request input that Schemathesis can negate. The diff follows
+references to shared schemas. A case-generation error fails the gate. The cases are never sent.
 The generative contract-conformance sweep runs
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
@@ -227,23 +232,5 @@ which the `CI success` job of the next green main run closes.
 
 ## Concurrent test runs
 
-The Makefile derives a default disposable database name from the checkout path.
-A guarded PostgreSQL run takes a server-side ownership lock before its initial
-reset and retains it through pytest, session cleanup, and successful sibling pruning. A second invocation
-using that base refuses before mutation, including another invocation in the same
-checkout or with the same explicit test DSNs. Use separate validated bases to run
-in parallel. Each pytest process holds a shared lease; a killed parent leaves surviving children
-protected. Inherited ownership binds to the server session PID and start time.
-
-Standalone create, reset, and base-prune commands use the same lock. An explicit
-`--all-test-databases --yes` prune remains a server-wide operator action; stop test
-runs before using it. The disposable-name checks and pruning scope still apply.
-
-Hosted CI job logs carry failing node IDs and the 20 slowest tests. Database contents
-and uploads are cleaned between cases and at session finish; reproduce failures from
-those logs and the scientific evidence.
-
-Ordinary unit gates use `RATE_LIMIT_DATA=2/minute` to exercise repeated refusal
-behavior with few requests. The rate-configuration tests verify the application
-default separately in a fresh process. Performance-marked tests run only through
-`make ci-performance`; focused unit runs and coverage also exclude them.
+[Concurrent test runs](concurrent-test-runs.md) covers database ownership, cleanup and
+the limits used by test gates.

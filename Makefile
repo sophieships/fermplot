@@ -11,6 +11,7 @@ help:
 	@echo "                             capped selected tests; a sensitive diff runs its full lanes instead"
 	@echo "  make test-contract-conformance  Golden OpenAPI conformance lanes with the generative sweep"
 	@echo "                             (CI runs it nightly); CONFORMANCE_PATHS selects lane files"
+	@echo "  make check-changed-api BASE_REF=origin/main  Build conformance cases for changed API operations"
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
@@ -117,6 +118,11 @@ CI_PR_DIFF ?= --base-ref "$(BASE_REF)"
 CI_PR_LANES ?= all
 ci-pr:
 	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate --lanes "$(CI_PR_LANES)"
+
+.PHONY: check-changed-api
+check-changed-api:
+	$(BACKEND_SYNC)
+	UV_NO_SYNC=1 uv run --project backend python scripts/check_changed_api.py $(CI_PR_DIFF)
 
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"

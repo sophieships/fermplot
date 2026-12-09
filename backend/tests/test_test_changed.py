@@ -220,6 +220,7 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
         if line.startswith("ci-pr: selected ")
     ] == [
         "backend/tests/test_changed_test_file_selection.py",
+        "backend/tests/test_check_changed_api.py",
         "backend/tests/test_ci_changed.py",
         "backend/tests/test_ci_gate.py",
         "backend/tests/test_conformance_selection.py",
