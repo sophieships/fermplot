@@ -5,12 +5,12 @@ generation in `/srv/fermplot/data-generation` cannot deploy in place: `deploy.sh
 before it stops anything. Alpha is rebuilt instead in a slot, a second stack named
 `fermplot-next` with its data in `/srv/fermplot/next/`, its nginx on `127.0.0.1:8081`, a
 quarter of the live stack's CPU weight, a 1 GB worker and the kernel's first pick when
-memory runs out. The live site serves throughout; the swap stops it for about 40 s.
+memory runs out. The live site serves throughout; the swap stops it for about a minute.
 
 Measured on alpha (t4g.medium, arm64, 2 vCPU, 3.8 GB): the empty schema in 67 s, the
-180-run corpus load in 66 min, experiments and clock alignment in 13.5 min. Generating the
-corpus (step 6) can happen beforehand. The slot rehearsal on 2026-11-16 measured the
-swap and the rollback at 40 to 43 s each.
+180-run corpus load in 74 min, experiments in 12 min. Generating the
+corpus (step 6) can happen beforehand. The swap on 2026-12-09 took 72 s; the slot rehearsal on
+2026-11-16 measured the rollback at 40 to 43 s.
 
 On the box, from `/srv/fermplot/deploy`:
 
@@ -202,7 +202,7 @@ nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-c
   --workspace alpha-studies > ~/load-alpha-studies.log 2>&1 &
 ```
 
-180 runs and about 1.58 million measurements; the database grows to about 4.8 GB.
+180 runs and about 1.83 million measurements; the database grows to about 6.2 GB.
 Watch `df -h /srv/fermplot` during the load: the live data and the slot share the disk.
 
 ## 7. Experiments
@@ -228,7 +228,7 @@ elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.
 that has none. After the last experiment it checks that every declared experiment exists with all
 its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
 experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
-without a run), 370 response jobs.
+without a run), 362 response jobs.
 
 ## 8. Boards
 

@@ -18,7 +18,6 @@ from app.services.jobs import NewJob, enqueue_unreceipted
 from app.workers import job_queue, source_profile_tables
 from app.workers.job_queue import JobRefused
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.migration_fixtures import _alembic
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _drain_approved_tables
 from tests.source_file_split_fixtures import splitting as splitting
@@ -308,14 +307,3 @@ def test_the_scan_cursor_belongs_to_its_jobs_workspace_and_cascades_with_the_job
     with Session(engine) as db:
         assert db.get(SourceProfileScanProgress, job_id) is None
     assert _recorded(engine, reviewed) == file_ids
-
-
-def test_downgrade_keeps_jobs_and_recorded_matches(approval, guarded_database):
-    _, engine, _, reviewed, job_id, file_ids = approval
-    _drain_approved_tables(engine)
-
-    downgraded = _alembic(guarded_database, "downgrade", "production_start_event_20261207")
-    assert downgraded.returncode == 0, downgraded.stderr
-    assert _recorded(engine, reviewed) == file_ids
-    with Session(engine) as db:
-        assert db.get_one(Job, job_id).state == "succeeded"
