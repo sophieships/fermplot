@@ -5,7 +5,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from app.core.study_levels import FactorCoding, study_level_label
+from app.core.study_levels import FactorCoding, FactorStratum, study_level_label
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
 from app.schemas.study_effects import EffectsExclusion, EffectsRefusal
@@ -44,6 +44,7 @@ class EffectsDesignUnit:
     declared: bool
     center: bool
     replicate_group: str | None
+    whole_plot_label: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +84,7 @@ class PreparedEffectsDesign:
     factor_unit_ids: dict[str, UUID | None] = field(default_factory=dict)
     exclusions: Counter[EffectsExclusion] = field(default_factory=Counter)
     refusal: EffectsRefusal | None = None
+    split_plot: bool = False
 
 
 def _exclusion(run: PreparedRun) -> EffectsExclusion | None:
@@ -126,6 +128,7 @@ def prepare_effects_design(
     model: EffectsModel | None,
     codings: Mapping[UUID, FactorCoding],
     *,
+    factor_strata_declared: bool = False,
     planned_units: Sequence[StudyUnit] | None = None,
     unexecuted_units: Sequence[PreparedUnit] = (),
 ) -> PreparedEffectsDesign:
@@ -142,6 +145,7 @@ def prepare_effects_design(
         design.exclusions["unexecuted"] = len(unexecuted_units)
         for unit in unexecuted_units:
             add(unit, None)
+    archived = []
     for run in runs:
         reason = _exclusion(run)
         if reason is not None:
@@ -150,15 +154,31 @@ def prepare_effects_design(
                 design.validation.append(
                     EffectsRunSetting(run, run.unit, _levels(run.unit, factors))
                 )
+            elif (
+                reason == "archived"
+                and run.unit is not None
+                and run.unit.sample_role in ("treatment", "control")
+                and run.unit.design_role != "validation"
+            ):
+                archived.append(run.unit)
         elif (unit := run.unit) is not None:
             add(unit, run)
     units = []
     factor_units: list[set[UUID | None]] = [set() for _ in factors]
+    design.split_plot = (
+        factor_strata_declared
+        or any(unit.whole_plot_label is not None for unit in archived)
+        or any(unit.whole_plot_label is not None for pairs in members.values() for unit, _ in pairs)
+    )
+    if design.split_plot:
+        for unit in archived:
+            add(unit, None)
     for (kind, name), pairs in sorted(members.items()):
         conditions = [(_levels(unit, factors), unit) for unit, _ in pairs]
         shapes = {
             (
                 unit.block_label,
+                unit.whole_plot_label,
                 tuple(identity.value for _, identity in levels) if levels is not None else None,
             )
             for levels, unit in conditions
@@ -172,9 +192,13 @@ def prepare_effects_design(
                 reason="replicate_group_inconsistent", replicate_group=name
             )
             continue
-        ((block, point),) = shapes
+        ((block, whole_plot_label, point),) = shapes
         executed = [run for _, run in pairs if run is not None]
         if point is None:
+            if design.split_plot:
+                design.refusal = design.refusal or EffectsRefusal(
+                    reason="split_plot_missing_unit", unit_id=str(pairs[0][0].id)
+                )
             if executed:
                 design.exclusions["levels_missing"] += len(executed)
             continue
@@ -196,6 +220,7 @@ def prepare_effects_design(
                 ),
                 center=all(unit.design_role == "center_point" for unit, _ in pairs),
                 replicate_group=name if kind == "group" else None,
+                whole_plot_label=whole_plot_label,
             )
         )
     if design.refusal is not None:
@@ -233,7 +258,7 @@ def prepare_effects_design(
     design.numeric_factors = (design.default_numeric_factors | numbers) - categories
     design.units = []
     for unit in sorted(units, key=lambda unit: unit.unit_id):
-        if admitted(unit, design.numeric_factors):
+        if design.split_plot or admitted(unit, design.numeric_factors):
             design.units.append(unit)
         elif unit.runs:
             design.exclusions["centre_point_off_grid"] += len(unit.runs)
@@ -297,6 +322,7 @@ def _model_units(units: Sequence[EffectsDesignUnit], names: Sequence[str]) -> li
             (),
             unit.declared,
             center=unit.center,
+            whole_plot_label=unit.whole_plot_label,
         )
         for unit in units
     ]
@@ -306,6 +332,7 @@ def select_effects_model(
     design: PreparedEffectsDesign,
     factors: Sequence[ActiveFactor],
     model: EffectsModel | None,
+    factor_strata: Mapping[UUID, FactorStratum] | None = None,
 ) -> StudyEffectsDesign | None:
     """Select a model on the admitted design units."""
     if design.refusal is not None or design.units is None:
@@ -317,6 +344,15 @@ def select_effects_model(
         model,
         numeric_factors=design.numeric_factors,
         shape=design.shape,
+        factor_strata=(
+            {
+                factor.name: factor_strata[factor.id]
+                for factor in factors
+                if factor_strata is not None and factor.id in factor_strata
+            }
+            if design.split_plot
+            else None
+        ),
     )
 
 

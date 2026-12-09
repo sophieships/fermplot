@@ -2,12 +2,13 @@
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from uuid import UUID
 
 from pydantic import JsonValue
 
 from app.core.analysis_choice_types import FactName
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.study_levels import ordered_study_levels
+from app.core.study_levels import FactorStratum, ordered_study_levels
 from app.schemas.prepared_study import PreparedResponse, PreparedStudy
 from app.services.effects.fit import Scale, StudyEffectsDesign
 from app.services.effects.retained.confirmations import confirmation_inputs
@@ -27,6 +28,7 @@ def effects_inputs_digest(
     scale: Scale,
     *,
     model_version: int,
+    factor_strata: Mapping[UUID, FactorStratum],
     plan_revision: int,
     convention_version: int,
     controls: Mapping[str, str],
@@ -35,6 +37,11 @@ def effects_inputs_digest(
     return canonical_digest(
         {
             "model_version": model_version,
+            **(
+                {"factor_strata": {str(k): v for k, v in factor_strata.items()}}
+                if design.split_plot
+                else {}
+            ),
             "analysis_plan_revision": plan_revision,
             "convention_version": convention_version,
             "response_objective": response.objective,
@@ -58,6 +65,7 @@ def effects_inputs_digest(
                 {
                     "id": unit.unit_id,
                     "block": unit.block,
+                    **({"whole_plot_label": unit.whole_plot_label} if design.split_plot else {}),
                     "replicates_declared": unit.declared,
                     "center": unit.center,
                     "levels": {

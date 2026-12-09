@@ -8,7 +8,11 @@ from app.schemas.common import ClosedStrict, Digest, FiniteFloat
 from app.schemas.study_effects import EffectsRefusalReason, WithheldReason
 from app.schemas.study_effects_candidates import Bounds, EffectsBlockSpread, EffectsPointPrediction
 
-PredictionUnavailable = EffectsRefusalReason | WithheldReason | Literal["exploratory_screening"]
+PredictionUnavailable = (
+    EffectsRefusalReason
+    | WithheldReason
+    | Literal["exploratory_screening", "split_plot_prediction"]
+)
 
 
 class EffectsNamedPrediction(EffectsPointPrediction):

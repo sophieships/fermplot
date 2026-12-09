@@ -74,6 +74,7 @@ def get_analysis_plan(
         **validation_responses(
             coded_refusal("analysis_plan_correction_evidence_required"),
             coded_refusal("analysis_plan_duplicate_factor_coding", message=TEXT),
+            coded_refusal("analysis_plan_duplicate_factor_stratum", message=TEXT),
             coded_refusal("analysis_plan_number_coding_invalid", factor_id=TEXT, message=TEXT),
             coded_refusal(
                 "analysis_plan_equivalence_target_invalid",

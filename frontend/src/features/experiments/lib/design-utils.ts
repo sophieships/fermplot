@@ -27,6 +27,7 @@ export const designFieldLabels: Record<string, string> = {
   design_role: 'Design role',
   replicate_kind: 'Replicate kind',
   block_label: 'Block',
+  whole_plot_label: 'Whole-plot label',
   replicate_group: 'Replicate group',
   placement: 'Placement',
   note: 'Note',

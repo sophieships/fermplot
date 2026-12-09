@@ -3,6 +3,7 @@
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+type FactorStratum = Literal["whole_plot", "sub_plot"]
 type FactorCoding = Literal["number", "categories"]
 
 

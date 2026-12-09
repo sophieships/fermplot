@@ -14,6 +14,7 @@ class OutlierUnavailableReason(StrEnum):
     INSUFFICIENT_RESIDUAL_DF = "insufficient_residual_df"
     ZERO_RESIDUAL_SUM_OF_SQUARES = "zero_residual_sum_of_squares"
     EXACT_FIT_WITHOUT_ONE_UNIT = "exact_fit_without_one_unit"
+    SPLIT_PLOT = "split_plot"
     NO_DEFINED_RESIDUALS = "no_defined_residuals"
 
 

@@ -588,6 +588,7 @@ class ExperimentDesignUnit(Base):
         design_role: ``DesignRole`` declaration.
         replicate_kind: ``ReplicateKind`` declaration.
         block_label: Declared block.
+        whole_plot_label: Declared whole plot.
         replicate_group: Declared replicate group.
         placement: Optional physical placement; unique among active units.
         note: Free-text note.
@@ -671,6 +672,7 @@ class ExperimentDesignUnit(Base):
         String(20), nullable=False, server_default=ReplicateKind.UNSPECIFIED.value
     )
     block_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    whole_plot_label: Mapped[str | None] = mapped_column(String(120))
     replicate_group: Mapped[str | None] = mapped_column(String(120), nullable=True)
     placement: Mapped[str | None] = mapped_column(String(120), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)

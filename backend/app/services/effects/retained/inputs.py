@@ -160,11 +160,11 @@ def _factor_coding_origins(
             & (row.revision == func.coalesce(previous, 0) + 1),
         )
         .join(change, change.id == row.change_id)
-        .where(coding.plan_revision_id == revision.id)
+        .where(coding.plan_revision_id == revision.id, coding.coding.is_not(None))
     )
     choices = {}
     for factor_id, value, authored_revision, author in rows:
-        assert author.actor_principal_id is not None
+        assert author.actor_principal_id is not None and value is not None
         origin = person_origin(
             author.actor_name, author.actor_principal_id, author.created_at, "experiment"
         )
@@ -263,6 +263,7 @@ def load_effects_inputs(
                 if item.response_id in scales
             },
             constrain_candidates=document.constrain_candidates,
+            factor_strata={item.factor_id: item.stratum for item in document.factor_strata},
         )
     requested = selection.response_ids
     ids = requested or list(scales)

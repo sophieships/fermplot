@@ -78,6 +78,13 @@ row to the revision and factor in the same experiment and workspace. The rows ar
 with the revision and cannot be added after it is written. The canonical document assembled
 for reads, history, and the digest omits an empty list.
 
+`factor_strata` lists `{factor_id, stratum}` entries in factor ID order. Each factor
+may declare `whole_plot` or `sub_plot` once, independently of its coding. The same
+revision child row and scoped keys retain both declarations. An empty list is omitted.
+Whole-plot labels belong to planned units and are edited through the design unit write.
+Duplicating an experiment copies its unit labels and remaps the strata of copied factors.
+See [balanced split plots](study-effects-models.md#balanced-split-plots).
+
 `equivalence_targets` declares a directed contrast for one response. Each target names
 the response, factor, level, and reference level. Both levels must differ and occur among
 active, non-validation, non-center planned units. The factor must be coded as categories
@@ -115,8 +122,8 @@ unchanged or removed. Adding or changing a declaration for a retired response re
 `analysis_plan_retired_response_declaration` with its response ID and the path to the
 entry in canonical document order. The editor labels carried declarations as retired.
 
-Before applying a revision that changes the Effects model, factor coding, convention
-pin, equivalence target, or response limit, the command retains the old Effects outcome
+Before applying a revision that changes the Effects model, factor coding or stratum,
+convention pin, equivalence target, or response limit, the command retains the old Effects outcome
 for each affected active response with published results. Factor coding affects all
 responses that use the experiment's design. A response limit affects its own response
 and each response whose candidate evaluates that limit. An equivalence target affects

@@ -4,31 +4,27 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
-from enum import StrEnum
 from itertools import combinations
 
 import numpy as np
 
+from app.core.study_levels import FactorStratum
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
-    EffectsCategoricalCoding,
     EffectsDesignPoint,
-    EffectsEquivalence,
+    EffectsFitCheck,
     EffectsFitChecks,
     EffectsNumericCoding,
     FitWarning,
 )
-from app.schemas.study_effects_candidates import EffectsCanonicalAnalysis
+from app.schemas.study_effects_anova import EffectsWholePlotError
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.services.effects.fit.aliases import omitted_interactions
 from app.services.effects.fit.canonical import canonical_analysis
-from app.services.effects.fit.cell_means import CellMean, fitted_cell_means
+from app.services.effects.fit.cell_means import fitted_cell_means
 from app.services.effects.fit.contrasts import (
     ComparisonPlan,
-    Effect,
     EquivalenceContrast,
-    LevelMean,
     fitted_margins,
     judge_equivalence,
 )
@@ -37,6 +33,8 @@ from app.services.effects.fit.design import (
     EffectsDesign,
     EffectsDesignShape,
     Level,
+    StudyUnit,
+    check_study_units,
     effects_design_shape,
     numeric_coding_from_design,
 )
@@ -48,126 +46,18 @@ from app.services.effects.fit.matrix import (
     interaction_refusal,
     model_matrix,
 )
-from app.services.effects.fit.ols import ROUNDING, EffectsOLS, TermTest, term_tests
+from app.services.effects.fit.ols import ROUNDING, EffectsOLS, term_tests
 from app.services.effects.fit.outliers import (
-    OutlierTest,
     OutlierUnavailableReason,
     study_outlier_test,
 )
 from app.services.effects.fit.predictions import EffectsPredictor
+from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, StudyEffects, UnitFit
 from app.services.effects.fit.screening import fit_screening, screening_basis
+from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 
-STUDY_MODEL_VERSION = 25
-
-
-class Scale(StrEnum):
-    """The scale a response is declared on before any fit; never chosen from one."""
-
-    RAW = "raw"
-    LOG = "log"
-
-
-class LeftOutReason(StrEnum):
-    """Why a unit of the study is not in the fit."""
-
-    MISSING_RESPONSE = "missing_response"
-
-
-@dataclass(frozen=True, slots=True)
-class StudyUnit:
-    """One independent unit: its block, its level of each factor and its values.
-
-    ``responses`` holds one value per run the unit combines, or a single value; ``None``
-    marks a missing value. ``replicates_declared`` is false when the study does not say
-    whether the unit is independent. Non-finite values are accepted here and
-    refused by the fit.
-    """
-
-    unit_id: str
-    block: str | None
-    levels: Mapping[str, str]
-    responses: Sequence[float | None]
-    replicates_declared: bool
-    center: bool = False
-
-    def __post_init__(self) -> None:
-        """Store a tuple and a copy; reject a value that is not a number or a non-text level."""
-        responses = tuple(self.responses)
-        for value in responses:
-            if isinstance(value, bool) or not isinstance(value, int | float | None):
-                raise ValueError(f"unit {self.unit_id}: a response must be a number or None")
-        if not all(isinstance(level, str) for level in self.levels.values()):
-            raise ValueError(f"unit {self.unit_id}: a factor level must be text")
-        object.__setattr__(self, "responses", responses)
-        object.__setattr__(self, "levels", dict(self.levels))
-
-
-@dataclass(frozen=True, slots=True)
-class UnitFit:
-    """A unit in the fit, its response the mean of its values on the analysis scale.
-
-    The standardised residual is ``None`` when the unit alone fixes a term's estimate or
-    the residual standard deviation is zero.
-    """
-
-    unit_id: str
-    response: float
-    value_count: int
-    standardised_residual: float | None
-
-
-@dataclass(frozen=True, slots=True)
-class LeftOutUnit:
-    """A unit of the study that is not in the fit."""
-
-    unit_id: str
-    reason: LeftOutReason
-
-
-@dataclass(frozen=True, slots=True)
-class StudyEffects:
-    """The fitted model; estimates and intervals are on the reported scale of ``scale``.
-
-    The residual figures are on the analysis scale, natural logs for ``Scale.LOG``.
-    """
-
-    model_version: int
-    model: EffectsModel
-    scale: Scale
-    test_level: float
-    power: float
-    screening: bool
-    factors: tuple[str, ...]
-    factor_coding: dict[str, EffectsNumericCoding | EffectsCategoricalCoding]
-    design_points: tuple[EffectsDesignPoint, ...]
-    residual_sd: float
-    residual_df: int
-    residual_sum_of_squares: float
-    terms: tuple[TermTest, ...]
-    omitted_interactions: tuple[EffectsOmittedInteraction, ...]
-    cells: tuple[CellMean, ...]
-    interaction_means: dict[tuple[str, str], tuple[CellMean, ...]]
-    margins: tuple[LevelMean, ...]
-    effects: tuple[Effect, ...]
-    best_levels: dict[str, str]
-    equivalence: list[EffectsEquivalence]
-    units: tuple[UnitFit, ...]
-    left_out: tuple[LeftOutUnit, ...]
-    outlier_test: OutlierTest | OutlierUnavailableReason
-    fit_checks: EffectsFitChecks
-    canonical_analysis: EffectsCanonicalAnalysis | None
-    warnings: list[FitWarning]
-    predictor: EffectsPredictor = field(repr=False, compare=False)
-
-
-def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
-    if not factors or len(set(factors)) != len(factors):
-        raise ValueError("factors must be at least one name, each named once")
-    if len({unit.unit_id for unit in units}) != len(units):
-        raise ValueError("unit ids must be distinct")
-    for unit in units:
-        if set(unit.levels) != set(factors):
-            raise ValueError(f"unit {unit.unit_id} must have one level for each factor")
+INDEPENDENT_MODEL_VERSION = 25
+STUDY_MODEL_VERSION = 26
 
 
 def _responses(
@@ -202,10 +92,14 @@ class StudyEffectsDesign:
         *,
         numeric_factors: Collection[str] = (),
         shape: EffectsDesignShape | None = None,
+        factor_strata: Mapping[str, FactorStratum] | None = None,
     ) -> None:
         self.units = sorted(units, key=lambda unit: unit.unit_id)
         names = tuple(factors)
-        _check_call(self.units, names)
+        split = factor_strata is not None or any(
+            unit.whole_plot_label is not None for unit in self.units
+        )
+        check_study_units(self.units, names)
         self.planned = [
             (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
         ]
@@ -224,13 +118,13 @@ class StudyEffectsDesign:
         self.screening = isinstance(matrix, Refusal)
         self.suggestion: EffectsModel = (
             "main_effects"
-            if self.screening or self.shape.definitive_screening
+            if not split and (self.screening or self.shape.definitive_screening)
             else "two_factor_interactions"
         )
         quadratic = None
         quadratic_matrix = matrix
         if model == "full_quadratic" or (
-            model is None and numeric_factors and self.shape.response_surface
+            not split and model is None and numeric_factors and self.shape.response_surface
         ):
             quadratic = EffectsDesign(
                 self.planned, names, numeric_factors, quadratic=True, factorial_levels=basis
@@ -242,7 +136,7 @@ class StudyEffectsDesign:
         self.default_quadratic = model is None and self.model == "full_quadratic"
         self.interaction_refusal: Refusal | None = None
         self.deferred_interaction_refusal: Refusal | None = None
-        if model == "two_factor_interactions" and isinstance(matrix, Refusal):
+        if not split and model == "two_factor_interactions" and isinstance(matrix, Refusal):
             refusal = interaction_refusal(full, cells)
             if (
                 matrix.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM
@@ -263,6 +157,23 @@ class StudyEffectsDesign:
             matrix = quadratic_matrix
         self.matrix = matrix
         self.cells = cells
+        self.split_plot = (
+            SplitPlot.validate(
+                self.design,
+                factor_strata or {},
+                [unit.whole_plot_label for unit in self.units],
+                [levels for _, levels in self.planned],
+                [unit.unit_id for unit in self.units],
+            )
+            if split
+            else None
+        )
+        if split:
+            self.screening = False
+            if self.model == "full_quadratic" and (
+                isinstance(matrix, Refusal) or not self.design.codes
+            ):
+                self.matrix = Refusal(RefusalReason.SPLIT_PLOT_QUADRATIC_NOT_ESTIMABLE)
 
     @property
     def estimability_refused(self) -> bool:
@@ -331,6 +242,7 @@ def fit_study_effects(
     model: EffectsModel | None = None,
     declared_numeric: Collection[str] = (),
     comparisons: ComparisonPlan = ComparisonPlan(),
+    factor_strata: Mapping[str, FactorStratum] | None = None,
 ) -> StudyEffects | EffectsScreeningFit | Refusal:
     """Return the study effects model of one response, or why it gives no number.
 
@@ -341,9 +253,16 @@ def fit_study_effects(
             exactly one level per factor, an invalid scale, or an invalid test level or power.
         CellBudgetExceeded: cells and contrasts exceed ``max_cells``.
     """
-    _check_call(units, tuple(factors))
+    check_study_units(units, tuple(factors))
     shape, numeric = effects_coding_defaults(units, factors, declared_numeric, model)
-    design = StudyEffectsDesign(units, factors, model, numeric_factors=numeric, shape=shape)
+    design = StudyEffectsDesign(
+        units,
+        factors,
+        model,
+        numeric_factors=numeric,
+        shape=shape,
+        factor_strata=factor_strata or None,
+    )
     return fit_effects_design(
         design,
         [unit.responses for unit in design.units],
@@ -372,6 +291,9 @@ def fit_effects_design(
     scale = Scale(scale)
     if not 0 < test_level <= power < 1:
         raise ValueError("Require 0 < test level <= power < 1")
+    split = selection.split_plot
+    if isinstance(split, Refusal):
+        return split
     if selection.interaction_refusal is not None:
         return selection.interaction_refusal
     design = selection.design
@@ -379,6 +301,8 @@ def fit_effects_design(
     if isinstance(responses, Refusal):
         return selection.deferred_interaction_refusal or responses
     used, left_out = responses
+    if split is not None and left_out:
+        return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT, unit_id=left_out[0].unit_id)
     missing = {unit.unit_id for unit in left_out}
     cells = [
         cell
@@ -398,7 +322,7 @@ def fit_effects_design(
         design = selection.design
         x = model_matrix(design, cells) if isinstance(full, Refusal) else full
     if isinstance(x, Refusal):
-        if x.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM:
+        if split is None and x.reason is RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM:
             basis = screening_basis(design, cells)
             if basis is not None:
                 if max_cells is not None and basis.shape[1] > max_cells:
@@ -408,7 +332,7 @@ def fit_effects_design(
                     basis,
                     np.array([response for _, response, _ in used]),
                     model=selection.model,
-                    model_version=STUDY_MODEL_VERSION,
+                    model_version=INDEPENDENT_MODEL_VERSION,
                     scale=scale.value,
                     test_level=test_level,
                     omitted_interactions=selection.aliases(cells),
@@ -432,31 +356,52 @@ def fit_effects_design(
         if max_contrasts < 0:
             raise CellBudgetExceeded
     y = np.array([response for _, response, _ in used])
-    fit = EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
+    split_fit = (
+        SplitPlotOLS(x, y, split, log_scale=scale is Scale.LOG, test_level=test_level)
+        if split is not None
+        else None
+    )
+    fit = split_fit or EffectsOLS(x, y, log_scale=scale is Scale.LOG, test_level=test_level)
+    contrast_fit = split_fit.contrast_fit if split_fit is not None else None
     comparisons_result = fitted_margins(
-        design, fit, power, cells, comparisons, max_contrasts=max_contrasts
+        design,
+        fit,
+        power,
+        cells,
+        comparisons,
+        max_contrasts=max_contrasts,
+        contrast_fit=contrast_fit,
     )
     if isinstance(comparisons_result, Refusal):
         return comparisons_result
     margins, effects, best_levels = comparisons_result
     fits = [
-        UnitFit(unit.unit_id, response, count, fit.standardized(index))
+        UnitFit(
+            unit.unit_id, response, count, fit.standardized(index) if split_fit is None else None
+        )
         for index, (unit, response, count) in enumerate(used)
     ]
     cell_means, interaction_means = fitted_cell_means(design, fit, cells, pairs)
-    fit_checks, warnings = study_fit_checks(
-        fit,
-        design,
-        cells,
-        all_numeric_coded=all(
-            isinstance(design.coding.get(name), EffectsNumericCoding) for name in declared_numeric
-        ),
-        two_factor_matrix=lambda: (
-            x if design is selection.full_design else design_matrix(selection.full_design, cells)
-        ),
+    fit_checks, warnings = (
+        _split_plot_checks()
+        if split_fit
+        else study_fit_checks(
+            fit,
+            design,
+            cells,
+            all_numeric_coded=all(
+                isinstance(design.coding.get(name), EffectsNumericCoding)
+                for name in declared_numeric
+            ),
+            two_factor_matrix=lambda: (
+                x
+                if design is selection.full_design
+                else design_matrix(selection.full_design, cells)
+            ),
+        )
     )
     return StudyEffects(
-        model_version=STUDY_MODEL_VERSION,
+        model_version=STUDY_MODEL_VERSION if split_fit else INDEPENDENT_MODEL_VERSION,
         model=selection.model,
         scale=scale,
         test_level=test_level,
@@ -471,13 +416,18 @@ def fit_effects_design(
                 center=unit.center,
                 levels=list(levels),
                 coded=design.coded_point(levels),
+                whole_plot_label=unit.whole_plot_label,
             )
             for unit, (block, levels) in zip(selection.units, selection.planned, strict=True)
         ),
         residual_sd=fit.sd,
         residual_df=fit.df,
         residual_sum_of_squares=fit.rss,
-        terms=term_tests(design, fit),
+        terms=term_tests(
+            design, fit, whole=split_fit.whole, whole_factors=split_fit.layout.whole_factors
+        )
+        if split_fit
+        else term_tests(design, fit),
         omitted_interactions=selection.aliases(cells),
         cells=cell_means,
         interaction_means=interaction_means,
@@ -489,12 +439,15 @@ def fit_effects_design(
             fit,
             equivalence,
             [unit.levels for unit in selection.units if not unit.center],
+            contrast_fit,
         )
         if equivalence
         else [],
         units=tuple(fits),
         left_out=tuple(left_out),
-        outlier_test=study_outlier_test(
+        outlier_test=OutlierUnavailableReason.SPLIT_PLOT
+        if split_fit
+        else study_outlier_test(
             ((unit.unit_id, unit.standardised_residual) for unit in fits),
             residual_df=fit.df,
             residual_sum_of_squares=fit.rss,
@@ -505,11 +458,13 @@ def fit_effects_design(
         fit_checks=fit_checks,
         canonical_analysis=(
             canonical_analysis(design, fit.beta, [cell.levels for cell in cell_means])
-            if selection.model == "full_quadratic"
+            if selection.model == "full_quadratic" and split_fit is None
             else None
         ),
         warnings=warnings,
-        predictor=EffectsPredictor(
+        predictor=None
+        if split_fit
+        else EffectsPredictor(
             design,
             fit,
             [
@@ -518,4 +473,16 @@ def fit_effects_design(
                 if unit.unit_id not in missing
             ],
         ),
+        whole_plot_error=EffectsWholePlotError(
+            sum_of_squares=split_fit.whole.rss, df=split_fit.whole.df
+        )
+        if split_fit
+        else None,
     )
+
+
+def _split_plot_checks() -> tuple[EffectsFitChecks, list[FitWarning]]:
+    unavailable = EffectsFitCheck(reason="split_plot")
+    return EffectsFitChecks(
+        pure_error=unavailable, lack_of_fit=unavailable, curvature=unavailable
+    ), []

@@ -640,6 +640,7 @@ def prepare_design_runs(
                             "sample_role",
                             "design_role",
                             "block_label",
+                            "whole_plot_label",
                             "replicate_group",
                             "replicate_kind",
                             "placement",

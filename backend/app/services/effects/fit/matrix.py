@@ -23,6 +23,14 @@ class RefusalReason(StrEnum):
     RANK_DEFICIENT = "rank_deficient"
     INTERACTION_NOT_ESTIMABLE = "interaction_not_estimable"
     COMPARISON_FAMILY_TOO_LARGE = "comparison_family_too_large"
+    SPLIT_PLOT_WHOLE_FACTOR_VARIES = "split_plot_whole_factor_varies"
+    SPLIT_PLOT_UNEQUAL_SIZE = "split_plot_unequal_size"
+    SPLIT_PLOT_MISSING_UNIT = "split_plot_missing_unit"
+    SPLIT_PLOT_FACTOR_STRATA = "split_plot_factor_strata"
+    SPLIT_PLOT_WITH_BLOCKS = "split_plot_with_blocks"
+    SPLIT_PLOT_UNBALANCED_TREATMENTS = "split_plot_unbalanced_treatments"
+    SPLIT_PLOT_NO_ERROR_DF = "split_plot_no_error_df"
+    SPLIT_PLOT_QUADRATIC_NOT_ESTIMABLE = "split_plot_quadratic_not_estimable"
 
 
 @dataclass(frozen=True, slots=True)

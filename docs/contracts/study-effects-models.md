@@ -80,6 +80,72 @@ result to the bit on one platform.
 Changes to authored codings enter the Effects inputs digest through the analysis
 plan revision.
 
+## Balanced split plots
+
+An admitted unit's whole-plot label or a factor stratum in the plan selects split-plot
+analysis. The plan marks every active factor as `whole_plot` or `sub_plot`, with at
+least one of each. With valid factor strata, the read refuses with `split_plot_missing_unit`
+if no admitted unit has a label or any admitted unit lacks one. A design with neither
+labels nor declared strata uses the independent-units fit and read at model version 25.
+Split plots use version 26. The input digest includes the factor strata and unit labels.
+
+Each whole plot has one combination of whole-plot factor levels. Every combination
+of those levels has the same number of whole plots. Each plot contains the same
+complete factorial of sub-plot levels, with equal replication of each combination.
+Every unit supplies a response. An unexecuted unit still declares its setting.
+Split plots retain planned center units in the balance check.
+
+The suggestion is `two_factor_interactions`. A declared `main_effects` model assumes
+the omitted interactions are zero and pools their variation in the respective strata.
+The fit supports categorical treatment terms and numerically coded linear terms on
+the balanced grid. A declared `full_quadratic` model adds the square of each
+numerically coded factor when the columns are estimable. Candidate search and named
+prediction are unavailable. Their codes are `split_plot_candidate_search` and
+`split_plot_prediction`. The independent-unit diagnostics for pure error, lack of
+fit, curvature and outliers give the reason `split_plot`.
+
+The fit projects residuals onto the whole-plot means and onto deviations within
+whole plots. The whole-plot error sum of squares is the sum of squared plot mean
+residuals times the number of units in each plot. Its degrees of freedom are the
+number of plots minus the rank of the whole-plot model, including the intercept.
+The sub-plot error uses the remaining residual sum of squares and degrees of
+freedom. Terms containing only whole-plot factors have `error_stratum: whole_plot`.
+All other terms have `error_stratum: sub_plot`. Each Type II F test divides the term
+mean square by its stratum's mean square and uses that denominator's degrees of
+freedom. Each pairwise factor contrast and equivalence test uses the covariance
+and degrees of freedom for that factor's stratum. The read gives the contrast
+standard error on the analysis scale. Intervals for fitted means with variance
+from both strata use Satterthwaite degrees of freedom.
+
+The method follows [Jones and Nachtsheim (2009), “Split-Plot Designs: What, Why,
+and How,” *Journal of Quality Technology* 41(4):340–361][split-plots] and
+Montgomery, *Design and Analysis of Experiments*, 8th edition (Wiley, 2012, ISBN
+978-1-118-14692-7), Chapter 14.
+See [Satterthwaite (1946)][satterthwaite] for the approximate degrees of freedom
+for combined variance estimates.
+
+[split-plots]: https://doi.org/10.1080/00224065.2009.11917790
+[satterthwaite]: https://pubmed.ncbi.nlm.nih.gov/20287815/
+
+The [reference design](https://github.com/sophieships/fermplot/issues/726) has two
+whole plots per A level and one unit at each B level per plot. The Type II sums of
+squares are 18 for A, 8 for B and 0.5 for A × B. Whole-plot error is 4.5 and
+sub-plot error is 0.5, each with two degrees of freedom. The respective F statistics
+are 8, 32 and 2. The A contrast is 3 with standard error 1.0607 and the B contrast
+is 2 with standard error 0.3536. An independent-unit fit instead gives F statistics
+of 14.4 for A and 6.4 for B, reversing both detection calls at 5%.
+
+| Refusal | Declaration or design |
+| --- | --- |
+| `split_plot_whole_factor_varies` | A whole-plot factor varies within a whole plot. |
+| `split_plot_unequal_size` | Planned whole plots have different unit counts. |
+| `split_plot_missing_unit` | A unit lacks a label, setting or response, or a plot lacks a sub-plot combination. |
+| `split_plot_factor_strata` | A stratum is empty or an active factor lacks a stratum. |
+| `split_plot_with_blocks` | The design also models additive blocks. |
+| `split_plot_unbalanced_treatments` | Whole-plot combinations are missing or unequally replicated, or sub-plot replication differs by combination. |
+| `split_plot_no_error_df` | Either stratum has no error degrees of freedom. |
+| `split_plot_quadratic_not_estimable` | The requested quadratic has no numeric factors or lacks estimable columns. |
+
 ## Canonical analysis
 
 A fitted full quadratic with at least two numerically coded factors reports the

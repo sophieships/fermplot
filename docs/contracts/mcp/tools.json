@@ -5246,6 +5246,19 @@
                 ],
                 "title": "Sample Role",
                 "type": "string"
+              },
+              "whole_plot_label": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Whole Plot Label"
               }
             },
             "title": "UnitUpsert",

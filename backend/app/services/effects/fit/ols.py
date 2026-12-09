@@ -7,6 +7,7 @@ import numpy as np
 from scipy import optimize, stats
 from scipy.linalg import solve_triangular
 
+from app.core.study_levels import FactorStratum
 from app.services.effects.fit.design import EffectsDesign
 
 LEVERAGE_ONE = 1e-9
@@ -27,6 +28,8 @@ class TermTest:
     f_statistic: float
     p_value: float
     resolved: bool
+    error_stratum: FactorStratum | None = None
+    exact: bool = False
 
 
 def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -124,20 +127,29 @@ class EffectsOLS:
             upper *= 2
         return optimize.brentq(shortfall, 0.0, upper, xtol=1e-13)
 
-    def nested_test(self, reduced: list[int], added: list[int]) -> tuple[float, float, float]:
+    def nested_test(
+        self, reduced: list[int], added: list[int], error: "EffectsOLS | None" = None
+    ) -> tuple[float, float, float]:
         """Return a term's sum of squares, F statistic, and p-value."""
         augmented = sorted(reduced + added)
         change = _projection(self.x[:, augmented], self.y) - _projection(self.x[:, reduced], self.y)
         sum_of_squares = self.sum_of_squares(change)
-        mean_error = self.rss / self.df
+        error = self if error is None else error
+        mean_error = error.rss / error.df
         if mean_error > 0:
             statistic = sum_of_squares / len(added) / mean_error
         else:
             statistic = math.inf if sum_of_squares > 0 else 0.0
-        return sum_of_squares, statistic, float(stats.f.sf(statistic, len(added), self.df))
+        return sum_of_squares, statistic, float(stats.f.sf(statistic, len(added), error.df))
 
 
-def term_tests(design: EffectsDesign, fit: EffectsOLS) -> tuple[TermTest, ...]:
+def term_tests(
+    design: EffectsDesign,
+    fit: EffectsOLS,
+    *,
+    whole: EffectsOLS | None = None,
+    whole_factors: frozenset[str] = frozenset(),
+) -> tuple[TermTest, ...]:
     """Test each term after excluding its strict monomial multiples."""
     tests = []
     for index, term in enumerate(design.terms):
@@ -148,16 +160,23 @@ def term_tests(design: EffectsDesign, fit: EffectsOLS) -> tuple[TermTest, ...]:
             for column in design.columns(other_index)
         ]
         columns = design.columns(index)
-        sum_of_squares, f_statistic, p_value = fit.nested_test(reduced, columns)
+        names = design.names(term)
+        error = whole if whole is not None and whole_factors.issuperset(names) else fit
+        stratum: FactorStratum | None = None
+        if whole is not None:
+            stratum = "sub_plot" if error is fit else "whole_plot"
+        sum_of_squares, f_statistic, p_value = fit.nested_test(reduced, columns, error)
         tests.append(
             TermTest(
-                factors=design.names(term),
+                factors=names,
                 sum_of_squares=sum_of_squares,
                 numerator_df=len(columns),
-                denominator_df=fit.df,
+                denominator_df=error.df,
                 f_statistic=f_statistic,
                 p_value=p_value,
                 resolved=p_value < fit.test_level,
+                error_stratum=stratum,
+                exact=error.rss == 0,
             )
         )
     return tuple(tests)

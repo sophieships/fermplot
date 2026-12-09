@@ -14,14 +14,14 @@ from app.schemas.study_effects import (
     EffectsOutlierTest,
     EffectsOutlierUnavailable,
     EffectsRefusal,
-    EffectsTerm,
     EffectsUnit,
 )
+from app.schemas.study_effects_anova import EffectsTerm
 from app.services.effects.fit.candidates import block_spread_payload, supported_region
 from app.services.effects.fit.cell_means import CellMean
 from app.services.effects.fit.matrix import Refusal
-from app.services.effects.fit.model import StudyEffects, UnitFit
 from app.services.effects.fit.outliers import OutlierTest, OutlierUnavailableReason
+from app.services.effects.fit.result import StudyEffects, UnitFit
 
 
 def refusal_payload(refusal: Refusal, names: Mapping[str, str]) -> EffectsRefusal:
@@ -83,8 +83,8 @@ def fit_payload(
             standardised_residual=fitted.standardised_residual,
         )
 
-    exact = effects.residual_sum_of_squares == 0
-    spread = block_spread_payload(effects.predictor)
+    predictor = effects.predictor
+    spread = block_spread_payload(predictor) if predictor is not None else None
     return EffectsFit(
         model_version=effects.model_version,
         model=effects.model,
@@ -106,13 +106,15 @@ def fit_payload(
         residual_sd=effects.residual_sd,
         residual_df=effects.residual_df,
         residual_sum_of_squares=effects.residual_sum_of_squares,
+        whole_plot_error=effects.whole_plot_error,
         terms=[
             EffectsTerm(
                 factors=list(term.factors),
                 sum_of_squares=term.sum_of_squares,
                 numerator_df=term.numerator_df,
                 denominator_df=term.denominator_df,
-                f_statistic=None if exact else term.f_statistic,
+                f_statistic=None if term.exact else term.f_statistic,
+                error_stratum=term.error_stratum,
                 p_value=term.p_value,
                 resolved=term.resolved,
             )
@@ -144,6 +146,7 @@ def fit_payload(
                 estimate=effect.estimate,
                 low=effect.low,
                 high=effect.high,
+                standard_error=effect.standard_error if effects.whole_plot_error else None,
                 resolution_threshold=effect.resolution_threshold,
                 detectable_effect=effect.detectable_effect,
                 resolved=effect.resolved,
@@ -170,6 +173,6 @@ def fit_payload(
         fit_checks=effects.fit_checks,
         canonical_analysis=effects.canonical_analysis,
         warnings=effects.warnings if spread is None else [*effects.warnings, "blocks_differ"],
-        supported_region=supported_region(effects.predictor),
+        supported_region=supported_region(predictor) if predictor is not None else None,
         blocks_differ=spread,
     )

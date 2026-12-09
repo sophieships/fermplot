@@ -11,7 +11,7 @@ from app.core.analysis_choices import ChoiceKey
 from app.core.choice_records import EffectiveChoice, choice_record, effect_choices
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.response_objective import ResponseObjective
-from app.core.study_levels import FactorCoding
+from app.core.study_levels import FactorCoding, FactorStratum
 from app.core.study_limits import PREPARED_BYTES
 from app.kernel.refusals import RefusalKind
 from app.schemas.analysis_choice_records import ConventionOrigin, PersonOrigin
@@ -35,8 +35,10 @@ from app.schemas.study_effects import (
     ResponseEffects,
     StudyEffectsRead,
 )
+from app.schemas.study_effects_candidates import EffectsCandidateRefusal
 from app.schemas.study_effects_screening import EffectsScreeningFit
 from app.services.effects.fit import (
+    INDEPENDENT_MODEL_VERSION,
     STUDY_MODEL_VERSION,
     CellBudgetExceeded,
     ComparisonPlan,
@@ -85,6 +87,7 @@ class EffectsPlan:
     primary_question: PrimaryQuestion | None = None
     response_limits: Mapping[UUID, AnalysisPlanResponseLimit] = field(default_factory=dict)
     constrain_candidates: bool = False
+    factor_strata: Mapping[UUID, FactorStratum] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +182,10 @@ def _response_effects(
                     factors,
                     response,
                     scale,
-                    model_version=STUDY_MODEL_VERSION,
+                    model_version=(
+                        STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION
+                    ),
+                    factor_strata=plan.factor_strata if design.split_plot else {},
                     plan_revision=plan.revision,
                     convention_version=plan.convention_version,
                     controls=controls,
@@ -199,6 +205,8 @@ def _response_effects(
         return entry(outcome="refused", refusal=design.refusal)
     assert selection is not None
     names = {unit.unit_id: unit.name for unit in units}
+    if isinstance(selection.split_plot, Refusal):
+        return entry(outcome="refused", refusal=refusal_payload(selection.split_plot, names))
     if selection.interaction_refusal is not None and all(unit.runs for unit in units):
         return entry(
             outcome="refused", refusal=refusal_payload(selection.interaction_refusal, names)
@@ -225,7 +233,7 @@ def _response_effects(
     values = [[current_value(cell) for _, cell in row] for row in cells]
     if all(value is None for row in values for value in row):
         return entry(outcome="withheld", withheld="no_current_values")
-    if (empty := unexecuted_cell(units, factors, values)) is not None:
+    if not design.split_plot and (empty := unexecuted_cell(units, factors, values)) is not None:
         return entry(outcome="refused", refusal=empty)
     numeric = {factor.name for factor in factors if factor.kind == "numeric"}
     factor_names = {factor.id: factor.name for factor in factors}
@@ -267,8 +275,12 @@ def _response_effects(
             }
         )
         return entry(outcome="fitted", fit=result)
-    predictors[response.id] = result.predictor
-    effective["effects_supported_region"] = ("Fitted ranges and leverage", None)
+    if result.predictor is not None:
+        predictors[response.id] = result.predictor
+        effective["effects_supported_region"] = ("Fitted ranges and leverage", None)
+    else:
+        effective["effects_lack_of_fit"] = None
+        effective["effects_outlier_test"] = None
     fit = fit_payload(
         result,
         {unit.unit_id: [run.id for run in unit.runs] for unit in units},
@@ -276,6 +288,20 @@ def _response_effects(
         design.factor_units,
         {factor: design.factor_units[factor] for factor in result.factors if factor in numeric},
     )
+    if design.split_plot and (
+        plan.constrain_candidates
+        or (
+            result.model == "full_quadratic"
+            and response.objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        )
+    ):
+        fit = fit.model_copy(
+            update={
+                "candidate_refusal": EffectsCandidateRefusal(
+                    reason="split_plot_candidate_search", response_labels=[]
+                )
+            }
+        )
     return entry(outcome="fitted", fit=fit)
 
 
@@ -311,10 +337,15 @@ def study_effects(
         unit_symbols or {},
         model,
         codings,
+        factor_strata_declared=bool(plan and plan.factor_strata),
         planned_units=planned_units,
         unexecuted_units=unexecuted_units,
     )
-    selection = select_effects_model(design, factors, model) if plan is not None else None
+    selection = (
+        select_effects_model(design, factors, model, plan.factor_strata)
+        if plan is not None
+        else None
+    )
     facts = effects_design_facts(study, design, factors, selection)
     controls = {
         factor.name: control_levels[factor.id]
@@ -363,7 +394,7 @@ def study_effects(
             )
         elif isinstance(response.fit, EffectsScreeningFit):
             remaining_cells -= len(response.fit.effects)
-    if plan is not None:
+    if plan is not None and not design.split_plot:
         digests = {
             str(item.id): responses[item.id].inputs_digest
             for item in study.responses
@@ -411,7 +442,7 @@ def study_effects(
         if response_ids is not None and identity not in response_ids:
             continue
         fit = response.fit
-        if isinstance(fit, EffectsFit) and fit.model == "full_quadratic":
+        if isinstance(fit, EffectsFit) and fit.model == "full_quadratic" and identity in predictors:
             if (grid := fitted_grid(predictors[identity])) is not None:
                 response = response.model_copy(
                     update={"fit": fit.model_copy(update={"fitted_grid": grid})}
@@ -431,7 +462,7 @@ def study_effects(
         experiment_id=study.experiment_id,
         record_revision=study.record_revision,
         context_revision=study.context_revision,
-        model_version=STUDY_MODEL_VERSION,
+        model_version=STUDY_MODEL_VERSION if design.split_plot else INDEPENDENT_MODEL_VERSION,
         active_responses=study.totals.active_responses,
         factor_ids={factor.name: factor.id for factor in factors},
         responses=requested,

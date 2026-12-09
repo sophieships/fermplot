@@ -301,6 +301,7 @@ class PreparedUnit(ClosedStrict, ResponseModel):
     sample_role: SampleRole
     design_role: DesignRoleInput
     block_label: str | None
+    whole_plot_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     replicate_group: str | None
     replicate_kind: ReplicateKindInput | Literal["biological", "technical"]
     placement: str | None
