@@ -6,7 +6,6 @@ import {
 } from './auth-session';
 import { strongEntityTag } from './entity-tag';
 import { APIError, NetworkError, TimeoutError, ValidationError } from './errors';
-import { interceptors } from './interceptors';
 import type { RequestConfig } from './types';
 
 export function combineSignals(
@@ -204,16 +203,11 @@ class APIClient {
       cancel: cancelTimeout,
     } = this.createTimeoutPromise(timeout);
 
-    const interceptedConfig = await interceptors.applyRequestInterceptors({
-      ...config,
-      url,
-    });
-
     try {
       const response = await Promise.race([
-        fetch(interceptedConfig.url, {
-          ...interceptedConfig,
-          signal: combineSignals(controller.signal, interceptedConfig.signal),
+        fetch(url, {
+          ...config,
+          signal: combineSignals(controller.signal, config.signal),
         }).catch((error: unknown) => {
           // Fetch rejects with a TypeError only when no response arrived; its message
           // differs per engine (WebKit says "Load failed").
@@ -224,31 +218,16 @@ class APIClient {
         timeoutPromise,
       ]);
 
-      const interceptedResponse = await interceptors.applyResponseInterceptors(
-        response,
-        interceptedConfig
-      );
-
-      if (!interceptedResponse.ok && interceptedResponse.status !== 304) {
-        throw new APIError(
-          interceptedResponse.status,
-          interceptedResponse.statusText,
-          await readResponseBody(interceptedResponse)
-        );
+      if (!response.ok && response.status !== 304) {
+        throw new APIError(response.status, response.statusText, await readResponseBody(response));
       }
 
-      return interceptedResponse;
-    } catch (error) {
-      throw await interceptors.applyErrorInterceptors(error as Error, interceptedConfig);
+      return response;
     } finally {
       cancelTimeout();
     }
   }
 
-  /**
-   * One attempt plus a single refresh-and-retry on 401. Lives here, not in an error
-   * interceptor: the interceptor manager can only transform an error, not re-issue the request.
-   */
   private async attemptWithSessionRefresh(
     url: string,
     config: RequestInit,

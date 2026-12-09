@@ -19,7 +19,6 @@ import {
 } from '@/lib/validation/__tests__/series-fixtures';
 import { apiClient } from '../../client';
 import { APIError, ValidationError } from '../../errors';
-import { interceptors } from '../../interceptors';
 import {
   type RunComparisonResponse,
   type RunDataResponse,
@@ -442,25 +441,14 @@ describe('runsAPI.get', () => {
     mockFetch.mockReset();
   });
 
-  it('propagates the same APIError that the interceptor annotated', async () => {
-    let mapped: Error | undefined;
-    const remove = interceptors.addErrorInterceptor((error) => {
-      mapped = error;
-      error.message = 'annotated by interceptor';
-      return error;
-    });
+  it('rejects with the APIError of a missing run', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ detail: 'Run not found' }, { status: 404 }));
-    try {
-      const result = runsAPI.get(runAId);
-      await expect(result).rejects.toThrow('annotated by interceptor');
-      await expect(result).rejects.toBe(mapped);
-      await expect(result).rejects.toMatchObject({
-        status: 404,
-        body: { detail: 'Run not found' },
-      });
-    } finally {
-      remove();
-    }
+    const result = runsAPI.get(runAId);
+    await expect(result).rejects.toBeInstanceOf(APIError);
+    await expect(result).rejects.toMatchObject({
+      status: 404,
+      body: { detail: 'Run not found' },
+    });
   });
 
   it('lets the retry policy recover from malformed JSON in a successful response', async () => {
