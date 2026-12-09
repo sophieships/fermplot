@@ -3,6 +3,17 @@ ROOT="$(git rev-parse --show-toplevel)"
 CONFIG="$ROOT/.repo-gates.toml"
 # A branch from before repo-gates has none; CI checks its merge with main.
 [ -f "$CONFIG" ] || exit 0
+if git diff --cached --name-only --diff-filter=ACMR \
+    | grep -qE '^(backend|scripts)/.*\.py$|^backend/(ty-baseline\.json|pyproject\.toml)$'; then
+    if [ -x "$ROOT/backend/.venv/bin/ty" ]; then
+        if ! types=$(make -s -C "$ROOT" ci-backend-types CI_ENV_READY=1 2>&1); then
+            printf '%s\n' "$types"
+            exit 1
+        fi
+    else
+        echo "pre-commit: no type check, because backend/.venv has no ty. Run 'make backend-env'." >&2
+    fi
+fi
 # shellcheck source=.githooks/repo-gates-python.sh
 . "$ROOT/.githooks/repo-gates-python.sh"
 "$REPO_GATES_PY" -m repo_gates file-size --staged || exit 1
