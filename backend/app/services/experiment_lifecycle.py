@@ -37,6 +37,7 @@ from app.services.experiment_context import capture_experiment_context, encoded_
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (
     assert_experiment_revision,
+    authored_experiment_timestamp,
     experiment_command_result,
     record_experiment_change,
     visible_experiment,
@@ -96,7 +97,9 @@ def apply_transition(
     if action == "complete":
         completed_at = body.get("completed_at")
         values["completed_at"] = (
-            datetime.fromisoformat(str(completed_at))
+            authored_experiment_timestamp(
+                db, "completed_at", str(completed_at), started_at=experiment.started_at
+            )
             if completed_at is not None
             else transaction_time()
         )

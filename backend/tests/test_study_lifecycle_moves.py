@@ -180,3 +180,54 @@ def test_authored_experiment_dates_survive_binding_and_completion(planning):
     assert datetime.fromisoformat(read["completed_at"]) == datetime(2026, 6, 9, 15, tzinfo=UTC)
     change = _latest_change(engine, study)
     assert change.after_snapshot["completed_at"] == "2026-06-09T15:00:00+00:00"
+
+
+def test_creation_refuses_a_future_start(planning):
+    client, _, _ = planning
+    refused = _create(client, started_at="2099-01-01T00:00:00Z")
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "design_validation_failed",
+        "errors": [{"pointer": "/started_at", "code": "datetime_future"}],
+        "error_total": 1,
+    }
+    assert client.get("/api/experiments").json()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("completed_at", "code"),
+    [
+        ("2099-01-01T00:00:00Z", "datetime_future"),
+        ("2026-06-05T09:00:00Z", "completion_before_start"),
+    ],
+    ids=["future", "before-start"],
+)
+def test_completion_refuses_a_date_outside_the_study_bounds(planning, completed_at, code):
+    client, engine, _ = planning
+    created = _create(client, started_at="2026-06-06T09:00:00Z")
+    assert created.status_code == 201, created.text
+    study = created.json()["result"]["id"]
+    run = _execution_rows(engine)[0]
+    binding = _binding_command(
+        client, study, {"bindings": [{"run_id": run, "unit": {"sample_role": "control"}}]}
+    )
+    assert binding.status_code == 200, binding.text
+    refused = _transition(
+        client,
+        study,
+        {
+            "action": "complete",
+            "completed_at": completed_at,
+            "conclusion": "Done",
+            "acknowledge_incomplete": True,
+            "reason": "Responses unavailable",
+        },
+    )
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"] == {
+        "code": "design_validation_failed",
+        "errors": [{"pointer": "/completed_at", "code": code}],
+        "error_total": 1,
+    }
+    read = client.get(f"/api/experiments/{study}").json()
+    assert (read["status"], read["completed_at"]) == ("active", None)

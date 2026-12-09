@@ -11,9 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
+from app.core.clock import transaction_now
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.experiment_status import ExperimentStatus
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.models.domain import (
     AuditAction,
@@ -218,6 +219,22 @@ def _delegated_draft_owner(db: Session, context: CommandContext, fields: dict[st
     return str(holder)
 
 
+def authored_experiment_timestamp(
+    db: Session, field: str, supplied: str, *, started_at: datetime | None = None
+) -> datetime:
+    """Read an authored lifecycle date within the study and transaction bounds."""
+    timestamp = datetime.fromisoformat(supplied)
+    if timestamp > transaction_now(db):
+        code = "datetime_future"
+    elif started_at is not None and timestamp < started_at:
+        code = "completion_before_start"
+    else:
+        return timestamp
+    raise BatchRefusal(
+        "design_validation_failed", [{"pointer": f"/{field}", "code": code}], error_total=1
+    )
+
+
 def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     """Stage a planned experiment and its initial authored evidence."""
     fields = dict(context.request.body)
@@ -226,7 +243,9 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     check_references(db, context.workspace_id, fields, assigning=True)
     stored_fields = dict(fields)
     if "started_at" in fields:
-        stored_fields["started_at"] = datetime.fromisoformat(fields["started_at"])
+        stored_fields["started_at"] = authored_experiment_timestamp(
+            db, "started_at", fields["started_at"]
+        )
     experiment = Experiment(
         id=uuid4(),
         workspace_id=context.workspace_id,

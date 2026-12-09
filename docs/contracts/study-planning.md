@@ -204,10 +204,13 @@ each action from exactly those states for every status in the golden OpenAPI sna
 Decided for issue #1874 under ADR-0010. Each lifecycle move, including the start
 that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. A create
 request may supply `started_at`, which subsequent lifecycle moves preserve. A complete
-request may supply `completed_at`. Both input timestamps require a time zone. Without
-an authored timestamp, the move uses the database clock of its transaction. Change and
-audit rows always use the transaction's time. Each move's declaration names the columns
-it writes, including `completed_at` on completion.
+request may supply `completed_at`. Both input timestamps require a time zone and may
+be no later than the database clock of the transaction. An authored completion may
+be no earlier than the study's start, if one is set. The API reports an invalid date
+with a 422 and a pointer to its field. Without an authored timestamp, the move uses
+the database clock of its transaction. Change and audit rows always use the
+transaction's time. Each move's declaration names the columns it writes, including
+`completed_at` on completion.
 
 
 ## Effects captures
