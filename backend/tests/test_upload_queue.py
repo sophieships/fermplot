@@ -4,30 +4,45 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID
-from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    IngestionJob,
+    MeasurementType,
+    Run,
+    TargetType,
+    UploadedFile,
+)
 from app.services import upload_storage
+from app.services.acquisitions import ensure_source_segment
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.channel_rules_fixtures import GLUCOSE, apply
 from tests.database_synchronization import wait_for_blocked_session, wait_for_lock_waiters
+from tests.layout_profile_fixtures import document, timestamp, value
 from tests.planning_fixtures import planning as planning
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
     NAIVE_CSV,
     PLAIN_CSV,
     QUEUE_MODELS,
+    _approved_revision,
+    _ingest,
     _job,
     _new_run,
     _plain_upload,
     _reservation_states,
     _row_counts,
+    _staged,
     _stored_files,
     _upload_audits,
     _upload_capacity,
+    metric_rule,
 )
 from tests.upload_fixtures import (
     uploads as uploads,
@@ -209,9 +224,7 @@ def test_reinterpretation_conflict_refuses_before_any_write(uploads, tmp_path):
     assert _reservation_states(engine) == ["published", "abandoned"]
 
 
-@pytest.fixture
-def failed_pacific_upload(uploads):
-    client, engine, _ = uploads
+def _failed_pacific_upload(client, engine):
     run_id = _new_run(engine)
     content = NAIVE_CSV.replace(b"OD 600", b"Zzyzx Flux (zz)")
     pacific = _attached(client, run_id, content=content, timezone="America/Los_Angeles")
@@ -228,6 +241,66 @@ def failed_pacific_upload(uploads):
     return run_id, content, failed
 
 
+def _stale_profile_uploads(client, engine, tmp_path):
+    _upload_capacity(engine, tmp_path)
+    content = NAIVE_CSV.replace(b"OD 600", GLUCOSE.encode())
+    layout = document(["Timestamp", GLUCOSE], [timestamp(), value()])
+    run_id = _new_run(engine)
+    staged_id = _staged(client, {}, "reader.csv", content)
+    profile_id = None
+    failed = []
+    for zone, metric in (("America/Los_Angeles", "glucose"), ("UTC", "lactate_conc")):
+        profile_id, revision = _approved_revision(
+            client,
+            {},
+            staged_id,
+            layout,
+            profile_id=profile_id,
+            channels={GLUCOSE: metric_rule(metric, "mg/L")},
+        )
+        uploaded = _attached(
+            client, run_id, content=content, timezone=zone, source_profile_revision_id=revision
+        )
+        with Session(engine) as db:
+            db.execute(
+                update(MeasurementType)
+                .where(MeasurementType.code == metric)
+                .values(description=f"Revised description of {metric}")
+            )
+            db.commit()
+        _ingest(refusal="A channel rule pins a metric or unit the catalog has changed")
+        job = client.get(f"/api/ingestions/{uploaded['job_id']}")
+        assert job.status_code == 200, job.text
+        outcome = job.json()
+        assert (outcome["status"], outcome["error_code"]) == (
+            "dead_letter",
+            "source_profile_rules_stale",
+        )
+        # The failed first ingestion rolls back its parser segments, which repair requires.
+        with Session(engine) as db:
+            ensure_source_segment(
+                db,
+                db.get_one(DataSource, UUID(outcome["data_source_id"])),
+                channel_key=GLUCOSE,
+                channel_kind="parser_column",
+                coordinate_frame="absolute_utc",
+                column_position=1,
+                time_column_position=0,
+            )
+            db.commit()
+        failed.append(outcome)
+    _, newer = _approved_revision(
+        client,
+        {},
+        staged_id,
+        layout,
+        profile_id=profile_id,
+        channels={GLUCOSE: metric_rule("glucose", "mg/L")},
+    )
+    pacific, utc = failed
+    return run_id, pacific, utc, newer
+
+
 def _reactivate(client, run_id, content, failed, operation):
     if operation == "forced-upload":
         return _plain_upload(
@@ -242,22 +315,29 @@ def _reactivate(client, run_id, content, failed, operation):
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload"])
-def test_reactivation_refuses_another_active_interpretation(
-    uploads, failed_pacific_upload, operation
-):
+@pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload", "channel-rules"])
+def test_reactivation_refuses_another_active_interpretation(uploads, tmp_path, operation):
     client, engine, _ = uploads
-    run_id, content, failed = failed_pacific_upload
-    utc = _attached(client, run_id, content=content, timezone="UTC")
-    assert utc["status"] == "pending"
+    if operation == "channel-rules":
+        run_id, failed, utc, newer = _stale_profile_uploads(client, engine, tmp_path)
+        repaired = apply(client, {}, utc["data_source_id"], newer)
+        assert repaired.status_code == 202, repaired.text
+        active = repaired.json()
+        utc_job_id = active["id"]
+        response = apply(client, {}, failed["data_source_id"], newer)
+    else:
+        run_id, content, failed = _failed_pacific_upload(client, engine)
+        active = _attached(client, run_id, content=content, timezone="UTC")
+        utc_job_id = active["job_id"]
+        response = _reactivate(client, run_id, content, failed, operation)
 
-    response = _reactivate(client, run_id, content, failed, operation)
-
+    assert active["status"] == "pending"
+    utc_source_id = active["data_source_id"]
     assert response.status_code == 409, response.text
     detail = response.json()["detail"]
     assert detail["code"] == "source_interpretation_conflict"
-    assert detail["data_source_id"] == utc["data_source_id"]
-    assert utc["data_source_id"] in detail["message"]
+    assert detail["data_source_id"] == utc_source_id
+    assert utc_source_id in detail["message"]
     pacific = _job(engine, failed["id"])
     assert pacific is not None and pacific.status == failed["status"]
     with Session(engine) as db:
@@ -269,15 +349,13 @@ def test_reactivation_refuses_another_active_interpretation(
                 IngestionJob.live_status.in_(("pending", "running")),
             )
         ).all()
-        assert jobs == [(UUID(utc["job_id"]), UUID(utc["data_source_id"]))]
+        assert jobs == [(UUID(utc_job_id), UUID(utc_source_id))]
 
 
 @pytest.mark.parametrize("operation", ["retry", "reprocess", "forced-upload"])
-def test_concurrent_upload_and_reactivation_lock_the_run_first(
-    uploads, failed_pacific_upload, operation
-):
+def test_concurrent_upload_and_reactivation_lock_the_run_first(uploads, operation):
     client, engine, _ = uploads
-    run_id, content, failed = failed_pacific_upload
+    run_id, content, failed = _failed_pacific_upload(client, engine)
 
     with ThreadPoolExecutor(max_workers=2) as pool, Session(engine) as blocker:
         blocker.execute(select(Run.id).where(Run.id == UUID(run_id)).with_for_update())
