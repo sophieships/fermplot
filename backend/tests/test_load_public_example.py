@@ -153,6 +153,7 @@ def test_public_example_is_idempotent_and_the_demo_reads_its_citation(
             ],
             "title": "Data for growth of marine Trichoderma sp. T2 in ambr250 to produce mucic acid",
             "year": 2022,
+            "publisher": "Zenodo",
             "doi": "10.5281/zenodo.5846028",
             "license": "CC BY 4.0",
         }

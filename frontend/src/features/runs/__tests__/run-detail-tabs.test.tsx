@@ -130,6 +130,7 @@ describe('run detail tab addressing', () => {
         authors: ['Ada Chen'],
         title: 'Readings from a public experiment',
         year: 2022,
+        publisher: 'Zenodo',
         doi: '10.5281/zenodo.12345',
         license: 'CC BY 4.0',
       },

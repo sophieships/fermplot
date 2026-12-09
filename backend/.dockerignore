@@ -38,6 +38,7 @@ docs/
 sample-data/
 sample-data-datetime/
 scripts/
+!scripts/intake_public_set.jsonl
 *.md
 README*
 

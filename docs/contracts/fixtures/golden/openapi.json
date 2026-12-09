@@ -10051,7 +10051,7 @@
         "type": "object"
       },
       "DatasetCitation": {
-        "description": "The deposit's authors, title, year, DOI, and license.",
+        "description": "The deposit's authors, title, year, publisher, DOI, and license.",
         "properties": {
           "authors": {
             "items": {
@@ -10068,6 +10068,10 @@
             "title": "License",
             "type": "string"
           },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -10081,6 +10085,7 @@
           "authors",
           "title",
           "year",
+          "publisher",
           "doi",
           "license"
         ],
