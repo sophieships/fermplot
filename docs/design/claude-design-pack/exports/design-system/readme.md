@@ -48,7 +48,7 @@ The system excludes full page layouts, sidebar and top bar controls, KPI tiles a
 - Brand assets: `assets/logo.svg` (light surfaces), `assets/logo-dark.svg` (dark surfaces). No other illustrations exist.
 
 ## Chart & run-page rules (established by the accepted Run detail design)
-- Show only the metric name and unit in the panel title. Use mono 12 for the unit. Show units in table headers as well. Omit units from axes, individual cells and individual observations. pH and RQ have no units. Show none for either metric.
+- Show only the metric name and unit in the panel title. Use mono 12 for the unit. Show units in table headers as well. Omit units from axes, individual cells and chart points. pH and RQ have no units. Show none for either metric.
 - Use a footnote inside a panel for facts about its own data. Examples are "showing 800 of 5,214 points · extrema preserved" and "offline, no downsampling". Use a banner above the grid for a condition that spans panels, such as "2 of 4 panels failed". Failed panels keep their frame, state the cause and offer Retry. Other panels keep rendering.
 - Assign series colors by plot order (`--chart-1…8` by slot within each chart), without using run identity. Direct labels or a legend are mandatory (chart-4 is 3.2:1 on white). The chip swatch and panel swatch match the series color.
 - Use orange for event lines, event labels and phase bands (`--event` at 4%, production only). Keep orange out of the page header. Use the reserved `--cta` only when the screen has one primary call to action for a campaign.

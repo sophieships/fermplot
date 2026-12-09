@@ -8,6 +8,6 @@ HoverCard is the shared chart tooltip. It uses width 304, `--popover` on `--bord
 ]} footer={<><b>✓</b> good · <b>!</b> suspect — viability point flagged by range rule</>} />
 ```
 
-Use one hover card for the whole panel grid at the shared t. Use the shared t in mono 13/500 as the title. Show muted mono 12 clock time on the right. Show values in tabular mono 13 with their units in muted 12. Omit units for pH and RQ.
+Use one hover card for the whole panel grid at the shared t. Use the shared t in mono 13/500 as the title. Do not use the run name as the title. Show muted mono 12 clock time on the right. Show values in tabular mono 13 with their units in muted 12. Omit units for pH and RQ.
 
 Show quality with both a glyph and a color. The footer explains the quality marks below a 1px `--border`.

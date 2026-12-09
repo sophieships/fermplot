@@ -17,7 +17,7 @@ The page header, sidebar, top bar, chips, type and spacing keep the accepted Run
 | Mono run | --text-mono | 13 / 400, tabular | JetBrains Mono | Start dates, durations, page numbers, counts inside sentences |
 | Mono caption | --text-caption | 12 / 400, tabular | JetBrains Mono | Units in column headers and picker rows, group counts |
 
-Show units in column headers only. Put the aggregate name beside the unit, as in Titer g/L last and VCD 10⁶ cells/mL max. Show metric values in right-aligned Geist 14 with tabular numerals. Show dates and durations in mono 13. Use Geist 500 for run names. Use sentence case everywhere.
+Put units in column headers, never in a cell. Put the aggregate name beside the unit, as in Titer g/L last and VCD 10⁶ cells/mL max. Show metric values in right-aligned Geist 14 with tabular numerals. Show dates and durations in mono 13. Use Geist 500 for run names. Use sentence case everywhere.
 
 ### Spacing — 4px base grid
 

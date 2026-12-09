@@ -11,8 +11,8 @@ authoritative implementation file. The delivered design reference is
 values match the live file. Its font aliases still use literal stacks so the export works
 standalone.
 
-The design team attached the pre-redesign shadcn scaffold, `claude-design-pack/tokens/globals.css`,
-to Claude Design as "the names to keep". Do not copy values from it.
+Claude Design received the pre-redesign shadcn scaffold, `claude-design-pack/tokens/globals.css`,
+as "the names to keep". Do not copy values from it.
 
 Palette (light / dark):
 
@@ -45,7 +45,7 @@ change the brand color through that token alone. Do not edit the SVG for a color
 Use Geist for UI text (400/500) and display text (600). Use JetBrains Mono for IDs, hashes,
 units and numeric entry. The four sizes are 12 for captions, 13 for mono only, 14 for body
 text and 30 for page titles at weight 600. Use tabular numerals in every numeric column.
-Show units only in panel titles and table headers. The Fontsource packages load both fonts.
+Put units in panel titles and table headers, never in a table cell. The Fontsource packages load both fonts.
 
 `--font-sans` and `--font-mono` in `globals.css` name the fonts.
 
@@ -75,7 +75,7 @@ tokens (`RUN_STATUS_META`, `QUALITY_META`).
 
 ## Surfaces with exports
 
-The frontend team built the surfaces from Claude Design specs. The specs are in
+Claude Design produced the specs for the frontend. The specs are in
 `claude-design-pack/exports/`.
 
 | Directory | Surface | Route |

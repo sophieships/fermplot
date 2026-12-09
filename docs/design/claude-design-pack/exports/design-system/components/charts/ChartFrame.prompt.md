@@ -11,7 +11,7 @@ The fixed geometry uses a y-axis gutter of 34, a plot height of 150 and an x-axi
   cursor={{x:186,label:"186 h",dots:[{y:21.4,slot:1}]}} />
 ```
 
-- Put the unit in the panel title (see MetricPanel). Omit units from axes and individual observations. pH and RQ have no units. Show none for either metric.
+- Put the unit in the panel title (see MetricPanel). Omit units from axes and chart points. pH and RQ have no units. Show none for either metric.
 - Use plot order to assign series colors (`slot` 1–8 → `--chart-1…8`), without using run identity. For a single series, the panel title serves as the label (`directLabels` defaults to false). Frames with multiple series require direct labels or a legend because chart-4 is 3.2:1 on white.
 - Use orange only for event lines, event labels (12px sans at 90°) and phase bands (`--event` at 4%, production only).
 - Show offline assay results as discrete markers (good r2.6 filled / suspect r3.2 hollow). Never downsample them or join them with a line.
