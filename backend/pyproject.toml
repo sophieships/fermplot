@@ -121,7 +121,15 @@ possibly-unresolved-reference = "error"
 truthiness-test-of-none-union = "error"
 
 [[tool.ty.overrides]]
-include = ["tests/**"]
+include = [
+    "tests/**",
+    "alembic/versions/0016_study_planning.py",
+    "alembic/versions/0029_artifact_graph.py",
+    "alembic/versions/0030_editable_boards.py",
+    "alembic/versions/0034_report_exports.py",
+    "alembic/versions/0051_revoke_suspended_credentials.py",
+    "alembic/versions/0119_gas_flow_kinds.py",
+]
 
 [tool.ty.overrides.rules]
 missing-type-argument = "ignore"
