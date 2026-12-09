@@ -1,4 +1,5 @@
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 
 /**
  * `absolute` answers with `timestamps` as x, and most runs carry no timestamps, so the chart
@@ -33,8 +34,6 @@ export function shouldFallbackToRelativeAlignment(comparison: RunComparisonRespo
 
 /** Clock time stays on while the cohort's clock span is at most this many times its longest run. */
 export const CLOCK_SPAN_MAX_RUN_MULTIPLE = 3;
-
-const MS_PER_HOUR = 3_600_000;
 
 /**
  * Why clock time is unreadable for this response, or null when it is readable: runs that started

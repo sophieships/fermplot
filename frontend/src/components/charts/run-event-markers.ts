@@ -2,6 +2,7 @@ import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs'
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import {
   EVENT_LABEL_SIZE_PX,
@@ -12,8 +13,6 @@ import {
 } from './event-label-placement';
 
 // Run events as chart annotations: markers on the elapsed-hours axis and the series they ride.
-
-const MS_PER_HOUR = 3_600_000;
 
 export function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =
