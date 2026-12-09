@@ -52,7 +52,7 @@ export function BoardTextCell({
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const editor = useRef<HTMLTextAreaElement | null>(null);
-  const [caret, setCaret] = useState<{ at: number } | null>(null);
+  const citationCaret = useRef<number | null>(null);
   const latestItems = useRef(items);
   const command = useArtifactCommand(null);
   const created = useRef<{ source: string; citations: CitedEvidence[]; artifactId: string } | null>(
@@ -90,11 +90,14 @@ export function BoardTextCell({
     editor.current?.focus();
   }, []);
 
-  useEffect(() => {
+  function focusAfterCitation(event: Event) {
+    const caret = citationCaret.current;
+    citationCaret.current = null;
     if (caret === null || !editor.current) return;
+    event.preventDefault();
     editor.current.focus();
-    editor.current.setSelectionRange(caret.at, caret.at);
-  }, [caret]);
+    editor.current.setSelectionRange(caret, caret);
+  }
 
   const insertCitation = (itemKey: string) => {
     const chosen = items.find((item) => item.itemKey === itemKey);
@@ -106,7 +109,7 @@ export function BoardTextCell({
     );
     const start = editor.current?.selectionStart ?? source.length;
     const end = editor.current?.selectionEnd ?? source.length;
-    setCaret({ at: start + next.markup.length });
+    citationCaret.current = start + next.markup.length;
     setCitations(next.citations);
     setSource(`${source.slice(0, start)}${next.markup}${source.slice(end)}`);
   };
@@ -219,7 +222,7 @@ export function BoardTextCell({
           aria-label="Insert citation"
           className="w-56"
           value=""
-          returnFocus={false}
+          onCloseAutoFocus={focusAfterCitation}
           placeholder="Insert citation…"
           disabled={saving || evidence.length === 0}
           title={evidence.length === 0 ? 'This board holds no evidence to cite yet' : undefined}
