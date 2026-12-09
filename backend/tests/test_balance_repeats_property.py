@@ -16,6 +16,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.services.balance.evaluator import BalanceObservation, reduce_assay_repeats
+from tests.test_balance_repeats import _reading
 
 _EXTENDED = os.environ.get("FERMPLOT_PROPERTY_MAX_EXAMPLES")
 _settings = settings(
@@ -70,11 +71,22 @@ def _disagreements(reduction):
 )
 @_settings
 def test_repeat_spread_is_non_negative_and_ignores_the_sign_of_the_readings(admitted, limit):
+    mixed_sign_time = 1.0
+    admitted = [
+        *admitted,
+        (mixed_sign_time, -1.0, _reading(-1.0, time=mixed_sign_time)),
+        (mixed_sign_time, 3.0, _reading(3.0, "2", time=mixed_sign_time)),
+    ]
     negated = [(time, -value, reading) for time, value, reading in admitted]
 
     reduction = reduce_assay_repeats(admitted, limit=limit)
     mirrored = reduce_assay_repeats(negated, limit=limit)
 
+    assert [
+        (item.level, item.relative_spread)
+        for item in reduction.disagreements
+        if item.time_hours == mixed_sign_time
+    ] == [("injections", 4)]
     assert all(
         item.relative_spread is None or item.relative_spread >= 0
         for item in reduction.disagreements
