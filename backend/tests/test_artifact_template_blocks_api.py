@@ -24,8 +24,8 @@ from tests.artifact_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-REVIEW = "study-response-review:v3"
-FULL_WIDTH = {"column_span": 12, "row_span": 1}
+REVIEW = "study-response-review:v4"
+FULL_WIDTH = {"width": "full", "page_break_before": False}
 
 
 def _label_blocks(study, labels):
@@ -136,12 +136,12 @@ def test_a_blocked_study_gets_one_whole_study_indicator(series_study, tmp_path):
     assert created.status_code == 201, created.text
     detail = _board(study, created.json()["result"]["id"])
     assert [
-        (item["item_key"], item["template"]["slot"], item["caption"], item["layout"]["column_span"])
+        (item["item_key"], item["template"]["slot"], item["caption"], item["layout"])
         for item in detail["items"]
     ] == [
-        ("response_table", "response_table", "Response table", 12),
-        ("indicator", "indicator", "Mean of the selected response", 12),
-        ("narrative", "narrative", "Interpretation", 12),
+        ("response_table", "response_table", "Response table", FULL_WIDTH),
+        ("indicator", "indicator", "Mean of the selected response", FULL_WIDTH),
+        ("narrative", "narrative", "Interpretation", FULL_WIDTH),
     ]
     indicator = _payload(study, detail["items"][1])
     assert (indicator["value"], indicator["candidate_count"], indicator["eligible_count"]) == (

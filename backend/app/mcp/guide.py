@@ -146,7 +146,7 @@ def render_guide(manifest: dict[str, Any]) -> str:
         "Board items need rendered evidence: place only an artifact whose",
         "`head_materialization_id` is set, as every create through this adapter leaves it.",
         "An item is `current` (it follows the artifact head) or `pinned` to one",
-        "`pinned_materialization_id`; in `grid` mode `layout` sets its column and row span.",
+        "`pinned_materialization_id`; `layout` sets its width and whether it starts a new page.",
         "",
         "Citations must name materializations the board pins. A `markdown:v1` item lists one",
         "`citations` entry per materialization its narrative cites, no more and no fewer.",

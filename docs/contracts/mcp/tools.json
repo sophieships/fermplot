@@ -1424,7 +1424,7 @@
             "description": "A value for every required slot the template declares in list_templates, and no slot it does not declare."
           },
           "template_key": {
-            "description": "Starter template key as list_templates reports it, for example `run-comparison:v1`.",
+            "description": "Starter template key as list_templates reports it, for example `run-comparison:v2`.",
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
@@ -3154,7 +3154,7 @@
             "type": "string"
           },
           "template_key": {
-            "description": "Starter template key as list_templates reports it, for example `run-comparison:v1`.",
+            "description": "Starter template key as list_templates reports it, for example `run-comparison:v2`.",
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$",
             "title": "Template Key",
@@ -4607,14 +4607,6 @@
                 "title": "Items",
                 "type": "array"
               },
-              "mode": {
-                "enum": [
-                  "grid",
-                  "document"
-                ],
-                "title": "Mode",
-                "type": "string"
-              },
               "title": {
                 "maxLength": 200,
                 "minLength": 1,
@@ -4623,32 +4615,9 @@
               }
             },
             "required": [
-              "title",
-              "mode"
+              "title"
             ],
             "title": "BoardCreate",
-            "type": "object"
-          },
-          "BoardItemLayout": {
-            "additionalProperties": false,
-            "description": "Bounded placement of one item within its board's arrangement.",
-            "properties": {
-              "column_span": {
-                "default": 12,
-                "maximum": 12,
-                "minimum": 1,
-                "title": "Column Span",
-                "type": "integer"
-              },
-              "row_span": {
-                "default": 1,
-                "maximum": 4,
-                "minimum": 1,
-                "title": "Row Span",
-                "type": "integer"
-              }
-            },
-            "title": "BoardItemLayout",
             "type": "object"
           },
           "BoardItemWrite": {
@@ -4703,10 +4672,10 @@
                 "type": "string"
               },
               "layout": {
-                "$ref": "#/$defs/BoardItemLayout",
+                "$ref": "#/$defs/PublicationLayout",
                 "default": {
-                  "column_span": 12,
-                  "row_span": 1
+                  "page_break_before": false,
+                  "width": "full"
                 }
               },
               "pinned_materialization_id": {
@@ -4729,13 +4698,35 @@
             ],
             "title": "BoardItemWrite",
             "type": "object"
+          },
+          "PublicationLayout": {
+            "additionalProperties": false,
+            "description": "Width and page break for a board or report item.",
+            "properties": {
+              "page_break_before": {
+                "default": false,
+                "title": "Page Break Before",
+                "type": "boolean"
+              },
+              "width": {
+                "default": "full",
+                "enum": [
+                  "full",
+                  "half"
+                ],
+                "title": "Width",
+                "type": "string"
+              }
+            },
+            "title": "PublicationLayout",
+            "type": "object"
           }
         },
         "additionalProperties": false,
         "properties": {
           "board": {
             "$ref": "#/$defs/BoardCreate",
-            "description": "Title, mode and the ordered items; position is list order."
+            "description": "Title and the ordered items; position is list order."
           },
           "draft_key": {
             "description": "Idempotency key for this draft, 8-128 characters of A-Z a-z 0-9 . _ ~ : -; use a fresh UUID. Repeating it with the same arguments returns the same draft.",

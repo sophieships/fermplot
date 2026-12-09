@@ -64,7 +64,6 @@ def preview_template(prepared: PreparedTemplate) -> TemplatePreviewRead:
         key=template.key,
         version=template.version,
         hash=template.hash,
-        mode=template.mode,
         items=items,
         total_payload_bytes=prepared.payload_bytes,
         total_retained_points=prepared.retained_points,
@@ -104,7 +103,6 @@ def instantiate_template(
     db.flush()
     document = BoardCreate(
         title=prepared.values["title"],
-        mode=template.mode,
         items=[
             BoardItemWrite(
                 item_key=item.item_key,

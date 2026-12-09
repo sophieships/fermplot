@@ -287,7 +287,7 @@ def register_draft_tools(server: MCPServer, drafts: Drafts) -> None:
     def create_draft_board(
         board: Annotated[
             BoardCreate,
-            Field(description="Title, mode and the ordered items; position is list order."),
+            Field(description="Title and the ordered items; position is list order."),
         ],
         draft_key: Annotated[DraftKey, Field(description=DRAFT_KEY_DESCRIPTION)],
     ) -> dict[str, Any]:

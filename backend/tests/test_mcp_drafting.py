@@ -1,4 +1,4 @@
-"""An agent drafts artifacts and a grid board through MCP alone, on PostgreSQL.
+"""An agent drafts artifacts and a board through MCP alone, on PostgreSQL.
 
 The credential holds only ``artifacts:read`` and ``artifacts:draft``; the run, metric,
 study and response identities are the ones a scientist hands the agent.
@@ -148,7 +148,7 @@ def _kpi(drafted: dict) -> tuple[float, list[float]]:
     return payload["value"], sorted(item["value"] for item in payload["contributors"])
 
 
-def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
+def test_an_agent_drafts_a_board_of_six_runs_through_mcp_alone(drafting):
     study = drafting.study(SIX_RUNS)
     server = drafting.adapter()
     overlay_spec = _timeseries_spec(study)
@@ -164,15 +164,14 @@ def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
     narrative = _draft(server, _markdown_spec(cited), "draft-narrative")
     board = {
         "title": "Six-run titer review",
-        "mode": "grid",
         "items": [
             {
                 "item_key": "overlay",
                 "artifact_id": overlay["artifact_id"],
-                "layout": {"column_span": 12, "row_span": 2},
+                "layout": {"width": "full", "page_break_before": True},
             },
-            {"item_key": "mean", "artifact_id": mean["artifact_id"], "layout": {"column_span": 6}},
-            {"item_key": "peak", "artifact_id": peak["artifact_id"], "layout": {"column_span": 6}},
+            {"item_key": "mean", "artifact_id": mean["artifact_id"], "layout": {"width": "half"}},
+            {"item_key": "peak", "artifact_id": peak["artifact_id"], "layout": {"width": "half"}},
             {"item_key": "table", "artifact_id": table["artifact_id"]},
             {
                 "item_key": "narrative",
@@ -193,7 +192,6 @@ def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
     human_view = drafting.human.get(f"/api/boards/{board_id}")
     assert human_view.status_code == 200
     assert human_view.json() == drafted["board"]
-    assert drafted["board"]["board"]["mode"] == "grid"
     assert _delegated_by_the_scientist(drafted["board"]["board"]["creator"])
     items = drafted["board"]["items"]
     assert [(item["item_key"], item["kind"]) for item in items] == [
@@ -203,7 +201,8 @@ def test_an_agent_drafts_a_grid_board_of_six_runs_through_mcp_alone(drafting):
         ("table", "response_table:v1"),
         ("narrative", "markdown:v1"),
     ]
-    assert [item["layout"]["column_span"] for item in items] == [12, 6, 6, 12, 12]
+    assert items[0]["layout"]["page_break_before"] is True
+    assert [item["layout"]["width"] for item in items] == ["full", "half", "half", "full", "full"]
     assert all(_delegated_by_the_scientist(item["author"]) for item in items)
     (citation,) = items[4]["citations"]
     assert citation["state"] == "current"
@@ -265,7 +264,6 @@ def test_a_lost_board_create_is_recovered_without_a_second_board(drafting):
     lose_first_response(drafting.agent_http, "/api/boards")
     board = {
         "title": "Notes",
-        "mode": "document",
         "items": [{"item_key": "notes", "artifact_id": notes["artifact_id"]}],
     }
     arguments = {"board": board, "draft_key": "draft-lost-board"}

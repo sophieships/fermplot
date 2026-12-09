@@ -214,7 +214,7 @@ unchanged; `credential_kind` distinguishes delegated work from the human's own s
 signed-in scientist minted, including an in-flight read withheld by a concurrent
 revocation, the `private, no-store` header on every refusal, `409
 idempotency_key_mismatch` on a reused key, and recovery through `get_operation`.
-`tests/test_mcp_drafting.py` drafts a grid board through MCP alone under a credential
+`tests/test_mcp_drafting.py` drafts a board through MCP alone under a credential
 holding only `artifacts:read` and `artifacts:draft`: an overlay of six runs, two KPIs, a
 response table and a narrative citing the overlay. It also recovers a lost artifact
 create and a lost board create through `get_operation` with no second row.

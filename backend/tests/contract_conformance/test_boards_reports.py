@@ -100,7 +100,7 @@ def test_boards_reports(operation, report_world, ids):
         if operation.path.endswith("/archive") and case.path_parameters["board_id"] == str(BOARD):
             created = client.post(
                 "/api/boards",
-                json={"title": "Disposable board", "mode": "document"},
+                json={"title": "Disposable board"},
                 headers={**headers, "Idempotency-Key": str(uuid4())},
             )
             assert created.status_code == 201, created.text
@@ -181,7 +181,7 @@ def test_pin_boards_reports(operation, kind, report_world):
         headers["If-Match"] = f'"report_publication:{publication_id}:1"'
     kwargs = {"path_parameters": paths, "headers": headers}
     if operation.body:
-        body = {"mode": "document", "title": "Contract pin", "items": []}
+        body = {"title": "Contract pin", "items": []}
         if operation.path.endswith("/publish"):
             body["acknowledgements"] = ACKNOWLEDGED
             body["items"] = [
@@ -197,7 +197,7 @@ def test_pin_boards_reports(operation, kind, report_world):
         if kind == "invalid-body":
             body = {}
         if kind == "nul-title":
-            body = {"mode": "grid", "title": "\x00"}
+            body = {"title": "\x00"}
         kwargs.update(body=body, media_type="application/json")
     if kind == "missing-path":
         for name in paths:

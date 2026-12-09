@@ -7,7 +7,6 @@ import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -42,7 +41,7 @@ import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useTemplates } from './hooks/use-boards';
-import { MODE_LABELS, refusalMessage, SLOT_LABELS } from './lib/board-display';
+import { refusalMessage, SLOT_LABELS } from './lib/board-display';
 import { buildBindings, emptyValues, isListSlot, type SlotValues } from './lib/template-bindings';
 
 const PREVIEW_RENDER: EvidenceRenderOptions = {
@@ -356,13 +355,6 @@ function TemplateCard({ template }: { template: TemplateRead }) {
       <header className="space-y-1">
         <h2 className="font-medium">{template.title}</h2>
         <p className="text-muted-foreground text-sm">{template.description}</p>
-        <div className="flex flex-wrap gap-1">
-          <Badge variant="outline">
-            {Object.hasOwn(MODE_LABELS, template.mode)
-              ? MODE_LABELS[template.mode]
-              : 'Unknown mode'}
-          </Badge>
-        </div>
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2">

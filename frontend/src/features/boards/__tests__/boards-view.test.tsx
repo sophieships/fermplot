@@ -131,11 +131,10 @@ describe('boards list', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('names the arrangement, the item count, the authorship and the template it came from', async () => {
+  it('names the item count, the authorship and the template it came from', async () => {
     list.mockResolvedValue(
       boardPage([
         boardRead({
-          mode: 'grid',
           item_count: 3,
           authorship: 'human',
           creator: {
@@ -144,14 +143,13 @@ describe('boards list', () => {
             actor_name: 'Developer',
             credential_kind: 'delegated',
           },
-          template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+          template: { key: 'run-comparison:v2', version: 2, hash: 'c'.repeat(64), slot: null },
         }),
       ])
     );
     await renderWithProviders(<BoardsView />);
 
     const row = within(await screen.findByRole('table')).getAllByRole('row')[1];
-    expect(within(row).getByText('Grid')).toBeInTheDocument();
     expect(within(row).getByText('3')).toBeInTheDocument();
     const draft = within(row).getByText('Drafted by an agent credential');
     expect(draft).toHaveAttribute(
@@ -169,7 +167,7 @@ describe('boards list', () => {
     list.mockResolvedValue(
       boardPage([
         boardRead({
-          template: { key: 'run-comparison:v1', version: 1, hash: 'c'.repeat(64), slot: null },
+          template: { key: 'run-comparison:v2', version: 2, hash: 'c'.repeat(64), slot: null },
         }),
       ])
     );
@@ -203,17 +201,15 @@ describe('boards list', () => {
     expect(within(row).getByText('Written by a person')).not.toHaveAttribute('title');
   });
 
-  it('shows neutral labels for unfamiliar board state, mode and authorship', async () => {
+  it('shows neutral labels for unfamiliar board state and authorship', async () => {
     const board = boardRead();
     Reflect.set(board, 'state', 'pending');
-    Reflect.set(board, 'mode', '__proto__');
     Reflect.set(board, 'authorship', 'constructor');
     list.mockResolvedValue(boardPage([board]));
 
     await renderWithProviders(<BoardsView />);
 
-    expect(await screen.findByText('Unknown mode')).toBeInTheDocument();
-    expect(screen.getByText('Unknown status')).toBeInTheDocument();
+    expect(await screen.findByText('Unknown status')).toBeInTheDocument();
     expect(screen.getByText('Authorship unknown')).toBeInTheDocument();
   });
 
@@ -282,7 +278,7 @@ describe('boards list', () => {
 
     await waitFor(() =>
       expect(boardsAPI.create).toHaveBeenCalledWith(
-        { title: 'Aeration review', mode: 'document', items: [] },
+        { title: 'Aeration review', items: [] },
         expect.stringMatching(/^ui-/)
       )
     );

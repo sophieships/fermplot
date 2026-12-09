@@ -148,14 +148,12 @@ describe('starter template library', () => {
   it('shows an unsupported slot without rendering an input for it', async () => {
     const template = runComparisonTemplate();
     Reflect.set(template.slots[0], 'slot_type', '__proto__');
-    Reflect.set(template, 'mode', 'constructor');
     Reflect.set(template.items[0], 'kind', '__proto__');
     list.mockResolvedValue({ schema_version: 1, templates: [template] });
 
     await bind();
 
     expect(screen.getAllByText('Unsupported binding slot')).toHaveLength(2);
-    expect(screen.getByText('Unknown mode')).toBeInTheDocument();
     expect(screen.getByText(/Unknown artifact kind/)).toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'Fed-batch 12' })).toBeNull();
   });
@@ -220,7 +218,7 @@ describe('binding, preview and instantiation', () => {
 
     expect(await screen.findByRole('region', { name: 'Template preview' })).toBeInTheDocument();
     expect(preview).toHaveBeenCalledWith(
-      'run-comparison:v1',
+      'run-comparison:v2',
       {
         run_ids: [RUN_A, RUN_B],
         acquisition_ids: null,
@@ -282,7 +280,7 @@ describe('binding, preview and instantiation', () => {
 
     await waitFor(() =>
       expect(preview).toHaveBeenCalledWith(
-        'study-response-review:v3',
+        'study-response-review:v4',
         {
           run_ids: null,
           acquisition_ids: null,

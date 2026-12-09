@@ -29,7 +29,6 @@ def study(artifact_study, monkeypatch):
                 id=BOARD,
                 workspace_id=DEVELOPMENT_SANDBOX_ID,
                 title="Titer study",
-                mode="document",
                 state="active",
                 record_revision=2,
                 item_count=0,
@@ -88,10 +87,9 @@ ACKNOWLEDGED = {
 }
 
 
-def _place(study, items, *, mode="document", title="Titer study", binding="pinned"):
+def _place(study, items, *, title="Titer study", binding="pinned"):
     body = {
         "title": title,
-        "mode": mode,
         "items": [
             {
                 "item_key": item["item_key"],

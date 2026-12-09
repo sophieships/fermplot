@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import Field
 
 from app.core.artifact_vocabulary import TITLE_MAX, ArtifactKindName
-from app.core.board_limits import BoardMode
 from app.schemas.common import Closed, Digest, ResponseModel
 from app.schemas.scientific_queries import SELECTION_MAX_RUNS, SERIES_RUN_LIMIT
 
@@ -45,7 +44,6 @@ class TemplateRead(Closed):
     hash: Digest
     title: str
     description: str
-    mode: BoardMode
     slots: list[TemplateSlotRead]
     items: list[TemplateItemRead]
 
@@ -106,7 +104,6 @@ class TemplatePreviewRead(Closed, ResponseModel):
     key: str
     version: int = Field(ge=1)
     hash: Digest
-    mode: BoardMode
     items: list[TemplatePreviewItem]
     total_payload_bytes: int = Field(ge=1)
     total_retained_points: int = Field(ge=0)

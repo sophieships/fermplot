@@ -9,6 +9,7 @@ import {
 } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { PreparedSampleRoleSchema } from './prepared-study.schema';
+import { PublicationLayoutSchema } from './publication-layout.schema';
 
 /**
  * An edition is frozen: the manifest read here is the exact document the edition renders, so every
@@ -37,13 +38,6 @@ const ACKNOWLEDGEMENT_SUBJECTS = ['narrative', 'sources_and_quality', 'warnings'
 
 const AcknowledgementSubjectSchema = z.enum(ACKNOWLEDGEMENT_SUBJECTS);
 
-const PublicationLayoutSchema = z
-  .object({
-    width: z.enum(['full', 'half']).default('full'),
-    page_break_before: z.boolean().default(false),
-  })
-  .strict();
-
 const PublicationCitationPinSchema = z
   .object({
     evidence_item_key: z.string().regex(REQUEST_ITEM_KEY),
@@ -58,7 +52,6 @@ const PublicationItemPinSchema = z
     version_id: UuidSchema,
     materialization_id: UuidSchema,
     caption: z.string().min(1).max(CAPTION_MAX).nullable().default(null),
-    layout: PublicationLayoutSchema.default({ width: 'full', page_break_before: false }),
     citations: z.array(PublicationCitationPinSchema).max(256).default([]),
   })
   .strict()
@@ -92,7 +85,6 @@ const PublicationAcknowledgementsSchema = z
 export const ReportPublishRequestSchema = z
   .object({
     title: z.string().min(1).max(TITLE_MAX),
-    mode: z.literal('document'),
     items: z.array(PublicationItemPinSchema).min(1).max(PUBLICATION_ITEM_MAX),
     acknowledgements: PublicationAcknowledgementsSchema,
   })
@@ -227,7 +219,6 @@ export const PublicationManifestSchema = z.object({
   board_revision: z.number().int().positive(),
   edition: z.number().int().positive(),
   title: z.string().min(1).max(TITLE_MAX),
-  mode: z.literal('document').default('document'),
   items: z.array(PublicationItemSchema).min(1).max(PUBLICATION_ITEM_MAX),
   evidence: PublicationEvidenceSchema,
   counts: PublicationCountsSchema,

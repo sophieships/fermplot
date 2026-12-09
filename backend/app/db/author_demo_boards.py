@@ -225,7 +225,6 @@ def _board_body(board: dict[str, Any], heads: dict[str, dict[str, str]]) -> dict
     shown = {item["item_key"]: heads[item["artifact"]] for item in board["items"]}
     return {
         "title": board["title"],
-        "mode": board["mode"],
         "items": [
             {
                 "item_key": item["item_key"],
@@ -251,7 +250,6 @@ def _publication_body(
     placed = _board_body(board, heads)["items"]
     return {
         "title": board["title"],
-        "mode": "document",
         "items": [
             {
                 "item_key": item["item_key"],

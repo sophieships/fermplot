@@ -197,14 +197,12 @@ export function publicationRequest(
 ): ReportPublishRequest {
   return {
     title: board.board.title,
-    mode: 'document',
     items: board.items.map((item, index) => ({
       item_key: item.item_key,
       artifact_id: item.artifact_id,
       version_id: materials[index].version_id,
       materialization_id: item.materialization_id,
       caption: item.caption,
-      layout: { width: 'full', page_break_before: false },
       citations: item.citations.map(({ evidence_item_key, materialization_id }) => ({
         evidence_item_key,
         materialization_id,

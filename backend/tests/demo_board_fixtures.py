@@ -142,7 +142,6 @@ class FakeDemoApi(StudyApi):
             request = ReportPublishRequest.model_validate(body)
             board = next(row for row in self.boards if row["id"] == path.split("/")[3])
             assert if_match == f'"board:{board["id"]}:1"'
-            assert board["mode"] == "document"
             assert [item.item_key for item in request.items] == [
                 item["item_key"] for item in board["items"]
             ]
@@ -179,23 +178,22 @@ class FakeDemoApi(StudyApi):
                 items.append(
                     {"item_key": item["item_key"], "kind": by_id[item["artifact_id"]]["kind"]}
                 )
-            return self._add_board(board.title, items, board.mode)
-        template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
+            return self._add_board(board.title, items)
         bindings = TemplateRequest.model_validate(body).bindings
         items = self._template_items(path)
         for item in items:
             row = self.add_artifact(item["kind"], f"{bindings.title}: {item['item_key']}")
             if item["kind"] == "timeseries:v1":
                 row["scope"]["run_count"] = len(bindings.run_ids)
-        return self._add_board(bindings.title, items, template.mode)
+        return self._add_board(bindings.title, items)
 
     def _template_items(self, path):
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
         return [{"item_key": item.item_key, "kind": item.kind} for item in template.items]
 
-    def _add_board(self, title, items, mode):
+    def _add_board(self, title, items):
         board_id = demo_uuid(f"board:{len(self.boards)}")
-        self.boards.append({"id": board_id, "title": title, "mode": mode, "items": items})
+        self.boards.append({"id": board_id, "title": title, "items": items})
         return board_id
 
     def _evidence(self):

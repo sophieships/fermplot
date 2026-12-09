@@ -2,7 +2,6 @@
 
 from typing import Literal
 
-BoardMode = Literal["grid", "document"]
 BoardState = Literal["active", "archived"]
 BoardItemBinding = Literal["current", "pinned"]
 BoardItemOrigin = Literal["manual", "template", "detached"]

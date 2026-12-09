@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
+import { DEFAULT_PUBLICATION_LAYOUT } from '@/lib/validation/publication-layout.schema';
 import { useBoardCommand } from '../hooks/use-board-command';
 import { useBoardPages } from '../hooks/use-boards';
 import { refusalMessage } from '../lib/board-display';
@@ -33,7 +34,7 @@ async function placementOn(boardId: string, artifactId: string): Promise<Placeme
           binding: 'current',
           pinned_materialization_id: null,
           caption: null,
-          layout: { column_span: 12, row_span: 1 },
+          layout: DEFAULT_PUBLICATION_LAYOUT,
           detached: false,
           citations: [],
         },

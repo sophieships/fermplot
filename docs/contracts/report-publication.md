@@ -1,6 +1,6 @@
 # Report publication
 
-Locked decisions for publishing a document board as an immutable edition and for the
+Locked decisions for publishing a board as an immutable edition and for the
 Reports read API. Related contracts: [immutable artifacts](artifacts.md),
 [typed scientific queries](scientific-queries.md),
 [scientific response jobs](scientific-response-jobs.md),
@@ -169,9 +169,9 @@ parent. The command resolves the board in the active workspace and share-locks i
 current row before comparing the supplied `If-Match` with `record_revision`, using the
 same precondition helper as board edits. Missing preconditions are 428; stale or
 malformed ones are 412 with the current revision and ETag. Archived boards are
-`409 board_archived`; grid boards are `409 publication_board_not_document`.
+`409 board_archived`.
 
-The edition takes its title, mode, item order, captions and citation pins from the
+The edition takes its title, item order, captions, layout and citation pins from the
 locked board. The request's exact item keys and artifact/version/materialization pins
 must match all current board bindings; omitted or extra items are
 `409 publication_pin_mismatch`. A `current` binding must match the artifact's locked
@@ -185,13 +185,15 @@ The immutable detail read and publication receipt both expose the HTTP `ETag` he
 with exactly `"report_publication:<publication UUID>:1"`, including quotes. Source-status
 changes do not advance this immutable edition identity.
 
-Layout reconciliation remains unresolved: `PublicationLayout` holds `width` and
-`page_break_before`, while `BoardItemLayout` holds `column_span` and `row_span`.
-No conversion is defined here. Publication layout still comes from the reviewed
-request under the existing manifest contract; board layout is not yet frozen. The
-smallest recommended reconciliation is to add document-layout fields to document
-board items using the shared publication shape, then freeze those fields directly.
-That schema/authoring decision is not implemented.
+Board items use `PublicationLayout`. The default is `width: full` with
+`page_break_before: false`. In both views, consecutive half-width items pair left to
+right on wider screens and in print. A half-width item without a partner takes the full
+row. A page break starts a new printed page and starts a new row in either view.
+
+Publication copies each item's layout from the locked board into the manifest and the
+item pin. Later board edits leave the edition's layout frozen. Revision
+`board_item_layout_20261208` preserves existing editions' evidence and layouts and
+recomputes their canonical manifest byte lengths and hashes for the current format.
 
 Source digest reconciliation also remains unresolved: `SourcePin.source_sha256` is
 required, while an artifact dependency can have a null source digest. Publication

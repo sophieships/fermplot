@@ -115,7 +115,7 @@ describe('publication dialog', () => {
       'Interpretation',
     ]);
     for (const item of items) expect(item).toHaveTextContent('Ready to publish');
-    expect(visibleText(dialog)).not.toMatch(/frozen|edition|grid spans|coherent|renderer/i);
+    expect(visibleText(dialog)).not.toMatch(/frozen|edition|coherent|renderer/i);
   });
 
   it('needs one confirmation and submits the reviewed board ETag and exact pins', async () => {
@@ -131,7 +131,6 @@ describe('publication dialog', () => {
       boardIds.board,
       {
         title: 'Strain review',
-        mode: 'document',
         items: [
           {
             item_key: 'comparison',
@@ -139,7 +138,6 @@ describe('publication dialog', () => {
             version_id: boardIds.chartVersion,
             materialization_id: boardIds.chart,
             caption: 'Treatment against control.',
-            layout: { width: 'full', page_break_before: false },
             citations: [],
           },
           {
@@ -148,7 +146,6 @@ describe('publication dialog', () => {
             version_id: boardIds.narrativeVersion,
             materialization_id: boardIds.narrative,
             caption: null,
-            layout: { width: 'full', page_break_before: false },
             citations: [{ evidence_item_key: 'comparison', materialization_id: boardIds.chart }],
           },
         ],

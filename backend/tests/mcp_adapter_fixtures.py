@@ -107,7 +107,6 @@ NARRATIVE = {
 
 GRID = {
     "title": "Review",
-    "mode": "grid",
     "items": [{"item_key": "notes", "artifact_id": str(ARTIFACT_ID)}],
 }
 
@@ -115,7 +114,7 @@ GRID = {
 BINDINGS = {"run_ids": [str(uuid4())], "metric_id": str(uuid4()), "title": "T", "narrative": "N"}
 
 
-COMPARISON = "run-comparison:v1"
+COMPARISON = "run-comparison:v2"
 
 
 def _settings(**overrides) -> AdapterSettings:

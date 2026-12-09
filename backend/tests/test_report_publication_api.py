@@ -135,6 +135,45 @@ def test_a_human_scientist_publishes_exact_pins_the_manifest_reproduces(study):
     assert _detail(study, second)["publication"]["edition_number"] == 2
 
 
+def test_publication_freezes_the_layout_of_each_board_item(study):
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    half = {"width": "half", "page_break_before": False}
+    full = {"width": "full", "page_break_before": True}
+    layouts = [half, half, full]
+    keys = ["left", "right", "next-page"]
+    document = {
+        "title": "Titer study",
+        "items": [
+            {"item_key": key, "artifact_id": artifact["id"], "layout": layout}
+            for key, layout in zip(keys, layouts, strict=True)
+        ],
+    }
+    created = study.client.post(
+        "/api/boards", json=document, headers={"Idempotency-Key": str(uuid4())}
+    )
+    assert created.status_code == 201, created.text
+    board_id = created.json()["result"]["id"]
+    path = f"/api/boards/{board_id}"
+    board = study.client.get(path)
+    assert board.status_code == 200, board.text
+    assert [item["layout"] for item in board.json()["items"]] == layouts
+
+    published = _published(study, [_pin(key, artifact, head) for key in keys], board=board_id)
+    publication_id = published.json()["result"]["id"]
+    edition = _detail(study, publication_id)
+    assert [item["layout"] for item in edition["manifest"]["items"]] == layouts
+
+    document["items"][0]["layout"] = full
+    updated = study.client.put(
+        path,
+        json=document,
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": board.headers["ETag"]},
+    )
+    assert updated.status_code == 200, updated.text
+    assert study.client.get(path).json()["items"][0]["layout"] == full
+    assert _detail(study, publication_id) == edition
+
+
 def test_a_kpi_only_edition_pins_its_contributors_conditions_and_uploads(study):
     control, treatment = study.run_ids
     kpi, kpi_head = _artifact(study, _kpi_spec(study))
@@ -583,10 +622,10 @@ def test_board_edit_between_visibility_read_and_publish_conflicts(study, monkeyp
         )
 
 
-@pytest.mark.parametrize("state", ["grid", "archived", "foreign", "absent"])
-def test_publication_requires_a_visible_active_document_board(study, state):
+@pytest.mark.parametrize("state", ["archived", "foreign", "absent"])
+def test_publication_requires_a_visible_active_board(study, state):
     items = _document(study)
-    etag = _place(study, items, mode="grid" if state == "grid" else "document")
+    etag = _place(study, items)
     board_id = BOARD
     if state == "archived":
         archived = study.client.post(
@@ -603,7 +642,6 @@ def test_publication_requires_a_visible_active_document_board(study, state):
                 id=uuid4(),
                 workspace_id=COMPANY_HISTORY_ID,
                 title="Hidden",
-                mode="document",
                 state="active",
                 record_revision=1,
                 item_count=0,
@@ -619,7 +657,6 @@ def test_publication_requires_a_visible_active_document_board(study, state):
         board_id = uuid4()
     refused = _publish(study, items, board=board_id, if_match=etag)
     expected = {
-        "grid": (409, "publication_board_not_document"),
         "archived": (409, "board_archived"),
         "foreign": (404, "not_found"),
         "absent": (404, "not_found"),

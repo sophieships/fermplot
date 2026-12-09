@@ -54,7 +54,7 @@ export function chartItem(overrides: Partial<BoardItemRead> = {}): BoardItemRead
     materialization_id: boardIds.chart,
     pinned_version_id: null,
     caption: 'Treatment against control.',
-    layout: { column_span: 6, row_span: 1 },
+    layout: { width: 'full', page_break_before: false },
     origin: 'manual',
     template: null,
     author: attribution,
@@ -78,7 +78,7 @@ export function narrativeItem(overrides: Partial<BoardItemRead> = {}): BoardItem
     materialization_id: boardIds.narrative,
     pinned_version_id: null,
     caption: null,
-    layout: { column_span: 6, row_span: 1 },
+    layout: { width: 'full', page_break_before: false },
     origin: 'manual',
     template: null,
     author: attribution,
@@ -108,7 +108,7 @@ export function kpiItem(overrides: Partial<BoardItemRead> = {}): BoardItemRead {
     title: 'Mean titer',
     materialization_id: boardIds.kpi,
     caption: null,
-    layout: { column_span: 4, row_span: 1 },
+    layout: { width: 'full', page_break_before: false },
     ...overrides,
   });
 }
@@ -117,7 +117,6 @@ export function boardRead(overrides: Partial<BoardRead> = {}): BoardRead {
   return {
     id: boardIds.board,
     title: 'Strain review',
-    mode: 'document',
     state: 'active',
     record_revision: 4,
     item_count: 2,
@@ -225,12 +224,11 @@ const TEMPLATE_HASH = 'b'.repeat(64);
 
 export function runComparisonTemplate(overrides: Partial<TemplateRead> = {}): TemplateRead {
   return {
-    key: 'run-comparison:v1',
-    version: 1,
+    key: 'run-comparison:v2',
+    version: 2,
     hash: TEMPLATE_HASH,
     title: 'Run comparison with interpretation',
     description: 'One chart comparing the selected runs, with a narrative written against it.',
-    mode: 'document',
     slots: [
       { name: 'run_ids', slot_type: 'run_ids', required: true, minimum: 2, maximum: 12 },
       { name: 'metric_id', slot_type: 'metric_id', required: true, minimum: null, maximum: null },
@@ -266,12 +264,11 @@ export function runComparisonTemplate(overrides: Partial<TemplateRead> = {}): Te
 
 export function studyResponseTemplate(): TemplateRead {
   return {
-    key: 'study-response-review:v3',
-    version: 3,
+    key: 'study-response-review:v4',
+    version: 4,
     hash: TEMPLATE_HASH,
     title: 'Study response table with indicator',
     description: 'The prepared response table and one indicator across the selected cohort.',
-    mode: 'document',
     slots: [
       {
         name: 'experiment_id',
@@ -320,10 +317,9 @@ export function studyResponseTemplate(): TemplateRead {
 export function templatePreview(): TemplatePreviewRead {
   return {
     schema_version: 1 as const,
-    key: 'run-comparison:v1',
-    version: 1,
+    key: 'run-comparison:v2',
+    version: 2,
     hash: TEMPLATE_HASH,
-    mode: 'document' as const,
     items: [
       {
         item_key: 'comparison',

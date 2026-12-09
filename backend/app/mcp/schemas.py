@@ -27,7 +27,7 @@ RUN_ID_FILTER_MAX = 200
 CURSOR_MAX = 512
 METRIC_CODE_MAX = 50
 # One catalogue key as ``StarterTemplate.key`` spells it in ``app/services/starter_templates.py``
-# (``run-comparison:v1``): a lowercase hyphenated name, a colon and a version. No character in
+# (``run-comparison:v2``): a lowercase hyphenated name, a colon and a version. No character in
 # it is a path, query, fragment or percent-encoding separator, so a key can name a template
 # and nothing else about the request.
 TEMPLATE_KEY_PATTERN = r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:v[1-9][0-9]*$"
@@ -168,7 +168,7 @@ TemplateKey = Annotated[str, Field(pattern=TEMPLATE_KEY_PATTERN, max_length=TEMP
 MetricCode = Annotated[str, Field(min_length=1, max_length=METRIC_CODE_MAX, pattern=r"^[^,]+$")]
 
 TEMPLATE_KEY_DESCRIPTION = (
-    "Starter template key as list_templates reports it, for example `run-comparison:v1`."
+    "Starter template key as list_templates reports it, for example `run-comparison:v2`."
 )
 BINDINGS_DESCRIPTION = (
     "A value for every required slot the template declares in list_templates, and no slot "

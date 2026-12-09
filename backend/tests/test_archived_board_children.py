@@ -44,7 +44,7 @@ def test_an_archived_board_refuses_the_item_and_citation_edits_an_active_one_tak
     writes = [
         (CAPTION, {"id": placement.chart_item_id}),
         (
-            "UPDATE board_items SET layout = '{\"column_span\": 6}' WHERE id = :id",
+            'UPDATE board_items SET layout = \'{"width": "half"}\' WHERE id = :id',
             {"id": placement.chart_item_id},
         ),
         ("UPDATE board_items SET position = 4 WHERE id = :id", {"id": placement.chart_item_id}),

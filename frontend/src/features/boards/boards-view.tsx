@@ -29,18 +29,16 @@ import {
 } from '@/components/ui/table';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { BoardRead, BoardState } from '@/lib/api/endpoints/boards';
-import type { BoardMode } from '@/lib/validation/boards.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
-import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
+import { authorshipLabel, authorshipNote } from './lib/board-display';
 
 function NewBoard() {
   const navigate = useNavigate();
   const command = useBoardCommand(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
-  const [mode, setMode] = useState<BoardMode>('document');
 
   const receiptResult = command.receipt?.result;
   const linkUnavailable = receiptResult && receiptResult.kind !== 'board';
@@ -50,7 +48,7 @@ function NewBoard() {
   };
 
   const create = async () => {
-    const receipt = await command.create({ title: title.trim(), mode, items: [] });
+    const receipt = await command.create({ title: title.trim(), items: [] });
     if (receipt?.result.kind === 'board') {
       setOpen(false);
       void navigate({ to: '/boards/$id', params: { id: receipt.result.id } });
@@ -70,17 +68,6 @@ function NewBoard() {
         <label className="block text-sm">
           <span className="text-muted-foreground mb-1 block text-xs">Title</span>
           <Input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <label className="block text-sm">
-          <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
-          <OptionSelect
-            value={mode}
-            onChange={setMode}
-            options={(['document', 'grid'] as const).map((option) => ({
-              value: option,
-              label: MODE_LABELS[option],
-            }))}
-          />
         </label>
         {command.error ? (
           <Alert variant="error">
@@ -122,9 +109,6 @@ function BoardRow({
         >
           {board.title}
         </Link>
-      </TableCell>
-      <TableCell className="align-top">
-        {Object.hasOwn(MODE_LABELS, board.mode) ? MODE_LABELS[board.mode] : 'Unknown mode'}
       </TableCell>
       <TableCell className="text-right align-top font-mono tabular-nums">
         {board.item_count}
@@ -204,7 +188,6 @@ export default function BoardsView() {
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">Title</TableHead>
-                  <TableHead scope="col">Arrangement</TableHead>
                   <TableHead scope="col" className="text-right">
                     Items
                   </TableHead>

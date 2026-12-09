@@ -37,7 +37,7 @@ export default function ReportsView() {
         {!query.isPending && !query.error && items.length === 0 ? (
           <div className="space-y-3">
             <p>No report has been published in this workspace yet.</p>
-            <p className="text-muted-foreground text-sm">Publish a document board to create one.</p>
+            <p className="text-muted-foreground text-sm">Publish a board to create one.</p>
             <Link className="text-primary underline" to="/boards">
               Open boards
             </Link>

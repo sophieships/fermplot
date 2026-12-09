@@ -218,11 +218,9 @@ function PublicationReview({
       ? review.data.board.state === 'archived'
         ? 'This board is archived and cannot be published.'
         : 'The board status is unknown.'
-      : review.data.board.mode !== 'document'
-        ? 'Only document boards can be published.'
-        : review.data.items.length === 0
-          ? 'This board has no items to publish.'
-          : sizeProblem(review.materials);
+      : review.data.items.length === 0
+        ? 'This board has no items to publish.'
+        : sizeProblem(review.materials);
   const failure = query.error;
   const reason =
     loading || failure

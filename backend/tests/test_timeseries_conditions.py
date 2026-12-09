@@ -56,7 +56,6 @@ def _publish_chart(study, chart, captured):
         "/api/boards",
         headers={"Idempotency-Key": str(uuid4())},
         json={
-            "mode": "document",
             "title": "Titer study",
             "items": [
                 {

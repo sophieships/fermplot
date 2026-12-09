@@ -77,7 +77,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     identifiers = ids(series_study)
     identifiers["version"] = (1, 999)
     identifiers["key"] = (
-        "run-comparison:v1" if "/templates" in operation.path else "default_timezone",
+        "run-comparison:v2" if "/templates" in operation.path else "default_timezone",
         "missing-conformance-key",
     )
     headers = authorized_headers(actor)

@@ -13,13 +13,11 @@ refresh can reuse an existing output if the definition, inputs, presentation and
 match. The API calls a saved output a `materialization`.
 
 **Board**:
-An arrangement of artifacts with captions. A grid board can show artifacts side by side
-on a wide screen.
-A document board shows them in sequence. Each item follows its artifact's current saved
-output or shows the one the author pinned.
+An ordered arrangement of artifacts with captions. Items can appear side by side.
+Each item follows its artifact's current saved output or shows the one the author pinned.
 
 **Report edition**:
-A fixed copy of a document board's saved outputs, order, captions and citations. A
+A fixed copy of a board's saved outputs, order, captions, layouts and citations. A
 scientist makes the copy by publishing the board as a report. A citation links a
 statement to its supporting saved output. Members of the workspace can read the edition.
 _Avoid_: report publication, snapshot

@@ -1,4 +1,4 @@
-"""Human publication of a document board as an immutable edition, and the edition reads.
+"""Human publication of a board as an immutable edition, and the edition reads.
 
 Nothing is prepared or refreshed on the way to an edition. The command pins exact
 materializations the publisher reviewed, requires every pinned definition to be the
@@ -11,7 +11,7 @@ in one transaction. A refusal publishes nothing.
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -54,6 +54,7 @@ from app.schemas.artifacts import (
 )
 from app.schemas.auth import Principal
 from app.schemas.effects_artifacts import EffectsPayload
+from app.schemas.publication_layout import PublicationLayout
 from app.schemas.report_publication import (
     PAYLOAD_BYTES_MAX,
     PUBLICATION_RENDERER_PROFILE,
@@ -129,6 +130,7 @@ class PinnedItem:
     manifest: ArtifactInputManifest
     edges: list[ArtifactDependency]
     payload: ArtifactPayload
+    layout: PublicationLayout = field(default_factory=PublicationLayout)
 
 
 def resolve_pins(db: Session, workspace_id: UUID, body: ReportPublishRequest) -> list[PinnedItem]:
@@ -348,7 +350,7 @@ def _manifest_item(
         kind=item.artifact.kind,
         title=item.version.title,
         caption=item.pin.caption,
-        layout=item.pin.layout,
+        layout=item.layout,
         definition_hash=item.version.definition_hash,
         payload_hash=materialization.payload_hash,
         presentation_hash=materialization.presentation_hash,
@@ -516,6 +518,7 @@ def _board_pins(db: Session, board: Board, reviewed: list[PinnedItem]) -> list[P
         ordered.append(
             replace(
                 item,
+                layout=PublicationLayout.model_validate(placed_item.layout),
                 pin=item.pin.model_copy(
                     update={
                         "caption": placed_item.caption,
@@ -575,8 +578,6 @@ def publish(
     assert_record_revision("board", board.id, board.record_revision, precondition)
     if board.state == "archived":
         raise PublicationRefused(409, "board_archived")
-    if board.mode != "document":
-        raise PublicationRefused(409, "publication_board_not_document")
     board_revision = board.record_revision
     edition_number = _next_edition(db, board_id)
     items = _board_pins(db, board, resolve_pins(db, workspace_id, body))
@@ -627,7 +628,6 @@ def publish(
         board_revision=board_revision,
         edition=edition_number,
         title=board.title,
-        mode=board.mode,
         items=manifest_items,
         evidence=_evidence(db, workspace_id, items, current.catalogue_epoch),
         counts=PublicationCounts(
@@ -657,7 +657,6 @@ def publish(
         board_revision=board_revision,
         edition_number=edition_number,
         title=board.title,
-        mode=board.mode,
         item_count=len(items),
         chart_panel_count=panels,
         retained_point_count=retained_points,
@@ -830,7 +829,6 @@ def _publication_read(
         board_revision=row.board_revision,
         edition_number=row.edition_number,
         title=row.title,
-        mode=row.mode,
         item_count=row.item_count,
         chart_panel_count=row.chart_panel_count,
         retained_point_count=row.retained_point_count,

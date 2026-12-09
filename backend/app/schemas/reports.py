@@ -10,7 +10,7 @@ from app.core.artifact_vocabulary import TITLE_MAX, DataStateReason
 from app.models.domain import REPORT_ITEM_LIMIT
 from app.schemas.artifacts import ArtifactAttribution
 from app.schemas.common import Closed, CommandReceiptRead, Digest, ResponseModel, Revision
-from app.schemas.report_publication import CAPTION_MAX, PublicationLayout
+from app.schemas.report_publication import CAPTION_MAX
 
 PUBLICATION_PAGE_MAX = 100
 BOARD_ITEM_KEY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -33,7 +33,6 @@ class PublicationItemPin(Closed):
     version_id: UUID
     materialization_id: UUID
     caption: str | None = Field(default=None, min_length=1, max_length=CAPTION_MAX)
-    layout: PublicationLayout = PublicationLayout()
     citations: list[PublicationCitationPin] = Field(default_factory=list, max_length=256)
 
     @model_validator(mode="after")
@@ -57,10 +56,9 @@ class PublicationAcknowledgements(Closed):
 
 
 class ReportPublishRequest(Closed):
-    """Publish one document board as an immutable edition of exactly these pins."""
+    """Publish one board as an immutable edition of exactly these pins."""
 
     title: str = Field(min_length=1, max_length=TITLE_MAX)
-    mode: Literal["document"] = "document"
     items: list[PublicationItemPin] = Field(min_length=1, max_length=REPORT_ITEM_LIMIT)
     acknowledgements: PublicationAcknowledgements
 
@@ -95,7 +93,6 @@ class ReportPublicationRead(Closed):
     board_revision: int = Field(ge=1)
     edition_number: int = Field(ge=1)
     title: str
-    mode: Literal["document"]
     item_count: int = Field(ge=1, le=REPORT_ITEM_LIMIT)
     chart_panel_count: int = Field(ge=0)
     retained_point_count: int = Field(ge=0)

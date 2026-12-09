@@ -22,8 +22,8 @@ from tests.artifact_fixtures import (
 
 pytestmark = pytest.mark.integration
 
-COMPARISON = "run-comparison:v1"
-DOCUMENT = "study-review-document:v1"
+COMPARISON = "run-comparison:v2"
+DOCUMENT = "study-review-document:v2"
 
 
 def test_one_aggregate_budget_covers_every_item_and_refuses_the_whole_preview(
@@ -66,7 +66,6 @@ def _twin_comparison(monkeypatch):
         version=1,
         title="Twin comparison",
         description="Two run comparisons and one narrative written against both.",
-        mode="document",
         slots=base.slots,
         items=(
             comparison,

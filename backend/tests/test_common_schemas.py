@@ -8,7 +8,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.schemas.artifacts import ArtifactReceiptRead
-from app.schemas.boards import BoardItemLayout, BoardReceiptRead
+from app.schemas.boards import BoardReceiptRead
 from app.schemas.common import Digest, Revision
 from app.schemas.curation import EditValueRequest
 from app.schemas.experiment_design import FactorUpsert, UnitUpsert
@@ -136,16 +136,13 @@ def test_nullable_update_fields_still_clear_with_explicit_null():
     }
 
 
-def test_closed_models_keep_coercion_and_strict_input_distinct():
-    assert BoardItemLayout(column_span="4").column_span == 4
+def test_discovery_selection_refuses_invalid_input_and_mutation():
     with pytest.raises(ValidationError, match="int_type"):
         DiscoverySelection(limit="4")
-    for model in (BoardItemLayout(), DiscoverySelection()):
-        with pytest.raises(ValidationError, match="extra_forbidden"):
-            type(model).model_validate({"unexpected": True})
-        field = "column_span" if isinstance(model, BoardItemLayout) else "limit"
-        with pytest.raises(ValidationError, match="frozen_instance"):
-            setattr(model, field, 2)
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        DiscoverySelection.model_validate({"unexpected": True})
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        DiscoverySelection().__setattr__("limit", 2)
     selected = DiscoverySelection.model_validate_json(json.dumps({"ids": [str(IDENTITY)]}))
     assert selected.ids == [IDENTITY]
 
