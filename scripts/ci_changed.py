@@ -11,6 +11,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from check_doc_style import CHECKED
+
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 
@@ -80,7 +82,7 @@ CHECKED_ENV_EXAMPLES = {".env.prod.example"}
 
 
 def is_inert(path: str) -> bool:
-    """Return whether no CI lane reads ``path``."""
+    """Return whether paths without an explicit lane can be ignored."""
     name = PurePosixPath(path).name
     return (
         path.startswith(INERT_PREFIXES)
@@ -132,18 +134,26 @@ def sensitive_reasons(paths: list[str]) -> list[str]:
 
 @dataclass
 class LaneSelection:
-    """Boolean lane outputs shared by GitHub Actions and local Make targets."""
+    """Select CI lanes. GitHub Actions schedules the plain-language check separately."""
 
     backend: bool = False
     frontend: bool = False
     docstyle: bool = False
     docs_models: bool = False
     synth: bool = False
+    docs_prose: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True)
+        return cls(
+            backend=True,
+            frontend=True,
+            docstyle=True,
+            docs_models=True,
+            synth=True,
+            docs_prose=True,
+        )
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -157,6 +167,8 @@ class LaneSelection:
     def make_targets(self) -> str:
         """Render canonical Make targets in full-gate order."""
         targets: list[str] = []
+        if self.docs_prose:
+            targets.append("ci-doc-style")
         if self.backend:
             targets.extend(("ci-backend-unit", "ci-compose"))
         if self.synth:
@@ -184,6 +196,11 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = repo_path.as_posix()
         if not path or path == ".":
             continue
+        rooted_path = PurePosixPath("/") / repo_path
+        if path == "scripts/check_doc_style.py" or any(
+            rooted_path.match(f"/{pattern}") for pattern in CHECKED
+        ):
+            lanes.enable("docs_prose")
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")

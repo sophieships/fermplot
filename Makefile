@@ -104,7 +104,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-doc-style ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:

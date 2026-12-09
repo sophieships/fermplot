@@ -18,13 +18,6 @@ ci_gate = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = ci_gate
 SPEC.loader.exec_module(ci_gate)
 
-CI_CHANGED_PATH = REPO_ROOT / "scripts" / "ci_changed.py"
-CHANGED_SPEC = importlib.util.spec_from_file_location("ci_changed_for_gate", CI_CHANGED_PATH)
-assert CHANGED_SPEC is not None and CHANGED_SPEC.loader is not None
-ci_changed = importlib.util.module_from_spec(CHANGED_SPEC)
-sys.modules[CHANGED_SPEC.name] = ci_changed
-CHANGED_SPEC.loader.exec_module(ci_changed)
-
 
 def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
     order = ci_gate.resolve(["ci"])
@@ -54,10 +47,21 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
 
 
 def test_changed_lane_targets_resolve_in_the_gate():
-    lanes, _ = ci_changed.classify_paths(["backend/app/db/test_database.py", "frontend/x.tsx"])
-    targets = lanes.make_targets().split()
-    resolved = ci_gate.resolve(targets)
-    assert "ci-integration" in resolved and "ci-frontend-build" in resolved
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_PATH.with_name("ci_changed.py")),
+            "--paths-from-stdin",
+            "--format",
+            "targets",
+        ],
+        input="backend/app/db/test_database.py\nfrontend/x.tsx\ndocs/adr/0042-one-vessel.md\n",
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    resolved = ci_gate.resolve(result.stdout.split())
+    assert {"ci-integration", "ci-frontend-build", "ci-doc-style"} <= set(resolved)
 
 
 def test_cancel_can_reenter_the_scheduler_lock_without_deadlocking():
