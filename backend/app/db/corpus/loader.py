@@ -1,7 +1,7 @@
 """Load a generated synthetic corpus into one FermPlot workspace.
 
 The shipped loading half of the synthetic-data toolchain; generation stays under
-``backend/scripts``. ``scripts.synth_data.load_corpus`` re-exports these names.
+``backend/scripts``.
 """
 
 from __future__ import annotations

@@ -14,7 +14,7 @@ on:
       - backend/drop-owner-credentials.sh
       - backend/sample-data/**
       - backend/scripts/synth_data/demo_*.py
-      - backend/scripts/synth_data/load_corpus.py
+      - backend/app/db/corpus/loader.py
       - .github/clean-clone/**
       - .github/workflows/clean-clone.yml
   workflow_dispatch:

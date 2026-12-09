@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import sessionmaker
 
+from app.db.corpus.loader import read_manifest
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, COMPANY_SCIENTIST_USER_ID
 from app.models.domain import (
     CorpusLoad,
@@ -27,7 +28,6 @@ from app.services.run_volume_sources import read_volume_source, record_volume_so
 from scripts.synth_data import demo_bootstrap
 from scripts.synth_data.demo_bootstrap import bootstrap_profile
 from scripts.synth_data.demo_data import main
-from scripts.synth_data.load_corpus import read_manifest
 from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 from tests.planning_fixtures import _create
 from tests.scientific_read_fixtures import curated_measurement
