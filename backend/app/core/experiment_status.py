@@ -5,8 +5,6 @@ from enum import StrEnum
 from itertools import chain
 from types import MappingProxyType
 
-from sqlalchemy import func
-
 from app.core.clock import transaction_time
 from app.core.state_machine import Move, StateMachine
 
@@ -31,11 +29,6 @@ _SCIENTIST = frozenset({ExperimentStatusActor.SCIENTIST})
 _ADMIN = frozenset({ExperimentStatusActor.ADMIN})
 _ARCHIVABLE = (ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE, ExperimentStatus.COMPLETED)
 
-_START = MappingProxyType(
-    {
-        "started_at": lambda entity: func.coalesce(entity.started_at, transaction_time()),
-    }
-)
 _ARCHIVE = MappingProxyType(
     {
         "archived_at": lambda _entity: transaction_time(),
@@ -46,7 +39,14 @@ _RESTORE = MappingProxyType({"archived_from_status": lambda _entity: None})
 
 EXPERIMENT_ACTIONS: Mapping[str, tuple[Move, ...]] = MappingProxyType(
     {
-        "start": (Move(ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE, _SCIENTIST, _START),),
+        "start": (
+            Move(
+                ExperimentStatus.PLANNED,
+                ExperimentStatus.ACTIVE,
+                _SCIENTIST,
+                chosen=frozenset({"started_at"}),
+            ),
+        ),
         "complete": (
             Move(
                 ExperimentStatus.ACTIVE,

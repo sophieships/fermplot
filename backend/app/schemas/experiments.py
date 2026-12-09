@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.experiment_status import ExperimentStatus
@@ -41,7 +41,6 @@ class ExperimentCreate(BaseModel):
     program: Program = None
     owner_membership_id: UUID | None = None
     predecessor_id: UUID | None = None
-    started_at: AwareDatetime | MISSING = MISSING
 
 
 class ExperimentPatch(BaseModel):

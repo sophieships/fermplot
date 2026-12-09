@@ -14808,11 +14808,6 @@
               }
             ],
             "title": "Program"
-          },
-          "started_at": {
-            "format": "date-time",
-            "title": "Started At",
-            "type": "string"
           }
         },
         "required": [
@@ -43645,6 +43640,11 @@
           "action": {
             "const": "start",
             "title": "Action",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
             "type": "string"
           }
         },

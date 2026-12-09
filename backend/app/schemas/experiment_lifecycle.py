@@ -32,6 +32,7 @@ class StartExperiment(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["start"]
+    started_at: AwareDatetime | MISSING = MISSING
 
 
 class CompleteExperiment(BaseModel):

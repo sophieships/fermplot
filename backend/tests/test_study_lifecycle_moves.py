@@ -155,9 +155,14 @@ def test_each_lifecycle_time_is_the_database_clock_of_its_move(planning):
 
 def test_authored_experiment_dates_survive_binding_and_completion(planning):
     client, engine, _ = planning
-    created = _create(client, started_at="2026-06-06T09:00:00Z")
+    created = _create(client)
     assert created.status_code == 201, created.text
     study = created.json()["result"]["id"]
+    read = client.get(f"/api/experiments/{study}").json()
+    assert (read["status"], read["started_at"]) == ("planned", None)
+    started = _transition(client, study, {"action": "start", "started_at": "2026-06-06T09:00:00Z"})
+    assert started.status_code == 200, started.text
+    assert _latest_change(engine, study).after_snapshot["started_at"] == "2026-06-06T09:00:00+00:00"
     run = _execution_rows(engine)[0]
     binding = _binding_command(
         client, study, {"bindings": [{"run_id": run, "unit": {"sample_role": "control"}}]}
@@ -182,16 +187,25 @@ def test_authored_experiment_dates_survive_binding_and_completion(planning):
     assert change.after_snapshot["completed_at"] == "2026-06-09T15:00:00+00:00"
 
 
-def test_creation_refuses_a_future_start(planning):
+def test_creation_refuses_an_authored_start(planning):
     client, _, _ = planning
-    refused = _create(client, started_at="2099-01-01T00:00:00Z")
+    refused = _create(client, started_at="2026-06-06T09:00:00Z")
+    assert refused.status_code == 422, refused.text
+    assert client.get("/api/experiments").json()["total"] == 0
+
+
+def test_start_refuses_a_future_date(planning):
+    client, _, _ = planning
+    study = _create(client).json()["result"]["id"]
+    refused = _transition(client, study, {"action": "start", "started_at": "2099-01-01T00:00:00Z"})
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"] == {
         "code": "design_validation_failed",
         "errors": [{"pointer": "/started_at", "code": "datetime_future"}],
         "error_total": 1,
     }
-    assert client.get("/api/experiments").json()["total"] == 0
+    read = client.get(f"/api/experiments/{study}").json()
+    assert (read["status"], read["started_at"]) == ("planned", None)
 
 
 @pytest.mark.parametrize(
@@ -204,9 +218,11 @@ def test_creation_refuses_a_future_start(planning):
 )
 def test_completion_refuses_a_date_outside_the_study_bounds(planning, completed_at, code):
     client, engine, _ = planning
-    created = _create(client, started_at="2026-06-06T09:00:00Z")
+    created = _create(client)
     assert created.status_code == 201, created.text
     study = created.json()["result"]["id"]
+    started = _transition(client, study, {"action": "start", "started_at": "2026-06-06T09:00:00Z"})
+    assert started.status_code == 200, started.text
     run = _execution_rows(engine)[0]
     binding = _binding_command(
         client, study, {"bindings": [{"run_id": run, "unit": {"sample_role": "control"}}]}

@@ -23,7 +23,7 @@ from app.db.demo_study_inputs import (
 )
 from app.db.study_api import Journal, StudyApi, active_scalar_responses, preview_with_backoff
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
-from app.schemas.experiment_lifecycle import CompleteExperiment
+from app.schemas.experiment_lifecycle import CompleteExperiment, StartExperiment
 from app.schemas.experiment_membership import ExecutionBindingBatch
 from app.schemas.experiment_references import ReferenceRunAdd
 from app.schemas.experiment_responses import ResponseBatch
@@ -44,6 +44,15 @@ def _run_times(runs: Iterable[Mapping[str, object]], field: str) -> Iterator[dat
     for run in runs:
         if (timestamp := run.get(field)) is not None:
             yield datetime.fromisoformat(str(timestamp))
+
+
+def _authored_start(runs: Iterable[Mapping[str, object]]) -> dict[str, JsonValue] | None:
+    started_at = min(_run_times(runs, "run_start_ts_utc"), default=None)
+    if started_at is None:
+        return None
+    body: dict[str, JsonValue] = {"action": "start", "started_at": started_at.isoformat()}
+    StartExperiment.model_validate(body)
+    return body
 
 
 def build_plan(
@@ -140,12 +149,8 @@ def build_plan(
             }
         )
     for study in studies:
-        started_at = min(
-            _run_times((selected(run["name"]) for run in study["runs"]), "run_start_ts_utc"),
-            default=None,
-        )
-        if started_at is not None:
-            study["metadata"]["started_at"] = started_at.isoformat()
+        if start := _authored_start(selected(run["name"]) for run in study["runs"]):
+            study["start"] = start
         ExperimentCreate.model_validate(study["metadata"])
         ResponseBatch.model_validate({"responses": study["responses"]})
     return studies
@@ -177,6 +182,10 @@ def apply_plan(
         for run in study["runs"]:
             if runs[run["id"]]["experiment_id"] not in (None, experiment_id):
                 raise ValueError(f"Run already belongs to another study: {run['name']}")
+        if start := study.get("start"):
+            journal.command(
+                api, prefix + ":start", "POST", path + "/transitions", start, experiment_id
+            )
         bindings: list[JsonValue] = [
             {
                 "run_id": run["id"],
@@ -443,9 +452,6 @@ def _study_commands(
     bound_runs = [
         runs[unit.corpus_run_key] for unit in study.units if unit.corpus_run_key is not None
     ]
-    started_at = min(_run_times(bound_runs, "run_start_ts_utc"), default=None)
-    if started_at is not None:
-        metadata["started_at"] = started_at.isoformat()
     ExperimentCreate.model_validate(metadata)
     factors = []
     for factor in study.factors:
@@ -551,6 +557,7 @@ def _study_commands(
     return {
         "key": study.key,
         "metadata": metadata,
+        "start": _authored_start(bound_runs),
         "factors": factors,
         "units": units,
         "bindings": bindings,
@@ -670,6 +677,9 @@ def _apply_study(
     missing = [u["label"] for u in study["units"] if u["label"] not in unit_ids]
     if missing:
         raise RuntimeError(f"Design units not visible after authoring: {missing}")
+    # Binding would otherwise start the study on the transaction clock.
+    if start := study["start"]:
+        journal.command(api, prefix + ":start", "POST", path + "/transitions", start, experiment_id)
     if study["bindings"]:
         bindings: list[JsonValue] = [
             {"run_id": b["run_id"], "unit_id": unit_ids[b["unit_label"]]} for b in study["bindings"]
@@ -787,7 +797,7 @@ def _transition_lifecycle(
     path: str,
     experiment_id: str,
 ) -> str:
-    """Bring the study to the sidecar's lifecycle state; binding already made it active."""
+    """Bring the study to the sidecar's lifecycle state after authoring its evidence."""
     target = study["lifecycle"]["status"]
     status = api.request("GET", path)["status"]
     if status == "planned" and target in ("active", "completed"):

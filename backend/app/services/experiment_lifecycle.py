@@ -90,17 +90,20 @@ def apply_transition(
     move = EXPERIMENT_STATUS.move(source, target)
     if move is None:
         raise MoveRefused(EXPERIMENT_STATUS, source, target)
-    kept = {"started_at"} if experiment.started_at is not None else set()
-    written = [name for name in (*move.sets, *sorted(move.chosen)) if name not in kept]
+    written = (*move.sets, *sorted(move.chosen))
     before = {"status": source, **{name: _iso(getattr(experiment, name)) for name in written}}
     values = {name: body.get(name) for name in move.chosen}
-    if action == "complete":
-        completed_at = body.get("completed_at")
-        values["completed_at"] = (
+    if action in ("start", "complete"):
+        field = "started_at" if action == "start" else "completed_at"
+        timestamp = body.get(field)
+        values[field] = (
             authored_experiment_timestamp(
-                db, "completed_at", str(completed_at), started_at=experiment.started_at
+                db,
+                field,
+                str(timestamp),
+                started_at=experiment.started_at if action == "complete" else None,
             )
-            if completed_at is not None
+            if timestamp is not None
             else transaction_time()
         )
     moved = transition(

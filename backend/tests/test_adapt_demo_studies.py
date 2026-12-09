@@ -384,18 +384,22 @@ def test_apply_dates_a_completed_experiment_from_its_bound_june_runs(tmp_path):
         sidecar, resolve_corpus_runs(study_api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
     )
     apply_study_plan(study_api, plan, Journal(tmp_path / "journal.json", {"plan_digest": "d"}))
-    create = next(
-        body
+    study_path = "/api/experiments/exp-demo-doe"
+    commands = [
+        (
+            path.rsplit("/", 1)[-1],
+            body.get("action"),
+            body.get("started_at"),
+            body.get("completed_at"),
+        )
         for method, path, body, _ in api.calls
-        if method == "POST" and path == "/api/experiments" and body["name"] == "Demo DoE"
-    )
-    completion = next(
-        body
-        for method, path, body, _ in api.calls
-        if method == "POST" and path == "/api/experiments/exp-demo-doe/transitions"
-    )
-    assert create["started_at"] == "2026-06-06T09:00:00+00:00"
-    assert completion["completed_at"] == "2026-06-09T15:00:00+00:00"
+        if method == "POST" and path in (study_path + "/runs", study_path + "/transitions")
+    ]
+    assert commands == [
+        ("transitions", "start", "2026-06-06T09:00:00+00:00", None),
+        ("runs", None, None, None),
+        ("transitions", "complete", None, "2026-06-09T15:00:00+00:00"),
+    ]
 
 
 def test_study_plan_refuses_a_non_finite_condition_before_any_command():
