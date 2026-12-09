@@ -1,9 +1,8 @@
 """Shared projections of stored samples and assay results into their read schemas."""
 
 from typing import Any, cast
-from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, false, func, or_, select
+from sqlalchemy import ColumnElement, and_, false, func, or_
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, aliased
 
@@ -39,11 +38,6 @@ def assay_result_query(
         .outerjoin(CanonicalUnit, AssayResult.canonical_unit_id == CanonicalUnit.id)
     )
     return cast(Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]], query)
-
-
-def run_assay_metric_ids(run_id: UUID) -> Select[tuple[UUID]]:
-    """Select the assay metrics of a workspace-checked run, regardless of eligibility."""
-    return select(AssayResult.measurement_type_id).where(AssayResult.run_id == run_id)
 
 
 def sample_read(sample: Sample) -> SampleRead:

@@ -63,7 +63,7 @@ class GrowthSuggestionRead(Closed, ResponseModel):
 
     ``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;
     ``candidates`` only when it asks for a choice. ``available_metrics`` lists the
-    metrics recorded on the run. ``message`` explains an empty default search.
+    metrics that hold a usable number on the run. ``message`` explains an empty default search.
     """
 
     run_id: UUID

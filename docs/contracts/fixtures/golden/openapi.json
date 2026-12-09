@@ -16984,7 +16984,7 @@
       },
       "GrowthSuggestionRead": {
         "additionalProperties": false,
-        "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice. ``available_metrics`` lists the\nmetrics recorded on the run. ``message`` explains an empty default search.",
+        "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice. ``available_metrics`` lists the\nmetrics that hold a usable number on the run. ``message`` explains an empty default search.",
         "properties": {
           "accounting": {
             "anyOf": [
@@ -75596,7 +75596,7 @@
                 }
               }
             },
-            "description": "No such run in the active workspace, or the named metric holds no number on it"
+            "description": "No such run in the active workspace, or the named metric holds no usable number on it"
           },
           "409": {
             "content": {

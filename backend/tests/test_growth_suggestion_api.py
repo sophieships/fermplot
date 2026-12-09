@@ -5,11 +5,11 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db.corpus.loader import load_corpus
 from app.db.database import SessionLocal
-from app.models.domain import Run, Workspace
+from app.models.domain import AssayResult, Run, Workspace
 from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 from tests.growth_suggestion_support import (
     DCW,
@@ -23,6 +23,7 @@ from tests.growth_suggestion_support import (
     csv,
     metric_id,
     prepare,
+    record_assay,
     relate_celsius_to_kelvin,
     seed_run,
     source_id,
@@ -121,6 +122,87 @@ def test_optical_density_gets_a_window_without_a_calibration(client, auth):
     assert body["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
 
 
+@pytest.mark.parametrize("unusable", ["unitless", "censored", "text"])
+def test_an_unusable_od_assay_is_not_offered_in_the_picker(client, auth, unusable):
+    run_id = seed_run(client, auth, csv(**{GLUCOSE: GROWING}))
+    value = {"value_text": "Pending"} if unusable == "text" else {"value_numeric": 1.2}
+    assay = record_assay(
+        client,
+        auth,
+        run_id,
+        sample_time={"sample_time_hours": 1.0},
+        measurement_type_code="od_600",
+        unit_symbol="AU",
+        **value,
+    )
+    if unusable != "text":
+        fields = (
+            {"unit_id": None, "canonical_unit_id": None, "canonical_value_numeric": None}
+            if unusable == "unitless"
+            else {"censoring": "left"}
+        )
+        with SessionLocal() as db:
+            db.execute(update(AssayResult).where(AssayResult.id == assay["id"]).values(**fields))
+            db.commit()
+
+    body = _suggested(client, auth, run_id)
+    named = suggestion(client, auth, run_id, metric_id=metric_id("od_600"))
+
+    assert body["outcome"] == "no_biomass_metric"
+    assert [metric["code"] for metric in body["available_metrics"]] == ["glucose"]
+    assert named.status_code == 404
+    assert named.json() == {"detail": {"code": "metric_not_found"}}
+
+
+def test_an_assay_timed_only_by_wall_clock_needs_a_run_origin(client, auth):
+    run_id = seed_run(client, auth, csv(**{OD: GROWING}))
+    record_assay(
+        client,
+        auth,
+        run_id,
+        sample_time={"sample_ts_utc": "2025-01-01T02:00:00Z"},
+        measurement_type_code="dry_cell_weight",
+        unit_symbol="g/L",
+        value_numeric=1.2,
+    )
+    run = client.get(f"/api/runs/{run_id}", headers={"Authorization": auth})
+    assert run.status_code == 200, run.text
+    assert run.json()["origin_ts_utc"] is None
+
+    body = _suggested(client, auth, run_id)
+
+    assert body["outcome"] == "suggested"
+    assert body["metric"]["code"] == "od_600"
+    assert body["available_metrics"] == [body["metric"]]
+
+
+def test_channel_takes_precedence_over_eligible_assays_of_the_same_metric(client, auth):
+    run_id = seed_run(client, auth, csv(**{OD: GROWING}))
+    assay = record_assay(
+        client,
+        auth,
+        run_id,
+        sample_time={"sample_time_hours": 1.0},
+        measurement_type_code="od_600",
+        unit_symbol="AU",
+        value_numeric=1.2,
+    )
+    data = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1"},
+        headers={"Authorization": auth},
+    )
+    assert data.status_code == 200, data.text
+    assert assay["id"] in {result["id"] for result in data.json()["assay_results"]}
+
+    body = _suggested(client, auth, run_id)
+
+    assert body["outcome"] == "suggested"
+    assert body["metric"]["code"] == "od_600"
+    assert body["acquisition"]["source_kind"] == "timeseries"
+    assert body["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
+
+
 def test_assay_only_dry_cell_weight_gets_a_window(client, auth):
     run_id = seed_run(client, auth)
     rows = ["sample_code,sample_time_hours,analyte,value,unit,quality"]
@@ -165,7 +247,8 @@ def test_corpus_run_offers_assay_dry_weight_and_channel_optical_density(client, 
         "od_600",
     }
     options = [metric["code"] for metric in body["available_metrics"]]
-    assert {"dry_cell_weight", "od_600", "temperature", "glucose"} <= set(options)
+    assert {"dry_cell_weight", "od_600", "glucose"} <= set(options)
+    assert "temperature" not in options
     assert len(options) == len(set(options))
     assert dry_weight["outcome"] == optical_density["outcome"] == "suggested"
     assert dry_weight["acquisition"]["source_kind"] == "assay"

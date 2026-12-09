@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from functools import partial
 from math import isfinite
 from uuid import UUID
@@ -16,7 +17,7 @@ from app.core.authorization import active_workspace
 from app.core.quality import SelectableQuality
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run, Unit
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType, Run, Unit
 from app.schemas.auth import Principal
 from app.schemas.growth_suggestion import (
     GrowthSuggestionRead,
@@ -27,7 +28,6 @@ from app.schemas.growth_suggestion import (
     SuggestionWindow,
 )
 from app.schemas.series import AcquisitionRead
-from app.services.assay_reads import run_assay_metric_ids
 from app.services.channel_series import ChannelPoints, read_channel_series
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.run_companions import RunAssayObservation, read_run_assay_observations
@@ -52,7 +52,8 @@ class _SuggestionSeries:
                 numeric &= np.isin(self.points.quality, codes)
             return bool(numeric.any())
         return any(
-            point.value is not None
+            point.time_hours is not None
+            and point.value is not None
             and isfinite(point.value)
             and (qualities is None or point.quality in qualities)
             for point in self.points
@@ -91,6 +92,28 @@ def _assay_series(
     return series
 
 
+def _numeric_series(
+    db: Session, actor: Principal, run_id: UUID, origin: datetime | None
+) -> dict[UUID, list[_SuggestionSeries]]:
+    numeric: dict[UUID, list[_SuggestionSeries]] = {}
+    for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
+        identity = channel.identity
+        series = _SuggestionSeries(
+            identity.acquisition, identity.unit_id, identity.unit, channel.points
+        )
+        if series.holds_numbers():
+            numeric.setdefault(identity.measurement_type_id, []).append(series)
+
+    channel_metrics = set(numeric)
+    assays = read_run_assay_observations(db, run_id, origin=origin)
+    for metric_id, series in _assay_series(
+        row for row in assays if row.metric_id not in channel_metrics
+    ):
+        if series.holds_numbers():
+            numeric.setdefault(metric_id, []).append(series)
+    return numeric
+
+
 def _rate(rate: RateScalarResult, doubling_time_hours: float | None) -> SuggestionRate:
     return SuggestionRate(
         value=rate.value,
@@ -114,13 +137,13 @@ def read_growth_suggestion(
     """Suggest a growth window and rate from one series on the run.
 
     Without ``metric_id`` the candidate measures biomass or viable-cell concentration
-    or optical density. The suggestion keeps channel and assay series distinct. A
+    or optical density. Numeric channel series take precedence within a metric. A
     series whose unit has an offset from its root unit has no log-linear rate.
 
     Raises:
         NotVisible: the actor's workspace holds no such run.
         Refusal: 404 ``metric_not_found`` when ``metric_id`` names no metric that holds
-            a number on the run.
+            a usable number on the run.
     """
     workspace_id = active_workspace(actor).id
     run = db.execute(
@@ -130,18 +153,16 @@ def read_growth_suggestion(
     ).one_or_none()
     if run is None:
         raise NotVisible()
-    channel_metrics = select(MeasurementChannel.measurement_type_id).where(
-        MeasurementChannel.workspace_id == workspace_id, MeasurementChannel.run_id == run_id
-    )
+    numeric = _numeric_series(db, actor, run_id, run.origin_ts_utc)
     run_metrics = db.scalars(
         select(MeasurementType)
-        .where(MeasurementType.id.in_(channel_metrics.union(run_assay_metric_ids(run_id))))
+        .where(MeasurementType.id.in_(numeric))
         .order_by(MeasurementType.name, MeasurementType.code)
     ).all()
     available_metrics = [
         SuggestionMetric(id=metric.id, code=metric.code, name=metric.name) for metric in run_metrics
     ]
-    metrics = [
+    present = [
         read
         for metric, read in zip(run_metrics, available_metrics, strict=True)
         if (
@@ -154,30 +175,6 @@ def read_growth_suggestion(
             )
         )
     ]
-    numeric: dict[UUID, list[_SuggestionSeries]] = {}
-    if metrics:
-        codes = [metric.code for metric in metrics]
-        channels = read_channel_series(db, actor, run_ids=[run_id], metric_codes=codes)
-        assays = read_run_assay_observations(
-            db, run_id, metric_codes=codes, origin=run.origin_ts_utc
-        )
-        series = [
-            (
-                channel.identity.measurement_type_id,
-                _SuggestionSeries(
-                    channel.identity.acquisition,
-                    channel.identity.unit_id,
-                    channel.identity.unit,
-                    channel.points,
-                ),
-            )
-            for channel in channels.series
-        ]
-        for identity, item in [*series, *_assay_series(assays)]:
-            if item.holds_numbers():
-                numeric.setdefault(identity, []).append(item)
-    present = [metric for metric in metrics if metric.id in numeric]
-
     result = partial(
         GrowthSuggestionRead,
         run_id=run_id,

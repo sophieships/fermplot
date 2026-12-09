@@ -169,11 +169,10 @@ def read_run_assay_observations(
     db: Session,
     run_id: UUID,
     *,
-    metric_codes: Sequence[str],
     origin: datetime | None,
 ) -> Iterable[RunAssayObservation]:
     """Read eligible assay points at every quality from a workspace-checked run."""
-    assays, projection, reason = _run_assay_selection(db, run_id, metric_codes=metric_codes)
+    assays, projection, reason = _run_assay_selection(db, run_id, metric_codes=None)
     effective_unit = aliased(Unit)
     rows = (
         assays.filter(~projection, reason.is_(None))

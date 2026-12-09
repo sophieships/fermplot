@@ -733,17 +733,20 @@ over the chosen window as one closed interval.
 (`metric-identity.md`, "Quantity kind and species"), never by `analysis_role`.
 
 - Without `metric_id`, the route searches active optical density metrics and active
-  concentration metrics for `biomass` or `viable_cells`. A candidate must hold a number
-  in an eligible channel or assay series. The slope of ln(OD) uses the optical density
-  readings directly.
-- `metric_id` can name any metric with a number on the run. Every successful response
-  lists the distinct metrics recorded in channels or assay results in `available_metrics`.
-  The Analysis card uses that list for its picker.
+  concentration metrics for `biomass` or `viable_cells` that hold a usable number.
+  The slope of ln(OD) uses the optical density readings directly.
+- `available_metrics` lists every metric with a usable number on the run. The picker
+  uses that list, and `metric_id` can name any metric in it.
+- A usable number is a plottable channel point or an eligible numeric assay result
+  with a time on the run clock. The route can use the sample's wall-clock time when
+  the run has an origin.
+- Within a metric, channel series with usable numbers take precedence. The route
+  considers its assay series only when none of its channel series holds a usable number.
 - A log-linear fit requires positive conversion factors and zero total offset. An
   incompatible unit such as °C returns `log_unit_incompatible` before the search.
 - The channel reader applies point overrides and eligibility. The assay reader uses the
   same exclusions as the Data tab and reads canonical values at sample collection times.
-  The route reads the candidate metrics at every quality and applies `quality` to
+  The route reads the run's metrics at every quality and applies `quality` to
   series choice, search and evaluation.
 - Acquisition, metric version and unit distinguish channel series. Assay series also
   distinguish method. The suggestion fits one series at a time and takes no acquisition
@@ -777,8 +780,7 @@ by feed, so its slope can differ from the culture's growth rate.
 **Refusals.**
 
 - A run that the caller cannot see is the generic `404 not_found`.
-- A `metric_id` that names no metric, or a metric with no number on the run, is
-  `404 metric_not_found`.
+- A `metric_id` outside the run's `available_metrics` returns `404 metric_not_found`.
 - Another `quality`, also `bad`, and a `metric_id` in the wrong form are
   `422 invalid_growth_suggestion_request`.
 - The route refuses delegated credentials (`backend/app/core/delegated_inventory.py`).
