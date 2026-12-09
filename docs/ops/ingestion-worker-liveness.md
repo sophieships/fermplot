@@ -2,21 +2,24 @@
 
 Ingestion runs as the `ingestion` kind of the shared job loop
 ([job contract](../contracts/jobs.md)). Its queue state is the `jobs` row with the
-generation's id. The lease token protects publication; it does not bound elapsed
-attempt time, because the ingestion kind sets no SQL or wall deadline. Each claim runs
-on its own worker engine, with a 15-minute idle-in-transaction timeout and a 30-minute
-statement timeout. A live transaction issuing short statements can exceed both. The
-reaper deliberately skips that transaction's `FOR KEY SHARE` lock on the `jobs` row, so
-an expired lease is not evidence that a second worker can safely take over.
+generation's id. The lease token protects the transaction that saves ingestion results.
+The token does not limit elapsed attempt time, because ingestion sets no SQL or wall
+deadline. Each claim runs on its own worker engine with a 15-minute idle-in-transaction
+timeout and a 30-minute statement timeout. A live transaction issuing short statements
+can exceed both.
 
-A heartbeat that fails on a database error ends the worker process with exit code 70,
-and the reaper requeues its job once the lease runs out. A heartbeat that finds the job
-row held by another transaction, such as the attempt's own publication, skips that beat.
-A heartbeat the database refuses
-does not stop the attempt at once. If another claim replaced its token, the attempt
-stops at its next fenced write. If its lease ran out and no claim replaced it, the
-attempt runs to the end and publication refuses it. Neither failure ends the worker
-process.
+The reaper deliberately skips the transaction's `FOR KEY SHARE` lock on the `jobs` row.
+An expired lease alone does not show that a second worker can safely take over.
+
+A heartbeat that fails on a database error ends the worker process with exit code 70.
+The reaper requeues its job once the lease runs out. The worker skips a heartbeat when
+another transaction holds the job row, including when the attempt saves its own results.
+
+A database refusal of a heartbeat does not stop the attempt immediately. If another
+claim replaced the token, the attempt stops at its next write guarded by the token.
+If the lease ran out without a replacement claim, the attempt runs to the end. The
+check that guards saving the results then refuses the attempt. Neither failure ends
+the worker process.
 
 ## Read-only diagnosis
 
@@ -46,8 +49,8 @@ role with `pg_read_all_stats` for a complete cross-role report.
 
 Take another report after at least two normal polling intervals. A stable PID,
 backend start and transaction start with advancing query start times identifies a
-transaction that remains alive across short statements. If it is old while a lease
-is expired, investigate the worker process and its logs. The ingestion kind does not
+transaction that remains alive across short statements. If the transaction is old and a
+lease has expired, investigate the worker process and its logs. The ingestion kind does not
 register its scientific backend on the job (`jobs.backend_pid` stays null), so this
 report cannot claim an exact job-to-backend association. `lease_owner` identifies the
 worker process, while PID plus backend start identifies the database session.
@@ -56,36 +59,39 @@ Before recovery, distinguish a legitimately long run from a worker that has stop
 making progress. A supervisor stop can wait for the active attempt rather than
 interrupt it; confirm that the scientific transaction actually ends. Once the
 connection ends, PostgreSQL rolls back its unpublished work and the normal reaper
-can requeue it. Verify the recovered job and run revision afterward. Never set a
-live job to `queued` or a generation to `pending` manually, or clear a lease to make it
-claimable; the jobs guard refuses the first and the agreement trigger the second.
+can requeue it. Verify the recovered job and run revision afterward.
+
+Never manually set a live job to `queued` or a generation to `pending`, or clear a lease
+to make it claimable. The jobs guard refuses the first. The agreement trigger refuses
+the second.
 
 ## Bounding an ingestion attempt
 
-The shared job loop already has what a bounded attempt needs: a SQL and a wall deadline
-fixed at the claim and never renewed, a registered science backend that the watch
-cancels and then terminates, cancellation seen at the next heartbeat, and a reaper that
-fails a job past its wall deadline only once its backend is gone
-([job contract](../contracts/jobs.md)). The ingestion kind uses none of them yet. To
-bound it:
+The shared job loop already has what a bounded attempt needs. It sets a SQL deadline and
+a wall deadline at the claim and never renews them. The watch thread cancels and then
+terminates the registered science backend. The next heartbeat detects a cancellation.
+The reaper fails a job past its wall deadline only once its backend is gone
+([job contract](../contracts/jobs.md)). The ingestion kind uses none of them yet.
 
-1. Choose `sql_deadline_seconds` and `wall_deadline_seconds` for the ingestion family
-   from measured source sizes and parser and curation costs. Neither worker session
-   timeout is a suitable elapsed-time budget by itself.
-2. Register the claim's scientific backend before its first scientific write, so the
-   watch and the reaper can end that session and no other.
-3. Decide in the retry registry whether `deadline_exceeded` is retried or waits for an
-   operator, and give it a public message.
-4. Prove it with a worker issuing short statements past its deadline, a stalled Python
-   loop, a reclaimed token and a worker restart: bounded transaction release, no stale
-   publication, one terminal outcome and no reassignment before release.
+Neither worker session timeout sets a suitable elapsed-time budget by itself. With
+backend registration, the watch thread and reaper can end that session alone.
+
+1. Choose `sql_deadline_seconds` and `wall_deadline_seconds` for ingestion from measured source sizes and parser and curation costs.
+2. Register the claim's scientific backend before its first scientific write.
+3. Decide in the retry registry whether the worker retries `deadline_exceeded` or waits for an operator.
+4. Give that code a public message.
+
+Test with a worker issuing short statements past its deadline, a stalled Python loop,
+a reclaimed token and a worker restart. Check that the transaction releases within its
+limit and that no stale attempt saves results. Check for one terminal outcome and no
+reassignment before release.
 
 ## Measure audit contention
 
 The repeatable benchmark uses the real ingestion pipeline, lease/progress code and
 audit INSERT helper. Each writer has a separate run, source, job and database session. It records SQL audit-INSERT latency and
-samples blocked audit INSERTs every 25 ms. Only explicit, validated test DSNs are
-accepted; the command refuses a database containing active ingestion jobs.
+samples blocked audit INSERTs every 25 ms. The command accepts only explicit, validated
+test DSNs. It refuses a database containing active ingestion jobs.
 
 ```sh
 # Set both explicit test DSNs before these commands.
@@ -112,16 +118,18 @@ WHERE (target_type = 'upload' AND after_json->>'outcome' = 'cleanup_failed')
    OR after_json->>'notification' = 'failed';
 ```
 
-## A dead background thread ends the worker (2026-11-08)
+## A dead background thread ends the worker
 
-Decided for #1943. The worker process (`python -m app.workers`) installs one
-`threading.excepthook`: an exception that escapes any thread logs at critical level with
-the thread's name and traceback and ends the process with exit code 70. Compose's `restart: unless-stopped` starts a fresh process,
-and lease reaping recovers the interrupted work. This covers the session-purge and
-reservation-sweep threads, each job kind's loop and watch threads (ingestion's
-included), and the job reaper. A
-loop that can recover from one failed iteration logs and continues: the purge and sweep
-retry database and storage errors on their next interval, a job loop retries a database
-fault after its poll, and the reaper retries any failed pass after
+Decision date 2026-11-08, from #1943. The worker process (`python -m app.workers`)
+installs one `threading.excepthook`. When an exception escapes any thread, the hook
+logs the thread name and traceback at critical level. It ends the process with exit
+code 70. Compose's `restart: unless-stopped` starts a fresh process. Lease reaping
+recovers the interrupted work.
+
+The hook covers the session purge and reservation cleanup threads, each job kind's
+loop and watch threads (including ingestion), and the job reaper. A loop that can
+recover from one failed pass logs the error and continues. The session purge and
+reservation cleanup retry database and storage errors at their next interval. A job
+loop retries a database fault after its poll. The reaper retries any failed pass after
 `JOB_REAPER_INTERVAL_SECONDS`. Only an unexpected exception, such as a failed rollback,
 ends the process.

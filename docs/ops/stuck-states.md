@@ -8,35 +8,37 @@ make stuck-states
 and writes nothing. It prints one JSON report with a count per machine and one row per
 stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent`.
 
-- `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
-  plus one interval (25 hours by default), so the sweep has run on it and left it, or
-  the worker is not sweeping. The worker log names the reason.
-- `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
-  holds its workspace's corpus lock, so no loader is working on it. The next load of that
-  workspace and corpus takes it over. A load that stopped at its `--limit` ends its
-  ledger `limited` and is not listed.
+- `storage_reservation`, `past_deadline`: a reservation active beyond the owner's
+  cleanup age plus one interval (25 hours by default). Either the cleanup pass left it
+  active or the worker is not running cleanup. The worker log names the reason.
+- `corpus_load`, `owner_absent`: a corpus load record still `running` while no session
+  holds its workspace's corpus lock. No loader is working on it. The next load of that
+  workspace and corpus takes it over. A load that stops at its `--limit` leaves its
+  record `limited`. The report omits that load.
 - `ingestion_job`, `owner_absent`: a generation `pending` or `running` with no job, last
   written more than one lease (60 s) ago. No worker claims it. An inline pipeline run
-  makes a `running` one without a job, so its process stopped. A generation that has a
-  job is listed under `job`, as kind `ingestion`.
+  makes a `running` one without a job, so its process stopped. The report lists a
+  generation with a job under `job`, as kind `ingestion`.
 - `uploaded_file`, `owner_absent`: an upload still `processing` with no pending or
   running ingestion job.
-- `job`, `owner_absent`: a `queued` job out of attempts, or one due for 720 s while the
-  worker claimed and finished no job of its `kind` in the last 720 s. A due job stays queued until
-  a worker claims it or it is canceled. An artifact materialization
-  request is a job of kind `artifact_materialization`, a scalar response job one of
-  kind `response` and a queued ingestion generation one of kind `ingestion`, each with
-  the subject row's id.
-- `job`, `past_deadline`: a `running` job whose lease or wall deadline ended, or an ended
-  job with a backend still registered, more than one reaper pass ago. The reaper requeues
-  or fails the first and frees the slot of the second once the backend is confirmed
-  absent, so with the worker running only a job whose backend cannot be confirmed absent
-  stays listed; `backend_registered` says so. A listed job holds its slot, and a listed
-  materialization holds its preparation slot. Do not edit the rows by hand.
-- `preparation_admission`, `past_deadline`: an admission expired for longer than the
-  reaper's one-minute cleanup age plus one pass, and held by no backend of a job, so the
-  reaper's cleanup should have deleted it. The worker is
-  not running its reaper.
+- `job`, `owner_absent`: a `queued` job out of attempts. It also lists jobs due for
+  720 s if the worker claimed and finished no job of their `kind` in the last
+  720 s. A due job stays queued until a worker claims it or a cancellation ends it. An artifact
+  materialization request has kind `artifact_materialization`, and a scalar response
+  job has kind `response`. A queued ingestion generation has kind `ingestion`.
+  Each carries its subject row's ID.
+- `job`, `past_deadline`: a `running` job more than one reaper pass past its lease or
+  wall deadline. The report also lists a job that ended more than one reaper pass ago
+  and still has a registered backend. Once the reaper confirms the backend is gone,
+  it requeues or fails the running job, or frees the ended job's slot. With the worker
+  running, a job stays on the list only if the reaper cannot confirm its backend is gone.
+  The `backend_registered` field shows this.
+
+  A listed job holds its slot. A listed materialization holds its preparation slot.
+  Do not edit the rows by hand.
+- `preparation_admission`, `past_deadline`: an admission past the reaper's one-minute
+  cleanup age plus one pass since expiry. No job backend holds the admission. The
+  reaper's cleanup should have deleted it. The worker is not running its reaper.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
 
@@ -44,14 +46,19 @@ A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
 
 `scripts/ops/stuck-states-to-cloudwatch.sh` first publishes the root disk's free space
 in bytes as `root_disk_free_bytes`, then runs the report inside `worker`. Both go to
-`fermplot/capacity` in us-east-1, dimensioned by `InstanceId`: `stuck_rows` per machine (with a `Machine` dimension), `stuck_rows` total (no `Machine`
-dimension) and the heartbeat `stuck_states_reported` = 1, even when every count is 0. A
-report that exits non-zero or that `scripts/ops/stuck_states_metrics.py` cannot read
-publishes no counts, so a stopped worker raises the missed alarm, not a zero. The disk
-reading goes out before the report, so it still arrives when the worker is down. It reads the
-instance id from IMDSv2, runs `python3` on the host and logs to
-`/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 because a CloudWatch
-alarm notifies only an SNS topic in its own Region, and `fermplot-ses-events` is there.
+`fermplot/capacity` in us-east-1 with the `InstanceId` dimension. The script publishes
+`stuck_rows` per machine with a `Machine` dimension and the `stuck_rows` total without
+a `Machine` dimension. It also publishes the heartbeat `stuck_states_reported` = 1, even when
+every count is 0.
+
+The script publishes no counts if the report exits nonzero or
+`scripts/ops/stuck_states_metrics.py` cannot read it. A stopped worker therefore raises
+the missed alarm instead of producing a zero. The disk reading goes out before the
+report, so it still arrives when the worker is down.
+
+The script reads the instance ID from IMDSv2, runs `python3` on the host and logs to
+`/var/log/fermplot-stuck-states.log`. A CloudWatch alarm notifies only an SNS topic in
+its own Region. The alarms and `fermplot-ses-events` are in us-east-1 for that reason.
 
 Install on the box after syncing `scripts/ops/` ([Sync the deploy directory](deploy-production.md#2-sync-the-deploy-directory)):
 
@@ -68,11 +75,12 @@ Root's crontab (`sudo crontab -e`) carries:
 ```
 
 The alarms do not notify SNS themselves. Each calls the Lambda function
-`fermplot-alarm-email` (`scripts/ops/alarm_email.py`), which publishes an email to
-`fermplot-ses-events` whose subject says what happened and whose body says what it means
-and what to check. `DISPLAY_TZ` sets the time zone the email shows beside UTC. When the
-function fails, `fermplot-alarm-email-errors` notifies the topic directly, in AWS's own
-format.
+`fermplot-alarm-email` (`scripts/ops/alarm_email.py`). The function publishes an email
+to `fermplot-ses-events`. The subject says what happened. The body says what it means
+and what to check. `DISPLAY_TZ` sets the time zone the email shows beside UTC.
+
+When the function fails, `fermplot-alarm-email-errors` notifies the topic directly,
+in AWS's own format.
 
 From the Mac, create the function, update the SNS topic policy, then create or replace the
 alarms. `<aws-account-id>` is the output of `aws sts get-caller-identity --query Account --output text`,
@@ -156,7 +164,7 @@ To verify the app error email, send the JSON test line in [Logs](logs.md#switch-
 To see an email while the alarm is `OK`, run `aws cloudwatch set-alarm-state --region us-east-1 --alarm-name
 fermplot-stuck-states-missed --state-value ALARM --state-reason test`; the next evaluation
 restores the computed state and sends the recovery email. A change from `INSUFFICIENT_DATA`
-to `OK`, as when an alarm is created, sends a short email that names the period without data.
+to `OK` sends a short email that names the period without data. A new alarm is one example.
 
 Two periods let a row stuck only across a deploy's restart clear before it alarms. A
 replaced instance has a new id: update the three alarms dimensioned by `InstanceId`. The
@@ -174,7 +182,8 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 The alarm returns to `OK` once a report counts no rows.
 
 When `fermplot-stuck-states-missed` fires, the last `FAILED:` line in
-`/var/log/fermplot-stuck-states.log` says which step stopped: `worker` not
-running or the report failing, a report the parser refused (its reason is on the line
-before), IMDS, or `put-metric-data`. No new lines at all means cron is not running it
+`/var/log/fermplot-stuck-states.log` identifies the failed step. The failure is one of
+these: `worker` is down, the report fails, the parser refuses the report, IMDS fails,
+or `put-metric-data` fails. If the parser refuses the report, the previous line gives
+its reason. No new lines at all means cron is not running it
 (`sudo crontab -l | grep stuck-states`).
