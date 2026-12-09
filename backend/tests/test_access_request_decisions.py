@@ -28,6 +28,7 @@ from tests.factories.access_requests import (
 from tests.factories.access_requests import (
     mail as mail,
 )
+from tests.factories.credentials import RECOVERY, REPLACEMENT, recovery_token
 from tests.platform_route_support import before_call, refusal, wait_for_a_lock_waiter
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
@@ -126,6 +127,34 @@ def test_approve_options_grant_platform_admin_and_skip_the_demo(admin_client, ma
         assert db.scalar(select(Workspace.name).where(Workspace.slug == "babbage-works")) == (
             "Babbage Works"
         )
+
+
+def test_access_decision_and_password_reset_audits_omit_request_metadata(admin_client, mail):
+    request_id = commit_access_request()
+    headers = {"X-Real-IP": "192.0.2.15", "User-Agent": "Account audit browser"}
+    approved = admin_client.post(
+        APPROVE.format(request_id), json={"grant_demo_workspace": False}, headers=headers
+    )
+    assert approved.status_code == 200, approved.text
+
+    user_id = _account().id
+    reset = admin_client.post(
+        RECOVERY["password_reset"].path,
+        json={"token": recovery_token("password_reset", user_id), "password": REPLACEMENT},
+        headers=headers,
+    )
+    assert reset.status_code == 200, reset.text
+
+    with SessionLocal() as db:
+        decision = db.scalars(select(AuditLog).where(AuditLog.target_id == str(request_id))).one()
+        password_reset = db.scalars(
+            select(AuditLog).where(
+                AuditLog.target_id == str(user_id),
+                AuditLog.after_json["event"].astext == "password_reset",
+            )
+        ).one()
+        for row in (decision, password_reset):
+            assert (row.workspace_id, row.ip_address, row.user_agent) == (None, None, None)
 
 
 def test_approve_admits_a_viewer_to_the_configured_example_workspace(
