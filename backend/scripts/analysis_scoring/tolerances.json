@@ -51,6 +51,90 @@
       }
     }
   },
+  "volumetric_productivity": {
+    "median": 0.05,
+    "p95": 0.145,
+    "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md.",
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.06,
+        "p95": 0.24,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "cho_fed_batch": {
+        "median": 0.05,
+        "p95": 0.14,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "ecoli_glucose_baseline": {
+        "median": 0.095,
+        "p95": 0.135,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.055,
+        "p95": 0.2,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.065,
+        "p95": 0.165,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "pichia_methanol": {
+        "median": 0.045,
+        "p95": 0.145,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.045,
+        "p95": 0.12,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      }
+    }
+  },
+  "volumetric_productivity_culture_average": {
+    "median": 0.05,
+    "p95": 0.145,
+    "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md.",
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.06,
+        "p95": 0.235,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "cho_fed_batch": {
+        "median": 0.05,
+        "p95": 0.145,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "ecoli_glucose_baseline": {
+        "median": 0.09,
+        "p95": 0.125,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.055,
+        "p95": 0.195,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.065,
+        "p95": 0.155,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "pichia_methanol": {
+        "median": 0.045,
+        "p95": 0.14,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.04,
+        "p95": 0.115,
+        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+      }
+    }
+  },
   "biomass_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12

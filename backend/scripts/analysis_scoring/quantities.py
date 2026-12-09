@@ -77,6 +77,7 @@ from scripts.analysis_scoring.corpus import (
     signature,
     truth_window,
 )
+from scripts.analysis_scoring.productivity import score_productivity
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
 from scripts.analysis_scoring.specific_rates import score_cho_qp, score_specific_rate
 from scripts.synth_data.observations import observation_aliases
@@ -325,6 +326,11 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("specific_rate", partial(score_specific_rate, method="specific_rate:v1")),
     Quantity("mean_specific_rate", partial(score_specific_rate, method="mean_specific_rate:v1")),
     Quantity("cho_qp", score_cho_qp),
+    Quantity("volumetric_productivity", partial(score_productivity, variant="final_pre_harvest")),
+    Quantity(
+        "volumetric_productivity_culture_average",
+        partial(score_productivity, variant="culture_average"),
+    ),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("carbon_closure", carbon_closure),
