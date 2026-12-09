@@ -102,10 +102,11 @@ Run the export again to verify the result. Look up the captured audit IDs direct
 script cleared. The [audit contract](../contracts/workspace-writer-inventory.md#audit-trail)
 defines the owner's exception.
 
-Approving an access request can name the new workspace after the requester. If an
-approved workspace still carries that generated name or slug, the script replaces
-both with unique labels based on its ID. The workspace and its data stay in place.
-The script clears workspace labels from the person's identity audit snapshots too.
+Approving an access request can name the new workspace after the requester. The
+script replaces each label that still matches the generated name or slug with a
+label based on the workspace ID. It keeps member-chosen labels and workspace data.
+In the person's identity audit snapshots, it clears name and slug fields that hold
+the generated workspace labels.
 
 Command receipts pin delegated credentials used on recorded commands. For those
 credentials, the script locks the table while it redacts the label and replaces the

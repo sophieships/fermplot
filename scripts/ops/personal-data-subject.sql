@@ -37,7 +37,7 @@ SELECT a.target_id FROM audit_logs AS a
 WHERE a.target_type = 'access_request'
   AND a.after_json ->> 'user_id' IN (SELECT id FROM privacy_users);
 
-CREATE TEMP TABLE privacy_workspaces ON COMMIT DROP AS
+CREATE TEMP TABLE privacy_workspace_labels ON COMMIT DROP AS
 WITH approvals AS (
     SELECT a.after_json ->> 'workspace_id' AS workspace_id,
         a.after_json ->> 'workspace_slug' AS approved_slug,
@@ -50,6 +50,8 @@ WITH approvals AS (
     WHERE a.target_type = 'access_request' AND a.action = 'review'
       AND a.target_id IN (SELECT id FROM privacy_requests)
       AND a.after_json ->> 'status' = 'approved'
+      AND a.after_json ->> 'workspace_id' IS NOT NULL
+      AND a.after_json ->> 'display_name' IS NOT NULL
 ), generated AS (
     SELECT *,
         -- Python lower() maps only dotted I and the Kelvin sign from outside ASCII into it.
@@ -61,12 +63,21 @@ WITH approvals AS (
         substring(approved_slug FROM '-([2-9]|[1-9][0-9]+)$') AS slug_counter
     FROM approvals
 )
-SELECT DISTINCT w.id
-FROM workspaces AS w JOIN generated AS g ON w.id::text = g.workspace_id
-WHERE w.name = g.generated_name
-   OR w.slug = g.generated_slug
-   OR (w.slug = g.approved_slug
-       AND w.slug = left(g.generated_slug, 79 - length(g.slug_counter)) || '-' || g.slug_counter);
+SELECT workspace_id, generated_name, generated_slug,
+    CASE WHEN approved_slug = left(generated_slug, 79 - length(slug_counter)) || '-' || slug_counter
+        THEN approved_slug END AS numbered_slug
+FROM generated;
+
+CREATE TEMP TABLE privacy_workspaces ON COMMIT DROP AS
+WITH matches AS (
+    SELECT w.id, bool_or(w.name = label.generated_name) AS name_matches,
+        bool_or(w.slug = label.generated_slug
+                OR w.slug IS NOT DISTINCT FROM label.numbered_slug) AS slug_matches
+    FROM workspaces AS w JOIN privacy_workspace_labels AS label ON w.id::text = label.workspace_id
+    GROUP BY w.id
+)
+SELECT id, name_matches, slug_matches
+FROM matches WHERE name_matches OR slug_matches;
 
 CREATE TEMP TABLE privacy_credentials ON COMMIT DROP AS
 SELECT c.id, c.user_id, EXISTS (

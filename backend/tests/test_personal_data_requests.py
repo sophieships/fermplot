@@ -200,8 +200,24 @@ def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeyp
             legacy_request,
             IP,
             BROWSER,
-            Jsonb({"email": EMAIL, "display_name": "Former Name", "status": "pending"}),
-            Jsonb({"email": EMAIL, "workspace_name": WORKSPACE_NAME, "status": "declined"}),
+            Jsonb(
+                {
+                    "email": EMAIL,
+                    "display_name": "Former Name",
+                    "workspace_name": "Member workspace",
+                    "workspace_slug": WORKSPACE_SLUG,
+                    "status": "pending",
+                }
+            ),
+            Jsonb(
+                {
+                    "email": EMAIL,
+                    "workspace_name": WORKSPACE_NAME,
+                    "workspace_slug": "member-workspace",
+                    "slug": WORKSPACE_SLUG,
+                    "status": "declined",
+                }
+            ),
         ),
     )
 
@@ -286,11 +302,16 @@ def test_export_and_delete_one_person(owner_db, api_client, admin, mail, monkeyp
     assert db.execute(
         "SELECT actor, before_json, after_json FROM audit_logs WHERE target_id = %s",
         (legacy_request,),
-    ).fetchone() == ("Former reviewer", {"status": "pending"}, {"status": "declined"})
+    ).fetchone() == (
+        "Former reviewer",
+        {"status": "pending", "workspace_name": "Member workspace"},
+        {"status": "declined", "workspace_slug": "member-workspace"},
+    )
 
 
+@pytest.mark.parametrize("changed_label", ["name", "slug"])
 def test_delete_removes_account_without_receipts_and_targets_only_approved_workspace(
-    owner_db, admin_client, mail
+    owner_db, admin_client, mail, changed_label
 ):
     email = "privacy-no-receipt@example.test"
     unrelated_id = commit_workspace(WORKSPACE_SLUG, "Unrelated workspace")
@@ -304,7 +325,16 @@ def test_delete_removes_account_without_receipts_and_targets_only_approved_works
 
     occupied_slug = f"workspace-{workspace_id}"
     commit_workspace(occupied_slug, "Another workspace")
-    owner_db.execute("UPDATE workspaces SET name = 'Changed name' WHERE id = %s", (workspace_id,))
+    if changed_label == "name":
+        owner_db.execute(
+            "UPDATE workspaces SET name = 'Changed name' WHERE id = %s", (workspace_id,)
+        )
+        expected_labels = ("Changed name", f"{occupied_slug}-2")
+    else:
+        owner_db.execute(
+            "UPDATE workspaces SET slug = 'changed-slug' WHERE id = %s", (workspace_id,)
+        )
+        expected_labels = (f"Workspace {workspace_id}", "changed-slug")
 
     with pytest.raises(psycopg.errors.RaiseException, match="No user or access request"):
         _run_sql(owner_db, "delete-personal-data.sql", "mistyped@example.test")
@@ -313,12 +343,21 @@ def test_delete_removes_account_without_receipts_and_targets_only_approved_works
     _run_sql(owner_db, "delete-personal-data.sql", email)
 
     assert owner_db.execute("SELECT 1 FROM users WHERE id = %s", (user["id"],)).fetchone() is None
-    assert owner_db.execute(
-        "SELECT slug FROM workspaces WHERE id = %s", (workspace_id,)
-    ).fetchone() == (f"{occupied_slug}-2",)
+    assert (
+        owner_db.execute(
+            "SELECT name, slug FROM workspaces WHERE id = %s", (workspace_id,)
+        ).fetchone()
+        == expected_labels
+    )
     assert owner_db.execute(
         "SELECT name, slug FROM workspaces WHERE id = %s", (unrelated_id,)
     ).fetchone() == ("Unrelated workspace", WORKSPACE_SLUG)
+    approval_snapshot = owner_db.execute(
+        "SELECT after_json FROM audit_logs WHERE target_type = 'access_request' AND target_id = %s",
+        (str(request_id),),
+    ).fetchone()[0]
+    assert approval_snapshot["workspace_id"] == workspace_id
+    assert "workspace_slug" not in approval_snapshot
 
 
 def test_delete_matches_a_request_without_an_account(owner_db):

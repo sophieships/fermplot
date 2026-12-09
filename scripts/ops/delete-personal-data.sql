@@ -43,38 +43,58 @@ BEGIN
     END IF;
 END $$;
 
+WITH redacted_snapshots AS (
+    SELECT a.id, a.event_time, snapshot.is_before,
+        snapshot.payload - ARRAY['email', 'display_name', 'name'] - ARRAY(
+            SELECT field.key
+            FROM (VALUES ('workspace_name'), ('workspace_slug'), ('slug')) AS field(key)
+            WHERE EXISTS (
+                SELECT 1 FROM privacy_workspace_labels AS label
+                WHERE COALESCE(snapshot.payload ->> 'workspace_id', a.workspace_id::text,
+                    label.workspace_id) = label.workspace_id
+                  AND CASE WHEN field.key = 'workspace_name'
+                      THEN snapshot.payload ->> field.key = label.generated_name
+                      ELSE snapshot.payload ->> field.key IN (label.generated_slug, label.numbered_slug)
+                  END
+            )
+        ) AS payload
+    FROM audit_logs AS a JOIN privacy_audit AS picked USING (id, event_time)
+    CROSS JOIN LATERAL (VALUES (true, a.before_json), (false, a.after_json))
+        AS snapshot(is_before, payload)
+    WHERE picked.subject_snapshot AND jsonb_typeof(snapshot.payload) = 'object'
+)
 UPDATE audit_logs AS a
 SET ip_address = NULL,
     user_agent = NULL,
-    before_json = CASE WHEN picked.subject_snapshot AND jsonb_typeof(a.before_json) = 'object'
-        THEN a.before_json - fields.redacted ELSE a.before_json END,
-    after_json = CASE WHEN picked.subject_snapshot AND jsonb_typeof(a.after_json) = 'object'
-        THEN a.after_json - fields.redacted ELSE a.after_json END
+    before_json = COALESCE(old.payload, a.before_json),
+    after_json = COALESCE(new.payload, a.after_json)
 FROM privacy_audit AS picked
-CROSS JOIN (VALUES (ARRAY['email', 'display_name', 'name', 'workspace_name', 'workspace_slug', 'slug']))
-    AS fields(redacted)
+LEFT JOIN redacted_snapshots AS old
+    ON (old.id, old.event_time) = (picked.id, picked.event_time) AND old.is_before
+LEFT JOIN redacted_snapshots AS new
+    ON (new.id, new.event_time) = (picked.id, picked.event_time) AND NOT new.is_before
 WHERE (a.id, a.event_time) = (picked.id, picked.event_time);
 
 WITH replacements AS (
-    SELECT picked.id, labels.name, labels.slug
+    SELECT picked.id, picked.name_matches, picked.slug_matches, labels.slug
     FROM privacy_workspaces AS picked
-    CROSS JOIN LATERAL (
-        SELECT candidate.name, candidate.slug
-        FROM generate_series(1, (SELECT 2 * count(*) + 1 FROM workspaces)) AS counter(value)
+    LEFT JOIN LATERAL (
+        SELECT candidate.slug
+        FROM generate_series(1, (SELECT count(*) + 1 FROM workspaces)) AS counter(value)
         CROSS JOIN LATERAL (
-            SELECT 'Workspace ' || picked.id || suffix AS name,
-                'workspace-' || picked.id || suffix AS slug
-            FROM (SELECT CASE WHEN counter.value > 1 THEN '-' || counter.value ELSE '' END) AS s(suffix)
+            SELECT 'workspace-' || picked.id
+                || CASE WHEN counter.value > 1 THEN '-' || counter.value ELSE '' END AS slug
         ) AS candidate
-        WHERE NOT EXISTS (
-            SELECT 1 FROM workspaces AS w
-            WHERE w.name = candidate.name OR w.slug = candidate.slug
+        WHERE picked.slug_matches AND NOT EXISTS (
+            SELECT 1 FROM workspaces AS w WHERE w.slug = candidate.slug
         )
         ORDER BY counter.value
         LIMIT 1
-    ) AS labels
+    ) AS labels ON true
 )
-UPDATE workspaces AS w SET name = replacements.name, slug = replacements.slug,
+UPDATE workspaces AS w
+SET name = CASE WHEN replacements.name_matches THEN 'Workspace ' || w.id ELSE w.name END,
+    slug = CASE WHEN replacements.slug_matches THEN replacements.slug ELSE w.slug END,
     updated_at = CURRENT_TIMESTAMP
 FROM replacements WHERE w.id = replacements.id;
 
