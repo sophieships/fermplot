@@ -16,9 +16,10 @@ from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.studies import (
     StudiesSidecar,
     StudyDefinition,
-    StudyYieldResponse,
+    StudyResponse,
 )
 from app.db.corpus.study_design import ConditionValue, condition_text
+from app.db.demo_productivity import author_productivity_runs, plan_productivity_runs
 from app.db.demo_study_inputs import (
     load_catalog,
     load_sidecar,
@@ -236,7 +237,7 @@ def _study_commands(
         ReferenceRunAdd.model_validate(reference)
     responses = []
     for response in study.responses:
-        if isinstance(response, StudyYieldResponse):
+        if not isinstance(response, StudyResponse):
             responses.append(
                 response.upsert(
                     lambda code: _catalog_id(catalog["metrics"], code, "metric", study.key)
@@ -280,6 +281,7 @@ def _study_commands(
         "conditions": conditions,
         "references": references,
         "responses": responses,
+        "productivity_runs": plan_productivity_runs(study, runs),
         "analysis_plan": _analysis_declarations(study),
         "lifecycle": lifecycle,
         "runs": [{"id": b["run_id"], "unit_label": b["unit_label"]} for b in bindings],
@@ -435,6 +437,7 @@ def _apply_study(
         "references": len(study["references"]),
     }
     if study["responses"] and study["runs"]:
+        author_productivity_runs(api, journal, prefix, study.get("productivity_runs", ()))
         result.update(_author_responses(api, study, journal, prefix, path, experiment_id))
     result["status"] = _transition_lifecycle(api, study, journal, prefix, path, experiment_id)
     print(json.dumps(result), flush=True)

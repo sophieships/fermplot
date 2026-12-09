@@ -35,13 +35,22 @@ class StudyApi:
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         """Return a successful JSON response or refuse with the server's bounded diagnostic."""
-        response = self.session.request(
-            method,
-            self.base_url + path,
-            json=body,
-            headers=headers,
-            timeout=60,
-        )
+        deadline = time.monotonic() + 120
+        delay = 1.0
+        while True:
+            response = self.session.request(
+                method,
+                self.base_url + path,
+                json=body,
+                headers=headers,
+                timeout=60,
+            )
+            if response.status_code != 429 or time.monotonic() >= deadline:
+                break
+            if method != "GET" and (headers is None or "Idempotency-Key" not in headers):
+                break
+            time.sleep(delay)
+            delay = min(delay * 2, 15.0)
         if not response.ok:
             raise RuntimeError(
                 f"{method} {path}: HTTP {response.status_code}: {response.text[:2000]}"
@@ -150,11 +159,13 @@ class Journal:
         experiment_id: str | None = None,
         idempotency_key: str | None = None,
         precondition: str | None = None,
+        *,
+        run_id: str | None = None,
     ) -> dict[str, Any]:
         """Send or replay one unchanged authored command, preserving its original If-Match.
 
-        ``experiment_id`` takes the If-Match from that study's current revision;
-        ``precondition`` gives it directly.
+        ``experiment_id`` or ``run_id`` reads the target's current revision.
+        ``precondition`` gives the If-Match directly.
         """
         saved: dict[str, Any] | None = self.data["steps"].get(step)
         if saved is None:
@@ -165,6 +176,9 @@ class Journal:
             if experiment_id is not None:
                 detail = api.request("GET", f"/api/experiments/{experiment_id}")
                 headers["If-Match"] = f'"experiment:{experiment_id}:{detail["record_revision"]}"'
+            if run_id is not None:
+                detail = api.request("GET", f"/api/runs/{run_id}")
+                headers["If-Match"] = f'"run:{run_id}:{detail["data_revision"]}"'
             if precondition is not None:
                 headers["If-Match"] = precondition
             saved = {"method": method, "path": path, "body": body, "headers": headers}

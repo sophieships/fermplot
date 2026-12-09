@@ -10,6 +10,8 @@ import requests
 
 from app.db import alpha_smoke
 from app.db.alpha_smoke import Smoke, report
+from scripts.synth_data.studies.definitions import STUDIES
+from scripts.synth_data.studies.productivity import PRODUCTIVITY_LABEL
 from tests.artifact_fixtures import _timeseries_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -252,6 +254,40 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
             "total": 4,
         },
     )
+    study_list = routes["GET", "/api/experiments"].body
+    ids = {row["name"]: row["id"] for row in study_list["experiments"]}
+    for spec in STUDIES:
+        key = ids.get(spec.name, spec.key)
+        if spec.name not in ids:
+            study_list["experiments"].append({"id": key, "name": spec.name, "status": "active"})
+        routes["GET", f"/api/experiments/{key}/responses"] = _Response(
+            200,
+            {
+                "responses": [
+                    {"id": "productivity", "label": PRODUCTIVITY_LABEL, "retired_at": None}
+                ]
+            },
+        )
+        routes["GET", f"/api/experiments/{key}/matrix"] = _Response(
+            200,
+            {
+                "responses": [{"id": "productivity", "label": PRODUCTIVITY_LABEL}],
+                "rows": [
+                    {
+                        "membership": "home",
+                        "cells": [
+                            {
+                                "response_id": "productivity",
+                                "freshness": "current",
+                                "scalar": {"outcome": "value", "unit": "g/(L·h)", "value": 0.1},
+                            }
+                        ],
+                    }
+                    for _ in spec.executed_units()
+                ],
+            },
+        )
+    study_list["total"] = len(study_list["experiments"])
     for key, (_, count, labels) in studies.items():
         routes["GET", f"/api/experiments/{key}/summary"] = _Response(
             200,
@@ -357,6 +393,27 @@ def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
     assert "FAIL" not in capsys.readouterr().out
     editions = [sent for sent in transport.sent if sent["path"] == "/api/report-publications"]
     assert [sent["params"] for sent in editions] == [{"board_id": "board", "limit": 1}]
+
+
+def test_demo_readiness_checks_productivity_on_a_nonfeatured_study(capsys, monkeypatch):
+    routes = _demo_deployment()
+    matrix = routes["GET", "/api/experiments/qa-fixtures/matrix"].body
+    matrix["rows"][0]["cells"][0]["freshness"] = "stale"
+    matrix["rows"][1]["cells"][0]["scalar"]["unit"] = "g/g"
+    transport = _FakeTransport(routes)
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)
+
+    assert alpha_smoke.main(["--base-url", BASE, "--demo-readiness"]) == 1
+    [selection] = [
+        sent["params"]
+        for sent in transport.sent
+        if sent["path"] == "/api/experiments/qa-fixtures/matrix"
+    ]
+    assert selection["response_ids"] == "productivity"
+    assert (
+        "Sensor and range challenge fixtures  5 current cells in g/(L·h), expected 7"
+        in capsys.readouterr().out
+    )
 
 
 @pytest.mark.integration

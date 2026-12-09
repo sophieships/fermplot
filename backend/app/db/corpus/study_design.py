@@ -6,6 +6,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.common import FiniteNumber
+from app.schemas.run_opening_amounts import RunOpeningAmountDeclare
+
 FactorKind = Literal["numeric", "categorical"]
 SampleRole = Literal["treatment", "control", "blank"]
 DesignRole = Literal["factorial", "center_point", "validation", "unspecified"]
@@ -52,6 +55,14 @@ class StudyFactor(StudySidecarModel):
         return [condition_text(level) for level in self.levels]
 
 
+class StudyProductivityRun(StudySidecarModel):
+    """The harvest record and any zero opening declaration for one execution."""
+
+    harvest_hours: FiniteNumber = Field(gt=0)
+    harvest_volume_l: FiniteNumber = Field(gt=0)
+    opening: RunOpeningAmountDeclare | None = None
+
+
 class StudyUnit(StudySidecarModel):
     """One design unit; ``corpus_run_key`` is null for blank or never-executed units."""
 
@@ -67,11 +78,14 @@ class StudyUnit(StudySidecarModel):
     planned: dict[str, ConditionValue] = Field(default_factory=dict)
     recorded: dict[str, ConditionValue] | None = None
     recorded_provenance: str | None = Field(default=None, min_length=1, max_length=2000)
+    productivity: StudyProductivityRun | None = None
 
     @model_validator(mode="after")
     def _recorded_needs_a_run(self) -> StudyUnit:
         if self.corpus_run_key is None and self.recorded is not None:
             raise ValueError(f"unit {self.label!r} has recorded values but no run")
+        if self.corpus_run_key is None and self.productivity is not None:
+            raise ValueError(f"unit {self.label!r} has productivity inputs but no run")
         if (self.recorded is None) != (self.recorded_provenance is None):
             raise ValueError(f"unit {self.label!r}: recorded values and provenance go together")
         if self.sample_role == "blank" and self.corpus_run_key is not None:

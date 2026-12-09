@@ -20,6 +20,8 @@ from app.services.unit_conversion import conversion_coefficients, normalize_valu
 from scripts.synth_data.models import SamplePoint
 from scripts.synth_data.observations import PRODUCT, VCD, VOLUME
 from scripts.synth_data.organisms.balance import POOL_COLUMNS, SAMPLED_VOLUME
+from scripts.synth_data.organisms.parametric import CleanSimulation
+from scripts.synth_data.productivity import PRODUCT_ASSAYS, opening_assay_time
 
 _CELLS_PER_DENSITY_UNIT, _ = conversion_coefficients(MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER)
 _DAYS_PER_HOUR, _ = conversion_coefficients(CELL_HOURS, CELL_DAYS)
@@ -116,6 +118,61 @@ def sampled_product_yield_truth(
     if consumed_g <= 0:
         return None
     return {"start_hours": start, "end_hours": end, "value_g_per_g": formed_g / consumed_g}
+
+
+def volumetric_productivity_truth(
+    clean: CleanSimulation, series: dict[str, list[SamplePoint]], model_key: str
+) -> dict[str, object]:
+    """Compute whole-run productivity on the clean reactor clock and product ledger."""
+    assay = PRODUCT_ASSAYS[model_key]
+    ledger = clean.balance["species_ledger"][assay.pool]
+    rows = clean.rows
+    clock = _dense(rows, "Time (h)")
+    start, end = float(clock[0]), float(clock[-1])
+    measured_at = opening_assay_time(
+        (point.time_h for point in series[assay.column] if point.value is not None), start, end
+    )
+    opening = start if measured_at is None else measured_at
+    volume = _dense(rows, VOLUME)
+    product = _dense(rows, assay.column)
+    draws = np.diff(_dense(rows, SAMPLED_VOLUME), prepend=0.0)
+    opening_g = (
+        ledger["initial_g"]
+        if measured_at is None
+        else float(np.interp(opening, clock, product * volume))
+    )
+    _, delivery_column = POOL_COLUMNS[assay.pool]
+    delivered_g = ledger["delivered_g"]
+    if opening > start and delivered_g:
+        if delivery_column is None:
+            raise ValueError(f"No cumulative delivery column for {assay.pool} at {opening} h")
+        delivered_g -= 1000 * float(np.interp(opening, clock, _dense(rows, delivery_column)))
+    # The scheduled harvest sample is analytical. The final drain follows the last reading.
+    sampled_g = ledger["withdrawn_g"] - float(np.interp(opening, clock, np.cumsum(product * draws)))
+    partial_harvest_g = 0.0
+    final_g = float(product[-1] * volume[-1])
+    final_volume_l = float(volume[-1])
+    volume_time_l_h = float(_exposure(clock, volume, draws, np.ones_like(volume))[-1])
+    elapsed_h = end - start
+    delivered_product_g = final_g + partial_harvest_g - opening_g - delivered_g
+    return {
+        "assay_column": assay.column,
+        "pool": assay.pool,
+        "start_hours": start,
+        "end_hours": end,
+        "opening_hours": opening,
+        "opening_source": "measured" if measured_at is not None else "declared_zero",
+        "opening_g": opening_g,
+        "final_pre_harvest_g": final_g,
+        "partial_harvest_g": partial_harvest_g,
+        "analytical_sample_g": sampled_g,
+        "product_fed_g": delivered_g,
+        "final_pre_harvest_volume_l": final_volume_l,
+        "elapsed_hours": elapsed_h,
+        "volume_time_l_h": volume_time_l_h,
+        "final_pre_harvest": delivered_product_g / (final_volume_l * elapsed_h),
+        "culture_average": (delivered_product_g + sampled_g) / volume_time_l_h,
+    }
 
 
 def specific_rate_truth(

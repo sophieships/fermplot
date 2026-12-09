@@ -369,7 +369,25 @@
       }
     },
     "vessel_capacity_l": 2.0,
-    "volume_closure_l": 0.0
+    "volume_closure_l": 0.0,
+    "volumetric_productivity": {
+      "analytical_sample_g": 0.07336126215,
+      "assay_column": "Product Concentration (g/L)",
+      "culture_average": 0.051370025028711935,
+      "elapsed_hours": 36.0,
+      "end_hours": 36.0,
+      "final_pre_harvest": 0.04760327777777778,
+      "final_pre_harvest_g": 2.153617414574,
+      "final_pre_harvest_volume_l": 1.256693,
+      "opening_g": 0.0,
+      "opening_hours": 0.0,
+      "opening_source": "declared_zero",
+      "partial_harvest_g": 0.0,
+      "pool": "product",
+      "product_fed_g": 0.0,
+      "start_hours": 0.0,
+      "volume_time_l_h": 43.35171484692267
+    }
   },
   "events": [
     {
