@@ -113,13 +113,15 @@ The series payload and its descriptors record the catalog row fingerprint for re
 publication. Earlier materializations retain their original decisions. Every publication
 checks the usual artifact input fence.
 
-The response table captures factor columns in the study's declared factor order. It uses
-planned conditions when available, then recorded conditions. An explicit condition or
-column selection takes precedence. The default row order compares factor levels in
-column order, using numeric order for numeric levels and text order for categorical
-levels, then compares block labels and run names. Missing levels and blocks sort last.
-Run ID breaks ties. An explicit sort takes precedence. The capture orders the entire
-selected cohort before it takes the requested page when the cohort is complete.
+The response table captures factor columns in the study's declared factor order. By
+default, it uses planned conditions for the whole study if any run has a planned
+condition, and recorded conditions otherwise. An explicit condition or column selection
+takes precedence. The default row order compares factor levels in column order, using
+numeric order for numeric levels and text order for categorical levels, then compares
+block labels and run names. Missing levels and blocks sort after present values. A run
+without a condition of the chosen kind has empty factor cells and sorts last. Run ID
+breaks ties. An explicit sort takes precedence. The capture orders the entire selected
+cohort before it takes the requested page when the cohort is complete.
 
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
