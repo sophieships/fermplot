@@ -105,14 +105,14 @@ A ceiling is the most product a gram of glucose gives when every electron of the
 glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass
 ceiling uses the same generic species seed row as the generator.
 
-The harness takes biomass yield truth from the species record and asks the balance for
+The harness takes biomass yield truth from `balance.species_ledger` and asks the balance for
 glucose alone. `truth_metrics.Yxs_net_*` divides by every carbon source of the model.
-The species record covers the whole simulation. The balance spans the first and last
+`balance.species_ledger` covers the whole simulation. The balance spans the first and last
 shared observations.
 
 Net formation reads the inoculation event from the run's truth metadata. It uses the
 opening and last dry-cell-weight assays for inventory change, plus the biomass that
-samples withdraw between them. The species record holds integrated formation and consumption
+samples withdraw between them. `balance.species_ledger` holds integrated formation and consumption
 from the simulator for the full run.
 
 Both specific rates use dry cell weight as biomass. For E. coli, the species is glucose

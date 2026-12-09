@@ -30,7 +30,7 @@ carbon source is glucose, except for Penicillium (glucose and lactose) and Pichi
 (glycerol and methanol). `Yxs_net_*` subtracts death from biomass formed. Both count
 what samples withdrew. `Yxs_observed_g_per_g` excludes the sampled amounts.
 
-The species record also holds the nitrogen pool of each model that exports one. CHO
+`balance.species_ledger` also holds the nitrogen pool of each model that exports one. CHO
 and Penicillium record `ammonia` in grams of NH3 (`Ammonia (mM)`). Yeast and Bacillus
 record `nitrogen` in grams of N (`Total Nitrogen (g/L)`). Each family integrates its own
 pool in its model. Two of the pools do not close as amount balances.

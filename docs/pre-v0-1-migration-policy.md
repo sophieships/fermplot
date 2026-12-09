@@ -10,9 +10,9 @@ or rebuild data. Sophie then reloads alpha from the corpus. A reload recreates t
   is a read-only viewer. It writes nothing and counts as Sophie's. Leave access requests on
   alpha unapproved. An approval creates an account outside Sophie's accounts.
 - **Corpus data**: the synthetic corpus, and public datasets that the corpus loader
-  rebuilds from a pinned source. For a public dataset to count, the loader reads it
-  from a manifest entry. The loader also stops if it cannot fetch the file or the
-  checksum differs.
+  rebuilds from a pinned source. A public dataset counts only when the loader reads it
+  from a manifest entry. It also counts only when the loader stops on a failed fetch or a
+  checksum mismatch.
   The entry names the deposit and its version, the file URL, the SHA-256, and the license
   (the fields of `backend/scripts/intake_public_set.jsonl`). A manual upload never counts,
   even if the file is public.
