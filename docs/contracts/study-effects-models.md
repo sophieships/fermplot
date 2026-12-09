@@ -117,12 +117,12 @@ from both strata use Satterthwaite degrees of freedom.
 
 The method follows [Jones and Nachtsheim (2009), “Split-Plot Designs: What, Why,
 and How,” *Journal of Quality Technology* 41(4):340–361][split-plots] and
-[Montgomery, *Design and Analysis of Experiments*, 8th edition, Chapter 14][montgomery].
+Montgomery, *Design and Analysis of Experiments*, 8th edition (Wiley, 2012, ISBN
+978-1-118-14692-7), Chapter 14.
 See [Satterthwaite (1946)][satterthwaite] for the approximate degrees of freedom
 for combined variance estimates.
 
 [split-plots]: https://doi.org/10.1080/00224065.2009.11917790
-[montgomery]: https://faculty.ksu.edu.sa/sites/default/files/douglas_c._montgomery-design_and_analysis_of_experiments-wiley_2012_edition_8.pdf#page=620
 [satterthwaite]: https://pubmed.ncbi.nlm.nih.gov/20287815/
 
 The [reference design](https://github.com/sophieships/fermplot/issues/726) has two
