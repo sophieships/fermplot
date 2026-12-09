@@ -1,7 +1,7 @@
 """Designed-study sidecar (``studies.json``) beside a generated corpus manifest.
 
 The generator writes one sidecar per corpus; ``app.db.adapt_demo_studies --studies`` authors
-its contents through the HTTP command API. The loader ignores this file. Schema version 1.
+its contents through the HTTP command API. The loader ignores this file.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.schemas.run_facts import CatalogCode
 from app.schemas.scientific_specs import EventSelection, EventToleranceRule
 
-STUDIES_SCHEMA_VERSION = 1
+STUDIES_SCHEMA_VERSION = 2
 SIDECAR_FILENAME = "studies.json"
 
 FactorKind = Literal["numeric", "categorical"]
@@ -344,7 +344,7 @@ class StudyDefinition(_Closed):
 class StudiesSidecar(_Closed):
     """The ``studies.json`` document."""
 
-    schema_version: Literal[1] = STUDIES_SCHEMA_VERSION
+    schema_version: Literal[2] = STUDIES_SCHEMA_VERSION
     corpus_name: str = Field(min_length=1)
     generator_revision: str = Field(min_length=1)
     studies: list[StudyDefinition] = Field(min_length=1)

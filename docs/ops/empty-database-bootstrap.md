@@ -226,9 +226,11 @@ Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-st
 Before the first experiment, `--apply` declares run-zero clock alignment on every
 elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
 that has none. After the last experiment it checks that every declared experiment exists with all
-its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
-experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
-without a run), 362 response jobs.
+its runs bound. `--verify` in place of `--output` checks the studies and clock alignments.
+If the adapter reports a `studies.json` schema version mismatch, regenerate the corpus
+with the command in section 6 and retry with its `studies.json` and adjacent `manifest.jsonl`.
+Alpha: nine experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares
+one unit without a run), 362 response jobs.
 
 ## 8. Boards
 
@@ -241,7 +243,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 It prints the plan from the workspace's experiments. Review it, then repeat with
 `--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
-artifact, and ends with the check `--verify` runs alone.
+artifact, and ends with the check `--verify` runs alone. The lead board finding reports
+observed means alone when the matrix and Effects values differ or a grouped fit prevents
+checking each run's value.
 
 ## 9. Checks
 
@@ -265,7 +269,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo readiness
-includes a sweeping or blocked recompute as a failed check. It exits 3 when the
+includes a sweeping or blocked recompute as a failed check. It also reports when the
+latest edition was published from a different revision of the lead board. Publish a
+new edition after editing the board, then rerun the check. It exits 3 when the
 only failure is `pilot plan current`. In that case, `/api/catalogue-status` answers
 `pilot_plan: stale` because approved rows changed, the registration has no approved row
 digest, or its plan schema is older than the release's.

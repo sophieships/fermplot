@@ -68,7 +68,8 @@ def _recipe(run) -> RunRecipe:
 
 def test_definitions_render_a_valid_sidecar_with_the_contract_study_set():
     sidecar = build_sidecar()
-    assert sidecar.schema_version == 1
+    document = json.loads(sidecar.model_dump_json())
+    assert document["schema_version"] == 2
     assert sidecar.corpus_name == "alpha_studies"
     assert [study.key for study in sidecar.studies] == list(EXPECTED_UNITS)
     for study in sidecar.studies:
@@ -76,7 +77,7 @@ def test_definitions_render_a_valid_sidecar_with_the_contract_study_set():
         assert sum(response.is_primary for response in study.responses) == 1
         assert all(unit.recorded is None for unit in study.units)
     # Round trip through JSON exactly as the generator writes it.
-    again = StudiesSidecar.model_validate(json.loads(sidecar.model_dump_json()))
+    again = StudiesSidecar.model_validate(document)
     assert again == sidecar
 
 

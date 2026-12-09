@@ -274,10 +274,19 @@ class Smoke:
         if not editions:
             self.refuse(f"report {title}", "no published edition")
         edition = editions[0]
+        board_revision = detail["board"]["record_revision"]
+        published_revision = edition["board_revision"]
+        problems = []
+        if published_revision != board_revision:
+            problems.append(
+                f"published board revision {published_revision} differs from current revision "
+                f"{board_revision}"
+            )
         self._check_current(
             f"report {edition['title']} (edition {edition['edition_number']})",
             edition["source_status"],
             dict.fromkeys(("source_state", "definition_state", "evidence_state"), "current"),
+            problems,
         )
 
     def _check_current(

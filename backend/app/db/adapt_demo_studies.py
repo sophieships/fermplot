@@ -592,12 +592,15 @@ def main() -> None:
         parser.error("--output is required unless --verify")
     if args.apply and args.journal is None:
         parser.error("--apply requires --journal (retain it for every restart)")
+    try:
+        sidecar = load_sidecar(args.studies)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     credentials = json.loads(args.credentials.read_text())
     api = StudyApi(
         args.base_url, {key: credentials[key] for key in ("email", "password")}, args.workspace
     )
     try:
-        sidecar = load_sidecar(args.studies)
         if args.verify:
             print(json.dumps(verify_studies(api, sidecar)))
         corpus_runs = resolve_corpus_runs(api, sidecar, manifest_run_keys(args.studies, sidecar))

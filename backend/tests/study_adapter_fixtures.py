@@ -28,7 +28,6 @@ RUN_IDS = {
 def designed_sidecar() -> StudiesSidecar:
     return StudiesSidecar.model_validate(
         {
-            "schema_version": 1,
             "corpus_name": "alpha_studies",
             "generator_revision": "test",
             "studies": [
