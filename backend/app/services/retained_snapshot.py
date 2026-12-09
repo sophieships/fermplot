@@ -191,7 +191,7 @@ def resolve_window(
     row, reason = window_row(
         db, ProcessPhase if label == "phase" else RunEvent, getattr(window, label), run.id, label
     )
-    if reason:
+    if reason is not None:
         return RetainedWindow(kind="unresolved", reason=reason)
     row = type_cast(Row[tuple[object, ...]], row)
     if (
@@ -331,7 +331,7 @@ def output_reason(
         if rate is None or rate_relation is None:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
         try:
-            if rate_approval_error(rate, approval, rate_relation, units):
+            if rate_approval_error(rate, approval, rate_relation, units) is not None:
                 return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
         except ValueError:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE

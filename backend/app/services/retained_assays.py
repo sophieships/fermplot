@@ -191,7 +191,7 @@ class AssayInputs:
         if isinstance(spec, ScientificSpecV1) and spec.input.density_kg_per_l is None:
             self._partner_symbol = PAIRED_TITER_PARTNER_UNITS.get(spec.input.titer_basis)
         self._partner = None
-        if self._partner_symbol and partner is not None:
+        if self._partner_symbol is not None and partner is not None:
             metric, approval = partner
             partner_input = spec.input.model_copy(
                 update={"metric_id": metric.id, "assay_method": None}

@@ -107,10 +107,10 @@ def _verified_sources(
         if source is None:
             raise workspace_not_found()
         uploaded_file_id = cast(str | None, source["uploaded_file_id"])
-        uploaded_id = UUID(uploaded_file_id) if uploaded_file_id else None
+        uploaded_id = UUID(uploaded_file_id) if uploaded_file_id is not None else None
         uploaded = (
             _bounded_facts(db, UploadedFile, uploaded_id, UploadedFile.workspace_id == workspace_id)
-            if uploaded_id
+            if uploaded_id is not None
             else None
         )
         facts: dict[str, JsonValue] = {
@@ -119,7 +119,11 @@ def _verified_sources(
             "retained_state": "verified",
         }
         artifacts: list[tuple[_RetainedSourceRole, str, str]] = []
-        if not uploaded or not uploaded["file_path"] or not source["checksum"]:
+        if (
+            uploaded is None
+            or uploaded["file_path"] in (None, "")
+            or source["checksum"] in (None, "")
+        ):
             facts["retained_state"] = "retained_source_unavailable"
         else:
             artifacts.append(
@@ -133,12 +137,13 @@ def _verified_sources(
             manifest = cast(dict[str, JsonValue], metadata.get("manifest") or {})
             truth_path = cast(str | None, metadata.get("synthetic_truth_path"))
             truth_digest = cast(str | None, manifest.get("truth_sha256"))
-            if truth_path or truth_digest:
-                if not truth_path or not truth_digest:
-                    facts["retained_state"] = "retained_source_unavailable"
-                    artifacts = []
-                else:
-                    artifacts.append(("synthetic_truth", truth_path, truth_digest))
+            has_truth_path = truth_path is not None and bool(truth_path)
+            has_truth_digest = truth_digest is not None and bool(truth_digest)
+            if has_truth_path and has_truth_digest:
+                artifacts.append(("synthetic_truth", truth_path, truth_digest))
+            elif has_truth_path or has_truth_digest:
+                facts["retained_state"] = "retained_source_unavailable"
+                artifacts = []
         checked = []
         if artifacts:
             keys = [
@@ -257,7 +262,7 @@ def _input(
         run_id=run_id,
         acquisition=acquisition_slot,
         values_unit_id=Unresolved(output_unit_reason)
-        if output_unit_reason
+        if output_unit_reason is not None
         else evaluator_input_basis(spec).unit_id,
         values_dimensionless=(
             evaluator_input_basis(spec).dimensionless and output_unit_reason is None
