@@ -86,6 +86,38 @@ def sampled_cho_qp_truth(
     return cho_qp_truth(rows, start, end) if start < end else None
 
 
+def sampled_product_yield_truth(
+    rows: list[dict[str, float]], series: dict[str, list[SamplePoint]], model_key: str
+) -> dict[str, float] | None:
+    """Measure clean product yield over the shared span of the exported assays."""
+    product, substrate = {
+        "pichia_methanol": (PRODUCT, "methanol"),
+        "yeast_ethanol": (POOL_COLUMNS["ethanol"][0][0], "glucose"),
+        "penicillium_penicillin": ("Penicillin (g/L)", "glucose"),
+    }.get(model_key, (PRODUCT, "glucose"))
+    (substrate_column, *_), delivered = POOL_COLUMNS[substrate]
+    if product not in series or substrate_column not in series:
+        return None
+    shared = {point.time_h for point in series[product] if point.value is not None} & {
+        point.time_h for point in series[substrate_column] if point.value is not None
+    }
+    if len(shared) < 2:
+        return None
+    start, end = min(shared), max(shared)
+    clock = _dense(rows, "Time (h)")
+    volume = _dense(rows, VOLUME)
+    withdrawals = np.diff(_dense(rows, SAMPLED_VOLUME), prepend=0.0)
+    formed = _formation(_dense(rows, product), volume, withdrawals)
+    remaining = _formation(_dense(rows, substrate_column), volume, withdrawals)
+    if delivered is not None and delivered in rows[0]:
+        remaining -= 1000 * _dense(rows, delivered)
+    formed_g = float(np.diff(np.interp([start, end], clock, formed))[0])
+    consumed_g = -float(np.diff(np.interp([start, end], clock, remaining))[0])
+    if consumed_g <= 0:
+        return None
+    return {"start_hours": start, "end_hours": end, "value_g_per_g": formed_g / consumed_g}
+
+
 def specific_rate_truth(
     rows: list[dict[str, float]], series: dict[str, list[SamplePoint]]
 ) -> dict[str, dict[str, list[float]]]:

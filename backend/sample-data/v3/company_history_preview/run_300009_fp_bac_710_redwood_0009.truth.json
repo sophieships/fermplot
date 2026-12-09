@@ -269,6 +269,11 @@
       "removed_g": 9.323053029507825
     },
     "maximum_working_volume_l": 1.3952634678219502,
+    "product_yield": {
+      "end_hours": 72.0,
+      "start_hours": 20.0,
+      "value_g_per_g": 0.041222210064637166
+    },
     "sampled_volume_l": 0.248,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "species_ledger": {

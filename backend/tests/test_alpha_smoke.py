@@ -221,18 +221,18 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
         "setpoint": (
             "FP-510 methanol setpoint optimization",
             12,
-            ["Product at harvest", "Max methanol", "Max DCW"],
+            ["Product at harvest", "Max methanol", "Max DCW", "Secreted protein yield on methanol"],
         ),
         "induction": (
             "FP-101 induction temperature × IPTG DoE",
             28,
-            ["Titer at harvest", "Max acetate", "Max DCW"],
+            ["Titer at harvest", "Max acetate", "Max DCW", "Soluble protein yield on glucose"],
         ),
         "feed": ("FP-310 bolus feed × temperature-shift DoE", 11, ["Titer at harvest"]),
         "campaign": (
             "FP-411 2,000 L manufacturing campaign 2026",
             24,
-            ["Titer at harvest", "Final viability", "Peak VCD"],
+            ["Titer at harvest", "Final viability", "Peak VCD", "Antibody yield on glucose"],
         ),
     }
     routes["GET", "/api/experiments"] = _Response(
@@ -315,7 +315,7 @@ def test_demo_readiness_reports_all_stale_content_and_shortfalls(capsys, monkeyp
     responses = routes["GET", "/api/experiments/campaign/summary"].body["responses"]
     responses[0].update(eligible_count=0, candidate_count=24)
     responses[1].update(eligible_count=23, candidate_count=23)
-    responses.pop()
+    responses.pop(2)
     routes["GET", "/api/experiments/setpoint/summary"].body["responses"][1]["eligible_count"] = 11
     transport = _FakeTransport(routes)
     monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)

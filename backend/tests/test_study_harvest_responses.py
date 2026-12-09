@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.corpus.studies import StudyResponse
 from app.models.domain import DataSource, MeasurementType, RunEvent, Unit
 from app.services.sample_writes import create_assay_result, create_sample
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -47,6 +48,7 @@ def test_demo_harvest_response(
     client, engine, _, _ = responses
     experiment_id, _, _ = _experiment_with_runs(client, engine, runs=0)
     response = next(row for row in sidecar_study(study).responses if row.is_primary)
+    assert isinstance(response, StudyResponse)
     with Session(engine) as db, db.begin():
         metric = db.scalars(
             select(MeasurementType).where(MeasurementType.code == response.metric_code)

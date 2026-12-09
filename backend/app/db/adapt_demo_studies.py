@@ -13,14 +13,19 @@ from typing import Any
 from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
+from app.db.corpus.studies import (
+    StudiesSidecar,
+    StudyDefinition,
+    StudyYieldResponse,
+)
+from app.db.corpus.study_design import ConditionValue, condition_text
 from app.db.demo_study_inputs import (
     load_catalog,
     load_sidecar,
     manifest_run_keys,
     resolve_corpus_runs,
 )
-from app.db.study_api import Journal, StudyApi, active_scalar_responses, preview_with_backoff
+from app.db.study_api import Journal, StudyApi, active_responses, preview_with_backoff
 from app.schemas.analysis_plans import AnalysisPlanV1
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_lifecycle import CompleteExperiment, StartExperiment
@@ -231,6 +236,13 @@ def _study_commands(
         ReferenceRunAdd.model_validate(reference)
     responses = []
     for response in study.responses:
+        if isinstance(response, StudyYieldResponse):
+            responses.append(
+                response.upsert(
+                    lambda code: _catalog_id(catalog["metrics"], code, "metric", study.key)
+                )
+            )
+            continue
         metric_id = _catalog_id(catalog["metrics"], response.metric_code, "metric", study.key)
         unit_id = (
             None
@@ -455,8 +467,14 @@ def _author_responses(
         recorded.append({"label": response["label"], "preview": preview})
         journal.save()
     for preview in recorded:
-        outcome = preview["preview"]["snapshot"]["result"]
-        if outcome["value"] is None or outcome["accounting"]["included"] == 0:
+        payload = preview["preview"]
+        if payload.get("kind") == "balance_response_preview":
+            outcome = payload["result"]
+            has_value = outcome["outcome"] == "value" and outcome["value"] is not None
+        else:
+            outcome = payload["snapshot"]["result"]
+            has_value = outcome["value"] is not None and outcome["accounting"]["included"] > 0
+        if not has_value:
             raise ValueError(
                 f"Representative preview for {study['key']} {preview['label']!r} has no "
                 f"value: {json.dumps(outcome)}"
@@ -469,7 +487,12 @@ def _author_responses(
         {"responses": study["responses"]},
         experiment_id,
     )
-    definitions = active_scalar_responses(api, path)
+    balance_labels = {r["label"] for r in study["responses"] if r["spec"]["schema_version"] == 2}
+    definitions = [
+        row
+        for row in active_responses(api, path)
+        if row["active_spec"]["spec"]["schema_version"] == 1 or row["label"] in balance_labels
+    ]
     if declarations := study.get("analysis_plan"):
         document = _resolve_analysis_plan(api, path, declarations, definitions)
         journal.command(
@@ -617,9 +640,7 @@ def verify_studies(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, int]:
         if (declarations := _analysis_declarations(study)) is not None:
             path = f"/api/experiments/{experiment_id}"
             current = api.request("GET", path + "/analysis-plan")["current"]
-            expected = _resolve_analysis_plan(
-                api, path, declarations, active_scalar_responses(api, path)
-            )
+            expected = _resolve_analysis_plan(api, path, declarations, active_responses(api, path))
             if current is None or current["document"] != expected:
                 problems.append(f"{study.key}: analysis plan differs from the sidecar")
     if problems:

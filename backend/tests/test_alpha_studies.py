@@ -15,8 +15,8 @@ from app.db.corpus.studies import (
     StudyDefinition,
     StudyLifecycle,
     StudyResponse,
-    condition_text,
 )
+from app.db.corpus.study_design import condition_text
 from app.db.seeds.metrics import BIOPROCESS_METRICS
 from scripts.synth_data.campaign_factory import build_campaign, generated_campaign_names
 from scripts.synth_data.generate import _load_campaign
@@ -137,9 +137,15 @@ def test_response_metrics_and_units_exist_in_the_seeded_catalog():
     assert len(symbols) == 17
     for study in build_sidecar().studies:
         for response in study.responses:
-            assert response.metric_code in codes, (study.key, response.label)
-            if response.unit is not None:
-                assert response.unit in symbols, (study.key, response.label)
+            if isinstance(response, StudyResponse):
+                assert response.metric_code in codes, (study.key, response.label)
+                if response.unit is not None:
+                    assert response.unit in symbols, (study.key, response.label)
+            else:
+                assert {
+                    item["metric_code"]
+                    for item in response.inputs.model_dump(exclude_none=True).values()
+                } <= codes, (study.key, response.label)
         for factor in study.factors:
             if factor.unit is not None:
                 assert factor.unit in symbols, (study.key, factor.name)

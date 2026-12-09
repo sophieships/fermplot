@@ -23,7 +23,7 @@ from app.db.corpus.manifest import (
 )
 
 SamplingProfile = Literal["standard", "company_history"]
-GENERATOR_REVISION = "v4-mechanistic-14"
+GENERATOR_REVISION = "v4-mechanistic-15"
 MIN_FEED_PHASE_FRACTION = 0.05
 
 __all__ = [

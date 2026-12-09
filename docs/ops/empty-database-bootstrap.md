@@ -230,7 +230,8 @@ its runs bound. `--verify` in place of `--output` checks the studies and clock a
 If the adapter reports a `studies.json` schema version mismatch, regenerate the corpus
 with the command in section 6 and retry with its `studies.json` and adjacent `manifest.jsonl`.
 Alpha: nine experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares
-one unit without a run), 362 response jobs.
+one unit without a run), 479 response jobs. The production studies include product yields
+on amounts using measured working volume, recorded sampling, and tracked substrate deliveries.
 
 ## 8. Boards
 
