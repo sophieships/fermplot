@@ -248,6 +248,28 @@ describe('buildMetricPanelOption', () => {
     expect(renderedTexts(svg)).toContain('Hours from inoculation');
   });
 
+  it('keeps the cohort axis title when a band only starts at hour 0', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [-10, 20],
+          events: [],
+          eventBands: [
+            { label: 'Feed start', from: -6, to: 0 },
+            { label: 'Antifoam', from: 0, to: 4 },
+          ],
+          xAxisName: 'Hours from feed start',
+        })
+      )
+    );
+
+    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual([
+      'Feed start',
+      'Antifoam',
+    ]);
+    expect(renderedTexts(svg)).toContain('Hours from feed start');
+  });
+
   it('labels events that share hour 0 and leaves the axis title as it was', () => {
     const svg = renderSvg(
       buildMetricPanelOption(

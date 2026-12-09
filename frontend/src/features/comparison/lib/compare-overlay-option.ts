@@ -13,11 +13,12 @@ import {
   hoursFromAxisName,
 } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
-import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import {
   AXIS_NAME_SIZE_PX,
   assaySeries,
+  axisOriginCandidates,
   dimSeries,
+  type MetricPanelEventBand,
   panelCursorLabel,
   panelSlotColor,
   panelXAxisName,
@@ -355,7 +356,9 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
   const annotated = plotted.some((panel) => panel.canUseRunAnnotations);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
-    annotated && !clockAxis ? axisOriginLabel(overlayEventMarkers(input, xDomain)) : null;
+    annotated && !clockAxis
+      ? axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)))
+      : null;
   const events = annotated ? overlayEventSeries(input, xDomain, axisOrigin) : undefined;
   const yExtents = alignedAxisExtents(axes);
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);

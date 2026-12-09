@@ -290,6 +290,17 @@ function bandStarts(bands: readonly MetricPanelEventBand[] | undefined): RunEven
   return (bands ?? []).map((band) => ({ hours: band.from, label: band.label }));
 }
 
+/**
+ * The events that can name the time axis. A cohort band counts only when it is one rule: a
+ * band that starts at hour 0 may hold the event at hour 0 in one run alone.
+ */
+export function axisOriginCandidates(
+  events: readonly RunEventMarker[],
+  bands: readonly MetricPanelEventBand[] | undefined
+): RunEventMarker[] {
+  return [...events, ...bandStarts(bands?.filter((band) => band.from === band.to))];
+}
+
 function panelAnnotationSeries(
   input: MetricPanelInput,
   markers: readonly RunEventMarker[],
@@ -500,7 +511,9 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
   const events = [...input.events, ...bandStarts(input.eventBands)];
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
-  const axisOrigin = clockAxis ? null : axisOriginLabel(events);
+  const axisOrigin = clockAxis
+    ? null
+    : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
   const annotation = panelAnnotationSeries(
     input,
     [...events, ...bandStarts(input.phaseBands)],
