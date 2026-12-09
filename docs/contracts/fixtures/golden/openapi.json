@@ -18615,6 +18615,14 @@
             "title": "Software",
             "type": "string"
           },
+          "target": {
+            "enum": [
+              "timeseries",
+              "samples"
+            ],
+            "title": "Target",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -18625,6 +18633,7 @@
           "software",
           "version",
           "container",
+          "target",
           "channel_count"
         ],
         "title": "LibraryEntryRead",
@@ -18646,6 +18655,16 @@
               }
             ],
             "title": "Name"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Series"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_file_id": {
             "format": "uuid",
@@ -38635,6 +38654,22 @@
           "catalogue_epoch"
         ],
         "title": "SelectedMetricsRead",
+        "type": "object"
+      },
+      "Series": {
+        "additionalProperties": false,
+        "description": "The one series a file is read for: a series key's value or a value column's label.",
+        "properties": {
+          "select": {
+            "minLength": 1,
+            "title": "Select",
+            "type": "string"
+          }
+        },
+        "required": [
+          "select"
+        ],
+        "title": "Series",
         "type": "object"
       },
       "SeriesCountRead": {

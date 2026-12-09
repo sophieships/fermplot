@@ -18,6 +18,7 @@ from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
+from app.core.layout_profile import LAYOUT_PROFILE_INVALID, LayoutRefusal, select_series
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
@@ -139,12 +140,21 @@ def import_profile_library_entry(
             "source_file_id": str(body.source_file_id),
             "timezone": body.timezone,
             "entry_digest": found.digest(),
+            **({} if body.series is None else {"series": body.series.select}),
         },
     )
     outcome = replay_profile_command(db, actor, command)
     if outcome is None:
-        rules = library.resolve_rules(db, found)
         layout = found.profile.layout
+        if body.series is not None:
+            if layout.target != "samples" or not layout.positions("series_key"):
+                raise LayoutRefusal(
+                    LAYOUT_PROFILE_INVALID,
+                    "Only samples entries with a series key select a series",
+                    {},
+                )
+            layout = select_series(layout, body.series.select)
+        rules = library.resolve_rules(db, found)
         example = read_example(
             db,
             visible_staged_file(db, active_workspace(actor).id, body.source_file_id),

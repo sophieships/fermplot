@@ -44,6 +44,7 @@ class Entry:
             software=self.entry.software,
             version=self.entry.version,
             container=self.profile.layout.container.kind,
+            target=self.profile.layout.target,
             channel_count=len(self.profile.channels),
         )
 
@@ -132,6 +133,8 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
             ``incompatible`` for a unit that does not share the metric's dimension, or the
             code for an invalid gas-flow metric or unit choice.
     """
+    if not found.profile.channels:
+        return {}
     resolver = load_unit_resolver(db)
     codes = {
         rule.metric for rule in found.profile.channels.values() if isinstance(rule, CatalogueRule)

@@ -1,0 +1,194 @@
+{
+  "layout": {
+    "grammar_version": 1,
+    "container": {
+      "kind": "delimited",
+      "encoding": "utf-16",
+      "delimiter": "comma"
+    },
+    "header": {
+      "find": [
+        "Sample ID",
+        "Cell count",
+        "Viable cells",
+        "Total (x10^6) cells/mL",
+        "Viable (x10^6) cells/mL",
+        "Viability (%)",
+        "Average diameter (μm)",
+        "Average viable diameter (μm)",
+        "Average circularity",
+        "Average viable circularity",
+        "Average cells per image",
+        "Average background intensity",
+        "Bubble count",
+        "Cluster count",
+        "Images for analysis",
+        "Cell type",
+        "Minimum Diameter (μm)",
+        "Maximum Diameter (μm)",
+        "Images",
+        "Cell sharpness",
+        "Minimum circularity",
+        "Decluster degree",
+        "Aspiration cycles",
+        "Viable spot brightness (%)",
+        "Viable spot area (%)",
+        "Mixing cycles",
+        "Analysis date/time",
+        "Reanalysis date/time",
+        "Analysis by",
+        "Reanalysis by",
+        "Dilution",
+        "Wash",
+        "Tag"
+      ]
+    },
+    "units": "in_header",
+    "number": {
+      "decimal": ".",
+      "missing": []
+    },
+    "columns": [
+      {
+        "role": "sample_code"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "analyte",
+        "metric": "viable_cell_density",
+        "unit": "10^6 cells/mL"
+      },
+      {
+        "role": "analyte",
+        "metric": "viability_percent",
+        "unit": null
+      },
+      {
+        "role": "analyte",
+        "metric": "cell_diameter",
+        "unit": null
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "time",
+        "time": {
+          "kind": "timestamp",
+          "format": "mm/dd/yyyy hh:mm"
+        }
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      }
+    ],
+    "shape": "wide",
+    "series": null,
+    "target": "samples"
+  }
+}

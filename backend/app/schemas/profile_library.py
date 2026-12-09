@@ -2,9 +2,9 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
-from app.core.layout_profile import METRIC_CODE_CHARS, UNIT_CHARS, LayoutProfile
+from app.core.layout_profile import METRIC_CODE_CHARS, UNIT_CHARS, LayoutProfile, Series
 from app.core.listing import OffsetPage
 from app.schemas.channel_rules import CHANNEL_RULES_MAX, ChannelName, IgnoreRule
 from app.schemas.common import Closed, Digest
@@ -34,10 +34,20 @@ LibraryRule = Annotated[CatalogueRule | IgnoreRule, Field(discriminator="action"
 
 
 class LibraryProfile(Closed):
-    """An entry's layout part and its channel rules by catalogue code."""
+    """An entry's layout and the catalogue rules for its timeseries channels."""
 
     layout: LayoutProfile
-    channels: Annotated[dict[ChannelName, LibraryRule], Field(max_length=CHANNEL_RULES_MAX)]
+    channels: Annotated[dict[ChannelName, LibraryRule], Field(max_length=CHANNEL_RULES_MAX)] = (
+        Field(default_factory=dict)
+    )
+
+    @model_validator(mode="after")
+    def _rules_fit_target(self) -> "LibraryProfile":
+        if self.layout.target == "samples" and self.channels:
+            raise ValueError("samples entries bind analytes in the layout")
+        if self.layout.target == "timeseries" and "channels" not in self.model_fields_set:
+            raise ValueError("timeseries entries require channels")
+        return self
 
 
 class ExportAccounting(Closed):
@@ -78,6 +88,7 @@ class LibraryEntryRead(Closed):
     software: str
     version: str
     container: Literal["delimited", "workbook"]
+    target: Literal["timeseries", "samples"]
     channel_count: int
 
 
@@ -92,3 +103,4 @@ class LibraryImport(StagedExample):
     """The staged file to propose the entry on, and a name in place of the entry's own."""
 
     name: Name | None = None
+    series: Series | None = None
