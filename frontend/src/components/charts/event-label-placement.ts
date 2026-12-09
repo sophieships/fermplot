@@ -158,108 +158,185 @@ export function hoursFromAxisName(originLabel: string): string {
   return `Hours from ${originLabel.toLowerCase()}`;
 }
 
+type Side = PlacedEventLabel['side'];
+
 interface Candidate extends EventLabelRequest {
   index: number;
-  rank: number;
-  side: 'right' | 'left';
-  preferred: 'right' | 'left';
   width: number;
-  /**
-   * Set once a later-ranked label is being placed: it may still turn to the other side of its
-   * rule, which keeps it beside the rule, but never slides. One already slid stays put.
-   */
-  settled?: { left: number } | 'beside';
-  /** The nearest rules either side, which a slid label may not pass. */
-  previousRulePx: number;
-  nextRulePx: number;
+  preferred: Side;
+  leftBeside: number;
+  rightBeside: number;
+  leftSlideLimit: number;
+  rightSlideLimit: number;
+  settled?: PlacedEventLabel;
 }
 
-function preferredSide(rulePx: number, width: number, plot: PlotSpan): 'right' | 'left' {
+function preferredSide(rulePx: number, width: number, plot: PlotSpan): Side {
   const fraction = plot.right > plot.left ? (rulePx - plot.left) / (plot.right - plot.left) : 0;
   if (fraction > EVENT_LABEL_FLIP_FRACTION) return 'left';
   return rulePx + EVENT_LABEL_PAD_PX + width > plot.right ? 'left' : 'right';
 }
 
-function besideRule({ rulePx, side, width }: Candidate): number {
-  return side === 'right' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
+interface Layout {
+  right: number;
+  wideRight: number;
+  wideLeftLimit: number;
+  count: number;
+  cost: number;
+  order: number;
+  last?: { label: PlacedEventLabel; previous: Layout };
 }
 
-/** Whether every leader runs under other labels no farther than the allowance. */
-function leadersClear(labels: readonly Candidate[], lefts: readonly number[]): boolean {
-  return labels.every((label, i) => {
-    const near = label.side === 'right' ? lefts[i] : lefts[i] + label.width;
-    const from = Math.min(label.rulePx, near);
-    const to = Math.max(label.rulePx, near);
-    return labels.every(
-      (other, j) =>
-        j === i ||
-        Math.min(to, lefts[j] + other.width) - Math.max(from, lefts[j]) <= EVENT_LEADER_MAX_UNDER_PX
-    );
-  });
-}
+const EMPTY_LAYOUT: Layout = {
+  right: -Infinity,
+  wideRight: -Infinity,
+  wideLeftLimit: -Infinity,
+  count: 0,
+  cost: 0,
+  order: 0,
+};
+const PX_EPSILON = 1e-9;
 
-/**
- * Lefts for labels in rule order, each slid only away from its rule and never past the next
- * rule, so no leader crosses a rule or runs far under another label; null when they cannot
- * all fit on the line.
- */
-function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null {
-  const bounds = labels.map((label) => {
-    if (label.settled && label.settled !== 'beside') {
-      return { low: label.settled.left, high: label.settled.left };
-    }
-    const beside = besideRule(label);
-    const fixed = label.settled === 'beside';
-    if (label.side === 'right') {
-      const high = Math.min(
-        plot.right - label.width,
-        Math.max(beside, label.nextRulePx - EVENT_LABEL_PAD_PX)
-      );
-      return { low: beside, high: fixed ? Math.min(high, beside) : high };
-    }
-    const low = Math.max(
-      plot.left,
-      Math.min(beside, label.previousRulePx + EVENT_LABEL_PAD_PX - label.width)
-    );
-    return { low: fixed ? Math.max(low, beside) : low, high: beside };
-  });
-
-  const lowest: number[] = [];
-  labels.forEach((_, i) => {
-    const after = i === 0 ? Number.NEGATIVE_INFINITY : lowest[i - 1] + labels[i - 1].width;
-    lowest.push(Math.max(bounds[i].low, after + EVENT_LABEL_GAP_PX));
-  });
-  const highest: number[] = new Array(labels.length);
+function leftPositions(labels: readonly Candidate[]): number[][] {
+  const positions: number[][] = new Array(labels.length);
   for (let i = labels.length - 1; i >= 0; i -= 1) {
-    const before = i === labels.length - 1 ? Number.POSITIVE_INFINITY : highest[i + 1];
-    highest[i] = Math.min(bounds[i].high, before - EVENT_LABEL_GAP_PX - labels[i].width);
+    const { leftBeside, leftSlideLimit, width, settled } = labels[i];
+    if (settled?.leader) {
+      positions[i] = settled.side === 'left' ? [settled.left] : [];
+      continue;
+    }
+    if (leftBeside < leftSlideLimit) {
+      positions[i] = [];
+      continue;
+    }
+    const lefts = new Set([leftBeside]);
+    // Only another left-facing label can force a slide. Opposite sides already clear by two pads.
+    if (!settled && leftSlideLimit < leftBeside) {
+      for (let j = i + 1; j < labels.length; j += 1) {
+        for (const nextLeft of positions[j]) {
+          const left = nextLeft - EVENT_LABEL_GAP_PX - width;
+          if (left >= leftSlideLimit - PX_EPSILON && left < leftBeside) {
+            lefts.add(Math.max(leftSlideLimit, left));
+          }
+        }
+      }
+    }
+    positions[i] = [...lefts];
   }
-  if (labels.some((_, i) => lowest[i] > highest[i])) return null;
-  const lefts = labels.map((label, i) => (label.side === 'right' ? lowest[i] : highest[i]));
-  return leadersClear(labels, lefts) ? lefts : null;
+  return positions;
 }
 
-function displacement(labels: readonly Candidate[], lefts: readonly number[]): number {
-  return labels.reduce(
-    (total, label, i) =>
-      total +
-      Math.abs(lefts[i] - besideRule(label)) +
-      (label.side === label.preferred ? 0 : EVENT_LABEL_FLIP_COST_PX),
-    0
+function addLabel(layout: Layout, candidate: Candidate, side: Side, left: number): Layout | null {
+  const { index, rulePx, text, strong, width, preferred, leftBeside, rightBeside } = candidate;
+  const wide = width > EVENT_LEADER_MAX_UNDER_PX;
+  if (
+    left + PX_EPSILON < layout.right + EVENT_LABEL_GAP_PX ||
+    (wide && left + PX_EPSILON < layout.wideLeftLimit) ||
+    (side === 'right' && layout.wideRight > rulePx + EVENT_LEADER_MAX_UNDER_PX + PX_EPSILON)
+  ) {
+    return null;
+  }
+  const slide = Math.abs(left - (side === 'left' ? leftBeside : rightBeside));
+  const right = left + width;
+  const label: PlacedEventLabel = {
+    index,
+    rulePx,
+    text,
+    ...(strong ? { strong: true } : {}),
+    side,
+    left,
+    right,
+    leader: slide > EVENT_LABEL_MOVED_PX,
+  };
+  return {
+    right,
+    // Earlier wide labels already clear this rule, and therefore clear every later rule.
+    wideRight: side === 'right' && wide ? right : -Infinity,
+    wideLeftLimit: side === 'left' ? rulePx - EVENT_LEADER_MAX_UNDER_PX : -Infinity,
+    count: layout.count + 1,
+    cost: layout.cost + slide + (side === preferred ? 0 : EVENT_LABEL_FLIP_COST_PX),
+    order: layout.order + index,
+    last: { label, previous: layout },
+  };
+}
+
+function prune(layouts: Layout[], nextRule: number, nextLeft: number): Layout[] {
+  layouts.sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.cost - b.cost ||
+      a.order - b.order ||
+      a.right - b.right ||
+      a.wideRight - b.wideRight ||
+      a.wideLeftLimit - b.wideLeftLimit
   );
+  const best: Layout[] = [];
+  for (const layout of layouts) {
+    // Edges that clear every remaining label or leader impose the same constraint.
+    const rightLimit = Math.max(layout.right, nextLeft - EVENT_LABEL_GAP_PX);
+    const wideRightLimit = Math.max(layout.wideRight, nextRule + EVENT_LEADER_MAX_UNDER_PX);
+    const wideLeftLimit = Math.max(layout.wideLeftLimit, rightLimit + EVENT_LABEL_GAP_PX);
+    if (
+      best.some(
+        (other) =>
+          other.right <= rightLimit &&
+          other.wideRight <= wideRightLimit &&
+          other.wideLeftLimit <= wideLeftLimit
+      )
+    ) {
+      continue;
+    }
+    best.push(layout);
+  }
+  return best;
 }
 
-function flip(label: Candidate): Candidate {
-  return { ...label, side: label.side === 'right' ? 'left' : 'right' };
+function searchRank(labels: readonly Candidate[]): Map<number, PlacedEventLabel> | null {
+  const lefts = leftPositions(labels);
+  const minLefts: number[] = new Array(labels.length + 1);
+  minLefts[labels.length] = Infinity;
+  for (let i = labels.length - 1; i >= 0; i -= 1) {
+    minLefts[i] = Math.min(minLefts[i + 1], labels[i].rightBeside);
+    for (const left of lefts[i]) minLefts[i] = Math.min(minLefts[i], left);
+  }
+  let layouts = [EMPTY_LAYOUT];
+  labels.forEach((label, i) => {
+    const { rightBeside, rightSlideLimit, settled } = label;
+    const maxLeft = settled ? Math.min(rightBeside, rightSlideLimit) : rightSlideLimit;
+    const next = settled ? [] : [...layouts];
+    for (const left of lefts[i]) {
+      for (const layout of layouts) {
+        const placed = addLabel(layout, label, 'left', left);
+        if (!placed) continue;
+        next.push(placed);
+        break;
+      }
+    }
+    if (!settled?.leader || settled.side === 'right') {
+      let bestLeft = Infinity;
+      for (const layout of layouts) {
+        const left = settled?.leader
+          ? settled.left
+          : Math.max(rightBeside, layout.right + EVENT_LABEL_GAP_PX);
+        if (left >= bestLeft || (!settled?.leader && left > maxLeft)) continue;
+        const placed = addLabel(layout, label, 'right', left);
+        if (!placed) continue;
+        next.push(placed);
+        if (left === rightBeside || settled) break;
+        bestLeft = left;
+      }
+    }
+    layouts = prune(next, labels[i + 1]?.rulePx ?? Infinity, minLefts[i + 1]);
+  });
+  if (!layouts.length) return null;
+  const placed: PlacedEventLabel[] = [];
+  for (let last = layouts[0].last; last; last = last.previous.last) placed.push(last.label);
+  return new Map(placed.reverse().map((label) => [label.index, label]));
 }
 
 /**
- * Horizontal labels on one line above the plot. A label sits beside its rule, on the right
- * unless it is near the plot's right edge. When a neighbour of the same rank is in the way, the
- * two face away from each other or the label slides along the line, whichever moves
- * the labels least, and a leader joins a slid label to its rule. Requests are placed in order,
- * a label never slides to make room for a lower-ranked one, and one that cannot fit is left out:
- * its rule is still drawn.
+ * Labels claim space by rank. Within a rank, keep the most labels at the least cost.
+ * Later ranks can turn a label beside its rule, while a label with a leader stays put.
  */
 export function layoutEventLabels(
   requests: readonly EventLabelRequest[],
@@ -268,84 +345,46 @@ export function layoutEventLabels(
   fontFamily: string
 ): PlacedEventLabel[] {
   const rules = rulesPx.filter(Number.isFinite).sort((left, right) => left - right);
-  let kept: Candidate[] = [];
-  let lefts: number[] = [];
-  let keptCost = 0;
-
-  requests.forEach((request, index) => {
-    if (!(request.rulePx >= plot.left && request.rulePx <= plot.right)) return;
-    const rank = request.rank ?? 0;
-    kept = kept.map((label, i) => {
-      if (label.rank >= rank || label.settled) return label;
-      const slid = Math.abs(lefts[i] - besideRule(label)) > EVENT_LABEL_MOVED_PX;
-      return { ...label, settled: slid ? { left: lefts[i] } : 'beside' };
+  const labels = requests
+    .flatMap((request, index): Candidate[] => {
+      const { rulePx, text, strong } = request;
+      if (!(rulePx >= plot.left && rulePx <= plot.right)) return [];
+      const width = eventLabelWidthPx(text, fontFamily, strong);
+      const leftBeside = rulePx - EVENT_LABEL_PAD_PX - width;
+      const rightBeside = rulePx + EVENT_LABEL_PAD_PX;
+      const previous = rules.findLast((px) => px < rulePx) ?? -Infinity;
+      const next = rules.find((px) => px > rulePx) ?? Infinity;
+      return [
+        {
+          ...request,
+          index,
+          width,
+          preferred: preferredSide(rulePx, width, plot),
+          leftBeside,
+          rightBeside,
+          leftSlideLimit: Math.max(
+            plot.left,
+            Math.min(leftBeside, previous + EVENT_LABEL_PAD_PX - width)
+          ),
+          rightSlideLimit: Math.min(
+            plot.right - width,
+            Math.max(rightBeside, next - EVENT_LABEL_PAD_PX)
+          ),
+        },
+      ];
+    })
+    .sort((a, b) => a.rulePx - b.rulePx);
+  const ranks = [...new Set(labels.map(({ rank }) => rank ?? 0))].sort((a, b) => a - b);
+  let kept = new Map<number, PlacedEventLabel>();
+  for (const rank of ranks) {
+    const candidates = labels.flatMap((label) => {
+      if ((label.rank ?? 0) === rank) return [label];
+      const settled = kept.get(label.index);
+      return settled ? [{ ...label, settled }] : [];
     });
-    const width = eventLabelWidthPx(request.text, fontFamily, request.strong);
-    const preferred = preferredSide(request.rulePx, width, plot);
-    const own: Candidate = {
-      ...request,
-      index,
-      rank,
-      side: preferred,
-      preferred,
-      width,
-      previousRulePx: rules.findLast((px) => px < request.rulePx) ?? Number.NEGATIVE_INFINITY,
-      nextRulePx: rules.find((px) => px > request.rulePx) ?? Number.POSITIVE_INFINITY,
-    };
-    const before = kept.findLastIndex((label) => label.rulePx <= request.rulePx);
-    const turned = (from: number, to: number, side?: 'left' | 'right') =>
-      kept.map((label, i) =>
-        i < from || i > to || (label.settled && label.settled !== 'beside')
-          ? label
-          : side
-            ? { ...label, side }
-            : flip(label)
-      );
-    // Labels near the new one turned: a neighbour either way, or a run of neighbours turned
-    // away from it, since a crowded line makes room only when several turn together. Built
-    // one at a time, so the early exit below skips the rest; a run that reaches a label
-    // already turned that way repeats the shorter run.
-    function* others(): Generator<Candidate[]> {
-      yield kept;
-      for (const i of [before, before + 1]) if (i >= 0 && i < kept.length) yield turned(i, i);
-      for (let i = before; i >= 0; i -= 1) {
-        if (i < before && kept[i].side === 'left') continue;
-        yield turned(i, before, 'left');
-      }
-      for (let i = before + 1; i < kept.length; i += 1) {
-        if (i > before + 1 && kept[i].side === 'right') continue;
-        yield turned(before + 1, i, 'right');
-      }
-    }
-
-    let best: { labels: Candidate[]; lefts: number[]; cost: number } | null = null;
-    for (const rest of others()) {
-      for (const candidate of [own, flip(own)]) {
-        const labels = [...rest, candidate].sort((left, right) => left.rulePx - right.rulePx);
-        const arranged = arrange(labels, plot);
-        if (!arranged) continue;
-        const cost = displacement(labels, arranged);
-        if (!best || cost < best.cost) best = { labels, lefts: arranged, cost };
-      }
-      // The new label fits beside its rule on its own side and nothing else moved.
-      if (best && best.cost - keptCost < EVENT_LABEL_MOVED_PX) break;
-    }
-    if (!best) return;
-    kept = best.labels;
-    lefts = best.lefts;
-    keptCost = best.cost;
-  });
-
-  return kept.map((label, i) => ({
-    index: label.index,
-    rulePx: label.rulePx,
-    text: label.text,
-    ...(label.strong ? { strong: true } : {}),
-    side: label.side,
-    left: lefts[i],
-    right: lefts[i] + label.width,
-    leader: Math.abs(lefts[i] - besideRule(label)) > EVENT_LABEL_MOVED_PX,
-  }));
+    kept = searchRank(candidates) ?? kept;
+  }
+  return [...kept.values()];
 }
 
 export interface EventLabelDrawing {
