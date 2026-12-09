@@ -9,7 +9,7 @@ unmodified partial-pressure metrics and refuses if the old schema cannot hold
 the remaining catalogue or its references.
 
 Revision ID: analyser_metrics_20261209_01
-Revises: run_anomaly_profile_20261209
+Revises: viable_cell_units_20261209
 Create Date: 2026-12-09
 """
 
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "analyser_metrics_20261209_01"
-down_revision = "run_anomaly_profile_20261209"
+down_revision = "viable_cell_units_20261209"
 branch_labels = None
 depends_on = None
 
