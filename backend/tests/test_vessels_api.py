@@ -84,8 +84,13 @@ def _declare_run(
     flow=2,
 ):
     run = create_run(label)
-    columns = f"Time (h),Agitation (RPM),Air Flow [{flow_unit}],Vessel Volume (L),Temperature (C)"
+    columns = f"Time (h),Agitation (RPM),Air Flow [{flow_unit}],Vessel Volume (L)"
     row = f"{rpm},{flow},{liters}"
+    first, last = f"0,{row}", f"1,{row}"
+    if temperature is not None:
+        columns += ",Temperature (C)"
+        first += ",20"
+        last += f",{temperature}"
     broth = ""
     density = None
     if with_broth:
@@ -96,7 +101,7 @@ def _declare_run(
         client,
         headers["Authorization"],
         "scale.csv",
-        f"{columns}\n0,{row},20{broth}\n1,{row},{temperature}{broth}\n",
+        f"{columns}\n{first}{broth}\n{last}{broth}\n",
         run,
     )
     assert detail["status"] == "completed", detail
@@ -179,15 +184,23 @@ def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers)
 
 
 @pytest.mark.parametrize(
-    ("flow_unit", "flow", "temperature", "expected"),
+    ("flow_unit", "flow", "temperature", "temperature_log", "expected"),
     [
-        ("NL/min 0°C 1 atm", 2, 37, 0.002851495824),
-        ("SL/h 20°C 100 kPa", 120, 37, 0.002622209786),
-        ("NL/min 0°C 1 atm", 2, "", None),
+        ("NL/min 0°C 1 atm", 2, 37, None, 0.002851495824),
+        ("SL/h 20°C 100 kPa", 120, 37, None, 0.002622209786),
+        ("NL/min 0°C 1 atm", 2, "", None, None),
+        pytest.param(
+            "NL/min 0°C 1 atm",
+            2,
+            None,
+            "0.05,20\n0.95,35\n1.05,39\n",
+            0.002851495824,
+            id="offset-clock",
+        ),
     ],
 )
 def test_gas_velocity_uses_temperature_at_airflow_time(
-    client, headers, flow_unit, flow, temperature, expected
+    client, headers, flow_unit, flow, temperature, temperature_log, expected
 ):
     _configure_channels()
     vessel = _create(client, headers).json()["result"]["id"]
@@ -201,6 +214,15 @@ def test_gas_velocity_uses_temperature_at_airflow_time(
         flow=flow,
         temperature=temperature,
     )
+    if temperature_log is not None:
+        detail = ingest(
+            client,
+            headers["Authorization"],
+            "temperature.csv",
+            f"Time (h),Temperature (C)\n{temperature_log}",
+            run,
+        )
+        assert detail["status"] == "completed", detail
     descriptors = _read(client, headers, run)
     assert descriptors["vvm"]["value"] == pytest.approx(1)
     assert descriptors["vvm"]["inputs"]["flow"]["reference"] == flow_unit
@@ -210,7 +232,7 @@ def test_gas_velocity_uses_temperature_at_airflow_time(
         assert velocity["value"] is None
         assert velocity["reason"] == "no_temperature_channel"
         return
-    assert velocity["value"] == pytest.approx(expected, abs=1e-12)
+    assert velocity["value"] == pytest.approx(expected, abs=1e-12), velocity
     assert velocity["reason"] is None
     inputs = velocity["inputs"]
     assert inputs["flow"]["reference"] == flow_unit

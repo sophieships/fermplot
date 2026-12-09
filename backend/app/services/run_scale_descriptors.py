@@ -16,7 +16,7 @@ from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.vessels import RunScaleDescriptors, ScaleInput
 from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.off_gas_rates import ValueAt
-from app.services.run_gas_series import working_volume_reader
+from app.services.run_gas_series import channel_reader, working_volume_reader
 from app.services.scale_descriptors import VesselGeometry, derive_scale_descriptors
 from app.services.unit_conversion import (
     ConversionOverflowError,
@@ -30,11 +30,10 @@ _TEMPERATURE = "temperature"
 _GAS_BASIS = {reference.symbol: reference for reference in GAS_REFERENCES}
 
 
-def _reading(
+def _latest(
     db: Session,
     channels: Sequence[ChannelSeries],
     code: str,
-    time_hours: float | None = None,
 ) -> tuple[ScaleInput, Unit, Unit] | None:
     candidates = [
         channel
@@ -45,11 +44,8 @@ def _reading(
         return None
     points = []
     for channel in candidates:
-        usable = channel.points.plottable & np.isfinite(channel.points.value)
-        if time_hours is None:
-            usable &= channel.points.value >= 0
-        else:
-            usable &= channel.points.time_hours == time_hours
+        values = channel.points.value
+        usable = channel.points.plottable & np.isfinite(values) & (values >= 0)
         points.extend((channel, int(position)) for position in np.flatnonzero(usable)[-2:])
     if not points:
         return None
@@ -89,31 +85,44 @@ def _convert(reading: ScaleInput, native: Unit, target: Unit) -> ScaleInput | No
     return reading.model_copy(update={"value": value, "unit": target.symbol})
 
 
-def _in_unit(
-    db: Session, point: tuple[ScaleInput, Unit, Unit] | None, symbol: str
-) -> ScaleInput | None:
+def _agitation(db: Session, channels: Sequence[ChannelSeries]) -> ScaleInput | None:
+    point = _latest(db, channels, _AGITATION)
     if point is None:
         return None
     reading, native, _ = point
-    if native.symbol == symbol:
+    if native.symbol == "RPM":
         return reading
-    target = db.scalar(select(Unit).where(Unit.symbol == symbol))
+    target = db.scalar(select(Unit).where(Unit.symbol == "RPM"))
     return None if target is None else _convert(reading, native, target)
 
 
 def _temperature(
     db: Session, channels: Sequence[ChannelSeries], time_hours: float
 ) -> ScaleInput | None:
-    celsius = _in_unit(db, _reading(db, channels, _TEMPERATURE, time_hours), "C")
-    if celsius is None or (kelvin := celsius.value + float(KELVIN_AT_ZERO_CELSIUS)) <= 0:
+    readings = [
+        channel
+        for channel in channels
+        if channel.eligible and channel.identity.variable_name == _TEMPERATURE
+    ]
+    at = channel_reader(db, readings, _TEMPERATURE, "C")
+    if at is None or (celsius := at(time_hours)) is None:
         return None
-    return celsius.model_copy(update={"value": kelvin, "unit": "K"})
+    kelvin = celsius + float(KELVIN_AT_ZERO_CELSIUS)
+    if not 0 < kelvin < inf:
+        return None
+    return ScaleInput(
+        value=kelvin,
+        unit="K",
+        source=_TEMPERATURE,
+        acquisition_id=readings[0].identity.acquisition.id,
+        time_hours=time_hours,
+    )
 
 
 def _airflow(
     db: Session, channels: Sequence[ChannelSeries]
 ) -> tuple[ScaleInput, GasReference] | None:
-    point = _reading(db, channels, _AIRFLOW)
+    point = _latest(db, channels, _AIRFLOW)
     if point is None:
         return None
     reading, native, source = point
@@ -196,7 +205,7 @@ def read_scale_descriptors(db: Session, actor: Principal, run: Run) -> RunScaleD
         qualities=DEFAULT_QUALITY_FILTER,
     ).series
     vessel = db.get_one(Vessel, run.vessel_id)
-    agitation = _in_unit(db, _reading(db, readings, _AGITATION), "RPM")
+    agitation = _agitation(db, readings)
     airflow = _airflow(db, readings)
     at = working_volume_reader(db, source, fixed, readings)
     agitation_hour = agitation.time_hours if agitation is not None else None

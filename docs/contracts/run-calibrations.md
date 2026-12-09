@@ -98,10 +98,12 @@ A flow without a registered volumetric reference supplies neither gas descriptor
 Vvm uses the reported flow basis. Superficial gas velocity uses the volumetric flow
 at vessel conditions. It multiplies the reported flow by
 `(vessel temperature / reference temperature) × (reference pressure / vessel pressure)`,
-using kelvins and absolute pressures. The inputs show the recorded flow basis, the
-run's curated temperature at the airflow reading's elapsed hour, and the assumed
-vessel pressure of 1 atm absolute (101,325 Pa). Without a unique usable temperature
-reading at that hour, superficial gas velocity returns `no_temperature_channel`.
+using kelvins and absolute pressures. The temperature comes from one eligible
+acquisition and is interpolated at the airflow reading's elapsed hour. The inputs
+show that hour, the temperature in kelvins, the recorded flow basis, and the assumed
+vessel pressure of 1 atm absolute (101,325 Pa). The descriptor returns
+`no_temperature_channel` if the airflow hour is outside the temperature readings
+or in a logging gap, or if the temperature is otherwise unavailable.
 
 P/V uses working volume at the agitation reading's elapsed hour. Vvm uses working
 volume at the airflow reading's elapsed hour. A fixed working volume on the run's gas
