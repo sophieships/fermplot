@@ -143,14 +143,14 @@ export function mergeCoincidentMarkers(markers: readonly RunEventMarker[]): RunE
 }
 
 /**
- * The event the time axis counts from: one event type at hour 0, not an incident. The axis
- * title names it, so it draws no rule or mark: one would sit on the y axis and say the title
- * again.
+ * The event the time axis counts from: one event type at hour 0, not an incident. An event
+ * with a rule there comes before one drawn as a ring. The axis title names it, so it draws no
+ * rule or mark: one would sit on the y axis and say the title again.
  */
 export function axisOriginLabel(markers: readonly RunEventMarker[]): string | null {
-  const labels = new Set(
-    markers.filter((marker) => marker.hours === 0 && !isIncident(marker)).map((m) => m.label)
-  );
+  const atZero = markers.filter((marker) => marker.hours === 0 && !isIncident(marker));
+  const ruled = atZero.filter(drawsRule);
+  const labels = new Set((ruled.length > 0 ? ruled : atZero).map((marker) => marker.label));
   return labels.size === 1 ? [...labels][0] : null;
 }
 

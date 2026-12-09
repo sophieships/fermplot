@@ -251,7 +251,9 @@ export function eventAnnotationSeries({
   axisOrigin,
   markArea,
 }: EventAnnotationInput): EventAnnotationSeries | undefined {
-  const shown = markers.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin);
+  const shown = markers.filter(
+    (marker) => marker.hours !== 0 || marker.label !== axisOrigin || isIncident(marker)
+  );
   const timeline = shown.filter(drawsRule);
   const marks = marksOf(shown);
   const markLine = runEventMarkLine(timeline, theme);

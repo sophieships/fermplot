@@ -214,6 +214,47 @@ describe('the event a metric panel counts hours from', () => {
     expect(renderedTexts(svg)).toContain('Hours from Unassigned');
   });
 
+  it('names the axis after the milestone at hour 0 and rings an unrecognised event there', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [
+            { hours: 0, label: 'Inoculation', kind: 'inoculation' },
+            { hours: 0, label: 'Media fill', kind: 'unassigned' },
+          ],
+        })
+      )
+    );
+    const ring = new RegExp(
+      `A[^"]*"[^>]*fill="${TEST_CHART_THEME.card}" stroke="${TEST_CHART_THEME.event}"`,
+      'g'
+    );
+
+    expect(eventGeometry(svg).rules).toEqual([]);
+    expect(svg.match(ring)).toHaveLength(1);
+    expect(renderedTexts(svg)).toContain('Hours from inoculation');
+  });
+
+  it('draws an incident at hour 0 that shares its name with the event the axis is named after', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [
+            { hours: 0, label: 'Feed start', kind: 'feed_start' },
+            { hours: 0, label: 'Feed start', kind: 'foam_out' },
+          ],
+        })
+      )
+    );
+    const triangle = new RegExp(
+      `<path d="M[\\d.]+ [\\d.]+L[\\d.]+ [\\d.]+L[\\d.]+ [\\d.]+Z"[^>]*fill="${TEST_CHART_THEME.event}"`,
+      'g'
+    );
+
+    expect(svg.match(triangle)).toHaveLength(1);
+    expect(renderedTexts(svg)).toContain('Hours from feed start');
+  });
+
   it('draws no ring for an unrecognised event the axis is named after', () => {
     const svg = renderSvg(
       buildMetricPanelOption(
