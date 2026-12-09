@@ -9,11 +9,13 @@ from uuid import UUID
 
 import pytest
 
-from app.core.layout_profile.grammar import canonical_json
+from app.core.layout_profile import canonical_json
 from app.db.database import SessionLocal
 from app.models.domain import DataSource
+from app.services import profile_library
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, document, timestamp
+from tests.profile_library_fixtures import VI_CELL_BLU, approve_library_profile
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -25,7 +27,6 @@ from tests.workbook_fixtures import one_sheet, sheet_profile
 pytestmark = pytest.mark.integration
 
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
-VI_CELL_BLU = "Beckman_Vi-Cell-BLU_example01_utf16.csv"
 NOVA_FLEX2 = "SampleResultsDEVICE1232021-02-18_104838.csv"
 CEDEX_HIRES = "roche_cedex_hires_example_3.csv"
 OTHER = {"role": "unread", "reason": "other"}
@@ -33,24 +34,6 @@ TEXT = {"role": "unread", "reason": "text"}
 COMMENT = {"role": "unread", "reason": "comment"}
 VCD = "10^6 cells/mL"
 
-VI_CELL_FIND = [
-    "Sample ID", "Cell count", "Viable cells", "Total (x10^6) cells/mL",
-    "Viable (x10^6) cells/mL", "Viability (%)", "Average diameter (μm)",
-    "Average viable diameter (μm)", "Average circularity", "Average viable circularity",
-    "Average cells per image", "Average background intensity", "Bubble count", "Cluster count",
-    "Images for analysis", "Cell type", "Minimum Diameter (μm)", "Maximum Diameter (μm)",
-    "Images", "Cell sharpness", "Minimum circularity", "Decluster degree", "Aspiration cycles",
-    "Viable spot brightness (%)", "Viable spot area (%)", "Mixing cycles", "Analysis date/time",
-    "Reanalysis date/time", "Analysis by", "Reanalysis by", "Dilution", "Wash", "Tag",
-]  # fmt: skip
-VI_CELL_ROLES = {
-    "Sample ID": SAMPLE_CODE,
-    "Viable (x10^6) cells/mL": analyte("viable_cell_density", VCD),
-    "Viability (%)": analyte("viability_percent"),
-    "Average diameter (μm)": analyte("cell_diameter"),
-    "Analysis date/time": timestamp("mm/dd/yyyy hh:mm"),
-    **dict.fromkeys(["Cell type", "Analysis by", "Reanalysis by", "Wash", "Tag"], TEXT),
-}
 NOVA_FIND = [
     "Date & Time", "Sample ID", "Sample Type", "Gln", "Glu", "Gluc", "Lac", "NH4+", "Na+", "K+",
     "Ca++", "pH", "PO2", "PCO2", "Osm", "Total Density", "Viable Density", "Viability",
@@ -114,7 +97,6 @@ def _layout(find, roles, **fields):
     return document(find, columns, target="samples", **fields)
 
 
-VI_CELL = _layout(VI_CELL_FIND, VI_CELL_ROLES, encoding="utf-16")
 NOVA = _layout(NOVA_FIND, NOVA_ROLES)
 CEDEX = _layout(CEDEX_FIND, CEDEX_ROLES, units="none", series="G037D0901CHO")
 
@@ -141,22 +123,42 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return auth
 
 
-def _upload(client, auth, run_id, name, layout, *, file_kind="assay", timezone="UTC", data=None):
+def _upload(
+    client,
+    auth,
+    run_id,
+    name,
+    layout,
+    *,
+    file_kind="assay",
+    timezone="UTC",
+    data=None,
+    revision=None,
+):
+    selection = (
+        {"layout_profile": json.dumps(layout)}
+        if revision is None
+        else {"source_profile_revision_id": revision}
+    )
     return client.post(
         "/api/upload",
         data={
             "run_id": run_id,
             "timezone": timezone,
             "file_kind": file_kind,
-            "layout_profile": json.dumps(layout),
+            **selection,
         },
         files={"file": (name, data or (ANALYSERS / name).read_bytes(), "text/csv")},
         headers=keyed({"Authorization": auth}),
     )
 
 
-def _ingest(client, auth, run_id, name, layout, *, timezone, refusal=None, data=None) -> dict:
-    response = _upload(client, auth, run_id, name, layout, timezone=timezone, data=data)
+def _ingest(
+    client, auth, run_id, name, layout, *, timezone, refusal=None, data=None, revision=None
+) -> dict:
+    response = _upload(
+        client, auth, run_id, name, layout, timezone=timezone, data=data, revision=revision
+    )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         worker = IngestionWorker(db, heartbeat_session_factory=None)
@@ -170,6 +172,17 @@ def _ingest(client, auth, run_id, name, layout, *, timezone, refusal=None, data=
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
+
+
+def _ingest_entry(client, auth, run_id, entry_id, *, timezone, series=None):
+    filename = profile_library.entry(entry_id).entry.origin.file
+    data = (ANALYSERS / filename).read_bytes()
+    _, revision = approve_library_profile(
+        client, {"Authorization": auth}, entry_id, filename, data, timezone=timezone, series=series
+    )
+    return _ingest(
+        client, auth, run_id, filename, None, timezone=timezone, data=data, revision=revision
+    )
 
 
 def _read_back(client, auth, run_id) -> tuple[dict, dict]:
@@ -196,7 +209,7 @@ def test_a_vi_cell_blu_export_becomes_samples_with_their_density_viability_and_d
 ):
     run_id = create_run("vi-cell-blu")
 
-    detail = _ingest(client, ingest_env, run_id, VI_CELL_BLU, VI_CELL, timezone="Europe/Berlin")
+    detail = _ingest_entry(client, ingest_env, run_id, VI_CELL_BLU, timezone="Europe/Berlin")
 
     assert detail["status"] == "completed", detail
     times, values = _read_back(client, ingest_env, run_id)

@@ -8,9 +8,15 @@ import json
 
 import pytest
 
-from app.core.layout_profile.executor import execute
-from app.core.layout_profile.grammar import select_series
+from app.core.layout_profile import (
+    MAX_RECORDS,
+    execute,
+    preview_samples,
+    read_samples,
+    select_series,
+)
 from app.services import profile_library
+from tests.profile_library_fixtures import skeleton_layout
 
 FIELDS = (
     "row_index",
@@ -44,11 +50,46 @@ def _records_document(records) -> str:
     return "\n".join([*lines, "  }", "}"]) + "\n"
 
 
-def _execute(entry, layout):
-    data = (entry.directory / entry.entry.skeleton).read_bytes()
-    result = execute(data, layout, timezone="UTC")
+def _samples_document(rows) -> str:
+    samples = {}
+    assays = []
+    for row in rows:
+        samples.setdefault(row.sample_code, [_cell(row.sample_ts_utc), row.sample_time_hours])
+        assays.append(
+            [row.row_number, row.sample_code, row.analyte, row.value, row.unit, row.censoring]
+        )
+    return "\n".join(
+        [
+            "{",
+            '  "sample_fields": ["sample_ts_utc", "sample_time_hours"],',
+            '  "samples": {',
+            ",\n".join(
+                f"    {json.dumps(code)}: {json.dumps(sample)}" for code, sample in samples.items()
+            ),
+            "  },",
+            '  "assay_fields": ["row_number", "sample_code", "metric", "value", "unit", "censoring"],',
+            '  "assay_results": [',
+            ",\n".join(f"    {json.dumps(assay)}" for assay in assays),
+            "  ]",
+            "}",
+            "",
+        ]
+    )
+
+
+def _execute(data, layout):
+    result = (
+        preview_samples(data, layout, "UTC", limit=MAX_RECORDS)
+        if layout.target == "samples"
+        else execute(data, layout, timezone="UTC")
+    )
     assert result["success"], result
     return result
+
+
+def _skeleton(entry):
+    data = (entry.directory / entry.entry.skeleton).read_bytes()
+    return data, skeleton_layout(data, entry.profile.layout)
 
 
 def test_the_library_holds_an_entry():
@@ -57,28 +98,34 @@ def test_the_library_holds_an_entry():
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_an_entry_reads_its_skeleton_into_its_records(entry, golden):
-    result = _execute(entry, entry.profile.layout)
-    golden(entry.directory / "records.json", _records_document(result["raw_records"]), UPDATE)
+    data, layout = _skeleton(entry)
+    if layout.target == "samples":
+        document = _samples_document(read_samples(data, layout, timezone="UTC"))
+    else:
+        document = _records_document(_execute(data, layout)["raw_records"])
+    golden(entry.directory / "records.json", document, UPDATE)
 
 
 @pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
 def test_an_entry_reads_its_skeleton_as_its_public_export_reads(entry):
-    read = _execute(entry, entry.profile.layout)["metadata"]["accounting"]
+    read = _execute(*_skeleton(entry))["metadata"]["accounting"]
     export = entry.entry.origin.accounting.model_dump()
 
     assert {key: read[key] for key in OUTCOMES} == {key: export[key] for key in OUTCOMES}
     assert 0 < read["rows_read"] <= export["rows_read"]
 
 
-@pytest.mark.parametrize("entry", ENTRIES, ids=[entry.id for entry in ENTRIES])
+@pytest.mark.parametrize(
+    "entry", [entry for entry in ENTRIES if entry.profile.channels], ids=lambda entry: entry.id
+)
 def test_every_rule_names_a_channel_the_skeleton_holds(entry):
-    layout = entry.profile.layout
+    data, layout = _skeleton(entry)
     labels = dict.fromkeys(layout.labels().values())
     layouts = [select_series(layout, label) for label in labels] if labels else [layout]
     channels = {
         record["column_name"]
         for selected in layouts
-        for record in _execute(entry, selected)["raw_records"]
+        for record in _execute(data, selected)["raw_records"]
     }
 
     assert set(entry.profile.channels) - channels == set()
