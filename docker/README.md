@@ -88,7 +88,7 @@ This mode needs three things:
   `POSTGRES_*` to development values or empty strings. Either value overrides
   what `.env.prod` sets.
 - Export one `IMAGE_TAG` for both commands. A command-prefix assignment would apply only to
-  the first command. In that case, `up` would run `:latest` from the registry and skips the
+  the first command. In that case, `up` runs `:latest` from the registry and skips the
   image you just built.
 
   Never export the tag on the deploy host. An exported value overrides `--env-file`.

@@ -158,7 +158,7 @@ words. The main rules:
 - A reading has three layers: raw, normalized and curated.
 - Run, job and file status changes follow declared state machines. Database triggers refuse
   any other move.
-- The database and the application code both enforce same-workspace links.
+- The database enforces same-workspace links. The application code also checks them.
 
 [`docs/adr/`](docs/adr/) records the decisions behind these rules, and `docs/contracts/`
 holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.

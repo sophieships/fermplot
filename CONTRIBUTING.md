@@ -54,8 +54,8 @@ these labels ([docs/agents/triage-labels.md](docs/agents/triage-labels.md)):
 | `ready-for-human` | It needs human judgment or implementation. |
 | `wontfix` | The project declines to work on the issue. |
 
-A plan or spec lives in an issue with the `spec` label. Open an issue before a large change.
-Reach agreement on the design before you write the code.
+A plan or spec lives in an issue with the `spec` label. Before a large change, open an issue
+and agree the design in it before you write the code.
 
 ## Pull requests
 

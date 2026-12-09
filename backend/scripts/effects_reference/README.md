@@ -12,8 +12,8 @@ choices, truth, seed, and the generator commit and library versions.
 | `least_squares.py` | Fits in natural units by SVD and maps coefficients and covariance to coded units. Type II tests compare nested fits that omit the strict multiples of the tested monomial. |
 | `power.py` | Solves for the detectable effect using the two symmetric noncentral t survival probabilities. Squared t and noncentral F give the independent power check. |
 | `predictions.py` | Predicts for the average or named block and gives pointwise confidence intervals, prediction intervals for a mean of new runs, one-sided bounds, and limit verdicts. |
-| `leverage.py` | Checks fitted ranges and categorical combinations, then compares the prediction variance factor with the largest such factor for a fitted run. |
-| `optimum.py` | Screens a coded grid by prediction variance factor and refines extrema with multistart SLSQP. |
+| `leverage.py` | Checks fitted ranges and categorical combinations, then compares the setting's `leverage` with the `max_leverage` of the fitted runs. |
+| `optimum.py` | Screens a coded grid by `leverage` and refines extrema with multistart SLSQP. |
 | `equivalence.py` | Computes pooled TOST for exactly two unblocked groups and model-contrast TOST otherwise. |
 | `statsmodels_check.py` | Fits coded OLS models, compares explicit nested models, and checks effect and prediction intervals. |
 | `backend/tests/independent_check.py` | Builds a separate coded design from fixture text and checks the fit, Type II tests, pure error, lack of fit, and curvature. |
@@ -36,12 +36,12 @@ Residual sums of squares come from fitted residuals. A residual RMS at or below
 1e-12 of the response RMS counts as zero.
 
 Support uses each response's fitted numeric ranges, including axial points,
-and requires a fitted categorical combination. The prediction variance factor
-must be at most the largest such factor for a fitted run times `1 + 1e-9`. The support
-check calls a setting tested when a fitted unit in its categorical combination lies
+and requires a fitted categorical combination. The setting's `leverage`
+must be at most the `max_leverage` of the fitted runs times `1 + 1e-9`. A setting has the
+status `tested` when a fitted unit in its categorical combination lies
 within 1e-9 in every coded coordinate.
 
-The optimum search uses the fitted box and the prediction variance factor constraint for each
+The optimum search uses the fitted box and the `leverage` constraint for each
 fitted categorical combination. It starts SLSQP from the best grid points,
 each distinct fitted point, the box center, and the stationary point when
 supported. Reported intervals are pointwise at the chosen setting.
