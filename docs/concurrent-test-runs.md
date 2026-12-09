@@ -12,9 +12,9 @@ Standalone create, reset, and base-prune commands use the same lock. An explicit
 `--all-test-databases --yes` prune remains a server-wide operator action; stop test
 runs before using it. The disposable-name checks and pruning scope still apply.
 
-Hosted CI job logs carry failing node IDs and the 20 slowest tests. Database contents
-and uploads are cleaned between cases and at session finish; reproduce failures from
-those logs and the scientific evidence.
+Hosted CI job logs carry failing node IDs and the 20 slowest tests. The test fixtures
+clean database contents and uploads between cases and at session finish; reproduce
+failures from those logs and the scientific evidence.
 
 Ordinary unit gates use `RATE_LIMIT_DATA=2/minute` to exercise repeated refusal
 behavior with few requests. The rate-configuration tests verify the application
