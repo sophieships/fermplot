@@ -748,15 +748,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/experiments/__tests__/experiment-actions.test.tsx",
-    "to": "src/features/runs/lib/export.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/experiments/__tests__/experiment-activity.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
     "rule": {
@@ -813,15 +804,6 @@
     "type": "dependency",
     "from": "src/features/experiments/__tests__/experiment-wire.test.tsx",
     "to": "src/features/runs/__tests__/test-utils.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/experiments/__tests__/experiment-wire.test.tsx",
-    "to": "src/features/runs/lib/export.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"
@@ -919,26 +901,8 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/experiments/components/experiment-design-export.tsx",
-    "to": "src/features/runs/lib/export.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/experiments/components/experiment-runs-table.tsx",
     "to": "src/features/runs/lib/run-utils.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/experiments/components/results-export.tsx",
-    "to": "src/features/runs/lib/export.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"
@@ -1090,15 +1054,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/upload-batch/__tests__/batch-view.test.tsx",
-    "to": "src/features/runs/lib/export.ts",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/upload-batch/batch-view.tsx",
     "to": "src/features/source-profiles/hooks/use-source-profiles.ts",
     "rule": {
@@ -1146,15 +1101,6 @@
     "type": "dependency",
     "from": "src/features/upload-batch/components/batch-controls.tsx",
     "to": "src/features/upload/components/upload-read-options.tsx",
-    "rule": {
-      "severity": "error",
-      "name": "no-cross-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/upload-batch/components/batch-outcome.tsx",
-    "to": "src/features/runs/lib/export.ts",
     "rule": {
       "severity": "error",
       "name": "no-cross-feature-internals"

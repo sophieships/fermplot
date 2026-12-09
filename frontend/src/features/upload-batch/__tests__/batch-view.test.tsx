@@ -70,10 +70,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiment-design')
     >
 );
-vi.mock('@/features/runs/lib/export', async (original) => ({
-  ...(await original<typeof import('@/features/runs/lib/export')>()),
-  downloadBlob: download,
-}));
+vi.mock('@/lib/download', () => ({ downloadFile: download }));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
 }));

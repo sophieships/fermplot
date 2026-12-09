@@ -25,16 +25,6 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
-Object.defineProperty(window.URL, 'createObjectURL', {
-  writable: true,
-  value: vi.fn(() => 'mock-object-url'),
-});
-
-Object.defineProperty(window.URL, 'revokeObjectURL', {
-  writable: true,
-  value: vi.fn(),
-});
-
 interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   initialTheme?: Theme;
   url?: string;

@@ -2,6 +2,7 @@
 import type { EChartsType } from 'echarts/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIGHT_CHART_CLASS, UNSTYLED_CHART_THEME } from '@/lib/chart-theme';
+import { downloadFile } from '@/lib/download';
 import { fourUnitRun } from './fixtures/synthetic-runs';
 
 interface InitCall {
@@ -48,6 +49,8 @@ vi.mock('echarts/core', async (importOriginal) => {
 import { pngWithProvenance } from '../chart-export-provenance';
 import { type ExportMetricPanelInput, exportMetricPanelChart } from '../export-run-chart';
 
+vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
+
 const panel: ExportMetricPanelInput['chart'] = {
   metricName: 'Acidity (pH)',
   unit: null,
@@ -70,20 +73,9 @@ const panel: ExportMetricPanelInput['chart'] = {
   slot: 0,
 };
 
-const clicks: Array<{ href: string | null; download: string; connected: boolean }> = [];
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-08-16T09:30:00Z'));
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-    this: HTMLAnchorElement
-  ) {
-    clicks.push({
-      href: this.getAttribute('href'),
-      download: this.download,
-      connected: this.isConnected,
-    });
-  });
 });
 
 afterEach(() => {
@@ -92,7 +84,7 @@ afterEach(() => {
   mocks.initCalls.length = 0;
   mocks.setOptions.length = 0;
   mocks.dataURLCalls.length = 0;
-  clicks.length = 0;
+  vi.mocked(downloadFile).mockReset();
 });
 
 function exportPanel(runName = 'Fed-batch Run 42'): void {
@@ -144,33 +136,31 @@ describe('exportMetricPanelChart', () => {
     expect(scatters[0].symbol).not.toBe(scatters[1].symbol);
   });
 
-  it('names the file after the run, the metric and the day, and leaves no anchor behind', () => {
+  it('names the file after the run, the metric and the day', () => {
     exportPanel();
 
-    expect(clicks).toEqual([
-      {
-        href: mocks.pngDataURL,
-        download: 'fed-batch-run-42-acidity-ph-2026-08-16.png',
-        connected: true,
-      },
-    ]);
-    expect(document.querySelectorAll('a[download]')).toHaveLength(0);
+    expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
+      mocks.pngDataURL,
+      'fed-batch-run-42-acidity-ph-2026-08-16.png'
+    );
   });
 
   it('names the file after nothing sluggable with a generic stand-in', () => {
     exportPanel('—');
 
-    expect(clicks.at(-1)?.download).toBe('run-acidity-ph-2026-08-16.png');
+    expect(downloadFile).toHaveBeenCalledExactlyOnceWith(
+      mocks.pngDataURL,
+      'run-acidity-ph-2026-08-16.png'
+    );
   });
 
-  it('cleans up after a click the browser refuses', () => {
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
+  it('disposes the offscreen instance when the download fails', () => {
+    vi.mocked(downloadFile).mockImplementationOnce(() => {
       throw new Error('download blocked');
     });
 
     expect(() => exportPanel()).toThrow('download blocked');
 
-    expect(document.querySelectorAll('a[download]')).toHaveLength(0);
     expect(mocks.initCalls.at(-1)?.chart.isDisposed()).toBe(true);
   });
 

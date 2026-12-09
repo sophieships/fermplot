@@ -1,12 +1,14 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import { sanitizeCsvCell } from '@/features/runs/lib/export';
-import { OBJECT_URL_GRACE_MS } from '@/lib/object-url';
+import { downloadFile } from '@/lib/download';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries, CohortSample } from './compare-cohort';
 
 const MS_PER_HOUR = 3_600_000;
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
+const CSV_BLOB_OPTIONS = { type: 'text/csv;charset=utf-8' };
+const CSV_URL_GRACE_MS = 1_000;
 
 function observationTimeCells(sample: CohortSample | undefined): string[] {
   return sample ? [sample.timestampUtc ?? '', String(sample.sourceTimeHours)] : ['', ''];
@@ -221,27 +223,16 @@ function withProvenance(content: string, provenance?: ScientificProvenance): str
     : content;
 }
 
-function downloadCsv(content: string, filename: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
-  // Scheduled before the click, so the URL is released even if the click throws.
-  setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_GRACE_MS);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-  }
-}
-
 export function downloadCohortPanelCsv(
   panel: CohortPanel,
   alignment: CompareAlignment,
   provenance?: ScientificProvenance
 ): void {
-  downloadCsv(cohortPanelCsv(panel, alignment, provenance), csvFilename(panel.name));
+  downloadFile(
+    new Blob([cohortPanelCsv(panel, alignment, provenance)], CSV_BLOB_OPTIONS),
+    csvFilename(panel.name),
+    CSV_URL_GRACE_MS
+  );
 }
 
 /**
@@ -254,7 +245,11 @@ export function downloadCohortBundleCsv(
   label: string,
   provenance?: ScientificProvenance
 ): void {
-  downloadCsv(cohortBundleCsv(panels, alignment, provenance), csvFilename(label));
+  downloadFile(
+    new Blob([cohortBundleCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),
+    csvFilename(label),
+    CSV_URL_GRACE_MS
+  );
 }
 
 export function downloadCohortLongCsv(
@@ -263,5 +258,9 @@ export function downloadCohortLongCsv(
   label: string,
   provenance?: ScientificProvenance
 ): void {
-  downloadCsv(cohortBundleLongCsv(panels, alignment, provenance), csvFilename(`${label}-long`));
+  downloadFile(
+    new Blob([cohortBundleLongCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),
+    csvFilename(`${label}-long`),
+    CSV_URL_GRACE_MS
+  );
 }

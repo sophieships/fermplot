@@ -12,7 +12,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { downloadBlob } from '@/features/runs/lib/export';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import {
@@ -21,6 +20,7 @@ import {
 } from '@/lib/api/endpoints/experiment-actions';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
+import { downloadFile } from '@/lib/download';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { designSelectClass, plannedUnitLabel } from '../lib/design-utils';
 import { DesignPageNav, DesignUnavailable } from './design-controls';
@@ -103,7 +103,7 @@ function ExportSession({
           signal: request.signal,
         });
         if (!mounted.current || request.signal.aborted) return;
-        downloadBlob(
+        downloadFile(
           new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),
           `experiment-${experimentId}${snapshot ? `-completion-${snapshot.id}` : ''}.json`
         );
@@ -116,7 +116,7 @@ function ExportSession({
         });
         if (!mounted.current || request.signal.aborted) return;
         if (!file.blob.size) throw new Error('The export was empty.');
-        downloadBlob(file.blob, file.filename ?? `experiment-${experimentId}.csv`);
+        downloadFile(file.blob, file.filename ?? `experiment-${experimentId}.csv`);
         setMessage(
           'CSV downloaded. The file records its exact unit selection and source revisions.'
         );

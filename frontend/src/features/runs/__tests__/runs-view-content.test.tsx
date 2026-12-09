@@ -1,11 +1,12 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
 import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { toast } from '@/__tests__/toast-mock';
 import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { downloadFile } from '@/lib/download';
 import { RunStatus } from '@/lib/run-status';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
@@ -32,6 +33,7 @@ vi.mock(
 );
 
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
+vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 
 vi.mock(
   '@/lib/api/endpoints/metrics',
@@ -250,13 +252,11 @@ describe('RunsViewContent filtered export', () => {
     return { runs: runs.slice(offset, offset + limit), total: runs.length, limit, offset };
   }
 
-  function captureExportedBlob() {
-    const captured: { blob: Blob | null } = { blob: null };
-    vi.mocked(URL.createObjectURL).mockImplementationOnce((blob) => {
-      captured.blob = blob as Blob;
-      return 'mock-object-url';
-    });
-    return captured;
+  async function downloadedCsv() {
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledOnce());
+    const [blob] = vi.mocked(downloadFile).mock.calls[0];
+    assert(blob instanceof Blob);
+    return blob.text();
   }
 
   function exportPageCalls() {
@@ -288,8 +288,6 @@ describe('RunsViewContent filtered export', () => {
       const offset = params.offset ?? 0;
       return offset === 400 ? lastPage : pageOf(matching, EXPORT_LIMIT, offset);
     });
-    const captured = captureExportedBlob();
-
     await renderRuns(FILTER);
     const exportButton = await screen.findByRole('button', { name: 'Export CSV' });
     expect(exportButton).toHaveAttribute(
@@ -310,8 +308,7 @@ describe('RunsViewContent filtered export', () => {
 
     releaseLastPage?.(pageOf(matching, EXPORT_LIMIT, 400));
 
-    await waitFor(() => expect(captured.blob).not.toBeNull());
-    const csv = await (captured.blob as unknown as Blob).text();
+    const csv = await downloadedCsv();
     expect(csv.split('\n')).toHaveLength(402);
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
   });
@@ -332,7 +329,7 @@ describe('RunsViewContent filtered export', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Could not export runs: second page failed')
     );
-    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
     expect(await screen.findByRole('button', { name: 'Export CSV' })).toBeEnabled();
   });
 
@@ -340,14 +337,11 @@ describe('RunsViewContent filtered export', () => {
     const user = userEvent.setup();
     const matching = filteredRuns(120);
     vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
-    const captured = captureExportedBlob();
-
     await renderRuns(FILTER);
     await user.click(await screen.findByRole('checkbox', { name: 'Select Filtered Run 1' }));
     await user.click(screen.getByRole('button', { name: 'Export CSV' }));
 
-    await waitFor(() => expect(captured.blob).not.toBeNull());
-    const csv = await (captured.blob as unknown as Blob).text();
+    const csv = await downloadedCsv();
     expect(csv.split('\n')).toHaveLength(2);
     expect(csv).toContain('Filtered Run 1');
     expect(exportPageCalls()).toHaveLength(0);
@@ -357,7 +351,7 @@ describe('RunsViewContent filtered export', () => {
     const user = userEvent.setup();
     const matching = filteredRuns(3);
     vi.mocked(runsAPI.list).mockImplementation(async () => pageOf(matching, SCREEN_ROWS, 0));
-    vi.mocked(URL.createObjectURL).mockImplementationOnce(() => {
+    vi.mocked(downloadFile).mockImplementationOnce(() => {
       throw new Error('download blocked');
     });
 
