@@ -56,6 +56,7 @@ def rendered() -> dict[str, Any]:
         "worker": worker,
         "db": {
             "environment": {"POSTGRES_PASSWORD": "fixture-owner-password"},
+            "networks": {"fermplot_network": None, "worker_network": None},
             "restart": "unless-stopped",
         },
         "frontend": {
@@ -189,6 +190,12 @@ def test_a_frontend_on_a_routed_network_is_refused(rendered):
 def test_a_worker_sharing_a_network_with_the_backend_is_refused(rendered):
     rendered["services"]["worker"]["networks"]["fermplot_network"] = None
     with pytest.raises(AssertionError, match=r"shares \['fermplot_network'\] with the backend"):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_worker_without_a_network_path_to_postgres_is_refused(rendered):
+    del rendered["services"]["db"]["networks"]["worker_network"]
+    with pytest.raises(AssertionError, match="no network in common with Postgres"):
         check_worker_compose.verify(rendered)
 
 

@@ -169,11 +169,16 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         if not _object(networks[name], f"{name} network").get("internal")
     )
     assert not routed, f"the frontend reaches the internet and instance metadata via {routed}"
-    worker_networks = set(worker.get("networks") or {})
-    with_backend = sorted(worker_networks & set(backend.get("networks") or {}))
+    worker_networks = _object(worker["networks"], "worker networks")
+    backend_networks = _object(backend["networks"], "backend networks")
+    database_networks = _object(services["db"]["networks"], "database networks")
+    with_backend = sorted(worker_networks.keys() & backend_networks.keys())
     assert not with_backend, f"the worker shares {with_backend} with the backend"
+    assert worker_networks.keys() & database_networks.keys(), (
+        "the worker has no network in common with Postgres"
+    )
     routed = sorted(
-        name for name in worker_networks if not config["networks"][name].get("internal")
+        name for name in worker_networks if not _object(networks[name], f"{name} network").get("internal")
     )
     assert not routed, f"the worker reaches the internet and instance metadata via {routed}"
     assert worker.get("mem_limit") and worker.get("memswap_limit") == worker.get("mem_limit"), (
