@@ -32,6 +32,7 @@ from app.services import series_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result
 from app.services.scientific_catalog import (
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
@@ -221,7 +222,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                     start_hours=None,
                     end_hours=None,
                     rev="0",
-                    catalog=scientific_catalog_fingerprint(snapshot),
+                    catalog=run_data_catalog_fingerprint(snapshot),
                     release="sha-race",
                     actor=actor,
                     db=snapshot,

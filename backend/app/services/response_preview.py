@@ -41,10 +41,10 @@ from app.services.experiment_responses import canonical_spec_digest, event_windo
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
 from app.services.pilot_catalogue_plans import (
-    active_plan,
     plan_admission_refusal,
     require_current_plan_catalogue,
 )
+from app.services.pilot_plan_selection import active_plan
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch

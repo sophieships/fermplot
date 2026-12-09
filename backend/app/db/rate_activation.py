@@ -41,7 +41,8 @@ from app.schemas.scientific_specs import SpecOutput
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.pilot_catalogue_plans import current_schema, register_pilot_plan
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.pilot_plan_selection import current_schema
 from app.services.scientific_catalog import stale_observation_count, unit_evidence_fingerprints
 from app.services.scientific_rate_units import (
     load_rate_units,

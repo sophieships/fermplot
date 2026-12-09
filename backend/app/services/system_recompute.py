@@ -37,12 +37,8 @@ from app.schemas.experiment_responses import RESPONSE_SPEC, SystemRefreshRequest
 from app.services import retained_balance, retained_execution, scientific_methods
 from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
-from app.services.pilot_catalogue_plans import (
-    active_plan_registration,
-    changed_plan_rows,
-    current_schema,
-    registered_plan,
-)
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,

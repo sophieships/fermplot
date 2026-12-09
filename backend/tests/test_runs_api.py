@@ -2,6 +2,7 @@
 
 import inspect
 import math
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from types import SimpleNamespace
@@ -492,6 +493,10 @@ class TestRunEndpointsWithMocks:
         for module in ("app.api.endpoints.runs", "app.services.series_queries"):
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
             monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.run_data_catalog_fingerprint", lambda db, **kwargs: "a" * 64
+        )
+        monkeypatch.setattr("app.services.scientific_catalog.active_plan", lambda db: None)
         monkeypatch.setattr(
             "app.api.endpoints.runs.read_run_companions",
             lambda db, run_id, **kwargs: {
@@ -1916,6 +1921,8 @@ class TestRunEndpointsWithMocks:
 class FakeRunMutationDB:
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
+    no_autoflush = nullcontext()
+
     def __init__(self, run=None):
         self.run = run
         self.query_object = None
@@ -1933,6 +1940,7 @@ class FakeRunMutationDB:
         if statement.is_select:
             result = MagicMock()
             result.mappings.return_value.all.return_value = []
+            result.one.return_value = (None, 0)
             return result
         self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
 

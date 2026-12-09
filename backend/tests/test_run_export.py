@@ -42,9 +42,7 @@ from tests.run_export_fixtures import (
     export_run,
     use_channel_doubles,
 )
-from tests.run_export_fixtures import (
-    _catalog_fingerprint as _catalog_fingerprint,
-)
+from tests.run_export_fixtures import stub_run_export_catalog as stub_run_export_catalog
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from tests.test_unavailable_observations import (
