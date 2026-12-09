@@ -27718,8 +27718,8 @@
         "type": "object"
       },
       "ResponseBatch": {
-        "additionalProperties": false,
         "description": "Atomic batch of response upserts and retirements.",
+        "maxProperties": 1,
         "properties": {
           "responses": {
             "items": {
