@@ -4,6 +4,7 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createReceipt, kindsRead } from '@/__tests__/fixtures/artifact-test-fixtures';
+import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
 import { renderAt } from '@/__tests__/memory-router';
 import { testQueryWrapper } from '@/__tests__/query-client';
@@ -94,6 +95,7 @@ beforeEach(() => {
     choices: {},
     facts: {},
     labels: { kinds: {}, levels: {}, affects: {}, facts: {} },
+    response_authoring: responseAuthoring,
   });
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: { responses: [], total: 0, limit: 20, offset: 0 },

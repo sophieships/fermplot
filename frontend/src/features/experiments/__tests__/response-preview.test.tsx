@@ -105,7 +105,7 @@ const spec: SpecDraft = {
   includeSuspect: false,
   eventSelection: 'nearest',
   toleranceHours: '',
-  defaultTolerance: false,
+  toleranceRule: undefined,
   titerBasis: '',
   densityKgPerL: '',
   outputChoice: UNIT_ID,

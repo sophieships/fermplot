@@ -1,3 +1,4 @@
+import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type {
   EventSelection,
   EventSelector,
@@ -10,6 +11,7 @@ type EventValueParameters = Extract<
   ScientificSpecV1['calculation'],
   { method: 'event_value:v1' }
 >['parameters'];
+export type EventToleranceDefaults = ResponseAuthoring['event_tolerance'];
 
 export type BindingDraft = { run_id: string; instance_id: string; event_kind?: string };
 export type WindowKind = Window['kind'];
@@ -32,7 +34,7 @@ export type WindowDraft = {
   endEvent: EventSelectorDraft;
   eventSelection: EventSelection;
   toleranceHours: string;
-  defaultTolerance: boolean;
+  toleranceRule: EventValueParameters['tolerance_rule'];
 };
 
 export const EVENT_SELECTION_LABELS: Record<EventSelection, string> = {
@@ -42,9 +44,15 @@ export const EVENT_SELECTION_LABELS: Record<EventSelection, string> = {
   nearest: 'Nearest to the event',
 };
 
-export function eventToleranceHours(source: SourceKind, metricCode?: string): string {
-  if (source === 'assay_results') return '4';
-  return String(['do', 'ph', 'temperature'].includes(metricCode ?? '') ? 1 / 6 : 1);
+export function defaultEventTolerance(
+  defaults: EventToleranceDefaults,
+  source: SourceKind,
+  metricCode?: string
+): Pick<WindowDraft, 'toleranceHours' | 'toleranceRule'> {
+  const { default_hours, metric_hours } = defaults[source];
+  const hours =
+    metricCode && Object.hasOwn(metric_hours, metricCode) ? metric_hours[metricCode] : undefined;
+  return { toleranceHours: String(hours ?? default_hours), toleranceRule: defaults.rule };
 }
 
 function eventSelectorDraft(selector?: EventSelector): EventSelectorDraft {
@@ -101,7 +109,7 @@ export function windowDraft(window?: Window, parameters?: EventValueParameters):
     startEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.start : undefined),
     endEvent: eventSelectorDraft(window?.kind === 'event_span' ? window.end : undefined),
     eventSelection: parameters?.selection ?? 'nearest',
-    defaultTolerance: parameters?.tolerance_rule != null,
+    toleranceRule: parameters?.tolerance_rule,
     toleranceHours: numberText(
       parameters && parameters.selection !== 'exact' ? parameters.tolerance_hours : undefined
     ),

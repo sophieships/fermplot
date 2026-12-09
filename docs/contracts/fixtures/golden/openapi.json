@@ -794,7 +794,7 @@
       },
       "AnalysisChoicesRead": {
         "additionalProperties": false,
-        "description": "The full register and the vocabulary its rules can read.",
+        "description": "The choice register, its vocabulary and defaults for response authoring.",
         "properties": {
           "choices": {
             "additionalProperties": {
@@ -868,12 +868,16 @@
           },
           "labels": {
             "$ref": "#/components/schemas/ChoiceLabelsRead"
+          },
+          "response_authoring": {
+            "$ref": "#/components/schemas/ResponseAuthoringRead"
           }
         },
         "required": [
           "choices",
           "facts",
-          "labels"
+          "labels",
+          "response_authoring"
         ],
         "title": "AnalysisChoicesRead",
         "type": "object"
@@ -14221,6 +14225,30 @@
         "title": "EventSpanWindow",
         "type": "object"
       },
+      "EventToleranceRuleRead": {
+        "additionalProperties": false,
+        "description": "The hours an event-value draft takes when it keeps the default tolerance.",
+        "properties": {
+          "assay_results": {
+            "$ref": "#/components/schemas/SourceTolerance"
+          },
+          "measurements": {
+            "$ref": "#/components/schemas/SourceTolerance"
+          },
+          "rule": {
+            "const": "event_value_tolerance_by_source:v1",
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "assay_results",
+          "measurements"
+        ],
+        "title": "EventToleranceRuleRead",
+        "type": "object"
+      },
       "EventValueCalculation": {
         "additionalProperties": false,
         "description": "``event_value:v1`` with its matching parameters.",
@@ -17197,6 +17225,74 @@
           "kind"
         ],
         "title": "GuaranteeOrigin",
+        "type": "object"
+      },
+      "HarvestTiterTemplate": {
+        "additionalProperties": false,
+        "description": "Harvest titer: method, event, selection and tolerance rule are fixed.\n\nThe label, source kind and titer basis are defaults for a new draft.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "method": {
+            "const": "event_value:v1",
+            "title": "Method",
+            "type": "string"
+          },
+          "quantity": {
+            "const": "harvest_titer",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "selection": {
+            "enum": [
+              "exact",
+              "prior",
+              "next",
+              "nearest"
+            ],
+            "title": "Selection",
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "measurements",
+              "assay_results"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "titer_basis": {
+            "enum": [
+              "concentration",
+              "cell_content",
+              "mass_fraction",
+              "active_titer"
+            ],
+            "title": "Titer Basis",
+            "type": "string"
+          },
+          "tolerance_rule": {
+            "const": "event_value_tolerance_by_source:v1",
+            "title": "Tolerance Rule",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/EventWindow-Output"
+          }
+        },
+        "required": [
+          "quantity",
+          "label",
+          "method",
+          "window",
+          "selection",
+          "tolerance_rule",
+          "source_kind",
+          "titer_basis"
+        ],
+        "title": "HarvestTiterTemplate",
         "type": "object"
       },
       "HeadingNode-Input": {
@@ -27432,6 +27528,28 @@
         "title": "ResponseAcquisitionPage",
         "type": "object"
       },
+      "ResponseAuthoringRead": {
+        "additionalProperties": false,
+        "description": "Named response quantities and the event tolerance rule drafts default to.",
+        "properties": {
+          "event_tolerance": {
+            "$ref": "#/components/schemas/EventToleranceRuleRead"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/HarvestTiterTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "templates",
+          "event_tolerance"
+        ],
+        "title": "ResponseAuthoringRead",
+        "type": "object"
+      },
       "ResponseBatch": {
         "description": "Atomic batch of response upserts and retirements.",
         "maxProperties": 1,
@@ -27493,6 +27611,18 @@
             "title": "Position",
             "type": "integer"
           },
+          "quantity": {
+            "anyOf": [
+              {
+                "const": "harvest_titer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
           "range_high": {
             "anyOf": [
               {
@@ -27549,6 +27679,7 @@
           "range_high",
           "is_primary",
           "analysis_scale",
+          "quantity",
           "retired_at",
           "active_spec"
         ],
@@ -29444,6 +29575,18 @@
             "minimum": 1.0,
             "title": "Position",
             "type": "integer"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "const": "harvest_titer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
           },
           "range_high": {
             "anyOf": [
@@ -41950,6 +42093,27 @@
         "title": "SourceProfileSummary",
         "type": "object"
       },
+      "SourceTolerance": {
+        "properties": {
+          "default_hours": {
+            "title": "Default Hours",
+            "type": "number"
+          },
+          "metric_hours": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Metric Hours",
+            "type": "object"
+          }
+        },
+        "required": [
+          "default_hours",
+          "metric_hours"
+        ],
+        "title": "SourceTolerance",
+        "type": "object"
+      },
       "SpecInput-Input": {
         "additionalProperties": false,
         "description": "Which observations are candidates: metric, source kind, acquisition, assay method.",
@@ -47993,7 +48157,7 @@
     },
     "/api/analysis-choices": {
       "get": {
-        "description": "Return the global analysis choice register and its fact vocabulary.",
+        "description": "Return the global analysis choices, their facts and response authoring options.",
         "operationId": "list_analysis_choices_api_analysis_choices_get",
         "parameters": [
           {

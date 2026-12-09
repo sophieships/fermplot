@@ -17,6 +17,7 @@ ResponseChoiceKey = Literal[
     "response_objective",
     "response_output_unit",
     "response_qualities",
+    "response_quantity",
     "response_window",
     "result_method_and_version",
     "technical_replicates_in_response",
@@ -216,6 +217,13 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
         "Responses use good readings by default. You can also admit suspect readings.",
         _MINIMAL_SPEC_TEST,
         schema_paths=(f"{_SPEC}.selection.quality", f"{_BALANCE}.selection.quality"),
+    ),
+    "response_quantity": ChoiceEntry(
+        "declaration",
+        "Response named quantity",
+        _RESPONSE,
+        _RESULTS,
+        schema_paths=(f"{_AUTHORING}.quantity",),
     ),
     "response_window": ChoiceEntry.default(
         "Response time window",

@@ -11,7 +11,7 @@ import {
   type SpecDraft,
   TITER_BASIS_LABELS,
 } from '../lib/response-spec-drafts';
-import { eventToleranceHours } from '../lib/response-window-drafts';
+import { defaultEventTolerance, type EventToleranceDefaults } from '../lib/response-window-drafts';
 
 export function ResponseMetricFields({
   id,
@@ -19,6 +19,8 @@ export function ResponseMetricFields({
   metric,
   selectedMetric,
   massUnitId,
+  toleranceDefaults,
+  fixedBasis,
   disabled,
   onChange,
 }: {
@@ -27,6 +29,8 @@ export function ResponseMetricFields({
   metric: MetricChoice | undefined;
   selectedMetric: ReturnType<typeof useSelectedMetrics>;
   massUnitId: string | undefined;
+  toleranceDefaults?: EventToleranceDefaults;
+  fixedBasis: boolean;
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
 }) {
@@ -34,6 +38,10 @@ export function ResponseMetricFields({
   const isRate = draft.method === 'rate:v1';
   const set = <K extends keyof SpecDraft>(field: K, value: SpecDraft[K]) =>
     onChange({ ...draft, [field]: value });
+  const updateTolerance = (source: SpecDraft['sourceKind'], code?: string) =>
+    draft.toleranceRule &&
+    toleranceDefaults &&
+    defaultEventTolerance(toleranceDefaults, source, code);
   const metricLabel = !draft.metricId
     ? undefined
     : chosenMetric
@@ -54,9 +62,7 @@ export function ResponseMetricFields({
               ...draft,
               sourceKind,
               assayMethod: sourceKind === 'assay_results' ? draft.assayMethod : '',
-              toleranceHours: draft.defaultTolerance
-                ? eventToleranceHours(sourceKind, metric?.code)
-                : draft.toleranceHours,
+              ...updateTolerance(sourceKind, metric?.code),
             });
           }}
         >
@@ -78,6 +84,7 @@ export function ResponseMetricFields({
           onSelect={(row) => {
             const basis = TiterBasisSchema.safeParse(row.quantity_kind);
             const titerBasis =
+              !fixedBasis &&
               basis.success &&
               (draft.titerBasis || row.species === 'product' || basis.data !== 'concentration')
                 ? basis.data
@@ -99,9 +106,7 @@ export function ResponseMetricFields({
                       (titerBasis === 'active_titer' ? row.default_unit_id : massUnitId) ?? '',
                   }
                 : {}),
-              toleranceHours: draft.defaultTolerance
-                ? eventToleranceHours(sourceKind, row.code)
-                : draft.toleranceHours,
+              ...updateTolerance(sourceKind, row.code),
             });
           }}
         />
@@ -116,7 +121,7 @@ export function ResponseMetricFields({
             id={`${id}-titer-basis`}
             className={designSelectClass}
             value={draft.titerBasis}
-            disabled={disabled}
+            disabled={disabled || fixedBasis}
             onChange={(event) => {
               const titerBasis = TiterBasisSchema.parse(event.target.value);
               const sourceKind =
@@ -130,9 +135,7 @@ export function ResponseMetricFields({
                 sourceKind,
                 outputChoice:
                   (titerBasis === 'active_titer' ? metric?.default_unit_id : massUnitId) ?? '',
-                toleranceHours: draft.defaultTolerance
-                  ? eventToleranceHours(sourceKind, metric?.code)
-                  : draft.toleranceHours,
+                ...updateTolerance(sourceKind, metric?.code),
               });
             }}
           >

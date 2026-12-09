@@ -64,6 +64,7 @@ def response_read(
         range_high=decimal(row.range_high),
         is_primary=row.is_primary,
         analysis_scale=row.analysis_scale,
+        quantity=row.quantity,
         retired_at=row.retired_at,
         active_spec=active_spec,
     )

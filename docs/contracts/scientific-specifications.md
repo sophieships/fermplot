@@ -353,11 +353,16 @@ partner evidence, and the retained observations carry the complete record.
 
 ### Harvest titer
 
-Organisation convention [D9](https://github.com/sophieships/fermplot/issues/337) defines
-harvest titer as the last eligible product concentration at or before harvest. D9 also
-names a supernatant or broth basis, which responses do not record yet. The Harvest titer template and demo
-responses named for harvest use `event_value:v1` with `prior` and select the single
-`final_harvest` event. Assay selection uses the sample's draw time. D9 allows up to
+Organization convention [D9](https://github.com/sophieships/fermplot/issues/337) defines
+harvest titer as the last eligible product concentration at or before harvest. The server
+serves the `harvest_titer` authoring template and event tolerances in `GET /api/analysis-choices`.
+The template uses `event_value:v1` with `prior`, the single `final_harvest` event, and
+`event_value_tolerance_by_source:v1`. A response created with `quantity: harvest_titer`
+keeps its quantity and declared `input.titer_basis` on edit. The server refuses a change
+to the fixed fields with `response_quantity_mismatch` and a reason. Existing responses
+without a declared quantity keep their stored specifications. The demo harvest responses
+use the same sampling rule. D9 also calls for a sample matrix of supernatant or broth,
+which responses do not record yet. Assay selection uses the sample's draw time. D9 allows up to
 4 hours for product assays and 1 hour for product readings, including the boundary.
 An absent harvest gives `event_missing`. If eligible observations exist but none fall
 within the window, the result gives `no_candidate_within_tolerance`. A continuous run
@@ -367,8 +372,9 @@ The rule `event_value_tolerance_by_source` v1 sets the draft to 4 hours for assa
 results, 10 minutes for DO, pH and temperature time series, or 1 hour for other
 time series. The spec stores the effective tolerance. A default carries the
 `event_value_tolerance_by_source:v1` rule and the choice record names the source
-and metric. Editing the tolerance removes the rule from the spec and credits the
-person in the choice record. Exact matching retains its zero-tolerance rule.
+and metric. For an unnamed response, editing the tolerance removes the rule from the
+spec and credits the person in the choice record. Exact matching retains its
+zero-tolerance rule.
 
 ## Balance quantities on several inputs (2026-11-16)
 

@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
+import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import { useBalanceMethods } from '@/hooks/use-balance-methods';
 import { useClosureSpecies } from '@/hooks/use-closure-species';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
@@ -27,7 +28,6 @@ import { useStudyCommand } from '../hooks/use-study-command';
 import { type ClosureCatalog, closureEntryMetricIds } from '../lib/closure-drafts';
 import { designReadOnlyReason } from '../lib/design-utils';
 import {
-  harvestTiterDraft,
   OBJECTIVE_LABELS,
   prepareResponses,
   RESPONSE_CAPACITY,
@@ -45,6 +45,7 @@ import {
 } from './design-controls';
 import { ResponseDefinitionDetails } from './response-definition-details';
 import { ResponseEditor } from './response-editor';
+import { ResponseTemplateButtons } from './response-template-buttons';
 
 function eventSummary(event: EventSelector): string {
   if (event.policy === 'unique_event_kind:v1') return `event ${event.event_kind}`;
@@ -205,6 +206,8 @@ function ResponsesPanel({
   const query = useResponseDefinitions(experiment.id, offset, includeRetired, active);
   const activeQuery = useResponseDefinitions(experiment.id, 0, false, active);
   const catalog = useDesignCatalog(active);
+  const choices = useAnalysisChoices(active && !readOnlyReason);
+  const authoring = choices.data?.response_authoring;
   const balances = useBalanceMethods(active);
   const balanceMethods = balances.data?.methods ?? [];
   const [drafts, setDrafts] = useState<ResponseDraft[] | null>(null);
@@ -271,6 +274,7 @@ function ResponsesPanel({
   const activeRows = activeQuery.data?.data.responses ?? [];
   const activeCount = activeQuery.data?.data.total;
   const catalogReady = Boolean(catalog.data && activeQuery.data && !activeQuery.error);
+  const canAdd = activeCount !== undefined && activeCount < RESPONSE_CAPACITY && catalogReady;
   const editableRows = activeRows.filter((row) => supportsResponseEditing(row, balanceMethods));
   const locked = editing || Boolean(command.pending);
   function begin(rows: ResponseDraft[]) {
@@ -341,6 +345,9 @@ function ResponsesPanel({
       {Boolean(balances.error) && (
         <LoadError error={balances.error} onRetry={() => void balances.refetch()} />
       )}
+      {Boolean(choices.error) && (
+        <LoadError error={choices.error} onRetry={() => void choices.refetch()} />
+      )}
       {Boolean(species.error) && (
         <LoadError error={species.error} onRetry={() => void species.refetch()} />
       )}
@@ -382,26 +389,19 @@ function ResponsesPanel({
                   >
                     Edit all active
                   </Button>
+                  {authoring && (
+                    <ResponseTemplateButtons
+                      authoring={authoring}
+                      disabled={!canAdd}
+                      position={(activeRows.at(-1)?.position ?? 0) + 1}
+                      onAdd={(draft) =>
+                        begin([...editableRows.map((row) => responseDraft(row)), draft])
+                      }
+                    />
+                  )}
                   <Button
                     size="sm"
-                    variant="outline"
-                    disabled={
-                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
-                    }
-                    onClick={() =>
-                      begin([
-                        ...editableRows.map((row) => responseDraft(row)),
-                        harvestTiterDraft((activeRows.at(-1)?.position ?? 0) + 1),
-                      ])
-                    }
-                  >
-                    Harvest titer
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={
-                      activeCount === undefined || activeCount >= RESPONSE_CAPACITY || !catalogReady
-                    }
+                    disabled={!canAdd}
                     onClick={() =>
                       begin([
                         ...editableRows.map((row) => responseDraft(row)),
@@ -459,6 +459,7 @@ function ResponsesPanel({
                 drafts={drafts}
                 metrics={metricChoices}
                 units={catalog.data ?? []}
+                toleranceDefaults={authoring?.event_tolerance}
                 disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
                 onChange={(rows) => {
                   if (

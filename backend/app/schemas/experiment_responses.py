@@ -24,6 +24,7 @@ from pydantic_core import PydanticCustomError
 from app.core.listing import OffsetPage
 from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.response_objective import ResponseObjective
+from app.core.response_quantities import ResponseQuantity
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.schemas.analysis_choice_records import ChoiceRecord
 from app.schemas.balance_specs import ScientificSpecV2
@@ -90,6 +91,7 @@ class ResponseUpsert(BaseModel):
     range_high: str | None = Field(None, min_length=1, max_length=80)
     is_primary: StrictBool | MISSING = MISSING
     analysis_scale: Literal["raw", "log"] | MISSING = MISSING
+    quantity: ResponseQuantity | None | MISSING = MISSING
     spec: ResponseSpec | MISSING = MISSING
 
     _finite = field_validator("target_value", "range_low", "range_high")(_objective_decimal)
@@ -197,6 +199,7 @@ class ResponseDefinitionRead(BaseModel):
     range_high: str | None
     is_primary: bool
     analysis_scale: Literal["raw", "log"]
+    quantity: ResponseQuantity | None
     retired_at: datetime | None
     active_spec: SpecVersionRead
 

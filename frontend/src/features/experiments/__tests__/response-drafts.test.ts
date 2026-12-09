@@ -4,13 +4,7 @@ import {
   type ScientificSpecV1,
   ScientificSpecV1Schema,
 } from '@/lib/validation/experiment-responses.schema';
-import {
-  compareDecimal,
-  harvestTiterDraft,
-  moveDraft,
-  prepareResponses,
-  responseDraft,
-} from '../lib/response-drafts';
+import { compareDecimal, moveDraft, prepareResponses, responseDraft } from '../lib/response-drafts';
 import { buildSpec, specDraft } from '../lib/response-spec-drafts';
 
 const metric = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -49,6 +43,7 @@ function definition(overrides: Partial<ResponseDefinition> = {}): ResponseDefini
     range_high: null,
     is_primary: true,
     analysis_scale: 'raw',
+    quantity: null,
     retired_at: null,
     active_spec: {
       id: 'ffffffff-1111-4222-8333-444444444444',
@@ -395,26 +390,5 @@ describe('reviewed rate specifications', () => {
     edit.spec.endHours = '3';
     edit.spec.windowKind = 'interval';
     expect(prepareResponses([edit], []).ok).toBe(false);
-  });
-});
-
-it('builds a harvest response at the prior assay with its default tolerance', () => {
-  const { spec: draft, label } = harvestTiterDraft(1);
-  const built = buildSpec({ ...draft, metricId: metric, outputChoice: unit });
-  expect(label).toBe('Harvest titer');
-  expect(built).toMatchObject({
-    ok: true,
-    spec: {
-      input: { source_kind: 'assay_results', titer_basis: 'concentration' },
-      selection: { window: { kind: 'event', event: { event_kind: 'final_harvest' } } },
-      calculation: {
-        method: 'event_value:v1',
-        parameters: {
-          selection: 'prior',
-          tolerance_hours: 4,
-          tolerance_rule: 'event_value_tolerance_by_source:v1',
-        },
-      },
-    },
   });
 });

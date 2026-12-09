@@ -228,6 +228,7 @@ export function responseBatchSchema<TBalanceSpec extends { schema_version: 2 }>(
       range_high: ResponseDecimalSchema.nullable().optional(),
       is_primary: z.boolean().optional(),
       analysis_scale: AnalysisScaleSchema.optional(),
+      quantity: z.literal('harvest_titer').optional(),
       spec: z.union([ScientificSpecV1Schema, BalanceSpecSchema]).optional(),
     })
     .strict()

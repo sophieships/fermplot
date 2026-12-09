@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { responseAuthoring } from '@/__tests__/fixtures/response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { analysisChoicesAPI } from '@/lib/api/endpoints/analysis-choices';
 import type { ResponseHistoryEntry } from '@/lib/api/endpoints/experiment-responses';
@@ -222,6 +223,7 @@ it('reads choice labels from the register and shows the retained author and leve
     },
     facts: {},
     labels: { kinds: {}, levels: { response: 'Response' }, affects: {}, facts: {} },
+    response_authoring: responseAuthoring,
   });
 
   const user = userEvent.setup();

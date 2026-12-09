@@ -23,6 +23,7 @@ from app.schemas import choice_coverage
 from app.schemas.analysis_choice_records import ChoiceRecord, GuaranteeOrigin
 from app.schemas.analysis_choices import CHOICE_LABELS, AnalysisChoicesRead
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
+from app.schemas.response_templates import RESPONSE_AUTHORING
 from app.schemas.study_effects_screening import EffectsScreeningEffect
 
 
@@ -216,6 +217,7 @@ def test_register_responses_reject_unknown_keys():
             },
             facts=FACTS,
             labels=CHOICE_LABELS,
+            response_authoring=RESPONSE_AUTHORING,
         )
 
 
