@@ -14,9 +14,7 @@ from app.schemas.source_profile_matches import SourceProfileReference
 MappingResolutionMethod = Literal[
     "exact",
     "fuzzy",
-    "auto_created",
     "manual",
-    "fallback",
     "unresolved",
     "profile",
 ]

@@ -591,9 +591,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
                 "time_ranges": {"OD 600": [0.0, 1.0]},
                 "resolution_status": {
                     "resolved": ["OD 600"],
-                    "auto_created": [],
                     "ambiguous": {},
-                    "fallback": [],
                 },
                 "timezone": "America/Chicago",
             },

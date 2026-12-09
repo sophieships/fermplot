@@ -10,7 +10,6 @@ forbidden_modules = hashlib
 allow_indirect_imports = True
 ignore_imports =
     app.core.digests -> hashlib
-    app.core.csv_processor -> hashlib
 
 [importlinter:contract:services-api-endpoints]
 name = services never imports api.endpoints
@@ -47,7 +46,6 @@ source_modules = app.core
 forbidden_modules = app.services
 ignore_imports =
     app.core.commands -> app.services.command_receipts
-    app.core.csv_processor -> app.services.metric_resolver
     app.core.mail -> app.services.audit
     app.core.mail -> app.services.audit_context
 

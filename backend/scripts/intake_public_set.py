@@ -177,7 +177,7 @@ def fetch(sample: Sample, directory: Path = DOWNLOAD_DIR) -> Path:
 
 def plain_parser(path: Path) -> str:
     """Return what today's plain CSV parser makes of a file: its records or its refusal code."""
-    result = CSVProcessor(require_db=False).parse_to_raw(str(path))
+    result = CSVProcessor().parse_to_raw(str(path))
     if result["success"]:
         return f"{len(result['raw_records'])} records"
     return f"refused `{result.get('error_code')}`"

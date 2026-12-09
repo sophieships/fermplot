@@ -905,7 +905,7 @@ class IngestionPipeline:
         parsed_origin = (run.origin_ts_utc, run.origin_kind)
         profile = interpretation or current_interpretation("timeseries", None)
         if is_current(profile):
-            producer = record_producer(self._db, profile, run.origin_ts_utc, run.origin_kind)
+            producer = record_producer(profile, run.origin_ts_utc, run.origin_kind)
             result = producer.parse_to_raw(file_path, expected_checksum=data_source.checksum)
         else:
             result = unsupported_interpretation_result(profile)
@@ -1038,7 +1038,7 @@ class IngestionPipeline:
         resolver = MetricResolver(self._db)
         data_source, run = self._source_and_run(data_source_id)
         rules = self._channel_rules(job, step, data_source)
-        producer = record_producer(self._db, interpretation, run.origin_ts_utc, run.origin_kind)
+        producer = record_producer(interpretation, run.origin_ts_utc, run.origin_kind)
         unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
@@ -1220,18 +1220,13 @@ class IngestionPipeline:
         )
         resolution_status: dict[str, object] = {
             "resolved": [],
-            "auto_created": [],
             "ambiguous": {},
-            "fallback": [],
             "unresolved": unresolved_columns,
         }
         for column_name, mapping in mapping_cache.items():
             if mapping.measurement_type_id is None:
                 continue
-            method = mapping.resolution_method
-            if method == "auto_created":
-                resolution_status["auto_created"].append(column_name)
-            elif method == "fuzzy":
+            if mapping.resolution_method == "fuzzy":
                 measurement_type = measurement_type_map.get(mapping.measurement_type_id)
                 resolution_status["ambiguous"][column_name] = {
                     "selected": (
@@ -1239,8 +1234,6 @@ class IngestionPipeline:
                     ),
                     "candidates": list(mapping.candidates_json or []),
                 }
-            elif method == "fallback":
-                resolution_status["fallback"].append(column_name)
             else:
                 resolution_status["resolved"].append(column_name)
         self._record_step(

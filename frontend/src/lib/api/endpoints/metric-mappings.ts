@@ -6,7 +6,7 @@ type MetricMappingListQuery = NonNullable<
   paths['/api/runs/{run_id}/metric-mappings']['get']['parameters']['query']
 >;
 type MappingConfirmationState = MetricMappingListQuery['confirmation_state'];
-type MappingResolutionMethod = MetricMappingListQuery['resolution_method'];
+type MappingResolutionMethod = NonNullable<MetricMappingListQuery['resolution_method']>;
 
 /** Only what is sent is changed. `confirm` is rejected unless the mapping ends up with a metric. */
 interface MetricMappingUpdateBody {

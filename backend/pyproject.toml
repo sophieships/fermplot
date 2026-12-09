@@ -148,7 +148,6 @@ convention = "google"
 "app/api/endpoints/experiment_export.py" = ["TID251"]
 "app/api/endpoints/experiment_lifecycle.py" = ["TID251"]
 "app/api/endpoints/experiment_responses.py" = ["TID251"]
-"app/core/csv_processor.py" = ["TID251"]
 "app/core/digests.py" = ["TID251"]
 "app/core/performance.py" = ["TID251"]
 "app/db/adapt_demo_studies.py" = ["TID251"]

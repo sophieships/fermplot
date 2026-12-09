@@ -1,6 +1,5 @@
 """CSV parsing utilities for multi-frequency bioprocess measurements."""
 
-import hashlib
 import io
 import json
 import logging
@@ -10,8 +9,6 @@ from datetime import datetime
 from typing import Any, ClassVar, Optional
 
 import pandas as pd
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
@@ -25,6 +22,8 @@ from app.core.parse_refusal_codes import (
     VALUE_NOT_NUMERIC,
 )
 from app.core.record_producers import (
+    HeaderResolution,
+    HeaderResolver,
     OriginKind,
     ParseResult,
     RawRecord,
@@ -41,8 +40,7 @@ from app.core.source_interpretation import (
 )
 from app.core.strict_timestamp import ParsedTimestamp, parse_timestamp
 from app.kernel.refusals import CodedError
-from app.models.domain import MeasurementType, ValueCondition
-from app.services.metric_resolver import TRAILING_HEADER_UNIT, MetricResolver
+from app.models.domain import ValueCondition
 
 logger = logging.getLogger(__name__)
 
@@ -180,16 +178,6 @@ def _read_elapsed_hours(texts: Sequence[str], column_name: str) -> list[float | 
     return hours
 
 
-def _fallback_code(column_name: str) -> str:
-    """Return the review code for a column whose standardized name is empty.
-
-    Upload resolution statuses and stored metric mappings hold this code, so the SHA-1
-    prefix stays: a new digest would stop a re-upload of the column matching its mapping.
-    """
-    digest = hashlib.sha1(column_name.encode("utf-8"), usedforsecurity=False)
-    return f"unknown_{digest.hexdigest()[:8]}"
-
-
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
     """Track per-column time bounds while parsing raw records."""
     if summary["time_range"] is None:
@@ -219,35 +207,24 @@ class CSVProcessor:
 
     def __init__(
         self,
-        db: Optional[Session] = None,
-        require_db: bool = True,
         *,
-        allow_metric_creation: bool = True,
         interpretation: SourceInterpretation | None = None,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
     ) -> None:
-        self.db = db
-        self.require_db = require_db
-        self.allow_metric_creation = allow_metric_creation
         self.interpretation = interpretation or current_interpretation("timeseries", None)
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
-        self.resolver = MetricResolver(db) if db else None
 
     @classmethod
     def for_interpretation(
         cls,
-        db: Session,
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None,
         origin_kind: OriginKind | None,
     ) -> "CSVProcessor":
-        """Build the ingestion pipeline's parser and column resolver for one source."""
+        """Build a parser for one stored CSV interpretation and run origin."""
         return cls(
-            db=db,
-            require_db=True,
-            allow_metric_creation=False,
             interpretation=interpretation,
             origin_ts_utc=origin_ts_utc,
             origin_kind=origin_kind,
@@ -532,102 +509,8 @@ class CSVProcessor:
         match = HEADER_UNIT.search(column_name)
         return stated_unit(match.group(1) or match.group(2)) if match else None
 
-    def _standardize_name(self, column_name: str) -> str:
-        """Convert column name to snake_case identifier, stripping units."""
-        name = HEADER_UNIT.sub("", column_name)
-        name = name.strip().lower()
-        name = re.sub(r"[^\w\s]", "", name)
-        name = re.sub(r"\s+", "_", name)
-        return name
-
-    def _normalize_alias(self, column_name: str) -> str:
-        """Normalize column name for alias matching (strip a trailing unit)."""
-        normalized = TRAILING_HEADER_UNIT.sub("", column_name)
-        return normalized.strip()
-
-    def _build_alternative_names(self, column_name: str) -> list[str]:
-        """Build alternative names for auto-created metrics."""
-        aliases = []
-        raw = column_name.strip()
-        if raw:
-            aliases.append(raw)
-
-        normalized = self._normalize_alias(column_name)
-        if normalized and normalized.lower() != raw.lower():
-            aliases.append(normalized)
-
-        return aliases
-
-    def resolve_variable(self, column_name: str | object) -> tuple[str, str, list[str] | None]:
-        """Resolve column to canonical metric.
-
-        Returns:
-            Tuple of (variable_name, status, candidates) where status is
-            'resolved', 'fuzzy', 'auto_created', 'ambiguous', 'unresolved', or 'fallback'.
-            Only an exact catalogue match is 'resolved'; a single candidate above the
-            fuzzy threshold is 'fuzzy' and names its candidates.
-        """
-        column_name = str(column_name)
-        if self.resolver is None or self.db is None:
-            if self.require_db:
-                raise RuntimeError(
-                    f"Database session required for metric resolution of '{column_name}'"
-                )
-            logger.warning(f"No database session for metric resolution of '{column_name}'")
-            return (self._standardize_name(column_name), "fallback", None)
-
-        result = self.resolver.resolve(column_name)
-
-        if result.metric is not None and result.confidence < 100.0:
-            return (result.metric.code, "fuzzy", [c[0].code for c in result.candidates])
-        if result.metric is not None:
-            return (result.metric.code, "resolved", None)
-        elif len(result.candidates) > 1:
-            review_code = self._standardize_name(column_name) or _fallback_code(column_name)
-            return (review_code, "ambiguous", [c[0].code for c in result.candidates])
-        else:
-            new_code = self._standardize_name(column_name)
-            if not new_code:
-                fallback_code = _fallback_code(column_name)
-                logger.warning(
-                    f"Column '{repr(column_name)}' produced empty code; "
-                    f"using fallback '{fallback_code}'"
-                )
-                status = "fallback" if self.allow_metric_creation else "unresolved"
-                return (fallback_code, status, None)
-            if not self.allow_metric_creation:
-                return (new_code, "unresolved", None)
-
-            new_metric = MeasurementType(
-                code=new_code,
-                name=column_name,
-                is_timeseries=True,
-                is_reviewed=False,
-                is_active=True,
-                method=None,
-                basis=None,
-                wavelength=None,
-                assay_type=None,
-                alternative_names=self._build_alternative_names(column_name),
-            )
-            try:
-                # begin_nested so an IntegrityError here does not abort the ingestion transaction.
-                with self.db.begin_nested():
-                    self.db.add(new_metric)
-                    self.db.flush()
-                return (new_code, "auto_created", None)
-            except IntegrityError as e:
-                error_str = str(e).lower()
-                if "unique" not in error_str and "duplicate" not in error_str:
-                    logger.error(f"Unexpected IntegrityError creating metric {new_code}: {e}")
-                    raise
-
-                existing = (
-                    self.db.query(MeasurementType).filter(MeasurementType.code == new_code).first()
-                )
-                if existing is not None:
-                    return (existing.code, "resolved", None)
-                logger.error(
-                    f"Data integrity issue: metric {new_code} not found after IntegrityError"
-                )
-                return (new_code, "fallback", None)
+    def resolve_variable(
+        self, column_name: str, resolve_header: HeaderResolver
+    ) -> HeaderResolution:
+        """Resolve the CSV header against the current metric catalog."""
+        return resolve_header(column_name)

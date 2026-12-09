@@ -53,9 +53,7 @@ export function ingestionResult(
     time_ranges: {},
     resolution_status: {
       resolved: [],
-      auto_created: [],
       ambiguous: {},
-      fallback: [],
       unresolved: [],
     },
     skipped_measurements: [],

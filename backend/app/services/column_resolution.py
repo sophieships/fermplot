@@ -1,15 +1,19 @@
 """The metric and unit normalisation binds one source channel to, before it writes a mapping."""
 
 import logging
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import partial
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.csv_processor import HEADER_UNIT
+from app.core.digests import header_review_fingerprint
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.quantity_kinds import GAS_FLOW_KINDS
-from app.core.record_producers import RecordProducer
+from app.core.record_producers import HeaderResolution, RecordProducer
 from app.models.domain import (
     ChannelIgnoreReason,
     MeasurementType,
@@ -33,11 +37,25 @@ PROFILE_METHOD = "profile"
 _METHODS = {
     "resolved": "exact",
     "fuzzy": "fuzzy",
-    "auto_created": "auto_created",
     "ambiguous": "fuzzy",
-    "fallback": "fallback",
     "unresolved": "unresolved",
 }
+
+
+def resolve_header(metrics: MetricResolver, column_name: str) -> HeaderResolution:
+    """Return a header's metric or review code, status and candidate codes."""
+    result = metrics.resolve(column_name)
+    if result.metric is not None:
+        if result.confidence < 100.0:
+            return result.metric.code, "fuzzy", [metric.code for metric, _ in result.candidates]
+        return result.metric.code, "resolved", None
+
+    name = HEADER_UNIT.sub("", column_name).strip().lower()
+    name = re.sub(r"[^\w\s]", "", name)
+    review_code = re.sub(r"\s+", "_", name) or f"unknown_{header_review_fingerprint(column_name)}"
+    if len(result.candidates) > 1:
+        return review_code, "ambiguous", [metric.code for metric, _ in result.candidates]
+    return review_code, "unresolved", None
 
 
 @dataclass(frozen=True)
@@ -84,7 +102,9 @@ def resolve_column(
         The resolution, or None for a code the producer resolves but the catalogue no
         longer holds, a channel normalisation skips.
     """
-    code, status, candidates = producer.resolve_variable(column_name)
+    code, status, candidates = producer.resolve_variable(
+        column_name, partial(resolve_header, metrics)
+    )
     # Only the resolver may bind a private header to a global metric.
     # A standardized review slug can collide with a global code.
     metric = None
@@ -111,7 +131,7 @@ def resolve_column(
         )
     return ColumnResolution(
         metric=metric,
-        method=_METHODS.get(status, "fallback"),
+        method=_METHODS[status],
         confidence=metrics.resolve(label).confidence,
         candidates=candidates or None,
         unit_id=binding.unit_id,

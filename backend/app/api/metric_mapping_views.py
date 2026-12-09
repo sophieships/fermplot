@@ -277,7 +277,7 @@ def _rule_sources(
             metric,
             units,
             source_header=profiled_channel_header(
-                db, sources[mapping.data_source_id], mapping.column_name
+                sources[mapping.data_source_id], mapping.column_name
             )
             if metric is not None
             else None,
@@ -366,7 +366,6 @@ def _load_related(
 def _build_mapping_response(
     mapping: MetricMapping,
     *,
-    db: Session,
     data_sources_by_id: dict[UUID, DataSource],
     metrics_by_id: dict[UUID, MeasurementType],
     units_by_id: dict[UUID, Unit],
@@ -398,7 +397,7 @@ def _build_mapping_response(
             mapping,
             metric,
             gas_units,
-            source_header=profiled_channel_header(db, data_source, mapping.column_name),
+            source_header=profiled_channel_header(data_source, mapping.column_name),
         ).admissible_unit_ids
     return MetricMappingRead(
         id=mapping.id,
@@ -461,7 +460,6 @@ def list_mappings_for_data_sources(
     responses = [
         _build_mapping_response(
             mapping,
-            db=db,
             data_sources_by_id=related[0],
             metrics_by_id=related[1],
             units_by_id=related[2],
@@ -487,7 +485,6 @@ def build_single_mapping_response(db: Session, mapping: MetricMapping) -> Metric
     related = _load_related(db, [mapping])
     return _build_mapping_response(
         mapping,
-        db=db,
         data_sources_by_id=related[0],
         metrics_by_id=related[1],
         units_by_id=related[2],

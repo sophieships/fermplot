@@ -546,7 +546,7 @@ def review_metric(
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
 ) -> MetricResponse:
-    """Mark an auto-created metric as reviewed."""
+    """Mark a metric as reviewed."""
     audit = AuditContext.from_request(request, actor)
 
     def stage() -> MetricResponse:

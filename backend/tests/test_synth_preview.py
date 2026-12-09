@@ -376,7 +376,7 @@ def test_company_history_preview_csvs_parse_with_assay_metrics():
     for entry in manifest:
         truth = json.loads((base / entry["truth_path"]).read_text())
         assert assay_metrics(truth), entry["csv_path"]
-        parsed = CSVProcessor(db=None, require_db=False).parse_to_raw(str(base / entry["csv_path"]))
+        parsed = CSVProcessor().parse_to_raw(str(base / entry["csv_path"]))
         assert parsed["success"], entry["csv_path"]
 
 

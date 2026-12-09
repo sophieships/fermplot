@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.core.csv_processor import CSVProcessor
+from app.core.record_producers import ParseResult
 from app.services.ingestion_failure_messages import safe_failure_message
 
 pytestmark = pytest.mark.core
@@ -14,8 +15,8 @@ STRESS = Path(__file__).parent / "fixtures" / "intake_stress"
 TEMPERATURE = "Temperature (°C)"
 
 
-def _parse(path) -> dict:
-    return CSVProcessor(db=None, require_db=False).parse_to_raw(str(path))
+def _parse(path) -> ParseResult:
+    return CSVProcessor().parse_to_raw(str(path))
 
 
 def _readings(result) -> list[tuple[int, str, str, str]]:

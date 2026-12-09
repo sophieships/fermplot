@@ -13,7 +13,6 @@ from starlette.datastructures import Headers, UploadFile
 
 from app.api import upload_files, upload_options, upload_responses, upload_sources
 from app.api.endpoints import upload as upload_endpoint
-from app.core.csv_processor import CSVProcessor
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
@@ -97,20 +96,20 @@ def test_build_time_ranges_uses_parse_metadata():
 def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
     resolutions = {
         "OD 600": ("od600", "resolved", None),
-        "X": ("x", "fallback", None),
+        "X": ("x", "unresolved", None),
         "Glucosee": ("glucose", "fuzzy", ["glucose"]),
     }
     monkeypatch.setattr(
-        CSVProcessor,
-        "resolve_variable",
-        lambda self, column: resolutions[column],
+        upload_responses,
+        "resolve_header",
+        lambda metrics, column: resolutions[column],
     )
     status = upload_responses._resolve_resolution_status(
         {"metadata": {"variables": [{"column_name": name} for name in resolutions]}},
         _LOOKUP_DB,
     )
     assert status.resolved == ["OD 600"]
-    assert status.fallback == ["X"]
+    assert status.unresolved == ["X"]
     assert status.ambiguous["Glucosee"].model_dump() == {
         "selected": "glucose",
         "candidates": ["glucose"],

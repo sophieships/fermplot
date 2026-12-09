@@ -120,7 +120,7 @@ def build_sandbox_manifest(
     """Adapt curated fixtures into one manifest; the defaults are the checked-in sandbox."""
     manifests: list[SyntheticRunManifest] = []
     placeholder = "0" * 64
-    parser = CSVProcessor(require_db=False)
+    parser = CSVProcessor()
     for index, fixture in enumerate(fixtures, start=1):
         csv_path = sample_data_dir / fixture.csv_path
         truth_path = sample_data_dir / fixture.truth_path if fixture.truth_path else None

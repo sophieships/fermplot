@@ -32,9 +32,7 @@ def _quoted(cell):
 
 
 def _time_series(cell, write_csv):
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(
-        write_csv(f"Time (h),OD 600\n0,0.1\n1,{_quoted(cell)}\n")
-    )
+    result = CSVProcessor().parse_to_raw(write_csv(f"Time (h),OD 600\n0,0.1\n1,{_quoted(cell)}\n"))
     if not result["success"]:
         assert result["error_context"]["column"] == "OD 600"
         assert result["error_context"]["value"] == cell

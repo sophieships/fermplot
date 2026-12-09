@@ -480,14 +480,14 @@ def read_staged_file(
                 "metadata": {},
             }
     else:
-        result = ProfiledTableProducer(
-            None, interpretation, max_records=PREVIEW_RECORDS
-        ).parse_to_raw(str(path))
+        result = ProfiledTableProducer(interpretation, max_records=PREVIEW_RECORDS).parse_to_raw(
+            str(path)
+        )
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
     with scientific_read_session(db.get_bind()) as snapshot:
-        producer = ProfiledTableProducer(snapshot, interpretation)
+        producer = ProfiledTableProducer(interpretation)
         preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)

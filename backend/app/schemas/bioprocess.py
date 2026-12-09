@@ -26,9 +26,7 @@ class ResolutionStatus(ResponseModel):
     """Resolution summary for uploaded CSV columns."""
 
     resolved: list[str] = Field(default_factory=list)
-    auto_created: list[str] = Field(default_factory=list)
     ambiguous: dict[str, AmbiguousResolution] = Field(default_factory=dict)
-    fallback: list[str] = Field(default_factory=list)
     unresolved: list[str] = Field(default_factory=list)
 
 

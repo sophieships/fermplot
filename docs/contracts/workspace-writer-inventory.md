@@ -16,9 +16,8 @@ it, and who increments `runs.data_revision`. Paths are relative to `backend/`.
   another principal.
 - Input IDs that are hidden or belong to another workspace fail with the generic `404`
   before any write, and the refusal reveals no partial counts.
-- Ordinary ingestion never creates a global catalogue row: the pipeline's parser is built
-  with `allow_metric_creation=False` (`CSVProcessor.for_interpretation`,
-  `app/core/csv_processor.py`).
+- Time-series ingestion reads the global metric catalog through `resolve_column`
+  (`app/services/column_resolution.py`).
 
 ## Workspace commands
 

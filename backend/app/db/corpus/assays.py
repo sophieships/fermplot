@@ -99,7 +99,7 @@ def derive_assay_csv(
     assay_columns = assay_metrics(json.loads(truth_path.read_text()))
     if not assay_columns:
         return None
-    parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
+    parsed = CSVProcessor().parse_to_raw(str(csv_path))
     if not parsed.get("success"):
         raise RuntimeError(f"assay parse failed for {csv_path.name}: {parsed.get('error')}")
     resolver = MetricResolver(db)

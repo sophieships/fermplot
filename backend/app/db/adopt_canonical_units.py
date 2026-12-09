@@ -136,7 +136,7 @@ def adopt_canonical_units(
         if db.scalar(select(IngestionJob.id).where(IngestionJob.live_status == "running").limit(1)):
             raise ValueError("Drain running ingestion attempts before canonical-unit adoption")
     resolver = load_unit_resolver(db)
-    header_parser = CSVProcessor(require_db=False, allow_metric_creation=False)
+    header_parser = CSVProcessor()
     metrics = {
         metric.code: metric
         for metric in db.scalars(
