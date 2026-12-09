@@ -187,7 +187,7 @@ def scientific_catalog_fingerprint(db: Session) -> str:
 def run_data_catalog_fingerprint(
     db: Session, *, catalog_rows_fingerprint: str | None = None
 ) -> str:
-    """Pin the catalog and active plan that govern the Run Data response."""
+    """Pin the catalog and active plan for Run Data and comparison requests."""
     catalogue = catalog_rows_fingerprint or scientific_catalog_fingerprint(db)
     plan = active_plan(db)
     if plan is None:

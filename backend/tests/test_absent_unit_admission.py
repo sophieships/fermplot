@@ -61,6 +61,18 @@ def test_plan_activation_changes_the_immutable_run_data_address(api_key, client,
             "release": detail["server_release"],
         }
 
+    def compare(pinned):
+        return client.post(
+            "/api/runs/compare",
+            json={
+                "run_ids": [run_id],
+                "series_representation": "acquisition-v1",
+                "expected_revisions": [{"run_id": run_id, "expected_data_revision": pinned["rev"]}],
+                "expected_catalog_fingerprint": pinned["catalog"],
+            },
+            headers=headers,
+        )
+
     first = client.get(detail_url, headers=headers)
     assert first.status_code == 200, first.text
     old_pins = pins(first.json())
@@ -71,6 +83,8 @@ def test_plan_activation_changes_the_immutable_run_data_address(api_key, client,
     assert [row["ineligibility_reason"] for row in before.json()["eligibility_exclusions"]] == [
         "reported_unit_missing"
     ]
+    compared_before = compare(old_pins)
+    assert compared_before.status_code == 200, compared_before.text
 
     activate_ph_plan("adopt_canonical")
 
@@ -95,15 +109,17 @@ def test_plan_activation_changes_the_immutable_run_data_address(api_key, client,
     ]
     assert after.json()["eligibility_exclusions"] == []
 
-    compared = client.post(
-        "/api/runs/compare",
-        json={"run_ids": [run_id], "series_representation": "acquisition-v1"},
-        headers=headers,
-    )
+    compared = compare(new_pins)
     assert compared.status_code == 200, compared.text
-    assert [row["series_id"] for row in compared.json()["series"]] == [
+    comparison = compared.json()
+    assert comparison["catalog_fingerprint"] == new_pins["catalog"]
+    assert comparison["fingerprint"] != compared_before.json()["fingerprint"]
+    assert [row["series_id"] for row in comparison["series"]] == [
         row["series_id"] for row in after.json()["variables"]
     ]
+    stale_comparison = compare(old_pins)
+    assert stale_comparison.status_code == 409, stale_comparison.text
+    assert stale_comparison.json()["detail"]["current_catalog_fingerprint"] == new_pins["catalog"]
 
 
 def test_a_blank_ph_unit_from_an_unconfirmed_fuzzy_mapping_stays_unconfirmed(api_key, client):

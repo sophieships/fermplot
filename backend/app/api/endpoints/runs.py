@@ -875,7 +875,8 @@ def get_run_data(
             actor,
             SeriesScope(
                 runs=(run,),
-                catalog_fingerprint=catalog_rows_fingerprint,
+                catalog_fingerprint=catalog_fingerprint,
+                catalog_rows_fingerprint=catalog_rows_fingerprint,
                 catalogue_epoch=read_catalog_epoch(db),
             ),
             SeriesSelection(

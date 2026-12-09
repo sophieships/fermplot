@@ -273,6 +273,11 @@ The fingerprint is the SHA-256 of the canonical JSON containing the protocol
 `scientific-dataset-v2`, the series representation, the normalized request without
 its pins, the ordered input revisions and the catalog fingerprint.
 
+The catalog pin is the [Run Data cache pin](run-data.md#revision-addressed-cache)
+reported by run detail. Activating a different pilot plan changes the catalog pin and
+the comparison fingerprint. Series descriptors use the catalog row fingerprint
+shared by Run Data, comparison and export.
+
 The optional `expected_revisions` gives a `run_id` and `expected_data_revision` for
 each run. The schema requires the same order as `run_ids`. The optional
 `expected_catalog_fingerprint` names the expected catalog. The server checks any
