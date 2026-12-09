@@ -49,23 +49,27 @@ VAGUE_PHRASES = (
     r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
 )
 FUTURE = r"will|shall|going to"
-MODALS = r"(?:should|may|might|could)(?:n['’]t)?"
+MODALS = re.compile(r"\b(?:should|may|might|could)(?:n['’]t)?(?!\w)")
 
-LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>\d+[.)]))[ \t]+")
+LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>[0-9]{1,9})[.)])[ \t]+")
 FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
-_COMMAND = (
-    r"(?:(?:do not|never)\s+)?(?:add|allow|apply|attach|build|change|check|choose|clear|"
-    r"click|clone|close|compare|complete|confirm|connect|copy|create|delete|disable|do|"
-    r"download|edit|enable|ensure|enter|exit|export|fetch|fill|find|follow|get|give|go|import|"
-    r"inspect|install|keep|leave|list|load|log|make|mark|measure|mix|move|name|note|open|paste|pick|"
-    r"plan|place|prepare|press|preview|print|publish|push|query|read|record|register|remove|"
-    r"rename|repeat|replace|report|rerun|reset|resolve|restart|restore|review|run|save|select|"
-    r"send|set|show|sign|skip|start|stop|store|submit|take|test|turn|update|upload|use|verify|wait|"
-    r"wash|weigh|write)\b"
+FRONT_MATTER = re.compile(
+    r"\A---[ \t]*\n.*?^(?:---|\.\.\.)[ \t]*(?=\n|$)", re.DOTALL | re.MULTILINE
 )
-COMMAND = re.compile(_COMMAND, re.IGNORECASE)
-NEXT_COMMAND = re.compile(rf"(?:[;,]\s*|\b(?:and|or|then)\s+){_COMMAND}", re.IGNORECASE)
-STEP_INTRO = re.compile(r"^(?:after|before|for each|if|once|unless|when)\b[^,]+,\s*", re.IGNORECASE)
+STEP_INTRO = re.compile(
+    r"^(?:after|at|before|during|for|from|given|if|in|once|on|to|under|unless|until|when|"
+    r"while|with|without)\s+[^,]+,\s*",
+    re.IGNORECASE,
+)
+STEP_SUBJECTS = set(
+    "a all an each every he i it she that the these they this those there we you".split()
+)
+STEP_SUFFIX_EXCEPTIONS = set(
+    (
+        "bleed breed bring cling embed exceed feed fling heed need ping proceed ring seed "
+        "shed shred sing sled sling speed spring sting string swing wed wing wring"
+    ).split()
+)
 
 _PARTICIPLES = (
     r"\w{2,}ed|built|chosen|done|drawn|fed|found|given|held|kept|known|led|left|lost|made|meant|"
@@ -78,15 +82,18 @@ PASSIVE = re.compile(
 # A participle that describes a state has no actor to name.
 STATE_WORDS = {"closed", "allowed", "required", "fixed", "limited", "signed", "based", "needed"}
 
-SENTENCE_END = re.compile(r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)")
+SENTENCE_END = re.compile(
+    r"(?<!\b(?i:e\.g\.|i\.e\.))(?<!\b(?i:cf\.|vs\.))"
+    r"(?<=[.?!])[\"')\]]*\s+(?=[A-Z`\"(\[*_]|fermPlot)"
+)
 WORD = re.compile(r"[A-Za-z0-9][\w'’/%°.-]*")
 _SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
 _CONTRACT_REFERENCE = rf"`(?:[\w-]+/)+[\w.-]+\.md`, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?"
 ADR_RULE = re.compile(rf"Rule: {_CONTRACT_REFERENCE}(?:,? and {_CONTRACT_REFERENCE})?\.")
 
 
-def _blocks(text: str) -> list[tuple[int, str, int | None]]:
-    """Return each paragraph's line, prose and enclosing numbered item's line, if any."""
+def _blocks(text: str, *, include_tables: bool = False) -> list[tuple[int, str, int | None]]:
+    """Return each block's line, text and enclosing numbered item's line, if any."""
     blocks: list[tuple[int, str, int | None]] = []
     current: list[str] = []
     items: list[tuple[int, int | None]] = []
@@ -103,7 +110,11 @@ def _blocks(text: str) -> list[tuple[int, str, int | None]]:
         while items and indent < items[-1][0]:
             items.pop()
 
-    for number, line in enumerate(text.splitlines(), 1):
+    if front_matter := FRONT_MATTER.match(text):
+        first_line = front_matter[0].count("\n") + 1
+    else:
+        first_line = 0
+    for number, line in enumerate(text.splitlines()[first_line:], first_line + 1):
         expanded = line.expandtabs(4)
         stripped = expanded.strip()
         indent = len(expanded) - len(expanded.lstrip())
@@ -124,8 +135,13 @@ def _blocks(text: str) -> list[tuple[int, str, int | None]]:
         if is_term or stripped.startswith(("#", "|", "<!--", "_Avoid_")):
             close()
             end_items(indent)
+            if include_tables and stripped.startswith("|"):
+                blocks.append((number, stripped, None))
             continue
         item = LIST_MARKER.match(stripped)
+        if current and item and item["number"] and int(item["number"]) != 1:
+            if not items or indent >= items[-1][0]:
+                item = None
         if item:
             close()
             end_items(indent)
@@ -156,9 +172,15 @@ def _step_faults(sentences: list[str]) -> list[str]:
     count = sum(len(WORD.findall(sentence)) for sentence in sentences)
     if count > MAX_STEP_WORDS:
         faults.append(f"procedure step: {count} words, limit {MAX_STEP_WORDS}")
-    command = STEP_INTRO.sub("", sentences[0], count=1) if sentences else ""
-    if len(sentences) != 1 or not COMMAND.match(command) or NEXT_COMMAND.search(command):
-        faults.append("procedure step: write one instruction in the imperative")
+    if len(sentences) > 1:
+        faults.append(f"procedure step: one sentence per step (found {len(sentences)})")
+    if sentences and (first := WORD.search(STEP_INTRO.sub("", sentences[0], count=1))):
+        word = first[0].rstrip(".")
+        lower = word.lower()
+        if lower in STEP_SUBJECTS or (
+            lower.endswith(("ing", "ed")) and lower not in STEP_SUFFIX_EXCEPTIONS
+        ):
+            faults.append(f'procedure step: start with a command verb, not "{word}"')
     return faults
 
 
@@ -171,10 +193,13 @@ def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
         ("vague phrase", VAGUE_PHRASES),
         ("future tense", FUTURE),
     ]
-    if check_modals:
-        rules.append(("modal verb", MODALS))
-    for line, block, step in _blocks(text):
+    for line, block, step in _blocks(text, include_tables=check_modals):
         plain = _plain(block)
+        if check_modals:
+            for match in MODALS.finditer(plain):
+                faults.append((line, f'modal verb: "{match.group(0)}"'))
+        if block.startswith("|"):
+            continue
         sentences = [
             sentence.strip() for sentence in SENTENCE_END.split(plain) if WORD.search(sentence)
         ]
