@@ -16,11 +16,16 @@ from app.db.test_database import apply_test_database_environment
 
 
 def run() -> int:
-    """Migrate, bootstrap both workspaces, and run Playwright with disposable credentials."""
+    """Migrate, bootstrap both workspaces, and run Playwright and the worker."""
     apply_test_database_environment()
     subprocess.run(["make", "--no-print-directory", "-C", "..", "test-db-migrate"], check=True)
     from app.db.database import SessionLocal
+    from app.db.seeds.runner import seed_metrics
+    from tests.unit_resolution_support import adopt_default_units
 
+    with SessionLocal() as db:
+        seed_metrics(db)
+    adopt_default_units({"product_concentration": "g/L", "temperature": "C"})
     password = secrets.token_urlsafe(32)
     for index, workspace in enumerate(("browser-journey", "browser-journey-other")):
         with SessionLocal() as db:
@@ -42,51 +47,63 @@ def run() -> int:
     frontend_origin = f"http://127.0.0.1:{frontend_port}"
 
     with TemporaryDirectory(prefix="fermplot-browser-") as scratch:
-        return subprocess.run(
-            ["node", "node_modules/@playwright/test/cli.js", "test"],
-            cwd=Path(__file__).resolve().parents[2] / "frontend",
-            env=dict(
-                os.environ,
-                AUTH_MODE="jwt",
-                JWT_SECRET=secrets.token_urlsafe(48),
-                ENV="development",
-                ALLOWED_ORIGINS=frontend_origin,
-                DOCKER_ENV="false",
-                EMAIL_BACKEND="console",
-                UPLOAD_STORAGE_DIR=str(Path(scratch).resolve() / "uploads"),
-                BROWSER_JOURNEY_PASSWORD=password,
-                BROWSER_FRONTEND_PORT=frontend_port,
-                BROWSER_FRONTEND_ORIGIN=frontend_origin,
-                BROWSER_BACKEND_PORT=backend_port,
-                BACKEND_URL=f"http://127.0.0.1:{backend_port}",
-            ),
-            check=False,
-        ).returncode
+        env = dict(
+            os.environ,
+            AUTH_MODE="jwt",
+            JWT_SECRET=secrets.token_urlsafe(48),
+            ENV="development",
+            ALLOWED_ORIGINS=frontend_origin,
+            DOCKER_ENV="false",
+            EMAIL_BACKEND="console",
+            RATE_LIMIT_UPLOAD="100/minute",
+            UPLOAD_STORAGE_DIR=str(Path(scratch).resolve() / "uploads"),
+            BROWSER_JOURNEY_PASSWORD=password,
+            BROWSER_FRONTEND_PORT=frontend_port,
+            BROWSER_FRONTEND_ORIGIN=frontend_origin,
+            BROWSER_BACKEND_PORT=backend_port,
+            BACKEND_URL=f"http://127.0.0.1:{backend_port}",
+        )
+        with subprocess.Popen([sys.executable, "-m", "app.workers"], env=env) as worker:
+            try:
+                return subprocess.run(
+                    ["node", "node_modules/@playwright/test/cli.js", "test"],
+                    cwd=Path(__file__).resolve().parents[2] / "frontend",
+                    env=env,
+                    check=False,
+                ).returncode
+            finally:
+                worker.terminate()
 
 
-def upload(workspace: str) -> None:
-    """Create a fresh run in the requested workspace and print its identity as JSON."""
+def upload(workspace: str, filenames: list[str]) -> None:
+    """Create fresh runs in the requested workspace and print their identities as JSON."""
     from tests.upload_fixtures import PLAIN_CSV
 
     api = DemoSeedApi(os.environ["BACKEND_URL"], UrllibTransport())
     email = f"{workspace}@example.test"
     workspaces = api.login(email, os.environ["BROWSER_JOURNEY_PASSWORD"])
     workspace_id = select_workspace(workspaces, workspace)
-    run_name = f"browser-run-{uuid4().hex}"
+    sources = [Path(filename).read_bytes() for filename in filenames] or [PLAIN_CSV]
+    runs = []
     with TemporaryDirectory() as directory:
-        path = Path(directory) / f"{run_name}.csv"
-        path.write_bytes(PLAIN_CSV)
-        response = api.upload(workspace_id, path, str(uuid4()))
-    if response.status != 202:
-        raise RuntimeError(f"Run upload returned HTTP {response.status}: {response.detail()}")
-    print(json.dumps({"id": response.json()["run_id"], "name": run_name}))
+        for contents in sources:
+            run_name = f"browser-run-{uuid4().hex}"
+            path = Path(directory) / f"{run_name}.csv"
+            path.write_bytes(contents)
+            response = api.upload(workspace_id, path, str(uuid4()))
+            if response.status != 202:
+                raise RuntimeError(
+                    f"Run upload returned HTTP {response.status}: {response.detail()}"
+                )
+            runs.append({"id": response.json()["run_id"], "name": run_name})
+    print(json.dumps(runs))
 
 
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["run"]:
             raise SystemExit(run())
-        case ["upload", workspace]:
-            upload(workspace)
+        case ["upload", workspace, *filenames]:
+            upload(workspace, filenames)
         case _:
-            raise SystemExit("Expected 'run' or 'upload <workspace>'.")
+            raise SystemExit("Expected 'run' or 'upload <workspace> [csv ...]'.")
