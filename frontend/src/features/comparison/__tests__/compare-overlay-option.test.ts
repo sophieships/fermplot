@@ -16,6 +16,7 @@ import {
   overlayAxisGroup,
   overlayChoiceLabels,
   overlayChosenPanels,
+  overlayEventMarkers,
   overlayMetricChoices,
   overlayPickerNote,
 } from '../lib/compare-overlay-option';
@@ -538,6 +539,27 @@ describe('overlay event bands', () => {
     );
 
     expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+  });
+
+  it('marks an incident without a rule and lists it among the events the card can name', () => {
+    const bands: MetricPanelEventBand[] = [
+      ...induction,
+      { label: 'Foam-out', from: 20, to: 20, kind: 'foam_out' },
+    ];
+    const option = optionFor([panel()], TEST_CHART_THEME, bands);
+    const series = Array.isArray(option.series) ? option.series : [];
+    const events = series.find((entry) => entry.id === '__fermplot_compare_events__') as
+      | CustomSeriesOption
+      | undefined;
+
+    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
+    expect(events?.data).toEqual([[10], [20]]);
+    expect(
+      overlayEventMarkers({ xMode: 'relative', eventBands: bands, xDomain: [0, 48] }, [panel()])
+    ).toEqual([
+      { hours: 10, label: 'Induction' },
+      { hours: 20, label: 'Foam-out', kind: 'foam_out' },
+    ]);
   });
 
   it('draws no bands when no plotted metric can carry run annotations', () => {

@@ -11,7 +11,11 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useRef, useState } from 'react';
-import type { RunAssayResult, RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type {
+  KindedRunEventSummary,
+  RunAssayResult,
+  RunDataResponse,
+} from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -46,7 +50,7 @@ interface RunTimeSeriesChartProps {
   layout: PlotLayout;
   assayResults?: RunAssayResult[];
   samples?: SampleRead[];
-  events?: readonly RunEventSummary[];
+  events?: readonly KindedRunEventSummary[];
   onZoomChange?: (window: ChartWindow | null) => void;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */
   axisScales?: ReadonlyMap<AxisId, YAxisScale>;

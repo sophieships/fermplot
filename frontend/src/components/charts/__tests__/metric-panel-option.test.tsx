@@ -741,6 +741,86 @@ describe('buildMetricPanelOption', () => {
   });
 });
 
+describe('event kinds', () => {
+  it('marks an incident hanging from the top of the plot, with no rule or label', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [0, 48],
+          productionBand: null,
+          events: [
+            { hours: 12, label: 'Induction', kind: 'induction' },
+            { hours: 20, label: 'Antifoam addition', kind: 'antifoam_addition' },
+          ],
+        })
+      )
+    );
+    const geometry = eventGeometry(svg);
+    const marks = [
+      ...svg.matchAll(
+        new RegExp(
+          `<path d="M(-?[\\d.]+) (-?[\\d.]+)L(-?[\\d.]+) (-?[\\d.]+)L(-?[\\d.]+) (-?[\\d.]+)Z"[^>]*fill="${TEST_CHART_THEME.event}"`,
+          'g'
+        )
+      ),
+    ].map((match) => match.slice(1, 7).map(Number));
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Induction']);
+    expect(geometry.rules).toHaveLength(1);
+    expect(marks).toHaveLength(1);
+    const [, baseY, , , tipX, tipY] = marks[0];
+    expect(baseY).toBeCloseTo(geometry.rules[0].top, 0);
+    expect(tipY).toBeGreaterThan(baseY);
+    const plotWidth = PANEL_WIDTH - PANEL_Y_GUTTER_PX - PANEL_RIGHT_PX;
+    expect(Math.abs(tipX - geometry.rules[0].x - ((20 - 12) / 48) * plotWidth)).toBeLessThan(1);
+  });
+
+  it('draws an incident mark over an assay point at the top of a log plot', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          points: [],
+          assayPoints: [{ hours: 20, value: 9.6, quality: 'good', observation: 'S-1' }],
+          yScale: 'log',
+          yDomain: [1, 10],
+          productionBand: null,
+          events: [{ hours: 20, label: 'Foam out', kind: 'foam_out' }],
+        })
+      )
+    );
+    const mark = svg.search(
+      new RegExp(
+        `<path d="M[\\d.]+ [\\d.]+L[\\d.]+ [\\d.]+L[\\d.]+ [\\d.]+Z"[^>]*fill="${TEST_CHART_THEME.event}"`
+      )
+    );
+    const point = svg.search(/<path d="M1 0A1 1 0 1 1 1 -0\.0001"/);
+
+    expect(point).toBeGreaterThan(-1);
+    expect(mark).toBeGreaterThan(point);
+  });
+
+  it('labels a milestone before an unrecognised event beside it', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 96],
+            productionBand: null,
+            events: [
+              { hours: 70, label: 'Media change', kind: 'unassigned' },
+              { hours: 71.5, label: 'Feed start', kind: 'feed_start' },
+            ],
+          })
+        ),
+        200
+      )
+    );
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start']);
+    expect(geometry.rules).toHaveLength(2);
+  });
+});
+
 describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
   const cohort: MetricPanelInput['series'] = [
     {

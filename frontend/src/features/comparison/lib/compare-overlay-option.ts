@@ -11,6 +11,7 @@ import {
   axisOriginLabel,
   EVENT_LABEL_STRIP_PX,
   hoursFromAxisName,
+  type RunEventMarker,
 } from '@/components/charts/event-label-placement';
 import { flaggedPointSeries } from '@/components/charts/flagged-markers';
 import {
@@ -45,6 +46,7 @@ import {
   numericExtent,
 } from '@/lib/numeric-extent';
 import { overlayRunLineWidth } from '@/lib/run-styles';
+import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CohortPlot, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
@@ -76,6 +78,28 @@ export const OVERLAY_CHART_HEIGHT_PX =
   OVERLAY_TOP_PX + OVERLAY_PLOT_HEIGHT_PX + OVERLAY_X_AXIS_BAND_PX;
 
 export const MAX_OVERLAY_METRICS = 2;
+
+function overlayRightPx(axisGroups: number): number {
+  return axisGroups > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
+}
+
+/** The plot's left and right edges on a chart `width` pixels wide with `axisGroups` y axes. */
+export function overlayPlotSpanPx(width: number, axisGroups: number): [number, number] {
+  return [OVERLAY_GUTTER_PX, width - overlayRightPx(axisGroups)];
+}
+
+/** The time of the drawn sample nearest `hours` inside the visible window. */
+export function nearestOverlayHours(
+  panels: readonly CohortPlot[],
+  hours: number,
+  window: readonly [number, number]
+): number {
+  const times = panels
+    .flatMap((panel) => panel.series.flatMap((entry) => entry.samples))
+    .flatMap((sample) => (sample.value === null ? [] : [sample.hours]))
+    .filter((at) => at >= window[0] && at <= window[1]);
+  return nearestTemporalObservation(times, hours, 0, (at) => at).observationHours ?? hours;
+}
 
 /** The second plotted metric's line; the legend draws the same pattern. */
 export const SECOND_METRIC_DASH: [number, number] = [3, 2.5];
@@ -214,9 +238,9 @@ export function overlayLockedReason(choice: OverlayMetricChoice): string | null 
 function overlayEventSeries(
   input: CompareOverlayInput,
   xDomain: readonly [number, number],
+  markers: readonly RunEventMarker[],
   axisOrigin: string | null
 ): EventAnnotationSeries | undefined {
-  const markers = overlayEventMarkers(input, xDomain);
   if (markers.length === 0) return undefined;
   const areas: MarkAreaDatum[] = overlayEventBands(input, xDomain)
     .filter((band) => band.to > band.from)
@@ -234,9 +258,11 @@ function overlayEventSeries(
   });
 }
 
+type OverlayEventInput = Pick<CompareOverlayInput, 'xMode' | 'eventBands' | 'xDomain'>;
+
 // The overlay's x domain covers only its chosen metrics, so the clock-mode width test runs again here.
 function overlayEventBands(
-  input: CompareOverlayInput,
+  input: OverlayEventInput,
   xDomain: readonly [number, number]
 ): readonly MetricPanelEventBand[] {
   return input.xMode === 'clock'
@@ -244,8 +270,17 @@ function overlayEventBands(
     : input.eventBands;
 }
 
-function overlayEventMarkers(input: CompareOverlayInput, xDomain: readonly [number, number]) {
-  return overlayEventBands(input, xDomain).map((band) => ({ hours: band.from, label: band.label }));
+/** The events the overlay draws over these plots, which the hover card can name. */
+export function overlayEventMarkers(
+  input: OverlayEventInput,
+  plotted: readonly CohortPlot[]
+): RunEventMarker[] {
+  if (!plotted.some((panel) => panel.canUseRunAnnotations)) return [];
+  return overlayEventBands(input, cohortXDomain(plotted) ?? input.xDomain).map((band) => ({
+    hours: band.from,
+    label: band.label,
+    ...(band.kind === undefined ? {} : { kind: band.kind }),
+  }));
 }
 
 /** Gap spans belong to their own run's series so the tint attributes the outage. */
@@ -352,14 +387,14 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
 
   const plotted = axes.flat();
   const xDomain = cohortXDomain(plotted) ?? input.xDomain;
-  const rightPx = axes.length > 1 ? OVERLAY_GUTTER_PX : OVERLAY_RIGHT_PX;
-  const annotated = plotted.some((panel) => panel.canUseRunAnnotations);
+  const rightPx = overlayRightPx(axes.length);
+  const eventMarkers = overlayEventMarkers(input, plotted);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
-    annotated && !clockAxis
-      ? axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)))
-      : null;
-  const events = annotated ? overlayEventSeries(input, xDomain, axisOrigin) : undefined;
+    clockAxis || eventMarkers.length === 0
+      ? null
+      : axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)));
+  const events = overlayEventSeries(input, xDomain, eventMarkers, axisOrigin);
   const yExtents = alignedAxisExtents(axes);
   const xAxisFormatter = panelXAxisTickFormatter(input.xMode, input.clockOriginMs);
 
@@ -372,7 +407,9 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       bottom: OVERLAY_X_AXIS_BAND_PX,
       outerBoundsMode: 'none',
     },
-    tooltip: { trigger: 'axis', showContent: false },
+    // No mouse trigger and no snapping: the overlay sets the crosshair's time itself, to an
+    // event within reach or the nearest sample, so the crosshair and the hover card agree.
+    tooltip: { trigger: 'axis', showContent: false, triggerOn: 'none' },
     dataZoom: [
       {
         type: 'inside',
@@ -408,7 +445,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       axisPointer: {
         show: true,
         type: 'line',
-        snap: true,
+        snap: false,
         lineStyle: { color: theme.primary, width: 1, type: 'solid' },
         label: {
           show: true,

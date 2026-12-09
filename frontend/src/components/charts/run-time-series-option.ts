@@ -9,7 +9,7 @@ import type {
   TooltipComponentOption,
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import {
   baseLogAxis,
@@ -143,7 +143,7 @@ export interface RunTimeSeriesOptionInput {
   /** Measured container width in px, or null before the ResizeObserver reports. */
   width: number | null;
   overlay?: RunAssayOverlay;
-  events?: readonly RunEventSummary[];
+  events?: readonly KindedRunEventSummary[];
   /** False for the export: drops both the slider and the band reserved for it. */
   drawsZoomSlider?: boolean;
   /** Keyed by the layout axis `id`; an axis this omits is linear (#803). */

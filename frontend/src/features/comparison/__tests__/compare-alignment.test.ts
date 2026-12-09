@@ -64,6 +64,7 @@ describe('cohortEventBands', () => {
     Object.entries(offsets).map(([event_type, hours]) => ({
       id: `${event_type}-${hours}`,
       event_type,
+      event_kind: event_type,
       event_ts_utc: at(hours),
       time_source: 'synthetic',
       description: null,
@@ -81,8 +82,86 @@ describe('cohortEventBands', () => {
     );
 
     expect(bands).toEqual([
-      { label: 'Induction', from: 8, to: 14, everyRun: true },
-      { label: 'Harvest', from: 40, to: 44, everyRun: true },
+      { label: 'Induction', from: 8, to: 14, kind: 'induction', everyRun: true },
+      { label: 'Harvest', from: 40, to: 44, kind: 'harvest', everyRun: true },
+    ]);
+  });
+
+  it('marks an incident where it happened in each run instead of spanning the cohort', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ antifoam_addition: 10 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ antifoam_addition: 30 }) },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      { label: 'Antifoam addition', from: 10, to: 10, kind: 'antifoam_addition' },
+      { label: 'Antifoam addition', from: 30, to: 30, kind: 'antifoam_addition' },
+    ]);
+  });
+
+  it('marks an incident two runs share at one hour once, as first spelled', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ foam_out: 3 }) },
+        {
+          runId: RUN_B,
+          originMs: ORIGIN,
+          events: events({ Foam_Out: 3 }).map((event) => ({ ...event, event_kind: 'foam_out' })),
+        },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([{ label: 'Foam out', from: 3, to: 3, kind: 'foam_out' }]);
+  });
+
+  it('keeps an incident apart from a source label that names it with its hour', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ foam_out: 3 }) },
+        {
+          runId: RUN_B,
+          originMs: ORIGIN,
+          events: events({ 'foam_out@3': 8 }).map((event) => ({
+            ...event,
+            event_kind: 'unassigned',
+          })),
+        },
+      ],
+      'relative'
+    );
+
+    expect(bands.map(({ from, to, kind }) => [from, to, kind])).toEqual([
+      [3, 3, 'foam_out'],
+      [8, 8, 'unassigned'],
+    ]);
+  });
+
+  it('ranks a band by the best-known kind among its runs', () => {
+    const bands = cohortEventBands(
+      [
+        {
+          runId: RUN_A,
+          originMs: ORIGIN,
+          events: events({ checkpoint: 5 }).map((event) => ({
+            ...event,
+            event_kind: 'unassigned',
+          })),
+        },
+        {
+          runId: RUN_B,
+          originMs: ORIGIN,
+          events: events({ checkpoint: 7 }).map((event) => ({ ...event, event_kind: 'transfer' })),
+        },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      { label: 'Checkpoint', from: 5, to: 7, kind: 'transfer', everyRun: true },
     ]);
   });
 
@@ -95,7 +174,9 @@ describe('cohortEventBands', () => {
       'relative'
     );
 
-    expect(bands).toEqual([{ label: 'Feed Start', from: 8, to: 14, everyRun: true }]);
+    expect(bands).toEqual([
+      { label: 'Feed Start', from: 8, to: 14, kind: 'Feed_Start', everyRun: true },
+    ]);
   });
 
   it('collapses to a rule when the cohort agrees on the event', () => {
@@ -107,7 +188,9 @@ describe('cohortEventBands', () => {
       'relative'
     );
 
-    expect(bands).toEqual([{ label: 'Induction', from: 0, to: 0, everyRun: true }]);
+    expect(bands).toEqual([
+      { label: 'Induction', from: 0, to: 0, kind: 'induction', everyRun: true },
+    ]);
   });
 
   it('marks a band that some placed run does not record', () => {

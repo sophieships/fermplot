@@ -834,6 +834,12 @@ trims the label for lookup against active aliases. A label without a matching
 alias receives `unassigned`. The rule origin records the original label, rule ID,
 and version. A scientist's declaration records their actor, principal ID, and time.
 
+The run data and comparison responses carry each event's `event_kind`. A chart labels
+the process milestones before other events. The incident kinds are `antifoam_addition`,
+`foam_out`, `contamination_detected`, `utility_upset` and `probe_calibration`. A chart
+draws each incident as a mark at the top of the plot, without a label, and the hover card
+names it.
+
 The global catalogs at `GET /api/event-kinds` and `GET /api/operation-modes`
 are available to authenticated readers in position order. Codes are stable
 identities. Retired rows remain readable for existing records, and commands

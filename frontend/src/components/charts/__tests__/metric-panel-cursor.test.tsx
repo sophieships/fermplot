@@ -7,7 +7,8 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import { formatElapsedHours } from '@/lib/format-measurement';
-import { showPanelCursor } from '../metric-panel-chart';
+import '../metric-panel-chart';
+import { showChartCursor } from '../chart-cursor';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
@@ -40,7 +41,7 @@ function input(overrides: Partial<MetricPanelInput>): MetricPanelInput {
   };
 }
 
-describe('showPanelCursor', () => {
+describe('showChartCursor', () => {
   it('draws one cursor time on every linked panel, whatever each panel sampled (#1267)', () => {
     const charts = [
       input({
@@ -67,12 +68,12 @@ describe('showPanelCursor', () => {
       (chart.getOption().xAxis as { axisPointer: { value?: number; status?: string } }[])[0]
         .axisPointer;
     try {
-      for (const chart of charts) showPanelCursor(chart, 24);
+      for (const chart of charts) showChartCursor(chart, 24, PANEL_CHART_HEIGHT_PX / 2);
       expect(charts.map((chart) => pointer(chart))).toEqual(
         Array(3).fill(expect.objectContaining({ value: 24, status: 'show' }))
       );
 
-      for (const chart of charts) showPanelCursor(chart, null);
+      for (const chart of charts) showChartCursor(chart, null, PANEL_CHART_HEIGHT_PX / 2);
       expect(charts.map((chart) => pointer(chart).status)).toEqual(['hide', 'hide', 'hide']);
     } finally {
       echarts.disconnect('linked-1267');

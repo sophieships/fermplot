@@ -27,6 +27,36 @@ const EVENT_LABEL_FLIP_COST_PX = 4;
 export interface RunEventMarker {
   hours: number;
   label: string;
+  /** The event's catalogue code; absent on a phase start and on an event read without one. */
+  kind?: string;
+}
+
+const INCIDENT_KINDS: ReadonlySet<string> = new Set([
+  'antifoam_addition',
+  'foam_out',
+  'contamination_detected',
+  'utility_upset',
+  'probe_calibration',
+]);
+
+/** An incident is drawn as a mark the hover card names, never as a labelled rule. */
+export function isIncident(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return marker.kind !== undefined && INCIDENT_KINDS.has(marker.kind);
+}
+
+/**
+ * Lower claims the label line first. An unrecognised source label can still name a
+ * milestone, so it keeps a label, after the known kinds.
+ */
+export function labelRank(marker: Pick<RunEventMarker, 'kind'>): number {
+  return marker.kind === 'unassigned' ? 1 : 0;
+}
+
+/** Labels in the order they claim space: known kinds first, then by time. */
+export function byLabelPriority(markers: readonly RunEventMarker[]): RunEventMarker[] {
+  return [...markers].sort(
+    (left, right) => labelRank(left) - labelRank(right) || left.hours - right.hours
+  );
 }
 
 /** The plot's horizontal extent on the canvas, in px. */
@@ -56,15 +86,25 @@ export function eventLabelWidthPx(label: string, fontFamily: string): number {
   return format.getTextRect(label, `${EVENT_LABEL_SIZE_PX}px ${fontFamily}`).width;
 }
 
-/** Events at the same hour are one rule with one label naming them all. */
+/**
+ * Events at the same hour are one rule with one label naming them all. It ranks as its
+ * best-ranked event.
+ */
 export function mergeCoincidentMarkers(markers: readonly RunEventMarker[]): RunEventMarker[] {
-  const byHour = new Map<number, string[]>();
+  const byHour = new Map<number, { labels: string[]; best: RunEventMarker }>();
   for (const marker of [...markers].sort((left, right) => left.hours - right.hours)) {
-    const labels = byHour.get(marker.hours);
-    if (!labels) byHour.set(marker.hours, [marker.label]);
-    else if (!labels.includes(marker.label)) labels.push(marker.label);
+    const merged = byHour.get(marker.hours);
+    if (!merged) byHour.set(marker.hours, { labels: [marker.label], best: marker });
+    else {
+      if (!merged.labels.includes(marker.label)) merged.labels.push(marker.label);
+      if (labelRank(marker) < labelRank(merged.best)) merged.best = marker;
+    }
   }
-  return [...byHour].map(([hours, labels]) => ({ hours, label: labels.join(' · ') }));
+  return [...byHour].map(([hours, { labels, best }]) => ({
+    hours,
+    label: labels.join(' · '),
+    ...(best.kind === undefined ? {} : { kind: best.kind }),
+  }));
 }
 
 /**
@@ -72,7 +112,9 @@ export function mergeCoincidentMarkers(markers: readonly RunEventMarker[]): RunE
  * so its rule carries no label of its own.
  */
 export function axisOriginLabel(markers: readonly RunEventMarker[]): string | null {
-  const labels = new Set(markers.filter((marker) => marker.hours === 0).map((m) => m.label));
+  const labels = new Set(
+    markers.filter((marker) => marker.hours === 0 && !isIncident(marker)).map((m) => m.label)
+  );
   return labels.size === 1 ? [...labels][0] : null;
 }
 

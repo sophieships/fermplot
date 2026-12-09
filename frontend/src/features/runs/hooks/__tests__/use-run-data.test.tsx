@@ -34,6 +34,7 @@ function dataset(revision: string): RunDataResponse {
       {
         id: revision,
         event_type: 'inoculation',
+        event_kind: 'inoculation',
         event_ts_utc: null,
         time_source: 'manual',
         description: null,
