@@ -14199,12 +14199,6 @@
         "lineCount": 1
       },
       {
-        "rule": "not-subscriptable",
-        "startColumn": 19,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
         "rule": "unsupported-operator",
         "startColumn": 15,
         "endColumn": 49,

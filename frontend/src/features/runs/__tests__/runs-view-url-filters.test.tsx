@@ -234,6 +234,28 @@ describe('RunsView with a sort in the URL', () => {
 });
 
 describe('RunsView with palette filter params in the URL', () => {
+  it('offers filters for recorded run attributes', async () => {
+    await renderRuns();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
+
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Status',
+      'Experiment',
+      'Started',
+      'Flagged points',
+      'Program',
+      'Site',
+      'Scale',
+      'Model',
+      'Organism',
+      'Product',
+      'Campaign',
+      'Tag',
+    ]);
+  });
+
   it('forwards organism, product, and campaign to the runs request', async () => {
     await renderRuns('organism=E.+coli&product=mAb-1&campaign=C-7');
 

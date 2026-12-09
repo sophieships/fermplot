@@ -219,7 +219,6 @@ def _run_list_item_from_row(row: Row[tuple[object, ...]]) -> RunListItem:
         product=row.product,
         model_key=row.model_key,
         operation_mode=row.operation_mode,
-        anomaly_profile=row.anomaly_profile,
         campaign=row.campaign,
         seed=row.seed,
         tags=row.tags,

@@ -47,7 +47,6 @@ DISCOVERY_STRING_FIELDS = (
     "site",
     "product",
     "model_key",
-    "anomaly_profile",
     "campaign",
 )
 DISCOVERY_FACET_FIELDS = (
@@ -76,7 +75,6 @@ class RunDiscoveryFilters:
     product: str | None
     model_key: str | None
     operation_mode: str | None
-    anomaly_profile: str | None
     campaign: str | None
     seed: int | None
     scale_l_min: float | None
@@ -107,7 +105,6 @@ def validate_run_discovery_filters(
     product: str | None = None,
     model_key: str | None = None,
     operation_mode: str | None = None,
-    anomaly_profile: str | None = None,
     campaign: str | None = None,
     seed: int | None = None,
     scale_l_min: float | None = None,
@@ -151,7 +148,6 @@ def validate_run_discovery_filters(
         product=product,
         model_key=model_key,
         operation_mode=operation_mode,
-        anomaly_profile=anomaly_profile,
         campaign=campaign,
         seed=seed,
         scale_l_min=scale_l_min,

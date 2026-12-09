@@ -468,7 +468,6 @@ describe('run detail overview corpus details', () => {
         operation_mode: 'fed_batch',
         seed: 1007,
         csv_sha256: 'c'.repeat(64),
-        anomaly_profile: 'pathology',
         expected_demo_tags: ['pathology', 'investigate'],
       },
     });
@@ -483,7 +482,6 @@ describe('run detail overview corpus details', () => {
     expect(provenance).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Generator revision')).toBeNull();
     expect(screen.queryByText('Seed')).toBeNull();
-    expect(screen.queryByText('Anomaly profile')).toBeNull();
     expect(screen.queryByText('Expected demo tags')).toBeNull();
     expect(screen.queryByText('c'.repeat(64))).toBeNull();
 
@@ -494,7 +492,6 @@ describe('run detail overview corpus details', () => {
         'Generator revision: v4-mechanistic-6',
         'Seed: 1,007',
         'Csv sha256: ' + 'c'.repeat(64),
-        'Anomaly profile: pathology',
         'Expected demo tags: pathology, investigate',
       ])
     );

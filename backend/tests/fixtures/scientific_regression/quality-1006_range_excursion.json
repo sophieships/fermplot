@@ -8,7 +8,7 @@
     },
     {
       "path": "sample-data/v2/qa/run_1006_range_excursion.truth.json",
-      "sha256": "a8e05f0d25b44c49edaca03817bacbbc8bb83fe4b36a903104b646da710f5049"
+      "sha256": "fefd029169b1ef2f21f0af07e0d8e320d7b812414ae9b7da8a3f66451933b8f5"
     }
   ],
   "ingestion": {

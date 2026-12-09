@@ -8,7 +8,7 @@
     },
     {
       "path": "sample-data/v2/qa/run_1001_clean.truth.json",
-      "sha256": "e286e3fa0726639320cfdb8ecced9f42dcac2fe67dcbc8e08e3e0f918c3a2a7d"
+      "sha256": "b35f873bd281b9630d6ef47f4eeb5e99d9afb5d1d57e9105e729a94b1a11c64c"
     }
   ],
   "ingestion": {

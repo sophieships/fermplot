@@ -72,7 +72,6 @@ export interface RunsListParams {
   product?: string;
   model_key?: string;
   operation_mode?: string;
-  anomaly_profile?: string;
   campaign?: string;
   seed?: number;
   tag?: readonly string[];
