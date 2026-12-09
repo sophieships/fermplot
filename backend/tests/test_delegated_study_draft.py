@@ -47,10 +47,8 @@ FOREIGN_STUDY = UUID("00000000-0000-0000-0000-0000000005e9")
 
 
 @pytest.fixture
-def drafting(delegated, monkeypatch):
-    """Enable planning and responses and mint a scientist-ceiling drafting credential."""
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+def drafting(delegated):
+    """Mint a scientist-ceiling drafting credential."""
     client, engine = delegated
     secret, payload = _mint(client, scopes=DRAFTER, role_ceiling="scientist")
     return client, engine, _bearer(secret), UUID(payload["credential"]["id"])

@@ -21,7 +21,6 @@ from app.core.authorization import (
     get_authorization_context,
     require_workspace_scientist,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
@@ -117,7 +116,6 @@ def _admit_balance_preview(
     actor: Principal = Depends(require_workspace_scientist),
 ) -> Iterator[PreparationSlot | None]:
     if isinstance(body, BalancePreviewRequest):
-        require_capability_enabled("responses")
         yield from admitted_preparation(actor)
     else:
         yield None

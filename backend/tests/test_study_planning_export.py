@@ -25,6 +25,7 @@ from tests.planning_fixtures import (
     _execution_rows,
     _transition,
     _unassign_command,
+    use_unavailable_completion_for_historical_fixture,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -33,11 +34,8 @@ from tests.planning_fixtures import (
 pytestmark = pytest.mark.integration
 
 
-def test_replacement_execution_has_only_its_recorded_conditions_in_reads_and_exports(
-    planning, monkeypatch
-):
+def test_replacement_execution_has_only_its_recorded_conditions_in_reads_and_exports(planning):
     client, engine, _ = planning
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     source, factors, units = _design_seed(client)
     path = f"/api/experiments/{source}"
     unit = units[0]["id"]
@@ -304,7 +302,7 @@ def test_historical_export_uses_only_frozen_names_units_and_execution_revisions(
 
 
 def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_milestones(
-    planning, monkeypatch
+    planning, monkeypatch, guarded_database
 ):
 
     client, engine, _ = planning
@@ -323,10 +321,11 @@ def test_matrix_export_refuses_mixed_selectors_and_original_unavailable_mileston
             "action": "complete",
             "conclusion": "Original conclusion",
             "acknowledge_incomplete": True,
-            "reason": "Responses unavailable",
+            "reason": "No responses were defined.",
         },
     )
     assert completed.status_code == 200, completed.text
+    use_unavailable_completion_for_historical_fixture(guarded_database)
     snapshot = client.get(f"/api/experiments/{source}/completion-snapshots").json()["snapshots"][0][
         "id"
     ]

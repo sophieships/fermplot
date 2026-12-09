@@ -8,17 +8,17 @@ from fastapi.testclient import TestClient
 from app.core.capabilities import configured_capabilities, session_capabilities
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.schemas.capabilities import CapabilityName, CapabilityState
+from app.schemas.capabilities import CapabilityState, SwitchableCapability
 
 
 @pytest.fixture
 def configured(monkeypatch):
-    for name in get_args(CapabilityName):
+    for name in get_args(SwitchableCapability):
         monkeypatch.delenv(f"FEATURE_{name.upper()}_ENABLED", raising=False)
     return monkeypatch
 
 
-def test_default_flags_keep_new_work_disabled_and_history_readable(configured, principal_factory):
+def test_core_operations_are_available_with_default_flags(configured, principal_factory):
     result = session_capabilities(
         principal_factory(
             "scientist",
@@ -28,8 +28,10 @@ def test_default_flags_keep_new_work_disabled_and_history_readable(configured, p
             workspace_name="Test",
         )
     )
-    assert not any(state.enabled for state in result.capabilities.values())
-    assert result.capabilities["planning"].operations == ["experiments.export", "experiments.read"]
+    assert "experiments.create" in result.capabilities["planning"].operations
+    assert "responses.write" in result.capabilities["responses"].operations
+    for name in ("artifacts", "reports", "agent_access"):
+        assert result.capabilities[name].enabled is False
     assert result.limits["planning.home_runs"] == 500
 
 
@@ -45,7 +47,6 @@ def test_default_flags_keep_new_work_disabled_and_history_readable(configured, p
 def test_operations_follow_workspace_role_not_platform_role(
     configured, role, can_write, can_archive, principal_factory
 ):
-    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
     result = session_capabilities(
         principal_factory(
             role,
@@ -59,7 +60,9 @@ def test_operations_follow_workspace_role_not_platform_role(
     operations = result.capabilities["planning"].operations
     assert ("experiments.create" in operations) is can_write
     assert ("experiments.archive" in operations) is can_archive
-    assert result.capabilities["responses"].operations == []
+    responses = result.capabilities["responses"].operations
+    assert "responses.read" in responses
+    assert ("responses.write" in responses) is can_write
 
 
 @pytest.mark.parametrize(
@@ -96,7 +99,6 @@ def test_operations_follow_workspace_role_not_platform_role(
 def test_each_role_reaches_exactly_the_floors_at_or_below_it(
     configured, role, expected, principal_factory
 ):
-    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
     operations = (
         session_capabilities(
             principal_factory(
@@ -121,7 +123,6 @@ def test_each_role_reaches_exactly_the_floors_at_or_below_it(
 
 
 def test_context_selection_withholds_operations_and_limits(configured, principal_factory):
-    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
     principal = principal_factory(
         "scientist",
         display_name="Capability test",
@@ -171,7 +172,7 @@ def test_agent_access_projects_credential_management_only_once_enabled(
 
 
 def test_every_capability_can_be_enabled(configured):
-    for name in get_args(CapabilityName):
+    for name in get_args(SwitchableCapability):
         configured.setenv(f"FEATURE_{name.upper()}_ENABLED", "true")
     assert set(configured_capabilities().values()) == {True}
     with TestClient(app):
@@ -179,7 +180,7 @@ def test_every_capability_can_be_enabled(configured):
 
 
 def test_invalid_enablement_refuses_startup(configured):
-    configured.setenv("FEATURE_PLANNING_ENABLED", "yes")
+    configured.setenv("FEATURE_ARTIFACTS_ENABLED", "yes")
     with pytest.raises(RuntimeError):
         configured_capabilities()
     with pytest.raises(RuntimeError):
@@ -199,9 +200,9 @@ def test_discovery_is_current_and_not_cacheable(configured, api_client, principa
     before = client.get("/api/capabilities")
     assert before.status_code == 200, before.text
     assert before.headers["cache-control"] == "private, no-store"
-    configured.setenv("FEATURE_PLANNING_ENABLED", "true")
+    configured.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
     after = client.get("/api/capabilities")
-    assert after.json()["capabilities"]["planning"]["enabled"] is True
+    assert after.json()["capabilities"]["artifacts"]["enabled"] is True
     assert before.json()["schema_digest"] == after.json()["schema_digest"]
 
 

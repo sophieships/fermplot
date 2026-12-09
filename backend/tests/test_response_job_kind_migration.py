@@ -218,9 +218,8 @@ def _refusal(engine, statement, parameters) -> str:
 
 @pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_each_stored_job_moves_onto_the_job_its_state_maps_to(
-    scalar_fixture, guarded_database, monkeypatch, api_client, migrated_engine, version_1_chunks
+    scalar_fixture, guarded_database, api_client, migrated_engine, version_1_chunks
 ):
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=scalar_fixture.actor)
     experiment_id, version_id = _study(scalar_fixture, client)
     published = publish(scalar_fixture, *prepare(scalar_fixture))

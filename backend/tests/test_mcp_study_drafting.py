@@ -121,9 +121,7 @@ class Studio:
 
 @pytest.fixture
 def studio(delegated, monkeypatch):
-    """Enable planning and responses and hand the adapter a scientist drafting credential."""
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
+    """Give the adapter a scientist drafting credential."""
     monkeypatch.setattr(limiter, "enabled", False)
     client, engine = delegated
     secret, payload = _mint(

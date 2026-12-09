@@ -150,7 +150,7 @@ def replay_destination_upload(
         db,
         actor=actor,
         minimum_role="technician",
-        capability="planning",
+        capability=None,
         operation=_OPERATION,
         idempotency_key=idempotency_key,
         request=lambda: _destination_request(
@@ -269,7 +269,7 @@ def queue_destination_upload(
             handler=handler,
             check_visibility=lambda: check_destination_visibility(db, workspace_id, destination),
             minimum_role="technician",
-            capability="planning",
+            capability=None,
         )
         committed = not outcome.replayed
         return _accepted(response, outcome, destination), stored_path

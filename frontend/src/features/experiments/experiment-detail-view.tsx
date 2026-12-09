@@ -10,7 +10,6 @@ import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { isExperimentNotFound, useExperiment } from '@/hooks/use-experiment';
-import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { Experiment } from '@/lib/api/endpoints/experiments';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { pluralize } from '@/lib/count-label';
@@ -73,14 +72,8 @@ function ExperimentDetailContent({
   // without a request.
   const validId = UuidSchema.safeParse(experimentId).success ? experimentId : null;
   const query = useExperiment(validId);
-  const [selectedTab, setTab] = useState<string>(initialTab);
+  const [tab, setTab] = useState<string>(initialTab);
   const [bindingRequest, setBindingRequest] = useState(0);
-  const capabilities = useSessionCapabilities();
-  // No tab and no read while the session does not advertise response reads; a hidden
-  // capability leaves nothing behind, not even a placeholder.
-  const showResults = capabilities.retains('responses.read');
-  const tab = !showResults && selectedTab === 'results' ? 'overview' : selectedTab;
-  if (!showResults && !capabilities.isLoading && selectedTab === 'results') setTab('overview');
   const experiment = isAccessRefusal(query.error) ? undefined : query.data;
 
   usePublishBreadcrumbTitle(experiment ? experimentDisplayName(experiment) : null);
@@ -167,7 +160,7 @@ function ExperimentDetailContent({
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="runs">Runs</TabsTrigger>
           <TabsTrigger value="design">Design</TabsTrigger>
-          {showResults && <TabsTrigger value="results">Results</TabsTrigger>}
+          <TabsTrigger value="results">Results</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="min-w-0 space-y-5">
@@ -239,21 +232,15 @@ function ExperimentDetailContent({
             }}
           />
         </TabsContent>
-        {showResults && (
-          <TabsContent
-            value="results"
-            forceMount
-            hidden={tab !== 'results'}
-            className="min-w-0 space-y-6"
-          >
-            <ExperimentResponses experiment={experiment} active={tab === 'results'} />
-            <StudyResults
-              experiment={experiment}
-              active={tab === 'results'}
-              captureId={captureId}
-            />
-          </TabsContent>
-        )}
+        <TabsContent
+          value="results"
+          forceMount
+          hidden={tab !== 'results'}
+          className="min-w-0 space-y-6"
+        >
+          <ExperimentResponses experiment={experiment} active={tab === 'results'} />
+          <StudyResults experiment={experiment} active={tab === 'results'} captureId={captureId} />
+        </TabsContent>
         <TabsContent value="activity" className="min-w-0">
           <ExperimentActivity key={`activity-${experiment.id}`} experimentId={experiment.id} />
         </TabsContent>

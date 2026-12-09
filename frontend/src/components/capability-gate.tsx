@@ -5,18 +5,20 @@ import { PageContainer } from '@/components/page-container';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
-import type { CapabilityName } from '@/lib/validation/capabilities.schema';
+import type { SwitchableCapability } from '@/lib/validation/capabilities.schema';
 
-const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
-  planning: 'Experiments',
-  responses: 'Experiment responses',
+const CAPABILITY_SURFACES: Record<SwitchableCapability, string> = {
   artifacts: 'Artifacts, boards and templates',
   reports: 'Reports',
   agent_access: 'Agent credentials',
 };
 
 /** The page shown in place of a surface whose capability this workspace does not run. */
-function CapabilityUnavailable({ capability }: { capability: CapabilityName }): React.ReactElement {
+function CapabilityUnavailable({
+  capability,
+}: {
+  capability: SwitchableCapability;
+}): React.ReactElement {
   return (
     <PageContainer>
       <Alert variant="warning" data-testid="capability-unavailable">
@@ -42,7 +44,7 @@ export function CapabilityGate({
   capability,
   children,
 }: {
-  capability: CapabilityName;
+  capability: SwitchableCapability;
   children: ReactNode;
 }): React.ReactElement {
   const capabilities = useSessionCapabilities();

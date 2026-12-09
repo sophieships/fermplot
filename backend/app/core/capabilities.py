@@ -22,6 +22,7 @@ from app.schemas.capabilities import (
     CapabilityState,
     DelegatedAuthority,
     SessionCapabilities,
+    SwitchableCapability,
 )
 
 PLANNING_OPERATIONS = {
@@ -85,10 +86,10 @@ REPORT_LIMITS = {
 REPORT_OPERATIONS = {"reports.publish": "scientist"}
 
 
-def configured_capabilities() -> dict[CapabilityName, bool]:
+def configured_capabilities() -> dict[SwitchableCapability, bool]:
     """Read closed feature flags and reject a malformed one."""
     configured = {}
-    for name in get_args(CapabilityName):
+    for name in get_args(SwitchableCapability):
         variable = f"FEATURE_{name.upper()}_ENABLED"
         configured[name] = env_bool(
             variable,
@@ -101,7 +102,7 @@ def configured_capabilities() -> dict[CapabilityName, bool]:
     return configured
 
 
-def require_capability_enabled(name: CapabilityName) -> None:
+def require_capability_enabled(name: SwitchableCapability) -> None:
     """Refuse new commands when their server-authoritative capability is disabled."""
     if not configured_capabilities()[name]:
         raise HTTPException(404, detail={"code": "capability_unavailable", "capability": name})
@@ -125,7 +126,11 @@ def delegated_authority(principal: Principal) -> DelegatedAuthority | None:
 
 def session_capabilities(principal: Principal) -> SessionCapabilities:
     """Project effective operations from current server flags and workspace membership."""
-    configured = configured_capabilities()
+    configured: dict[CapabilityName, bool] = {
+        "planning": True,
+        "responses": True,
+        **configured_capabilities(),
+    }
     workspace = principal.active_workspace
     ready = bool(principal.registered and workspace and not principal.context_required)
     role = workspace.role if ready else None
@@ -134,13 +139,12 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         operations = []
         if name == "planning" and role_at_least(role, "viewer"):
             operations.extend(["experiments.read", "experiments.export"])
-            if enabled:
-                operations.extend(
-                    operation
-                    for operation, floor in PLANNING_OPERATIONS.items()
-                    if role_at_least(role, floor)
-                )
-        if name == "responses" and enabled and role_at_least(role, "viewer"):
+            operations.extend(
+                operation
+                for operation, floor in PLANNING_OPERATIONS.items()
+                if role_at_least(role, floor)
+            )
+        if name == "responses" and role_at_least(role, "viewer"):
             operations.extend(["responses.read", "response_jobs.read"])
             operations.extend(
                 operation

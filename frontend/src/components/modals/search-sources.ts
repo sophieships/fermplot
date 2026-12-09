@@ -8,7 +8,7 @@ import {
   IconRulerMeasure,
 } from '@tabler/icons-react';
 import { runsAPI } from '@/lib/api/endpoints/runs';
-import type { CapabilityName } from '@/lib/validation/capabilities.schema';
+import type { SwitchableCapability } from '@/lib/validation/capabilities.schema';
 
 const RECORD_RESULT_LIMIT = 5;
 
@@ -25,7 +25,7 @@ interface SearchSource {
   id: string;
   title: string;
   icon: Icon;
-  capability?: CapabilityName;
+  capability?: SwitchableCapability;
   list: (search: string, signal: AbortSignal) => Promise<SearchHit[]>;
 }
 

@@ -146,7 +146,6 @@ def put_experiment_opening_amount(
         handler=lambda context: declare_experiment_opening_amount(
             db, context, experiment_id, declaration
         ),
-        capability=None,
     )
 
 
@@ -214,5 +213,4 @@ def delete_experiment_opening_amount(
         handler=lambda context: remove_experiment_opening_amount(
             db, context, experiment_id, species
         ),
-        capability=None,
     )

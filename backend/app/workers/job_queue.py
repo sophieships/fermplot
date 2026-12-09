@@ -116,10 +116,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
     """Claim the oldest due job of ``kind`` in the first workspace that has room for it.
 
     Workspaces are tried in the order of their oldest due job, so one at its slot limit
-    does not hold the others back. A disabled kind claims nothing.
+    does not hold the others back.
     """
-    if kind.enabled is not None and not kind.enabled():
-        return None
     bound_control_session(db)
     workspaces = (
         db.execute(

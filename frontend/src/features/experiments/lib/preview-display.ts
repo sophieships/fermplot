@@ -28,7 +28,6 @@ const REFUSAL_TEXT: Record<string, string> = {
   preview_validation_failed:
     'The server refused this draft definition. Review the fields and preview again.',
   preview_cancelled: PREVIEW_CANCELLED,
-  preview_capability_disabled: 'Response previews are unavailable. Reload the experiment.',
   preview_plan_changed:
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
   preview_context_changed:
@@ -46,7 +45,7 @@ const UNNAMED_REFUSAL = 'The preview returned no result. Nothing was computed or
 
 /**
  * Names the refusal in the caller's words. A 409 is the only class that a reload can resolve:
- * the plan, the study context or the capability moved under a draft that is still valid.
+ * the plan or study context changed while the draft was open.
  */
 export function previewRefusal(
   status: number,

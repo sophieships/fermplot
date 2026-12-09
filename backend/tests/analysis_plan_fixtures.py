@@ -69,7 +69,7 @@ def refresh_effects_values(study, values):
 
 
 @pytest.fixture
-def study(scalar_fixture, monkeypatch, api_client, request):
+def study(scalar_fixture, api_client, request):
     fixture = scalar_fixture
     variation = getattr(request, "param", "raw")
     variant, objective = variation if isinstance(variation, tuple) else (variation, "descriptive")
@@ -153,7 +153,6 @@ def study(scalar_fixture, monkeypatch, api_client, request):
         ]
         centers = set()
     bound = [i for i in range(len(settings)) if i != absent]
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
     created = client.post(
         "/api/experiments",

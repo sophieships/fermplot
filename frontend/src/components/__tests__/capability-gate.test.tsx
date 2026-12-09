@@ -27,7 +27,6 @@ it('renders the page only while its capability is enabled', () => {
 });
 
 it('replaces the page with the shared notice when the capability is off', () => {
-  capabilities.enabled = new Set(['planning']);
   render(
     <CapabilityGate capability="agent_access">
       <p>Credential list</p>
@@ -68,15 +67,14 @@ it.each(['loading', 'off'] as const)('closes Reports while discovery is %s', (st
     );
 });
 
-it.each([
-  ['planning', 'Experiments are not available in this workspace'],
-  ['responses', 'Experiment responses are not available in this workspace'],
-  ['agent_access', 'Agent credentials are not available in this workspace'],
-] as const)('names the %s surface in a sentence that agrees with it', (capability, title) => {
-  render(
-    <CapabilityGate capability={capability}>
-      <p>Private page</p>
-    </CapabilityGate>
-  );
-  expect(screen.getByTestId('capability-unavailable')).toHaveTextContent(title);
-});
+it.each([['agent_access', 'Agent credentials are not available in this workspace']] as const)(
+  'names the %s surface in a sentence that agrees with it',
+  (capability, title) => {
+    render(
+      <CapabilityGate capability={capability}>
+        <p>Private page</p>
+      </CapabilityGate>
+    );
+    expect(screen.getByTestId('capability-unavailable')).toHaveTextContent(title);
+  }
+);

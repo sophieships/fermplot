@@ -7,5 +7,4 @@ export const INCOMPLETE_REASON_LABELS: Record<CompletionAcknowledgmentReason, st
   unavailable_response: 'a response’s stored result can no longer be read',
   stale_response: 'a response is out of date',
   non_value_response: 'a response produced no numeric value',
-  responses_unavailable: 'response results are unavailable in this deployment',
 };

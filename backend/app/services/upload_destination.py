@@ -12,7 +12,6 @@ from app.core.authorization import (
     assert_live_workspace_authority,
     workspace_not_found,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.study_limits import PLANNING_LIMITS
 from app.kernel.wire import versioned_etag
@@ -206,7 +205,6 @@ def prepare_upload_destination(
     try:
         actor = restore_initiating_authority(db, workspace_id=intent.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "technician")
-        require_capability_enabled("planning")
         precondition = versioned_etag(
             "experiment",
             intent.experiment_id,
@@ -264,9 +262,8 @@ def stage_upload_destination(
 
 
 def assert_upload_publication_authorized(db: Session, actor: Principal) -> None:
-    """Recheck feature availability and the live credential immediately before publication."""
+    """Recheck the live credential immediately before publication."""
     try:
-        require_capability_enabled("planning")
         assert_deferred_credential_current(db, actor)
     except HTTPException as exc:
         raise UploadDestinationError("Upload destination is unavailable") from exc

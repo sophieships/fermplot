@@ -47,7 +47,7 @@ def _command(db, actor, key, handler):
             handler=handler,
             check_visibility=lambda: None,
             minimum_role="scientist",
-            capability="planning",
+            capability=None,
         )
     except HTTPException as exc:
         return exc.status_code, exc.detail, exc.headers

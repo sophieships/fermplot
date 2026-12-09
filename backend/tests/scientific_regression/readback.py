@@ -85,7 +85,6 @@ def _client(fixture):
 
     overrides = dict(app.dependency_overrides)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("FEATURE_PLANNING_ENABLED", "true")
         patch.setattr(admission, "engine", fixture.engine)
         patch.setattr(limiter, "enabled", False)
         app.dependency_overrides.update(

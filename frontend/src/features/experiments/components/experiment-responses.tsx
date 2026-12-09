@@ -509,10 +509,6 @@ function ResponsesPanel({
   );
 }
 
-/**
- * Mounted only when the session advertises `responses.read`; the panel is keyed by scope,
- * role and write availability so revoked authority unmounts drafts and pending batches.
- */
 export function ExperimentResponses({
   experiment,
   active,

@@ -270,7 +270,6 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     frame = "source_relative" if param == "source_relative" else "absolute_utc"
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     engine = create_engine(guarded_database.database_url)
     actor = Principal(
         id=DEVELOPER_USER_ID,

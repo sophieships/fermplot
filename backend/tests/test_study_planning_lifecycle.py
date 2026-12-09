@@ -24,6 +24,7 @@ from tests.planning_fixtures import (
     _execution_rows,
     _planning_role,
     _transition,
+    use_unavailable_completion_for_historical_fixture,
 )
 from tests.planning_fixtures import (
     planning as planning,
@@ -86,7 +87,7 @@ def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evid
         "action": "complete",
         "conclusion": "Observed a stable process.",
         "acknowledge_incomplete": True,
-        "reason": "Response calculations are unavailable.",
+        "reason": "No responses were defined.",
     }
     completed = _transition(
         client, experiment_id, body, key="lifecycle-complete-01", etag=before.headers["ETag"]
@@ -111,11 +112,10 @@ def test_lifecycle_completion_freezes_pinned_definitions_and_reopen_retains_evid
         client.get(f"/api/experiments/{other_id}/completion-snapshots/{snapshot_id}").status_code
         == 404
     )
-    assert snapshot["response_manifest"] == {
-        "schema_version": 1,
-        "availability": "responses_unavailable",
-        "responses": [],
-    }
+    manifest = snapshot["response_manifest"]
+    assert manifest["availability"] == "prepared"
+    assert manifest["matrix"]["responses"] == []
+    assert manifest["incomplete_reasons"] == ["no_response_definitions", "unexecuted_units"]
     assert {
         row["unit_id"] for row in snapshot["context"]["factor_versions"] if row["kind"] == "numeric"
     } == set(catalog_ids)
@@ -298,10 +298,11 @@ def test_completion_pin_upgrade_preserves_populated_unavailable_snapshot(
             "action": "complete",
             "conclusion": "Retained R1",
             "acknowledge_incomplete": True,
-            "reason": "Responses unavailable",
+            "reason": "No responses were defined.",
         },
     )
     assert completed.status_code == 200, completed.text
+    use_unavailable_completion_for_historical_fixture(guarded_database)
     with engine.connect() as connection:
         before = connection.execute(
             text("""

@@ -63,7 +63,7 @@ def post_moves(
         handler=lambda context: move_executions(db, context),
         check_visibility=lambda: check_move_visibility(db, active_workspace(actor).id, values),
         minimum_role="scientist",
-        capability="planning",
+        capability=None,
     )
     receipt = outcome.receipt
     apply_receipt_headers(response, receipt, replayed=outcome.replayed)

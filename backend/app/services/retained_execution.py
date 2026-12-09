@@ -21,7 +21,6 @@ from app.core.authorization import (
     assert_live_workspace_authority,
     workspace_not_found,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import Run
@@ -346,7 +345,6 @@ def prepare_retained_scalar(
     spec_version_id: UUID | None = None,
 ) -> retained_publication.PreparedScalarExecution:
     """Freeze bounded scalar evidence under a reservation the caller owns."""
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
         assert_live_response_authority(authority_db, actor)
@@ -411,7 +409,6 @@ def prepare_scalar_preview(
     registered connection under the interactive budget. No reservation, chunk, manifest,
     result or job row is created, and the returned context carries no execution identity.
     """
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as authority_db:
         assert_live_workspace_authority(authority_db, actor, "scientist")

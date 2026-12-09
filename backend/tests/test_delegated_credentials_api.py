@@ -116,8 +116,12 @@ def _board_body() -> dict:
     return {"title": "Draft", "mode": "document", "items": []}
 
 
-def _study_body() -> dict:
-    return {"name": "Drafted study", "experiment_type": "optimization"}
+def _study_body_with_missing_predecessor() -> dict:
+    return {
+        "name": "Drafted study",
+        "experiment_type": "optimization",
+        "predecessor_id": str(ABSENT),
+    }
 
 
 def _factor_body() -> dict:
@@ -223,7 +227,9 @@ ALLOWED_REQUESTS = {
     "GET /api/experiments/{experiment_id}/responses": Probe(
         "get", f"/api/experiments/{STUDY}/responses", 200
     ),
-    "POST /api/experiments": Probe("post", "/api/experiments", 404, _study_body, keyed=True),
+    "POST /api/experiments": Probe(
+        "post", "/api/experiments", 404, _study_body_with_missing_predecessor, keyed=True
+    ),
     "PUT /api/experiments/{experiment_id}/analysis-plan": Probe(
         "put",
         f"/api/experiments/{ABSENT}/analysis-plan",
@@ -747,8 +753,8 @@ def test_every_allowed_operation_has_a_probe():
 def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operation):
     """A probe proves the guard admits the operation; the status is the endpoint's own answer.
 
-    A draft command answers `404 capability_unavailable` while `artifacts` is off and a
-    read of an absent object answers the generic 404, but neither is a delegated refusal.
+    An artifact command answers `404 capability_unavailable` while `artifacts` is off.
+    A request that names an absent object answers the generic 404.
     """
     client, _ = delegated
     probe = ALLOWED_REQUESTS[operation]

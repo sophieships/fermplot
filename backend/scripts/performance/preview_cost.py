@@ -184,7 +184,7 @@ def main() -> int:
     imported_target = ((imported.host or "").casefold(), imported.port or 5432, imported.database)
     if imported_target != astuple(config.target):
         parser.error("DATABASE_URL must name the guarded test database; run the make target")
-    os.environ.update(ENV="development", AUTH_MODE="disabled", FEATURE_RESPONSES_ENABLED="true")
+    os.environ.update(ENV="development", AUTH_MODE="disabled")
     results = []
     with (
         without_libpq_routing_environment(),

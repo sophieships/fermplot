@@ -19,12 +19,9 @@ with ingestion.
   cannot be admitted. The API, the worker and operator commands run in Linux containers
   sharing this parent; macOS processes must not share a configured capacity row with
   those services.
-- `FEATURE_RESPONSES_ENABLED=true`. With it off the worker claims no response job and no
-  preview, so queued jobs wait, and a job already running fails with
-  `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
   admission refuses with `pilot_plan_inactive`. The `recompute` field on
-  `GET /api/catalogue-status` reports pending work and plan, capability or identity
+  `GET /api/catalogue-status` reports pending work and plan or identity
   refusals that block the sweep.
 - Connection budget: eighteen unpooled connections beside the worker's pool. Each job
   thread holds its loop's, its heartbeat's and its body's control and science
@@ -98,7 +95,6 @@ request ends `cancelled`, whatever code its claim ended with.
 | `authority_revoked` | | The initiating principal no longer holds live scientist authority in the workspace. |
 | `busy_contention` | yes | A lock or statement wait ran past its bound, or publication ran past its 60 s budget. |
 | `cancelled` | | The job was cancelled before it published. |
-| `capability_disabled` | | The `responses` capability was turned off. |
 | `catalogue_changed` | | The catalogue epoch changed while the job read its inputs. A retry would read the new epoch, which no longer matches the job's admission pin. |
 | `deadline_exceeded` | | The wall deadline ran out, before the lease or at the same instant. |
 | `dependencies_changed` | | The run revision, catalogue epoch or resolver no longer match the job's admission pins. |

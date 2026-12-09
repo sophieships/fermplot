@@ -22,7 +22,7 @@ or home runs. Those pins record `backfill` as the first-use operation and have s
 
 `PUT /api/experiments/{experiment_id}/analysis-plan` takes the full document, an
 optional convention version, and optional correction and reason fields. It requires
-scientist access, the planning capability, an idempotency key, and the current experiment
+scientist access, an idempotency key, and the current experiment
 ETag. A completed experiment can be edited after it is reopened. The supplied convention
 version must be the current organization version. Omitting the version keeps the pin.
 If the document and pin match, the command returns a receipt without adding a revision

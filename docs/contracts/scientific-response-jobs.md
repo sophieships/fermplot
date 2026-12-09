@@ -5,11 +5,8 @@ maximum titer of run R-12. This contract covers the trusted pilot plan, response
 authoring, recompute, refresh and the jobs. It also covers the reads: the results table,
 summary, completion, export, history and the preview of an unsaved response.
 
-The `responses` capability is off by default. `FEATURE_RESPONSES_ENABLED` accepts
-`true` or `false`, ignoring case. While it is off, fermPlot refuses response authoring,
-recompute, refresh and preview with
-`404 capability_unavailable`, and the worker claims no response job. The viewer reads
-and the cancellation of a job stay available.
+Viewers can read response definitions and results. Scientists can author, recompute,
+refresh and preview responses and cancel response jobs.
 
 ## Trusted pilot plan
 
@@ -211,7 +208,7 @@ active plan must admit that version. The system skips cells with `spec_changed` 
 pairs with a matching live or canceled job.
 
 The same retry rules apply in editable and completed experiments. The system retries
-a matching system job when its authority or capability returns. It also retries
+a matching system job when its authority returns. It also retries
 worker interruptions, contention, `fence_missing` and `publication_fence_failed`.
 A storage refusal qualifies when its reason identifies contention, a lost or reused
 reservation, or a file or source change. Other failures, including input limits,
@@ -247,8 +244,8 @@ Recompute settles when the generation has no queued or running system job and
 no eligible stale cell remains. The worker counts stale cells with terminal jobs
 it cannot retry as failed and settles without them. A catalogue write that touches
 no result inputs can trigger a check that settles with zero admissions. An unavailable
-plan blocks stale cells that need it. A disabled responses capability or inactive
-system identity blocks recompute until the condition clears. `GET /api/catalogue-status`
+plan blocks stale cells that need it. An inactive system identity blocks recompute
+until the identity is active. `GET /api/catalogue-status`
 reports recompute status, generation and blocked reason, plus the caller's active
 workspace counts from the last check.
 
@@ -256,8 +253,7 @@ workspace counts from the last check.
 
 When a scientist opens an editable analysis, the screen may ask for a bounded refresh
 through `POST /api/experiments/{experiment_id}/responses/refresh`. Reads stay read-only;
-the refresh is a separate scientist command. It keeps the command, visibility,
-capability, idempotency and experiment precondition rules of recompute.
+the refresh is a separate scientist command. It keeps the visibility, idempotency and experiment precondition rules of recompute.
 A person's refresh of a completed experiment gives `409 experiment_not_editable`.
 In a completed experiment, the matrix shows the matching system job's refresh
 state and labels the cell `Recomputing` while that job runs.
@@ -292,14 +288,8 @@ Heartbeats leave it unchanged.
 
 `POST /api/response-jobs/{job_id}/cancel` follows the [shared job rule](jobs.md#cancellation).
 
-Cancellation is the one response command that runs while the `responses` capability is
-off. `response_job.cancel` is in `UNGATED_OPERATIONS` (`app/services/command_receipts.py`).
-It keeps scientist authority, visibility, receipt replay, the precondition, the deadline
-and the final credential check. The measurement curation commands also run ungated.
-They keep live authority, visibility, replay, the deadline and credential checks.
-They accept requests without an `If-Match` header. A command outside
-`UNGATED_OPERATIONS` must name a capability. While the capability is off, the worker claims no response
-job, and queued jobs wait.
+Cancellation checks scientist authority, visibility, receipt replay, the precondition,
+the deadline and the current credential.
 
 A worker claims a job at most three times. The response SQL and wall deadlines default to
 300 s and 600 s. Only `lease_expired`, `worker_stopped` and `busy_contention` can retry.
@@ -323,7 +313,7 @@ names the result that the table shows.
 
 The job commits the retained result, its success and the RUN and RESPONSE_JOB audit
 entries together. When the job can move the pointer, it commits that change in the same
-transaction. Before the commit it rechecks authority, capability, session, run revision,
+transaction. Before the commit it rechecks authority, session, run revision,
 catalog epoch and plan.
 
 Before calculation the worker checks the pinned evaluator and any pinned resolver.
@@ -736,11 +726,7 @@ These states need an explicit acknowledgment and a written reason
 - no response definitions;
 - planned units without a run.
 
-Current values need no acknowledgment. While the `responses` capability is off,
-completion stores the version 1 unavailable manifest. It needs
-`acknowledge_incomplete: true` and a reason that the scientist writes. Without either,
-it gives `409 completion_acknowledgment_required` with `responses_unavailable` in
-`reasons`.
+Current values need no acknowledgment.
 
 The context and the frozen table must consume the same epoch, and a changed plan refuses
 with `completion_plan_changed`. Completion and changes to the published result serialize
@@ -818,7 +804,7 @@ For a version 2 request the same route returns `200` with the resolved input sna
 and a `RetainedBalanceResult` with the evaluator's outcome and evidence. The preview
 uses the same result schema as a published balance and publishes nothing.
 
-The caller needs scientist authority, the `responses` capability and visibility of every
+The caller needs scientist authority and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or
 event binding names, in the experiment and workspace, before any role detail. Each bound object
 must belong to its bound run. The plan is the server's active registration; the request
@@ -855,8 +841,8 @@ same specification and input snapshot agree.
 A preview that a worker claims after its deadline refuses with
 `preview_deadline_exceeded` and calculates nothing.
 
-Before calculating, the worker rechecks the initiating scientist's live authority, the
-capability and the plan registration. It checks the digest of the whole accepted request,
+Before calculating, the worker rechecks the initiating scientist's live authority and
+the plan registration. It checks the digest of the whole accepted request,
 including the selected run. A digest mismatch gives `preview_context_changed`.
 The worker uses the earlier of the caller's deadline and the claim's wall deadline.
 It measures the remaining time against the database clock.
@@ -896,8 +882,8 @@ and any payload. If a poll finds a prepared result after the stop time, the rout
 
 Release hands over a payload at most once. A committed release clears it even if release
 withholds it. A transaction timeout rolls back the clear. Release withholds the payload
-while the job has a backend registered. It checks the
-capability, the caller's live authority, the plan and the credential again. The caller
+while the job has a backend registered. It checks the caller's live authority, the plan
+and the credential again. The caller
 must be the principal that asked, in its workspace. Thus a revoked, expired, replanned or
 unproven request never receives private scientific output.
 

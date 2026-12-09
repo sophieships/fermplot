@@ -167,7 +167,7 @@ export const ExperimentExportSchema = z.object({
 });
 export const CompletionAcknowledgmentDetailSchema = z.object({
   code: z.literal('completion_acknowledgment_required'),
-  reasons: z.array(z.enum([...IncompleteReasons, 'responses_unavailable'])).min(1),
+  reasons: z.array(z.enum(IncompleteReasons)).min(1),
 });
 export const ExperimentDuplicateSchema = z
   .object({

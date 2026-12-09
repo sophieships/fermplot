@@ -22,7 +22,6 @@ from app.db.database import scientific_read_session
 from app.kernel.refusals import Refusal
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
 from app.schemas.auth import Principal
-from app.schemas.experiment_lifecycle import CompletionPreparedManifest
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.completion_responses import (
@@ -196,13 +195,12 @@ def _record_completion(
         )
     )
     db.flush()
-    if isinstance(prepared_manifest, CompletionPreparedManifest):
-        db.add_all(
-            completion_scalar_pins(
-                prepared_manifest.matrix, snapshot_id, experiment.id, context.workspace_id
-            )
+    db.add_all(
+        completion_scalar_pins(
+            prepared_manifest.matrix, snapshot_id, experiment.id, context.workspace_id
         )
-        db.add_all(completion_effects_pins(prepared_manifest, snapshot_id, experiment))
+    )
+    db.add_all(completion_effects_pins(prepared_manifest, snapshot_id, experiment))
     return {"completion_snapshot_id": str(snapshot_id), "completion_digest": digest}
 
 

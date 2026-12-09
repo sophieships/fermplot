@@ -124,7 +124,7 @@ describe('completion response manifest', () => {
 
 describe('completion acknowledgment refusal', () => {
   it('reads every completion acknowledgment reason and refuses an empty list', () => {
-    const reasons = ['unexecuted_units', 'stale_response', 'responses_unavailable'];
+    const reasons = ['unexecuted_units', 'stale_response'];
     expect(
       CompletionAcknowledgmentDetailSchema.parse({
         code: 'completion_acknowledgment_required',

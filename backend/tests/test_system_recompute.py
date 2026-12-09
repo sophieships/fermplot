@@ -359,7 +359,7 @@ def test_system_share_includes_jobs_queued_for_an_earlier_generation(
         assert queued.id != claim.job_id
 
 
-def test_bad_plan_and_the_kill_switch_block_readiness(retained_study, monkeypatch, capsys):
+def test_a_stale_plan_blocks_readiness(retained_study, monkeypatch, capsys):
     study = retained_study
     publish_next_response(study)
     monkeypatch.setattr("app.services.pilot_catalogue_plans.PLAN_SCHEMA_VERSION", 3)
@@ -370,11 +370,6 @@ def test_bad_plan_and_the_kill_switch_block_readiness(retained_study, monkeypatc
     assert "System recompute blocked (pilot_plan_stale)" in capsys.readouterr().out
 
     monkeypatch.setattr("app.services.pilot_catalogue_plans.PLAN_SCHEMA_VERSION", 2)
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    _check(study)
-    assert _status(study.client)["blocked_reason"] == "capability_disabled"
-
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     _check(study)
     status = _status(study.client)
     assert (status["status"], status["blocked_reason"]) == ("settled", None)

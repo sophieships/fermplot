@@ -32,7 +32,7 @@ import {
   withBalance,
 } from './study-results-fixtures';
 
-const access = vi.hoisted(() => ({ recompute: true, jobs: true }));
+const access = vi.hoisted(() => ({ recompute: true }));
 vi.mock(
   '@/lib/api/endpoints/study-results',
   () =>
@@ -72,18 +72,8 @@ vi.mock(
 );
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
-    can: (operation: string) =>
-      operation === 'responses.recompute'
-        ? access.recompute
-        : operation === 'response_jobs.read'
-          ? access.jobs
-          : true,
-    retains: (operation: string) =>
-      operation === 'responses.recompute'
-        ? access.recompute
-        : operation === 'response_jobs.read'
-          ? access.jobs
-          : true,
+    can: (operation: string) => operation !== 'responses.recompute' || access.recompute,
+    retains: (operation: string) => operation !== 'responses.recompute' || access.recompute,
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
   }),
 }));
@@ -102,7 +92,6 @@ const lastParams = () => matrix.mock.calls.at(-1)![1];
 beforeEach(() => {
   vi.clearAllMocks();
   access.recompute = true;
-  access.jobs = true;
   matrix.mockResolvedValue(study());
   vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
     data: {
@@ -518,14 +507,13 @@ describe('Prepared results matrix', () => {
     expect(screen.getByText('/run_ids/0: Archived runs cannot be recomputed.')).toBeInTheDocument();
   });
 
-  it('hides recompute and jobs when the session does not advertise them', async () => {
+  it('shows Jobs without recompute permission', async () => {
     access.recompute = false;
-    access.jobs = false;
     await render();
     await screen.findByRole('row', { name: /Run A/ });
     expect(screen.queryByRole('checkbox', { name: 'Select run Run A' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Recompute/ })).toBeNull();
-    expect(screen.queryByRole('tab', { name: 'Jobs' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Jobs' })).toBeVisible();
   });
 
   it('follows a queued cell to its finished value without a page reload', async () => {

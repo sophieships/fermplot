@@ -24,7 +24,7 @@ from app.db.database import get_db
 from app.kernel.wire import NO_STORE
 from app.models.domain import CredentialRevocationReason, DelegatedCredential
 from app.schemas.auth import Principal
-from app.schemas.capabilities import CapabilityName
+from app.schemas.capabilities import SwitchableCapability
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialCreated,
@@ -189,7 +189,7 @@ def _revoke(
     *,
     operation: str,
     minimum_role: str,
-    capability: CapabilityName | None,
+    capability: SwitchableCapability | None,
     holder_id: UUID | None,
     reason: CredentialRevocationReason,
 ) -> DelegatedCredentialSummary:

@@ -12,7 +12,6 @@ from app.core.authorization import (
     assert_live_response_authority,
     workspace_not_found,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.domain import (
     ExperimentResponseSpecMetric,
@@ -71,7 +70,6 @@ def prepare_retained_balance(
     storage_root: Path,
 ) -> PreparedBalanceManifest:
     """Freeze a stored spec's inputs and chunk references for later publication."""
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     with storage_transaction(bind) as db:
         assert_live_response_authority(db, actor)

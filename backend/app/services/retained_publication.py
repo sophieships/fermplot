@@ -16,7 +16,6 @@ from app.core.authorization import (
     assert_live_response_authority,
     workspace_not_found,
 )
-from app.core.capabilities import require_capability_enabled
 from app.core.clock import clock_time
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.release import running_release
@@ -247,7 +246,6 @@ def begin_retained_publication(
     transaction = db.get_transaction()
     if transaction is None or not transaction.is_active or db.in_nested_transaction():
         raise ValueError("retained publication requires an active outer transaction")
-    require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     if prepared.context.workspace_id != workspace_id:
         raise workspace_not_found()

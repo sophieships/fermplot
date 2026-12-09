@@ -151,6 +151,6 @@ def put_analysis_plan(
         ),
         check_visibility=lambda: visible_experiment(db, active_workspace(actor).id, experiment_id),
         minimum_role="scientist",
-        capability="planning",
+        capability=None,
     )
     return experiment_receipt_response(response, outcome)

@@ -213,7 +213,7 @@ def plan_batch(
         handler=handler,
         check_visibility=lambda: None,
         minimum_role="technician",
-        capability=("planning" if any(row.destination is not None for row in body.rows) else None),
+        capability=None,
     )
     apply_receipt_headers(
         response,

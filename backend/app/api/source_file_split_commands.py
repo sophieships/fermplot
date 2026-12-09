@@ -382,9 +382,7 @@ def queue_split(
             handler=handler,
             check_visibility=check_visibility,
             minimum_role="technician",
-            capability=(
-                "planning" if any(row.destination is not None for row in plan.rows) else None
-            ),
+            capability=None,
         )
         committed = not outcome.replayed
     finally:
