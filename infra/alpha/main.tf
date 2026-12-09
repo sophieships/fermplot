@@ -238,7 +238,7 @@ resource "aws_instance" "alpha" {
   metadata_options {
     http_tokens = "required"
     # The backend containers reach the instance role through the metadata service; the
-    # frontend and worker networks have no gateway (docker-compose.prod.yml).
+    # frontend and worker networks are internal, with no default route (docker-compose.prod.yml).
     http_put_response_hop_limit = 2
   }
 
