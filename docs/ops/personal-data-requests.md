@@ -46,11 +46,12 @@ COMMIT;
 ```
 
 The JSON contains the account, access requests, sessions, platform roles, workspace
-memberships, delegated credentials with their grants and last-use records, and the
-matching audit rows. It excludes password and credential hashes and refresh token
-identifiers. Review the file before sending it. Remove other people's details and
-workspace content the requester cannot see. Deliver the file over a verified private
-channel, then remove the working copy.
+memberships, workspace names and slugs generated from the requester's name, delegated
+credentials with their grants and last-use records, and the matching audit rows. It
+excludes password and credential hashes and refresh token identifiers. Review the
+file before sending it. Remove other people's details and workspace content the
+requester cannot see. Deliver the file over a verified private channel, then remove
+the working copy.
 
 The [subject query](../../scripts/ops/personal-data-subject.sql) matches audit rows
 by `principal_id` or by the `target_id` for a user, access request or delegated
@@ -65,15 +66,16 @@ workspace-authored text with the workspace owner.
 | `user` · `create` | Account creation by an administrator or access approval records email and display name. |
 | `user` · `update` | Account edits record email and display name in both snapshots. Invite acceptance and password reset record both in the resulting snapshot. |
 | `user` · `update` with `invite_issued`, `membership_assigned`, `membership_revoked` or `platform_role_granted` | The target identifies the account. The snapshot records the event and its expiry or role details. |
-| `access_request` · `review` | Approval and decline record the requester's email and display name. Approval also records the new account ID. |
+| `access_request` · `review` | Approval and decline record the requester's email and display name. Approval also records the new account ID and workspace slug. |
 | `user` or `access_request` · `update` with `notification: failed` | The target identifies the intended account or request. The snapshot records the delivery failure. |
 | `delegated_credential` · `create` or `update` | Issue and revocation snapshots carry the credential label under `name`. |
 
 ## Delete or anonymize the rows
 
 Use a maintenance window. Pause the backend and worker and stop other operator writes
-until the transaction commits. Export first to capture the audit IDs for verification.
-Open a fresh owner session as above and enter the same verified address.
+until the transaction commits. Export first to capture the user ID, access request IDs
+and audit IDs for verification. Open a fresh owner session as above and enter the same
+verified address.
 
 ```sql
 \prompt 'Verified email address: ' email
@@ -81,15 +83,29 @@ BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT set_config('fermplot.privacy_email', :'email', true) AS privacy_email \gset
 \i scripts/ops/personal-data-subject.sql
 \i scripts/ops/delete-personal-data.sql
+```
+
+The script prints the matched user and access request IDs, their email addresses,
+and counts by table before making changes. It raises an error if there is no user
+or access request. Keep the transaction open while you compare the printed user ID
+and email with the export. For a person without an account, compare the access
+request IDs and addresses. Run `ROLLBACK;` if any identity differs or an error
+occurs. Commit only after the identities match.
+
+```sql
 COMMIT;
 \q
 ```
 
-On error, roll back and fix the cause before resuming service. Run the export again
-to verify the result. Look up the captured audit IDs directly in `audit_logs` and
-check that they show the actor and event without the fields the script cleared. The
-[audit contract](../contracts/workspace-writer-inventory.md#audit-trail) defines the
-owner's exception.
+Run the export again to verify the result. Look up the captured audit IDs directly in
+`audit_logs` and check that they show the actor and event without the fields the
+script cleared. The [audit contract](../contracts/workspace-writer-inventory.md#audit-trail)
+defines the owner's exception.
+
+Approving an access request can name the new workspace after the requester. If an
+approved workspace still carries that generated name or slug, the script replaces
+both with unique labels based on its ID. The workspace and its data stay in place.
+The script clears workspace labels from the person's identity audit snapshots too.
 
 Command receipts pin delegated credentials used on recorded commands. For those
 credentials, the script locks the table while it redacts the label and replaces the
@@ -97,8 +113,15 @@ hash under the owner's authority. It re-enables the credential update trigger be
 commit. It keeps the account inactive under a placeholder address so those receipts
 retain their links. It deletes the account outright when no receipt pins its credential.
 
-Tell the person which live rows you removed or anonymized and that the audit trail keeps
-actor names. [Backups](data-volume-recovery.md) keep copies for 35 days and
+After committing, search the mailbox configured by `ACCESS_REQUEST_NOTIFY_TO` for
+all access-request notifications for the verified address. These messages contain
+the person's name, email, organization and reason. They have no scheduled expiry.
+Delete the matching messages from the mailbox and remove the matching copies from
+its trash.
+
+Tell the person which live rows you removed or anonymized, what happened to the
+operator mailbox copy, and that the audit trail keeps actor names.
+[Backups](data-volume-recovery.md) keep copies for 35 days and
 [operational logs](logs.md) keep copies for 30 days. Explain that those copies expire
 on that schedule. Keep the deletion record privately until the last copy expires
 so a restore during that period can reapply the deletion before reopening the service.

@@ -374,9 +374,9 @@ does:
   (`_revoke_audit_mutation_privileges`, `app/db/app_role.py`, applied at each role repair).
 - The [personal data runbook](../ops/personal-data-requests.md) uses the database owner's
   existing privileges to redact one verified person's audit rows on a deletion request.
-  It clears the IP address and browser name on matched rows. It removes email and name
-  from snapshots whose target belongs to the person. Rows, actor names and other event
-  details stay in the trail so it still shows who made each change.
+  It clears the IP address and browser name on matched rows. It removes email, name
+  and workspace labels from snapshots whose target belongs to the person. Rows, actor
+  names and other event details stay in the trail so it still shows who made each change.
 - Audit inserts use no chain-wide lock. A duplicate audit key can wait for the original
   insert.
 - The global audit list allows platform admins to read entries across workspaces. A

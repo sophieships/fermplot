@@ -19,6 +19,10 @@ SELECT jsonb_build_object(
         SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id)
         FROM workspace_memberships AS m WHERE m.user_id::text IN (SELECT id FROM privacy_users)
     ), '[]'::jsonb),
+    'workspaces', COALESCE((
+        SELECT jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'slug', w.slug) ORDER BY w.id)
+        FROM workspaces AS w JOIN privacy_workspaces USING (id)
+    ), '[]'::jsonb),
     'delegated_credentials', COALESCE((
         SELECT jsonb_agg(to_jsonb(c) - 'secret_hash' ORDER BY c.id)
         FROM delegated_credentials AS c JOIN privacy_credentials USING (id)
