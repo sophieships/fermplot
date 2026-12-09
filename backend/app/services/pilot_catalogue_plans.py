@@ -8,9 +8,9 @@ absent or superseded. Admission also checks the catalogue rows the plan approves
 
 import json
 from dataclasses import dataclass
-from typing import Any
 from uuid import uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -40,7 +40,7 @@ from app.services.scientific_rate_units import load_rate_units
 class PlanRegistrationError(Exception):
     """The supplied plan failed validation against the current catalogue."""
 
-    def __init__(self, report: dict[str, Any]) -> None:
+    def __init__(self, report: dict) -> None:
         super().__init__("pilot catalog plan is not ready")
         self.report = report
 
@@ -53,7 +53,7 @@ class ActivePlan:
     control_revision: int
 
 
-def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict[str, Any], str]:
+def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict, str]:
     """Return the plan's canonical JSON and the digest the validation report uses."""
     payload = plan.model_dump(mode="json")
     return payload, canonical_digest(payload, ASCII_COMPACT_FINITE_STR)
@@ -61,7 +61,7 @@ def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict[str, Any], str]:
 
 def register_pilot_plan(
     db: Session, *, plan: PilotCataloguePlan, operator: str, activate: bool
-) -> tuple[PilotCatalogueRegistration, dict[str, Any]]:
+) -> tuple[PilotCatalogueRegistration, dict]:
     """Validate, register and optionally activate a reviewed plan in the caller's transaction.
 
     Raises:
@@ -181,7 +181,7 @@ def registered_plan(registration: PilotCatalogueRegistration) -> PilotCatalogueP
     return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
 
 
-def current_schema(plan: dict[str, object]) -> bool:
+def current_schema(plan: dict) -> bool:
     """Whether stored plan JSON has the schema this release admits under."""
     return plan.get("schema_version") == PLAN_SCHEMA_VERSION
 
@@ -254,7 +254,19 @@ def changed_plan_rows(
     return changed
 
 
-def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
+def require_current_plan_catalogue(
+    db: Session, registration: PilotCatalogueRegistration, epoch: int
+) -> None:
+    """Refuse scientific work when its approved catalogue rows no longer match."""
+    changed_rows = changed_plan_rows(db, registration, epoch)
+    if changed_rows is not None:
+        detail = (
+            {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
+        )
+        raise HTTPException(409, detail={"code": "pilot_plan_stale", **detail})
+
+
+def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
     """Require the exact reviewed observation basis and rate result tuple when applicable."""
     approvals = {approval["metric_id"]: approval for approval in plan["metrics"]}
     approval = approvals.get(str(spec.input.metric_id))

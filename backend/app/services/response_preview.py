@@ -40,9 +40,14 @@ from app.schemas.scientific_specs import dimensionless_pointer, event_selectors
 from app.services.experiment_responses import canonical_spec_digest, event_window_authoring_issue
 from app.services.experiments import visible_experiment
 from app.services.jobs import NewJob, enqueue_unreceipted, request_cancel, visible_job
-from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
+from app.services.pilot_catalogue_plans import (
+    active_plan,
+    plan_admission_refusal,
+    require_current_plan_catalogue,
+)
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import AdmissionRefused, admit_preparation, release_job
+from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
 
 _POLICY = PREVIEW_POLICY
 _STORAGE_REFUSALS = {
@@ -166,15 +171,14 @@ def admit_preview(
 ) -> PreviewJob:
     """Take one preparation slot and enqueue the preview job, with no receipt, for this request.
 
-    The trusted plan must already cover the specification's metric and output identity,
-    exactly as it must for a durable recompute; refusing here saves a job that would
-    refuse for the same reason. The admission is charged to the job, so the job's
-    release frees it.
+    The trusted plan must be current and cover the specification's metric and output
+    identity. The admission is charged to the job, so the job's release frees it.
 
     Raises:
         Refusal: 422 when the specification declares a dimensionless identity, 429 when
             the workspace or principal preparation limits are exhausted, or 409 when the
             active plan is absent or does not cover this specification.
+        HTTPException: The active plan's catalogue approval is stale.
     """
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
@@ -208,6 +212,8 @@ def admit_preview(
     plan = active_plan(db)
     if plan is None:
         raise _conflict("preview_plan_changed")
+    epoch = read_catalog_epoch(db)
+    require_current_plan_catalogue(db, plan.registration, epoch)
     uncovered = plan_admission_refusal(
         plan.registration.plan,
         spec=request.spec,
@@ -231,6 +237,8 @@ def admit_preview(
     )
     db.add(preview)
     db.flush()
+    if locked_catalog_epoch(db) != epoch:
+        raise _conflict("preview_catalogue_changed")
     return preview
 
 
@@ -293,7 +301,7 @@ def release_preview_payload(
 
     Raises:
         HTTPException: The caller's live authority is gone, or
-            the credential expired before publication.
+            the credential expired or the approved catalogue changed before release.
         NotVisible: The caller is not the principal that asked, in its workspace.
         Refusal: The stored payload no longer decodes strictly.
     """
@@ -322,6 +330,8 @@ def release_preview_payload(
     plan = active_plan(db, lock=True)
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
+    epoch = read_catalog_epoch(db)
+    require_current_plan_catalogue(db, plan.registration, epoch)
     try:
         # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
         # timestamps as strings, which a strict model rejects.
@@ -329,6 +339,8 @@ def release_preview_payload(
     except ValidationError as exc:
         raise preview_refusal("preview_internal_error") from exc
     assert_command_credential_current(db, actor)
+    if locked_catalog_epoch(db) != epoch:
+        return None, "preview_catalogue_changed"
     interval = rate_interval(released.snapshot.result)
     return released.model_copy(update={"rate_interval": interval}), None
 

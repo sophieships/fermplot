@@ -805,7 +805,8 @@ The caller needs scientist authority and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or
 event binding names, in the experiment and workspace, before any role detail. Each bound object
 must belong to its bound run. The plan is the server's active registration; the request
-cannot choose one.
+cannot choose one. Preview admission checks the approved catalog rows just as recompute
+does and gives the same `409 pilot_plan_stale` detail before dispatching work.
 
 ### Budget
 
@@ -879,8 +880,9 @@ and any payload. If a poll finds a prepared result after the stop time, the rout
 
 Release hands over a payload at most once. A committed release clears it even if release
 withholds it. A transaction timeout rolls back the clear. Release withholds the payload
-while the job has a backend registered. It checks the caller's live authority, the plan
-and the credential again. The caller
+while the job has a backend registered. It checks the caller's live authority, the active
+registration, its approved catalog rows and the credential again. A registration that
+became stale during the job gives `409 pilot_plan_stale`. The caller
 must be the principal that asked, in its workspace. Thus a revoked, expired, replanned or
 unproven request never receives private scientific output.
 
