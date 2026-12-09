@@ -199,6 +199,8 @@ ci-performance:
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
+# The fresh baseline goes to a temporary file, so the check never rewrites the committed one.
+TY_BASELINE_CHECK := dir=$$(mktemp -d) && (cd backend && UV_NO_SYNC=1 uv run ty check --baseline "$$dir/ty-baseline.json" --update-baseline >/dev/null) && python3 scripts/check_type_baseline.py --fresh "$$dir/ty-baseline.json"; status=$$?; rm -rf "$$dir"; exit $$status
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
@@ -206,7 +208,7 @@ ci-backend-docstyle:
 	$(RUFF_CHECK) --config ruff-clock.toml app/
 	$(RUFF_CHECK) --config ruff-engines.toml app/ tests/ scripts/ alembic/
 	$(TY_CHECK)
-	python3 scripts/check_type_baseline.py
+	$(TY_BASELINE_CHECK)
 
 format-backend:
 	$(BACKEND_SYNC)
@@ -219,7 +221,7 @@ format-frontend:
 ci-backend-types:
 	$(BACKEND_SYNC)
 	$(TY_CHECK)
-	python3 scripts/check_type_baseline.py
+	$(TY_BASELINE_CHECK)
 
 types-baseline:
 	$(BACKEND_SYNC)
