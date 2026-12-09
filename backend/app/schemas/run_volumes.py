@@ -77,9 +77,9 @@ class RunVolumeSourceDeclare(Closed):
         reading: What a ``measured`` probe reads; only a ``measured`` source has one.
         broth_mass_tared: The statement that the broth-mass channel has the empty vessel
             and what hangs on it taken off; ``weight_over_density`` requires it.
-        density: Required for weight over density and optional for reconstructed volume.
+        density: Required for weight over density, optional for measured and reconstructed volume.
         gas_and_evaporation: Whether the reconstructed series already counts both terms.
-        evaporation: The optional evaporation input for reconstructed volume.
+        evaporation: Optional for measured, weight over density and reconstructed volume.
     """
 
     source: VolumeSourceName

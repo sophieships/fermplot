@@ -27,7 +27,7 @@ class RunVolumeSource(Base):
     its density in one of three forms, always in g/L: the channel of a density metric
     (``series``), one measured value with the elapsed hours it holds for, both ends
     included (``value``), or a declared constant with the text that says where it comes
-    from (``constant``). A reconstructed source can also carry a density.
+    from (``constant``). Measured and reconstructed sources can also carry a density.
 
     Attributes:
         id: Primary key UUID.
@@ -79,7 +79,7 @@ class RunVolumeSource(Base):
         ),
         CheckConstraint(
             "(source <> 'weight_over_density' OR density_form IS NOT NULL) "
-            "AND (source IN ('weight_over_density', 'reconstructed') OR density_form IS NULL) "
+            "AND (source <> 'controller' OR density_form IS NULL) "
             "AND (density_form IS NULL OR density_form IN ('series', 'value', 'constant'))",
             name="chk_run_volume_sources_density_form",
         ),
@@ -97,6 +97,10 @@ class RunVolumeSource(Base):
             name="chk_run_volume_sources_density_range",
         ),
         CheckConstraint(
+            "density_g_per_l IS NULL OR density_g_per_l > 0",
+            name="chk_run_volume_sources_density_positive",
+        ),
+        CheckConstraint(
             "density_source IS NULL OR length(btrim(density_source)) > 0",
             name="chk_run_volume_sources_density_source",
         ),
@@ -106,7 +110,7 @@ class RunVolumeSource(Base):
             name="chk_run_volume_sources_gas_and_evaporation",
         ),
         CheckConstraint(
-            "(source = 'reconstructed' OR "
+            "(source <> 'controller' OR "
             "(evaporation_metric_id IS NULL AND evaporation_g_per_h IS NULL)) "
             "AND (evaporation_g_per_h IS NOT NULL) = (evaporation_source IS NOT NULL) "
             "AND (evaporation_g_per_h IS NULL OR "

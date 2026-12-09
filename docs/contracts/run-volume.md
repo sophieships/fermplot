@@ -13,8 +13,8 @@ A [mass closure](reactor-closure.md#mass) uses the independent mass basis in its
 
 | `source` | `metric_id` names a metric of kind | Also carries |
 | --- | --- | --- |
-| `measured` | `volume` | `reading`: `ungassed_volume` or `gassed_level` |
-| `weight_over_density` | `vessel_mass`, the broth mass | `broth_mass_tared: true` and a `density` |
+| `measured` | `volume` | `reading`: `ungassed_volume` or `gassed_level`, optional `density` and `evaporation` |
+| `weight_over_density` | `vessel_mass`, the broth mass | `broth_mass_tared: true`, `density` and optional `evaporation` |
 | `controller` | `volume` | nothing |
 | `reconstructed` | `volume` | `gas_and_evaporation`, optional `density` and `evaporation` |
 
@@ -27,8 +27,8 @@ The synthetic corpus loader declares `measured` with `reading: ungassed_volume` 
 each imported run's `vessel_volume` channel. The simulator samples its liquid volume
 trajectory into the measurement CSV's `Vessel Volume (L)` column.
 
-**Density.** Weight over density requires a density. Reconstructed volume can declare
-one for the correction. Density is in g/L and has three forms:
+**Density.** Weight over density requires a density. Measured and reconstructed volume
+can declare one. Density is in g/L. Values and constants must be positive.
 
 - `series`: `metric_id` names a metric of kind `density` whose channel on the run holds
   the density;
@@ -37,12 +37,14 @@ one for the correction. Density is in g/L and has three forms:
 - `constant`: a declared `g_per_l` with its `source`, a text that says where the number
   comes from and is not blank.
 
-The correction tries the declared density first, then the run's `broth_density`
-channel if the declaration gives no usable reading. There is no default density.
+The correction for reconstructed volume tries the declared density first, then the
+run's `broth_density` channel if the declaration gives no usable reading. There is no
+default density.
 
 **Gas and evaporation.** A reconstructed source declares `gas_and_evaporation` as
 `counted` if the supplied volume already includes both terms or `not_counted` if
-they still need to be applied. It may declare `evaporation` in one of two forms:
+they still need to be applied. Measured, weight over density and reconstructed volume
+can declare `evaporation` in one of two forms:
 
 - `series`: `metric_id` names a metric of kind `cumulative_amount_removed` whose
   run channel holds cumulative nonnegative evaporated mass in grams;
@@ -73,12 +75,13 @@ A refused declaration answers `422 volume_source_invalid` with a `message` and t
 | `metric_id` | No metric has the id, or its kind is not the one the source reads |
 | `reading` | A `measured` source has none, or another source has one |
 | `broth_mass_tared` | A `weight_over_density` source does not state it, or another source does |
-| `density` | A `weight_over_density` source has none, or a source other than `weight_over_density` or `reconstructed` has one |
+| `density` | A `weight_over_density` source has none, or a `controller` source has one |
 | `density.metric_id` | No metric has the id, or it is not of kind `density` |
+| `density.g_per_l` | A density value or constant is at or below zero |
 | `density.end_hours` | A density value's range ends before it starts |
 | `density.source` | A constant density's source is blank |
 | `gas_and_evaporation` | A reconstructed source has none, or another source has one |
-| `evaporation` | A source other than `reconstructed` has one |
+| `evaporation` | A `controller` source has one |
 | `evaporation.metric_id` | No metric has the id, or it is not of kind `cumulative_amount_removed` |
 
 Weight over density refuses a density at or below zero or one outside its covered
@@ -100,7 +103,8 @@ from the declaration and the run's channels by metric id, in litres for a volume
 for a broth mass and g/L for a density: `MeasuredVolume`, `WeightOverDensity` (with
 `DensitySeries`, `DensityValue` or `DensityConstant`), `ControllerVolume` or
 `ReconstructedVolume`. A run with no declaration or no channel for its volume or
-broth mass has no volume. Weight over density also needs its declared density channel
+broth mass has no volume. A declared density series is a working volume input for
+weight over density and reconstructed volume. Weight over density needs that channel
 when the density is a series.
 
 `load_run_facts` reads the declaration and the volume readings’ pinned profile sample

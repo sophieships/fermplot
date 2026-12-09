@@ -8,6 +8,7 @@ from app.services.retained_balance_projection import retain_balance_result
 from tests.balance_response_fixtures import (
     _author_version,
     _formation_spec,
+    _measured_formation,
     _prepare_version,
     _prepared,
     balance_spec,
@@ -136,6 +137,25 @@ def test_prepare_refuses_an_unapproved_density(lab):
         lab, _formation_spec(lab), _activate(lab, unapproved=("broth_density",))
     ).result
     assert (result.reason, result.role) == ("run_fact_metric_unapproved", "run.density")
+
+
+def test_measured_density_leaves_net_formation_run_fact_inputs_unchanged(lab):
+    spec = _measured_formation(lab)
+    _activate(lab, unapproved=("broth_density",))
+    before = _post_preview(lab, spec)
+    assert before.status_code == 200, before.text
+
+    density = {"form": "series", "metric_id": str(lab.metrics["broth_density"][0])}
+    _declare_probe(lab, density=density)
+    after = _post_preview(lab, spec)
+
+    assert after.status_code == 200, after.text
+    preview = after.json()
+    assert preview["snapshot"]["run_fact_inputs"] == before.json()["snapshot"]["run_fact_inputs"]
+    assert preview["snapshot"]["run_fact_inputs"] == {
+        "run.volume": str(lab.metrics["vessel_volume"][0]),
+    }
+    assert preview["result"]["value"] == pytest.approx(7.4)
 
 
 def test_prepare_refuses_initial_volume_feed_without_inoculation(lab):
