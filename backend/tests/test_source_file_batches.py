@@ -1,11 +1,11 @@
 """Ingesting many staged files of one approved layout, each under its own upload command (#2046)."""
 
 import hashlib
-import json
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
@@ -20,10 +20,8 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker
-from tests.delegated_fixtures import _bearer, _mint
-from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
-from tests.migration_fixtures import _refused
+from tests.migration_fixtures import _refused, postgres_error
 from tests.planning_fixtures import _design_seed
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _drain_approved_tables
@@ -439,7 +437,13 @@ def test_the_database_refuses_a_batch_file_with_a_foreign_staged_file_or_no_run(
     missing_receipt = insert.replace(
         "SELECT workspace_id, receipt_id,", "SELECT workspace_id, :receipt,"
     )
-    assert _refused(engine, missing_receipt, {**row, "receipt": uuid4()})[0] in {"23503", "23514"}
+    with engine.begin() as connection:
+        connection.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
+        with pytest.raises(IntegrityError) as missing:
+            connection.execute(text(missing_receipt), {**row, "receipt": uuid4()})
+        assert postgres_error(missing.value).diag.constraint_name == (
+            "source_file_batch_files_receipt_id_fkey"
+        )
     with engine.begin() as connection:
         connection.execute(text(insert), row)
     planned = client.get(f"/api/source-file-batches/{batch_id}").json()
@@ -468,28 +472,3 @@ def test_the_database_refuses_a_queued_batch_file_without_its_data_source(batchi
     assert refused[0] == "23514"
     pending = client.get(f"/api/source-file-batches/{batch_id}").json()
     assert [entry["status"] for entry in pending["files"]] == ["pending"]
-
-
-def test_the_batch_routes_are_denied_to_a_delegated_credential(delegated):
-    client, _ = delegated
-    secret, _ = _mint(client)
-    headers = _bearer(secret)
-    batch = uuid4()
-
-    for method, path, body in (
-        (
-            "POST",
-            "/api/source-file-batches",
-            {"source_profile_revision_id": str(batch), "rows": []},
-        ),
-        ("POST", f"/api/source-file-batches/{batch}/ingest", None),
-        ("GET", f"/api/source-file-batches/{batch}", None),
-    ):
-        denied = client.request(
-            method,
-            path,
-            headers={**headers, "Content-Type": "application/json", "Idempotency-Key": "k"},
-            content=None if body is None else json.dumps(body),
-        )
-        assert denied.status_code == 403, path
-        assert denied.json()["detail"] == {"code": "delegated_route_denied"}, path

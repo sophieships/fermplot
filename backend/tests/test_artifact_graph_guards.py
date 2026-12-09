@@ -30,6 +30,14 @@ def test_direct_sql_refuses_wrong_artifact_parent_chains(migrated_engine):
     with engine.begin() as connection:
         graph = _write_graph(connection, _seed_domain(connection))
 
+    state, _ = _refused(
+        engine,
+        "UPDATE artifacts SET actor_name = 'Another author',"
+        " record_revision = record_revision + 1 WHERE id = :id",
+        {"id": graph.artifact_id},
+    )
+    assert state == "23514"
+
     foreign = Graph(graph.workspace_id, graph.run_id, graph.acquisition_id)
     state, constraint = _refused(
         engine,

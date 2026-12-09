@@ -213,22 +213,20 @@ def test_two_units_cannot_publish_the_same_execution_binding(design):
         SessionStep("first", "commit"),
         SessionStep("second", "conflict"),
     ]
+    point_to_run = text(
+        "UPDATE experiment_design_units SET current_run_id = :run WHERE id = :target"
+    )
+    open_interval = text("""
+        INSERT INTO experiment_unit_bindings (workspace_id, experiment_id, unit_id, run_id)
+        VALUES (:workspace, :experiment, :target, :run)
+    """)
     with PostgresSessionBarrier(
         engine, session_names=["first", "second"], steps=steps, timeout_seconds=0.15
     ) as barrier:
 
         def bind(db, unit_id):
-            db.execute(
-                text("UPDATE experiment_design_units SET current_run_id = :run WHERE id = :target"),
-                {**ids, "target": unit_id},
-            )
-            db.execute(
-                text("""
-                INSERT INTO experiment_unit_bindings (workspace_id, experiment_id, unit_id, run_id)
-                VALUES (:workspace, :experiment, :target, :run)
-            """),
-                {**ids, "target": unit_id},
-            )
+            db.execute(point_to_run, {**ids, "target": unit_id})
+            db.execute(open_interval, {**ids, "target": unit_id})
 
         barrier.step("first", "bind", lambda db: bind(db, ids["unit"]))
 
@@ -243,11 +241,19 @@ def test_two_units_cannot_publish_the_same_execution_binding(design):
 
         def conflict(db):
             with pytest.raises(IntegrityError) as caught:
-                bind(db, other_unit)
-            assert postgres_error(caught.value).sqlstate == "23505"
+                db.execute(point_to_run, {**ids, "target": other_unit})
+            assert postgres_error(caught.value).diag.constraint_name == (
+                "uq_experiment_design_units_current_run"
+            )
             db.rollback()
 
         barrier.step("second", "conflict", conflict)
+
+    with engine.connect() as connection, pytest.raises(IntegrityError) as caught:
+        connection.execute(open_interval, {**ids, "target": other_unit})
+    assert postgres_error(caught.value).diag.constraint_name == (
+        "uq_experiment_unit_bindings_open_run"
+    )
 
 
 def test_reference_overlap_is_guarded_from_both_writers_and_removal_is_retained(design):
@@ -303,7 +309,8 @@ def test_reference_overlap_is_guarded_from_both_writers_and_removal_is_retained(
 
 
 @pytest.mark.parametrize(
-    "contradiction", ["missing_parent", "foreign_parent", "record_revision", "context_revision"]
+    "contradiction",
+    ["missing_parent", "unknown_parent", "foreign_parent", "record_revision", "context_revision"],
 )
 def test_receipt_result_associations_reject_initial_parent_and_revision_contradictions(
     design, contradiction
@@ -313,10 +320,14 @@ def test_receipt_result_associations_reject_initial_parent_and_revision_contradi
     engine, ids = design
     receipt_id, hidden_parent = uuid4(), uuid4()
     with Session(engine) as db:
-        if contradiction == "foreign_parent":
+        if contradiction in {"missing_parent", "foreign_parent"}:
             db.add(
                 Experiment(
-                    id=hidden_parent, workspace_id=ids["foreign_workspace"], name="Foreign study"
+                    id=hidden_parent,
+                    workspace_id=ids[
+                        "foreign_workspace" if contradiction == "foreign_parent" else "workspace"
+                    ],
+                    name="Second study",
                 )
             )
             db.commit()
@@ -348,9 +359,18 @@ def test_receipt_result_associations_reject_initial_parent_and_revision_contradi
                 context_revision=1 if contradiction == "context_revision" else 0,
             )
         )
-        with pytest.raises(IntegrityError) as caught:
-            db.commit()
-        assert postgres_error(caught.value).sqlstate == "23514"
+        if contradiction in {"unknown_parent", "foreign_parent"}:
+            with pytest.raises(IntegrityError, match="every original move parent"):
+                db.commit()
+        else:
+            db.flush()
+            message = (
+                "receipt must retain every surviving result parent"
+                if contradiction == "missing_parent"
+                else "ordinary receipt revisions must match its result association"
+            )
+            with pytest.raises(IntegrityError, match=message):
+                db.execute(text("SET CONSTRAINTS trg_receipt_experiments_correspondence IMMEDIATE"))
 
 
 def test_recorded_assignment_requires_a_binding_to_its_own_unit(design):

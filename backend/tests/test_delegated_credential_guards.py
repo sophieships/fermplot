@@ -8,6 +8,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.core.digests import short_fingerprint
 from tests.migration_fixtures import (
+    _refusal,
     _refused,
     postgres_error,
 )
@@ -251,24 +252,17 @@ def test_a_no_op_update_cannot_reopen_a_sealed_grant(minted):
     """A rewrite would give the credential the current transaction's issuing identity."""
     engine, _, _, credential_id = minted
 
-    with engine.connect() as connection, pytest.raises(DBAPIError) as refused:
-        connection.execute(
-            text("UPDATE delegated_credentials SET name = name WHERE id = :id"),
-            {"id": credential_id},
-        )
-    with engine.begin() as connection:
-        scopes = (
-            connection.execute(
-                text("SELECT scope FROM delegated_credential_scopes WHERE credential_id = :id"),
-                {"id": credential_id},
-            )
-            .scalars()
-            .all()
-        )
-
-    assert postgres_error(refused.value).sqlstate == "23514"
-    assert "accepts no update" in str(postgres_error(refused.value))
-    assert scopes == ["data:read"]
+    for statement, reason in (
+        ("UPDATE delegated_credentials SET name = name WHERE id = :id", "accepts no update"),
+        (
+            "UPDATE delegated_credential_scopes SET scope = scope WHERE credential_id = :id",
+            "was issued in an earlier transaction",
+        ),
+    ):
+        state, message = _refusal(engine, statement, {"id": credential_id})
+        assert state == "23514"
+        assert reason in message
+    assert _grant_values(engine, credential_id) == ["data:read"]
 
 
 def test_a_revoking_transaction_cannot_widen_the_grant_it_closes(minted):
@@ -359,12 +353,8 @@ def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
 
     with engine.begin() as connection:
         _mint(connection, workspace_id, user_id, credential_id=credential_id)
-        scopes = connection.execute(
-            text("SELECT count(*) FROM delegated_credential_scopes WHERE credential_id = :id"),
-            {"id": credential_id},
-        ).scalar_one()
 
-    assert scopes == 1
+    assert _grant_values(engine, credential_id) == ["data:read"]
 
 
 _INSERT_RECEIPT = (

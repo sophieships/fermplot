@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from tests.migration_fixtures import _refused, postgres_error
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.migration_fixtures import postgres_error
 
 pytestmark = pytest.mark.integration
 
@@ -105,6 +105,51 @@ def test_nan_cannot_be_labelled_finite_in_a_curated_reading(migrated_engine):
                 text("UPDATE measurements SET value_condition = 'finite' WHERE id = :id"),
                 {"id": reading},
             )
+
+
+@pytest.mark.parametrize("table", ["measurements_raw", "measurements_normalized"])
+def test_ingestion_measurements_refuse_infinite_values(migrated_engine, table):
+    with migrated_engine.begin() as connection:
+        readings = (
+            connection.execute(
+                text("""
+                WITH probe_run AS (
+                    INSERT INTO runs (workspace_id, name)
+                    SELECT id, 'Infinity probe' FROM workspaces ORDER BY slug LIMIT 1
+                    RETURNING id, workspace_id
+                ), probe_source AS (
+                    INSERT INTO data_sources (workspace_id, run_id, source_type)
+                    SELECT workspace_id, id, 'csv_upload' FROM probe_run
+                    RETURNING id
+                ), probe_job AS (
+                    INSERT INTO ingestion_jobs (data_source_id, status, completed_at)
+                    SELECT id, 'completed', now() FROM probe_source
+                    RETURNING id, data_source_id
+                ), probe_raw AS (
+                    INSERT INTO measurements_raw
+                        (job_id, data_source_id, row_index, column_name, time_hours, value_numeric)
+                    SELECT id, data_source_id, 0, 'pH', 1, 7 FROM probe_job
+                    RETURNING id, job_id, data_source_id
+                )
+                INSERT INTO measurements_normalized
+                    (raw_measurement_id, job_id, data_source_id, measurement_type_id,
+                     time_hours, value_numeric)
+                SELECT id, job_id, data_source_id,
+                       (SELECT id FROM measurement_types ORDER BY code LIMIT 1), 1, 7
+                FROM probe_raw
+                RETURNING raw_measurement_id AS measurements_raw, id AS measurements_normalized
+            """)
+            )
+            .mappings()
+            .one()
+        )
+
+    for value in (float("inf"), float("-inf")):
+        assert _refused(
+            migrated_engine,
+            f"UPDATE {table} SET value_numeric = :value WHERE id = :id",
+            {"value": value, "id": readings[table]},
+        ) == ("23514", f"chk_{table}_value_numeric_not_infinite")
 
 
 def test_the_database_refuses_unknown_run_lifecycle_states(migrated_engine):

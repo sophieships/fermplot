@@ -229,6 +229,17 @@ def test_system_retries_an_expired_lease_and_publishes_after_completion(
 def test_late_person_publication_cannot_repoint_a_completed_experiment(retained_study):
     study = retained_study
     original = publish_next_response(study)
+    with (
+        pytest.raises(IntegrityError, match="response result pointer does not match its execution"),
+        study.engine.begin() as connection,
+    ):
+        connection.execute(
+            text("""
+                UPDATE experiment_response_results SET spec_version = spec_version + 1
+                WHERE job_id = :job
+            """),
+            {"job": original.job_id},
+        )
     admitted = _recompute(study.client, study.experiment_id, study.selection)
     assert admitted.status_code == 202, admitted.text
     snapshot_path = complete_retained_study(study)
