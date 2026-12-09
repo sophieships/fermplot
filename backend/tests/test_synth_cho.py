@@ -205,12 +205,13 @@ def test_campaign_program_lands_inside_its_declared_titer_range():
 
 
 def test_anomaly_profiles_behave_as_the_corpus_contract_says():
+    from app.db.corpus.studies import StudyResponse
     from scripts.synth_data.studies.definitions import CHO_CAMPAIGN
 
     campaign_titer = next(
         response
         for response in CHO_CAMPAIGN.responses
-        if response.metric_code == "product_concentration"
+        if isinstance(response, StudyResponse) and response.metric_code == "product_concentration"
     )
     assert campaign_titer.range_low is not None and campaign_titer.range_high is not None
     for seed in (501, 502, 503):

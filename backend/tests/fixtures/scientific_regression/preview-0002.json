@@ -8,11 +8,11 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300002_fp_pld_202_redwood_0002.truth.json",
-      "sha256": "6d9f7020a9683eb6a52e59376ae8d210e12e14fd72a767f36f52626a11df9be3"
+      "sha256": "fdd078bcba458d336a8f464afdb4e5095685fb85aa587c4ac18757706f3695a6"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "c7719ea608764ed040d043fc9d7259eb691652929ebf93bbb1f1df007c11a297"
+      "sha256": "256a3a93748671f7d1b4f7307073798b297581f306537ff5df6b5fbc2123a2bf"
     }
   ],
   "ingestion": {

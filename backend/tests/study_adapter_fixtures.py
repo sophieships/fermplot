@@ -276,6 +276,7 @@ class FakeStudyApi:
                 },
                 {
                     "id": "resp-balance",
+                    "label": "Other balance response",
                     "retired_at": None,
                     "active_spec": {"id": "spec-balance", "spec": {"schema_version": 2}},
                 },

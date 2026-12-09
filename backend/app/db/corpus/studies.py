@@ -6,120 +6,53 @@ its contents through the HTTP command API. The loader ignores this file.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
 from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.core.quality import SelectableQuality
 from app.core.study_levels import FactorCoding
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
+from app.db.corpus.study_design import (
+    Label,
+    StudyFactor,
+    StudyReference,
+    StudySidecarModel,
+    StudyUnit,
+    check_condition_value,
+    condition_text,
+)
 from app.schemas.analysis_plans import EffectsModel
+from app.schemas.common import FiniteNumber
 from app.schemas.run_facts import CatalogCode
 from app.schemas.scientific_specs import EventSelection, EventToleranceRule
 
 STUDIES_SCHEMA_VERSION = 2
 SIDECAR_FILENAME = "studies.json"
 
-FactorKind = Literal["numeric", "categorical"]
 ExperimentType = Literal[
     "process_development", "optimization", "characterization", "comparison", "other"
 ]
-SampleRole = Literal["treatment", "control", "blank"]
-DesignRole = Literal["factorial", "center_point", "validation", "unspecified"]
-ReplicateKind = Literal["independent", "grouped", "unspecified"]
 ResponseObjective = Literal["maximize", "minimize", "target", "within_range", "descriptive"]
 StudyStatus = Literal["active", "completed"]
-ConditionValue = float | int | str
-
-Label = Annotated[str, Field(min_length=1, max_length=120)]
 
 
-class _Closed(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class StudyFactor(_Closed):
-    """One designed factor; ``levels`` bound every planned value of that factor."""
-
-    name: Label
-    kind: FactorKind
-    unit: str | None = None
-    dimensionless: bool = False
-    position: int = Field(ge=1)
-    levels: list[ConditionValue] | None = Field(default=None, min_length=1, max_length=100)
-
-    @model_validator(mode="after")
-    def _consistent(self) -> StudyFactor:
-        if (self.unit is None) != self.dimensionless:
-            raise ValueError(f"factor {self.name!r}: give a unit or declare it dimensionless")
-        if self.kind == "categorical":
-            if self.levels is None:
-                raise ValueError(f"categorical factor {self.name!r} needs levels")
-            if any(not isinstance(level, str) for level in self.levels):
-                raise ValueError(f"categorical factor {self.name!r} levels must be text")
-        elif self.levels is not None and any(isinstance(level, str) for level in self.levels):
-            raise ValueError(f"numeric factor {self.name!r} levels must be numbers")
-        if self.levels is not None and len(set(map(str, self.levels))) != len(self.levels):
-            raise ValueError(f"factor {self.name!r} levels must be unique")
-        return self
-
-    def level_strings(self) -> list[str] | None:
-        """Levels as the API's text form (``30`` not ``30.0``)."""
-        if self.levels is None:
-            return None
-        return [condition_text(level) for level in self.levels]
-
-
-class StudyUnit(_Closed):
-    """One design unit; ``corpus_run_key`` is null for blank or never-executed units."""
-
-    label: Label
-    position: int = Field(ge=1)
-    corpus_run_key: str | None = None
-    sample_role: SampleRole
-    design_role: DesignRole = "unspecified"
-    replicate_kind: ReplicateKind = "unspecified"
-    replicate_group: str | None = Field(default=None, max_length=120)
-    block_label: str | None = Field(default=None, max_length=120)
-    note: str | None = Field(default=None, max_length=10000)
-    planned: dict[str, ConditionValue] = Field(default_factory=dict)
-    recorded: dict[str, ConditionValue] | None = None
-    recorded_provenance: str | None = Field(default=None, min_length=1, max_length=2000)
-
-    @model_validator(mode="after")
-    def _recorded_needs_a_run(self) -> StudyUnit:
-        if self.corpus_run_key is None and self.recorded is not None:
-            raise ValueError(f"unit {self.label!r} has recorded values but no run")
-        if (self.recorded is None) != (self.recorded_provenance is None):
-            raise ValueError(f"unit {self.label!r}: recorded values and provenance go together")
-        if self.sample_role == "blank" and self.corpus_run_key is not None:
-            raise ValueError(f"blank unit {self.label!r} must not bind a run")
-        return self
-
-
-class StudyReference(_Closed):
-    """A labelled reference run outside the study's own units."""
-
-    corpus_run_key: str = Field(min_length=1)
-    label: Label
-    position: int = Field(ge=1)
-
-
-class AllWindow(_Closed):
+class AllWindow(StudySidecarModel):
     """Every observation of the run."""
 
     kind: Literal["all"] = "all"
 
 
-class PhaseWindow(_Closed):
+class PhaseWindow(StudySidecarModel):
     """Observations inside the run's single phase of this type."""
 
     kind: Literal["phase"]
     phase_type: Literal["batch", "feed", "production"]
 
 
-class IntervalWindow(_Closed):
+class IntervalWindow(StudySidecarModel):
     """Observations inside a closed interval of source-relative hours."""
 
     kind: Literal["interval"]
@@ -133,7 +66,7 @@ class IntervalWindow(_Closed):
         return self
 
 
-class EventWindow(_Closed):
+class EventWindow(StudySidecarModel):
     """The run's single event of this kind, for ``event_value:v1``."""
 
     kind: Literal["event"]
@@ -156,9 +89,7 @@ ResponseWindow = Annotated[
 ]
 
 
-class StudyResponse(_Closed):
-    """One scalar response, expressed against the metric catalog by code and unit symbol."""
-
+class _Response(StudySidecarModel):
     label: Label
     position: int = Field(ge=1)
     objective: ResponseObjective = "descriptive"
@@ -166,21 +97,12 @@ class StudyResponse(_Closed):
     target_value: float | None = None
     range_low: float | None = None
     range_high: float | None = None
-    metric_code: str = Field(min_length=1)
-    unit: str | None = None
-    dimensionless: bool = False
-    source_kind: Literal["measurements", "assay_results"] = "measurements"
-    window: ResponseWindow = Field(default_factory=AllWindow)
-    # The frozen sidecar cannot express a rate input basis or fit parameters.
-    method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
     quality: list[SelectableQuality] = Field(
         default_factory=lambda: list[SelectableQuality](("good",))
     )
 
     @model_validator(mode="after")
-    def _consistent(self) -> StudyResponse:
-        if (self.unit is None) != self.dimensionless:
-            raise ValueError(f"response {self.label!r}: give a unit or declare it dimensionless")
+    def _validate_definition(self) -> _Response:
         # The responses API requires both bounds for within_range and none otherwise.
         bounded = self.range_low is not None or self.range_high is not None
         if self.objective == "within_range":
@@ -192,41 +114,65 @@ class StudyResponse(_Closed):
             raise ValueError(f"response {self.label!r}: only within_range carries a range")
         if self.objective == "target" and self.target_value is None:
             raise ValueError(f"response {self.label!r}: target objective needs target_value")
-        if self.objective == "within_range" and self.range_low is None and self.range_high is None:
-            raise ValueError(f"response {self.label!r}: within_range needs a bound")
-        if self.range_low is not None and self.range_high is not None:
-            if self.range_low > self.range_high:
-                raise ValueError(f"response {self.label!r}: range_low exceeds range_high")
+        if "good" not in self.quality or len(set(self.quality)) != len(self.quality):
+            raise ValueError(f"response {self.label!r}: quality must include good, once each")
+        return self
+
+    def _selection(self, window: ResponseWindow) -> dict[str, Any]:
+        if isinstance(window, PhaseWindow):
+            payload = {
+                "kind": "phase",
+                "phase": {"policy": "unique_phase_type:v1", "phase_type": window.phase_type},
+            }
+        elif isinstance(window, EventWindow):
+            payload = {
+                "kind": "event",
+                "event": {"policy": "unique_event_kind:v1", "event_kind": window.event_kind},
+            }
+        else:
+            payload = window.model_dump(mode="json")
+        return {
+            "window": payload,
+            "quality": list(self.quality),
+            "missing_policy": "no_result_with_reason",
+        }
+
+    def _upsert(self, spec: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "label": self.label,
+            "position": self.position,
+            "objective": self.objective,
+            "is_primary": self.is_primary,
+            "target_value": _optional_text(self.target_value),
+            "range_low": _optional_text(self.range_low),
+            "range_high": _optional_text(self.range_high),
+            "spec": spec,
+        }
+
+
+class StudyResponse(_Response):
+    """One scalar response, expressed against the metric catalog by code and unit symbol."""
+
+    metric_code: str = Field(min_length=1)
+    unit: str | None = None
+    dimensionless: bool = False
+    source_kind: Literal["measurements", "assay_results"] = "measurements"
+    window: ResponseWindow = Field(default_factory=AllWindow)
+    method: Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1"]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> StudyResponse:
+        if (self.unit is None) != self.dimensionless:
+            raise ValueError(f"response {self.label!r}: give a unit or declare it dimensionless")
         is_event = self.method == "event_value:v1"
         if is_event != (self.window.kind == "event"):
             raise ValueError(
                 f"response {self.label!r}: event_value:v1 pairs with an event window only"
             )
-        if "good" not in self.quality or len(set(self.quality)) != len(self.quality):
-            raise ValueError(f"response {self.label!r}: quality must include good, once each")
         return self
 
     def spec(self, metric_id: str, unit_id: str | None) -> dict[str, Any]:
         """Build the ``ScientificSpecV1`` payload once catalog identities are resolved."""
-        window: dict[str, Any]
-        if self.window.kind == "all":
-            window = {"kind": "all"}
-        elif self.window.kind == "phase":
-            window = {
-                "kind": "phase",
-                "phase": {"policy": "unique_phase_type:v1", "phase_type": self.window.phase_type},
-            }
-        elif self.window.kind == "interval":
-            window = {
-                "kind": "interval",
-                "start_hours": self.window.start_hours,
-                "end_hours": self.window.end_hours,
-            }
-        else:
-            window = {
-                "kind": "event",
-                "event": {"policy": "unique_event_kind:v1", "event_kind": self.window.event_kind},
-            }
         calculation: dict[str, Any] = {"method": self.method, "parameters": {}}
         if self.window.kind == "event":
             parameters: dict[str, Any] = {"selection": self.window.selection}
@@ -245,30 +191,69 @@ class StudyResponse(_Closed):
                 "source_kind": self.source_kind,
                 "acquisition_selection": {"policy": "unique_eligible_acquisition:v1"},
             },
-            "selection": {
-                "window": window,
-                "quality": list(self.quality),
-                "missing_policy": "no_result_with_reason",
-            },
+            "selection": self._selection(self.window),
             "calculation": calculation,
             "output": {"unit_id": unit_id, "dimensionless": self.dimensionless},
         }
 
     def upsert(self, metric_id: str, unit_id: str | None) -> dict[str, Any]:
         """The ``ResponseUpsert`` body for this response."""
-        return {
-            "label": self.label,
-            "position": self.position,
-            "objective": self.objective,
-            "is_primary": self.is_primary,
-            "target_value": _optional_text(self.target_value),
-            "range_low": _optional_text(self.range_low),
-            "range_high": _optional_text(self.range_high),
-            "spec": self.spec(metric_id, unit_id),
+        return self._upsert(self.spec(metric_id, unit_id))
+
+
+class StudyBalanceInput(StudySidecarModel):
+    """One balance input identified by catalog metric and acquisition source."""
+
+    metric_code: str = Field(min_length=1)
+    source_kind: Literal["measurements", "assay_results"]
+
+
+class StudyYieldInputs(StudySidecarModel):
+    """The concentration, delivery, and sampling roles for a product yield."""
+
+    formed_concentration: StudyBalanceInput
+    consumed_concentration: StudyBalanceInput
+    sampled_volume: StudyBalanceInput | None = None
+    consumed_delivered: StudyBalanceInput | None = None
+    formed_delivered: StudyBalanceInput | None = None
+
+
+class StudyYieldResponse(_Response):
+    """Net formed product per gram of consumed substrate over one shared window."""
+
+    method: Literal["yield:v1"]
+    inputs: StudyYieldInputs
+    unit: Literal["g/g"]
+    window: Annotated[AllWindow | PhaseWindow | IntervalWindow, Field(discriminator="kind")]
+    max_bracket_gap_hours: FiniteNumber = Field(ge=0)
+
+    def upsert(self, metric_id: Callable[[str], str]) -> dict[str, Any]:
+        """Build the v2 response command with the catalog identities for its inputs."""
+        inputs = {
+            role: {
+                "metric_id": metric_id(entry["metric_code"]),
+                "source_kind": entry["source_kind"],
+                "acquisition_selection": {"policy": "unique_eligible_acquisition:v1"},
+            }
+            for role, entry in self.inputs.model_dump(exclude_none=True).items()
         }
+        return self._upsert(
+            {
+                "schema_version": 2,
+                "inputs": inputs,
+                "selection": self._selection(self.window),
+                "calculation": {
+                    "method": self.method,
+                    "parameters": {"max_bracket_gap_hours": self.max_bracket_gap_hours},
+                },
+            }
+        )
 
 
-class StudyLifecycle(_Closed):
+ResponseDeclaration = Annotated[StudyResponse | StudyYieldResponse, Field(discriminator="method")]
+
+
+class StudyLifecycle(StudySidecarModel):
     """Target lifecycle state after authoring; ``completed`` freezes a conclusion."""
 
     status: StudyStatus = "active"
@@ -284,7 +269,7 @@ class StudyLifecycle(_Closed):
         return self
 
 
-class StudyAnalysisPlan(_Closed):
+class StudyAnalysisPlan(StudySidecarModel):
     """Effects declarations keyed by the sidecar's factor and response names."""
 
     effects_model: EffectsModel
@@ -292,7 +277,7 @@ class StudyAnalysisPlan(_Closed):
     candidate_upper_limit_response: str | None = None
 
 
-class StudyDefinition(_Closed):
+class StudyDefinition(StudySidecarModel):
     """One designed study: factors, the unit grid, references, responses and lifecycle."""
 
     key: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
@@ -306,7 +291,9 @@ class StudyDefinition(_Closed):
     references: list[StudyReference] = Field(
         default_factory=list, max_length=PLANNING_LIMITS["reference_runs"]
     )
-    responses: list[StudyResponse] = Field(default_factory=list, max_length=RESPONSE_DEFINITIONS)
+    responses: list[ResponseDeclaration] = Field(
+        default_factory=list, max_length=RESPONSE_DEFINITIONS
+    )
     lifecycle: StudyLifecycle = Field(default_factory=StudyLifecycle)
     analysis_plan: StudyAnalysisPlan | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -357,7 +344,7 @@ class StudyDefinition(_Closed):
                         raise ValueError(
                             f"study {self.key!r} unit {unit.label!r}: unknown factor {name!r}"
                         )
-                    _check_value(self.key, unit.label, factor, kind, value)
+                    check_condition_value(self.key, unit.label, factor, kind, value)
         return self
 
     def run_keys(self) -> list[str]:
@@ -365,7 +352,7 @@ class StudyDefinition(_Closed):
         return [unit.corpus_run_key for unit in self.units if unit.corpus_run_key is not None]
 
 
-class StudiesSidecar(_Closed):
+class StudiesSidecar(StudySidecarModel):
     """The ``studies.json`` document."""
 
     schema_version: Literal[2] = STUDIES_SCHEMA_VERSION
@@ -388,18 +375,6 @@ class StudiesSidecar(_Closed):
         return keys
 
 
-def condition_text(value: ConditionValue) -> str:
-    """Render a planned or recorded value the way the condition API stores it."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, bool):
-        raise TypeError("boolean condition values are not allowed")
-    if isinstance(value, int):
-        return str(value)
-    text = f"{value:.6f}".rstrip("0").rstrip(".")
-    return text if text not in ("", "-0") else "0"
-
-
 def _optional_text(value: float | None) -> str | None:
     return None if value is None else condition_text(value)
 
@@ -407,20 +382,3 @@ def _optional_text(value: float | None) -> str | None:
 def _unique(key: str, what: str, values: list[Any]) -> None:
     if len(set(values)) != len(values):
         raise ValueError(f"study {key!r}: {what} must be unique")
-
-
-def _check_value(
-    key: str, label: str, factor: StudyFactor, kind: str, value: ConditionValue
-) -> None:
-    if factor.kind == "categorical":
-        if not isinstance(value, str):
-            raise ValueError(f"study {key!r} unit {label!r}: {kind} {factor.name!r} must be text")
-    elif isinstance(value, str) or isinstance(value, bool):
-        raise ValueError(f"study {key!r} unit {label!r}: {kind} {factor.name!r} must be numeric")
-    if kind == "planned":
-        levels = factor.level_strings()
-        if levels is not None and condition_text(value) not in levels:
-            raise ValueError(
-                f"study {key!r} unit {label!r}: planned {factor.name!r}={value!r} "
-                f"is not one of the declared levels {factor.levels}"
-            )

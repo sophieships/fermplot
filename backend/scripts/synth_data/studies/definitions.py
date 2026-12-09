@@ -18,15 +18,18 @@ from typing import Any, Literal
 
 from app.db.corpus.manifest import AnomalyProfile
 from app.db.corpus.studies import (
+    AllWindow,
+    ResponseDeclaration,
     StudyAnalysisPlan,
+    StudyBalanceInput,
     StudyDefinition,
     StudyLifecycle,
-    StudyReference,
     StudyResponse,
+    StudyYieldInputs,
+    StudyYieldResponse,
 )
+from app.db.corpus.study_design import ConditionValue, StudyReference
 from scripts.synth_data.models import PathologySpec
-
-ConditionValue = float | int | str
 
 HARVEST_WINDOW = {
     "kind": "event",
@@ -99,7 +102,7 @@ class StudySpec:
     description: str
     factors: tuple[FactorSpec, ...]
     units: tuple[UnitSpec, ...]
-    responses: tuple[StudyResponse, ...]
+    responses: tuple[ResponseDeclaration, ...]
     references: tuple[tuple[str, str], ...] = ()
     lifecycle: StudyLifecycle = field(default_factory=StudyLifecycle)
     analysis_plan: StudyAnalysisPlan | None = None
@@ -158,6 +161,35 @@ def _response(
             "method": method,
             "quality": ["good"],
         }
+    )
+
+
+def _yield_response(
+    label: str,
+    position: int,
+    *,
+    formed: str = "product_concentration",
+    formed_source: Literal["measurements", "assay_results"] = "measurements",
+    consumed: str = "glucose",
+    delivered: str = "glucose_delivered",
+) -> StudyYieldResponse:
+    return StudyYieldResponse(
+        label=label,
+        position=position,
+        method="yield:v1",
+        unit="g/g",
+        window=AllWindow(),
+        max_bracket_gap_hours=0.5,
+        inputs=StudyYieldInputs(
+            formed_concentration=StudyBalanceInput(metric_code=formed, source_kind=formed_source),
+            consumed_concentration=StudyBalanceInput(
+                metric_code=consumed, source_kind="assay_results"
+            ),
+            sampled_volume=StudyBalanceInput(
+                metric_code="sampled_volume", source_kind="measurements"
+            ),
+            consumed_delivered=StudyBalanceInput(metric_code=delivered, source_kind="measurements"),
+        ),
     )
 
 
@@ -284,6 +316,7 @@ ECOLI_INDUCTION_DOE = StudySpec(
             range_high=2.0,
         ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
+        _yield_response("Soluble protein yield on glucose", 4, formed_source="assay_results"),
     ),
 )
 
@@ -390,6 +423,7 @@ CHO_FEED_DOE = StudySpec(
             range_low=70.0,
             range_high=100.0,
         ),
+        _yield_response("Antibody yield on glucose", 5),
     ),
 )
 CHO_FEED_CONSTANTS = {"temperature_c": 36.5, "production_temperature_c": 33.0}
@@ -479,6 +513,12 @@ PICHIA_METHANOL = StudySpec(
             range_high=4.0,
         ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
+        _yield_response(
+            "Secreted protein yield on methanol",
+            4,
+            consumed="methanol_conc",
+            delivered="methanol_delivered",
+        ),
     ),
 )
 
@@ -555,6 +595,9 @@ YEAST_CLONES_STUDY = StudySpec(
             objective="minimize",
         ),
         _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
+        _yield_response(
+            "Ethanol yield on glucose", 4, formed="ethanol_conc", formed_source="assay_results"
+        ),
     ),
 )
 
@@ -657,6 +700,7 @@ BACILLUS_MEDIUM_PH = StudySpec(
             "event_value:v1",
             window=HARVEST_WINDOW,
         ),
+        _yield_response("Secreted protein yield on glucose", 3),
     ),
 )
 
@@ -748,6 +792,7 @@ ECOLI_SCALE_UP = StudySpec(
             range_low=20.0,
             range_high=100.0,
         ),
+        _yield_response("Soluble protein yield on glucose", 3, formed_source="assay_results"),
     ),
 )
 SCALE_UP_CONSTANTS = {"production_temperature_c": 30.0, "inducer_mm": 0.5}
@@ -849,6 +894,7 @@ CHO_CAMPAIGN = StudySpec(
             range_high=100.0,
         ),
         _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
+        _yield_response("Antibody yield on glucose", 4),
     ),
     lifecycle=StudyLifecycle(
         status="completed",
@@ -929,6 +975,7 @@ PENICILLIN_GOLDEN = StudySpec(
             range_low=0.0,
             range_high=400.0,
         ),
+        _yield_response("Penicillin yield on glucose", 3, formed="penicillin_conc"),
     ),
 )
 

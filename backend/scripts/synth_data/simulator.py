@@ -34,7 +34,12 @@ from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.sensors import sample_offline, sample_online
-from scripts.synth_data.truth_writer import sampled_cho_qp_truth, specific_rate_truth, write_truth
+from scripts.synth_data.truth_writer import (
+    sampled_cho_qp_truth,
+    sampled_product_yield_truth,
+    specific_rate_truth,
+    write_truth,
+)
 
 
 def simulate_recipe(
@@ -65,6 +70,9 @@ def simulate_recipe(
     balance = {**clean.balance, "element_closure": closure, "specific_rates": rate_truth}
     if recipe.model_key == "cho_fed_batch" and (qp := sampled_cho_qp_truth(clean.rows, series)):
         balance["cho_qp"] = asdict(qp)
+    product_yield = sampled_product_yield_truth(clean.rows, series, recipe.model_key)
+    if product_yield is not None:
+        balance["product_yield"] = product_yield
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,

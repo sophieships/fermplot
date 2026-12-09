@@ -89,12 +89,19 @@ class StudyApi:
             delay = min(delay * 2, 15)
 
 
+def active_responses(api: StudyApi, study_path: str) -> list[dict[str, Any]]:
+    """Read the active response definitions in a study."""
+    return [
+        row for row in api.page(study_path + "/responses", "responses") if row["retired_at"] is None
+    ]
+
+
 def active_scalar_responses(api: StudyApi, study_path: str) -> list[dict[str, Any]]:
     """Read the active definitions eligible for scalar demo evidence."""
     return [
         row
-        for row in api.page(study_path + "/responses", "responses")
-        if row["retired_at"] is None and row["active_spec"]["spec"]["schema_version"] == 1
+        for row in active_responses(api, study_path)
+        if row["active_spec"]["spec"]["schema_version"] == 1
     ]
 
 

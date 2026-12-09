@@ -14,7 +14,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from app.db.corpus.studies import SIDECAR_FILENAME, StudiesSidecar, StudyDefinition
+from app.db.corpus.studies import SIDECAR_FILENAME, StudiesSidecar, StudyDefinition, StudyResponse
 from scripts.synth_data.models import GENERATOR_REVISION, Artifact
 from scripts.synth_data.studies.definitions import STUDIES, FactorSpec, StudySpec, sidecar_study
 from scripts.synth_data.studies.recipes import ALPHA_STUDIES_CAMPAIGN
@@ -158,7 +158,7 @@ def _recorded_values(
 def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) -> str:
     limits = {}
     for response in study.responses:
-        if response.objective != "within_range":
+        if not isinstance(response, StudyResponse) or response.objective != "within_range":
             continue
         low, high = response.range_low, response.range_high
         if low is None or high is None:
