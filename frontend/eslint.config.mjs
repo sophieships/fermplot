@@ -5,6 +5,7 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 import noHandwrittenResponseSchema from './eslint-rules/no-handwritten-response-schema.mjs';
+import noHelperText from './eslint-rules/no-helper-text.mjs';
 import noSwallowedErrors from './eslint-rules/no-swallowed-errors.mjs';
 
 const restrictedSyntax = [
@@ -131,6 +132,7 @@ const eslintConfig = [
       fermplot: {
         rules: {
           'no-handwritten-response-schema': noHandwrittenResponseSchema,
+          'no-helper-text': noHelperText,
           'no-swallowed-errors': noSwallowedErrors,
         },
       },
@@ -141,6 +143,7 @@ const eslintConfig = [
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
     rules: {
       'fermplot/no-swallowed-errors': 'error',
+      'fermplot/no-helper-text': 'error',
       'no-restricted-syntax': [
         'error',
         ...restrictedSyntax,

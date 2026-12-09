@@ -186,6 +186,10 @@ target = 0
 tool = "recorded"
 target = 0
 
+[metrics.metric."frontend.helper_text_suppressions"]
+tool = "recorded"
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
@@ -221,6 +225,12 @@ removals_tighten = true
 kind = "pattern"
 file = "backend/session-commit-allowlist.txt"
 pattern = '^backend/app/\S+\.py::\S+$'
+removals_tighten = true
+
+[metrics.ignore_list.review_rules_allowlist]
+kind = "pattern"
+file = "scripts/review-rules-allowlist.txt"
+pattern = '^constant-assert backend/tests/[^\s:]+\.py::(?:<module>|[^\W\d]\w*(?:\.[^\W\d]\w*)*)$'
 removals_tighten = true
 
 [metrics.ignore_list.doc_style_exempt]

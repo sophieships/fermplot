@@ -173,7 +173,7 @@ experiment and revision names, and timestamp column defaults.
   method or standard it follows, cites it in the contract, and adds a reference case where
   the convention changes the answer (leftover substrate, a lost run, several blocks).
 - Bump `DATA_GENERATION` (`core/data_generation.py`) when a release cannot read data
-  the previous release wrote. `deploy.sh` then refuses the in-place deploy, and alpha
+  the previous release wrote. `scripts/ops/deploy.sh` then refuses the in-place deploy, and alpha
   is rebuilt through a slot (`docs/ops/empty-database-bootstrap.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
   fall back to `DATABASE_URL`; the Makefile defaults both to the checkout's database on the compose test server.
@@ -190,7 +190,9 @@ experiment and revision names, and timestamp column defaults.
 - UI copy: a heading and the controls. No subtitles, helper text or descriptions under
   headings, cards, dialogs, fields or empty states, unless the text prevents a mistake
   (destructive consequence, format or bound, why a control is disabled). Dialog
-  descriptions required by Radix are `sr-only`.
+  descriptions required by Radix are `sr-only`. `fermplot/no-helper-text` rejects a visible
+  description element and muted text right under a heading; text that prevents a mistake
+  takes an `eslint-disable-next-line` comment that names which.
 - Removed means gone: no shims, no comment or doc describing deleted code, no test that
   asserts a name or string from deleted code is absent.
 - Catch an exception only where the code recovers from it or translates it for the
@@ -206,7 +208,8 @@ experiment and revision names, and timestamp column defaults.
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
-  assert constants, enum values, model field lists or generated SQL text. A test that
+  assert constants, enum values, model field lists or generated SQL text.
+  `make lint-review-rules` rejects tests that compare a constant with a literal. A test that
   fails when a new field has no declared owner, such as
   `test_immutable_dataset_fields_have_declared_freshness_owners`, checks completeness
   and stays. Put shared
