@@ -307,4 +307,3 @@ def test_the_scan_cursor_belongs_to_its_jobs_workspace_and_cascades_with_the_job
     with Session(engine) as db:
         assert db.get(SourceProfileScanProgress, job_id) is None
     assert _recorded(engine, reviewed) == file_ids
-
