@@ -374,6 +374,7 @@ def run_guarded(
     if not command:
         raise TestDatabaseSafetyError("A command is required after --")
     with handle_shutdown() as shutdown, own_test_database(config) as ownership:
+        before = _sibling_database_oids(config, ownership) if reset else {}
         if reset:
             reset_test_database(config)
         child = config.child_environment(environ)
@@ -389,9 +390,22 @@ def run_guarded(
                 grace=25,
                 signal_group=False,
             )
-        if reset and shutdown.exit_status(returncode) == 0:
-            prune_sibling_databases(config)
+        if reset:
+            if shutdown.exit_status(returncode) == 0:
+                prune_sibling_databases(config)
+            else:
+                after = _sibling_database_oids(config, ownership)
+                drop_disposable_databases(
+                    config, [name for name, oid in after.items() if before.get(name) != oid]
+                )
     return shutdown.exit_status(returncode)
+
+
+def _sibling_database_oids(
+    config: TestDatabaseConfig, connection: psycopg.Connection[TupleRow]
+) -> dict[str, int]:
+    databases = dict(connection.execute("SELECT datname, oid FROM pg_database").fetchall())
+    return {name: databases[name] for name in sibling_database_names(config, databases)}
 
 
 def apply_test_database_environment(

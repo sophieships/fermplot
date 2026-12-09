@@ -15,6 +15,8 @@ from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
 )
 from app.db.test_database import (
+    create_test_database,
+    derive_worker_database_configs,
     drop_disposable_databases,
     list_disposable_databases,
     own_test_database,
@@ -195,6 +197,39 @@ sys.exit(child.wait())
     for pid in (migration_pid, make_pid):
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("cancel", [False, True])
+def test_failed_run_prunes_only_its_new_siblings(process_tree, journey_database, tmp_path, cancel):
+    _, start, env = process_tree
+    config = journey_database
+    worker, template = derive_worker_database_configs(config, "gw0")
+    _, old_template = derive_worker_database_configs(config, "gw1")
+    other = config.for_sibling_database(f"{config.target.database}_other_gw0")
+    for sibling in (template, old_template, other):
+        create_test_database(sibling)
+    child = f"""
+from app.db.test_database import create_test_database, derive_worker_database_configs
+from app.db.test_database import reset_test_database, validate_test_database_environment
+config = validate_test_database_environment()
+worker, template = derive_worker_database_configs(config, 'gw0')
+create_test_database(worker)
+reset_test_database(template)
+mark('ready')
+{"time.sleep(60)" if cancel else "sys.exit(7)"}
+"""
+    guard = start(
+        [*GUARD, sys.executable, "-c", CHILD_SETUP + child], config.child_environment(env)
+    )
+    _await_marker(tmp_path / "ready")
+    if cancel:
+        guard.terminate()
+    assert guard.wait(timeout=5) == (143 if cancel else 7)
+    with own_test_database(config):
+        remaining = {name for name, _ in list_disposable_databases(config)}
+        assert {item.target.database for item in (config, old_template, other)} <= remaining
+        assert remaining.isdisjoint({worker.target.database, template.target.database})
 
 
 @pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
