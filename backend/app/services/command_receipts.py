@@ -55,7 +55,6 @@ UNGATED_OPERATIONS = frozenset(
         "experiment.reopen",
         "experiment.archive",
         "experiment.restore",
-        "experiment.classify_legacy",
         "experiments.upload_destination",
         "experiment.responses.write",
         "experiment.responses.recompute",
