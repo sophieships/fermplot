@@ -403,8 +403,9 @@ def test_canonical_classification_does_not_depend_on_the_coefficient_unit(study,
         quadratic_term = design.terms.index((min(design.codes), min(design.codes)))
         beta[design.columns(quadratic_term)] = data.draw(st.floats(0.5, 5.0))
     cells = sorted({cell[design.offset + width :] for cell in study.design.cells})
-    original = canonical_analysis(design, beta, cells)
-    scaled = canonical_analysis(design, multiple * beta, cells)
+    floor = 1e-12 * float(np.abs(beta).max())
+    original = canonical_analysis(design, beta, cells, floor=floor)
+    scaled = canonical_analysis(design, multiple * beta, cells, floor=multiple * floor)
 
     assert original is not None and scaled is not None
     assert scaled.classification == original.classification
