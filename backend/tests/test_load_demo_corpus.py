@@ -448,6 +448,25 @@ def test_ensure_demo_author_twice_keeps_one_account_membership_and_password(
 
 
 @pytest.mark.integration
+def test_ensure_demo_author_leaves_no_credentials_when_commit_fails(
+    session, monkeypatch, tmp_path, capsys
+):
+    workspace = _workspace(session)
+    _patch_session(monkeypatch, session)
+    monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
+    monkeypatch.setattr(session, "commit", Mock(side_effect=OSError("commit failed")))
+    credentials = tmp_path / "credentials.json"
+
+    with pytest.raises(SystemExit) as error:
+        ensure_author(["--workspace", workspace.slug, "--credentials", str(credentials)])
+
+    assert error.value.code == 2
+    assert "commit failed" in capsys.readouterr().err
+    assert not credentials.exists()
+    assert session.scalar(select(User).where(User.email == DEMO_AUTHOR_EMAIL)) is None
+
+
+@pytest.mark.integration
 def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, capsys):
     _patch_session(monkeypatch, session)
     code = main(

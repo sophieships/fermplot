@@ -87,7 +87,7 @@ def _check_credentials(path: Path, user: User) -> None:
         raise DemoAuthorError("The credentials file does not match the demo author account.")
 
 
-def _provision(db: Session, workspace_selector: str, path: Path) -> None:
+def _provision(db: Session, workspace_selector: str, path: Path) -> str | None:
     email = _configured_email()
     workspace = resolve_workspace(db, workspace_selector)
     db.refresh(workspace, with_for_update=True)
@@ -97,6 +97,8 @@ def _provision(db: Session, workspace_selector: str, path: Path) -> None:
     user = db.scalar(select(User).where(User.email == email))
     password = None
     if user is None:
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(f"Credentials file already exists: {path}")
         password = token_urlsafe(32)
         user = create_user(
             db, email=email, display_name=DEMO_AUTHOR_NAME, password=password, platform_roles=[]
@@ -115,9 +117,10 @@ def _provision(db: Session, workspace_selector: str, path: Path) -> None:
     assign_recorded_membership(
         db, audit, user, workspace_id=workspace.id, role_name=DEMO_AUTHOR_ROLE
     )
-    if password is not None:
-        payload = canonical_bytes({"email": email, "password": password}, ASCII_COMPACT)
-        write_private_text(path, payload.decode() + "\n")
+    if password is None:
+        return None
+    payload = canonical_bytes({"email": email, "password": password}, ASCII_COMPACT)
+    return payload.decode() + "\n"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -131,7 +134,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         with SessionLocal() as db:
-            execute_bounded_command(db, lambda _: _provision(db, args.workspace, args.credentials))
+            credentials = execute_bounded_command(
+                db, lambda _: _provision(db, args.workspace, args.credentials)
+            )
+        if credentials is not None:
+            write_private_text(args.credentials, credentials)
     except (
         DemoAuthorError,
         CommandBusyError,
