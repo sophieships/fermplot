@@ -27,6 +27,7 @@ fi
 # shellcheck source=.githooks/repo-gates-python.sh
 . "$ROOT/.githooks/repo-gates-python.sh"
 "$REPO_GATES_PY" -m repo_gates file-size --staged || exit 1
+python3 "$ROOT/scripts/check_doc_style.py" --staged || exit 1
 
 # The staged tree becomes a commit object that no ref names (git gc removes it), so
 # `public-text --range` judges exactly the added lines, with the allow entries matched by

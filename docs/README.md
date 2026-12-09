@@ -29,7 +29,12 @@ that it makes wrong.
 - Say what a thing is in the lab or on the screen, and give an example. A reader who has
   not seen the code must be able to say what the thing is after one read.
 - `make ci-doc-style` checks the sentence length, the passive voice, the replaced words
-  and the shape of each ADR. It checks the files that `scripts/check_doc_style.py` lists.
+  and the shape of each ADR. It checks every Markdown file except the adopted Code of
+  Conduct and the dated records in `evidence/` and `performance/`. The pre-commit hook
+  checks the staged Markdown files.
+- `scripts/doc-style-exempt.txt` lists the files that do not pass yet, and the check
+  skips them. When a listed file passes, `make doc-style-prune` removes it from the list.
+  The list can only get shorter.
 - Use the glossary term for each concept, and use it each time. If the glossary has no
   term for the concept, add the term to the glossary first.
 - State the fact as it is now. When the fact changes, write the text again in its place.

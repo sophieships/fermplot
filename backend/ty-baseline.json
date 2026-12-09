@@ -14997,20 +14997,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_test_database_safety.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 36,
-        "lineCount": 1
-      }
-    ],
     "tests/test_tokens.py": [
       {
         "rule": "invalid-argument-type",

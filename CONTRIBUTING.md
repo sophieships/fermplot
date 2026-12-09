@@ -30,7 +30,7 @@ says what each one checks.
 | `make test-frontend FRONTEND_TEST_PATHS=src/x.test.ts` | Selected frontend tests. |
 | `make ci-backend-docstyle`, `make ci-frontend-static` | Lint, format check and type check. |
 | `make format-backend`, `make format-frontend` | Format the code before you commit. |
-| `make hooks` | Turn on the repository's git hooks (file-size cap, type check, public text). |
+| `make hooks` | Turn on the repository's git hooks (file-size cap, type check, plain language, public text). |
 
 `make ci-pr`, `make ci` and the integration targets need the compose database:
 

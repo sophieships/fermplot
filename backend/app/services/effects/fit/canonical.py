@@ -56,14 +56,25 @@ def quadratic_coefficients(
     return quadratic, slopes
 
 
-def is_ridge(eigenvalues: np.ndarray, coefficients: np.ndarray) -> bool:
+def surface_scale(design: EffectsDesign, beta: np.ndarray) -> float:
+    """Return the largest magnitude among coefficients of terms with a numeric factor."""
+    columns = [
+        column
+        for index, term in enumerate(design.terms)
+        if any(variable in design.codes for variable in term)
+        for column in design.columns(index)
+    ]
+    return float(np.abs(beta[columns]).max())
+
+
+def is_ridge(eigenvalues: np.ndarray, *, scale: float, floor: float) -> bool:
     """Return whether the curvature matrix is numerically rank deficient."""
     magnitudes = np.abs(eigenvalues)
-    strongest = float(magnitudes.max(initial=0.0))
-    surface_scale = float(np.abs(coefficients).max())
+    strongest = float(magnitudes.max())
+    weakest = float(magnitudes.min())
     return (
-        strongest <= RIDGE_RELATIVE_TOLERANCE * surface_scale
-        or float(magnitudes.min()) / strongest <= RIDGE_RELATIVE_TOLERANCE
+        weakest <= max(floor, RIDGE_RELATIVE_TOLERANCE * strongest)
+        or strongest <= RIDGE_RELATIVE_TOLERANCE * scale
     )
 
 
@@ -73,7 +84,7 @@ def stationary_point(linear: np.ndarray, quadratic: np.ndarray) -> np.ndarray:
 
 
 def canonical_analysis(
-    design: EffectsDesign, beta: np.ndarray, cells: Sequence[tuple[str, ...]]
+    design: EffectsDesign, beta: np.ndarray, cells: Sequence[tuple[str, ...]], *, floor: float
 ) -> EffectsCanonicalAnalysis | None:
     """Classify a quadratic and solve for its stationary point at each categorical cell."""
     numeric = tuple(design.codes)
@@ -82,7 +93,7 @@ def canonical_analysis(
     quadratic, slopes = quadratic_coefficients(design, beta, cells)
     eigenvalues = np.linalg.eigvalsh(quadratic)
     classification: Literal["maximum", "minimum", "saddle", "ridge"]
-    if is_ridge(eigenvalues, beta):
+    if is_ridge(eigenvalues, scale=surface_scale(design, beta), floor=floor):
         classification = "ridge"
     elif eigenvalues[-1] < 0:
         classification = "maximum"
