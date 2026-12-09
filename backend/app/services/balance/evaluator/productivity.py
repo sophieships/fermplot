@@ -15,7 +15,6 @@ from app.services.balance.kernel import (
     ReactorRecord,
     Refusal,
     RefusalReason,
-    Series,
     productivity_balance,
 )
 from app.services.balance.run_facts import RunFacts
@@ -71,23 +70,20 @@ def reduce_productivity(
     calculation: ProductivityCalculation,
 ) -> BalanceReduction | Refusal:
     """Combine the product amount balance with its volume-time denominator."""
+    liquid_fraction = None
     if calculation.product_matrix == "supernatant":
         volume = evaluation.facts.volume
         if volume is None or volume.liquid_fraction is None:
             return Refusal(RefusalReason.LIQUID_FRACTION_MISSING)
-        (species,) = record.concentrations_g_per_l
-        if record.opening is not None and record.opening.inoculation_hours is not None:
-            hours = record.opening.inoculation_hours
-            record = replace(
-                record,
-                liquid_fractions={species: Series((hours, end), (volume.liquid_fraction,) * 2)},
-            )
+        liquid_fraction = volume.liquid_fraction
 
     source = evaluation.spec.inputs["concentration"].source_kind
     tolerance = event_value_tolerance_by_source(source, "")
     first, _ = event_match_bounds(end, tolerance, HARVEST_TITER.selection)
     parameters = calculation.parameters
-    reduced = productivity_balance(record, start, end, parameters, first_harvest_reading=first)
+    reduced = productivity_balance(
+        record, start, end, parameters, first_harvest_reading=first, liquid_fraction=liquid_fraction
+    )
     if isinstance(reduced, Refusal):
         return reduced
     if reduced is None:

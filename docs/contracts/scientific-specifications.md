@@ -670,8 +670,8 @@ and whether the cells use it. It checks that:
 An entry's problem is keyed `species.<index>`, counting from 0, and an input's problem
 `species.<index>.<input>`.
 
-No input holds a liquid fraction yet. So every concentration is read per litre of broth,
-and the evidence says so for each species.
+Closures read every concentration per liter of broth and record that basis for each
+species. Closures do not read the run's liquid fraction.
 
 `evaluate_balance_spec` checks the closure's catalog facts before admitting its inputs.
 A spec whose metrics do not fit is a caller defect. An entry's concentration and optical

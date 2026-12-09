@@ -222,6 +222,14 @@ def test_late_opening_assay_accounts_for_the_product_already_fed():
     assert result.actual_start_hours == 0
 
 
+@pytest.mark.parametrize("matrix", ["broth", "supernatant"])
+def test_productivity_refuses_inoculation_after_harvest(matrix):
+    result = _evaluate(
+        FED_BATCH, opening=OpeningContext(RUN, 45), liquid_fraction=0.8, matrix=matrix
+    )
+    assert (result.outcome, result.reason) == ("missing", "no_shared_interval")
+
+
 @pytest.mark.parametrize("sampled_volume", [None, [(0, 0), (30, 0)]], ids=["listed", "channel"])
 def test_culture_average_uses_the_late_opening_for_both_sampling_sources(sampled_volume):
     result = _evaluate(LATE_OPENING, "culture_average", sampled_volume=sampled_volume)

@@ -1,6 +1,7 @@
 """Product formation per working volume and elapsed time to harvest."""
 
 from bisect import bisect_right
+from dataclasses import replace
 from fractions import Fraction
 from math import fsum, isfinite
 
@@ -24,6 +25,7 @@ def productivity_balance(
     parameters: ProductivityParameters,
     *,
     first_harvest_reading: Fraction,
+    liquid_fraction: float | None = None,
 ) -> tuple[SpeciesBalance, float, float] | Refusal | None:
     """Return the product balance, volume-time denominator and analytical sample share."""
     (species,) = record.concentrations_g_per_l
@@ -35,6 +37,11 @@ def productivity_balance(
             start = inoculation
         if not inoculation <= start < end:
             return Refusal(RefusalReason.NO_SHARED_INTERVAL, species=species)
+        if liquid_fraction is not None:
+            record = replace(
+                record,
+                liquid_fractions={species: Series((inoculation, end), (liquid_fraction,) * 2)},
+            )
         harvest = tuple(pair for pair in record.harvested if pair[0] == end)
         check_steps(harvest, Channel.SAMPLED_VOLUME)
         final_draw = fsum(litres for _, litres in harvest)
