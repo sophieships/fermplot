@@ -15,6 +15,13 @@
       "lysate": 0.10571
     },
     "carbon_sampled_mol": 0.04468,
+    "cho_qp": {
+      "end_hours": 312.0,
+      "ivcc_cell_days": 159935512212.42084,
+      "mean_qp_pg_per_cell_day": 38.979629784002654,
+      "net_formation_g": 6.234227055355,
+      "start_hours": 71.95
+    },
     "clean_trajectory_carbon_audit": {
       "accounted_carbon_mol": 2.477202,
       "biomass_carbon_mol": 0.225286,
@@ -533,7 +540,7 @@
     "max_co2_offgas_percent": 1.79,
     "max_lactate_g_per_L": 4.059,
     "max_osmolality_mOsm_per_kg": 382.1,
-    "mean_qp_pg_per_cell_day": 33.12,
+    "mean_qp_pg_per_cell_day": 38.84,
     "min_do_percent": 34.49,
     "mu_max_fit_1_per_h": 0.02799,
     "peak_our_mmol_per_l_h": 10.285,
