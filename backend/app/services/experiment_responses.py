@@ -27,7 +27,7 @@ from app.models.domain import (
 )
 from app.models.run_events import EventKind
 from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
-from app.schemas.response_templates import quantity_issue
+from app.schemas.response_templates import HARVEST_TITER, quantity_issue
 from app.schemas.scientific_specs import (
     EventSelector,
     ScientificSpecV1,
@@ -106,10 +106,20 @@ def _validate_objective(index: int, content: Mapping[str, Any]) -> None:
         _batch_error(f"/responses/{index}/range_low", "range_objective_mismatch")
 
 
-def _validate_spec_references(db: Session, index: int, spec: Mapping[str, Any]) -> None:
+def _validate_spec_references(
+    db: Session, index: int, spec: Mapping[str, Any], quantity: ResponseQuantity | None
+) -> None:
     metric_id = UUID(spec["input"]["metric_id"])
-    if db.get(MeasurementType, metric_id) is None:
-        _batch_error(f"/responses/{index}/spec/input/metric_id", "metric_unknown")
+    metric = db.get(MeasurementType, metric_id)
+    metric_pointer = f"/responses/{index}/spec/input/metric_id"
+    if metric is None:
+        _batch_error(metric_pointer, "metric_unknown")
+    if quantity == HARVEST_TITER.quantity and metric.analysis_role != HARVEST_TITER.metric_role:
+        _batch_error(
+            metric_pointer,
+            "response_quantity_mismatch",
+            message=f"A harvest titer requires a {HARVEST_TITER.metric_role} metric.",
+        )
     unit_id = spec["output"]["unit_id"]
     if unit_id is not None and db.get(Unit, UUID(unit_id)) is None:
         _batch_error(f"/responses/{index}/spec/output/unit_id", "unit_unknown")
@@ -231,9 +241,9 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         metrics = {}
         balance_identity = None
         spec_pointer = f"/responses/{index}/spec"
+        quantity = cast(ResponseQuantity | None, content["quantity"])
         if item.get("spec") is not None:
             parsed = RESPONSE_SPEC.validate_python(item["spec"])
-            quantity = cast(ResponseQuantity | None, content["quantity"])
             declared_basis = (
                 previous.spec["input"]["titer_basis"]
                 if previous is not None and quantity is not None
@@ -259,7 +269,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             assert previous is not None, "a new response carries its spec"
             spec = previous.spec
         if spec["schema_version"] == 1:
-            _validate_spec_references(db, index, spec)
+            _validate_spec_references(db, index, spec, quantity)
         digest = canonical_spec_digest(spec)
         if previous is None:
             added += 1

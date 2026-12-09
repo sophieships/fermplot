@@ -14,6 +14,7 @@ export interface MetricsListParams {
   measurement_category?: MeasurementCategory;
   quantity_kind?: QuantityKind[];
   species?: string;
+  analysis_role?: NonNullable<MetricListItem['analysis_role']>;
   search?: string;
   include_inactive?: boolean;
   include_unreviewed?: boolean;

@@ -2,7 +2,7 @@
 
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { metricsAPI, type QuantityKind } from '@/lib/api/endpoints/metrics';
+import { type MetricsListParams, metricsAPI, type QuantityKind } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -35,7 +35,9 @@ export function useSelectedMetrics(ids: readonly string[], enabled = true) {
   };
 }
 
-export type MetricSearchFilter = { quantity_kind: QuantityKind; species?: string };
+export type MetricSearchFilter = Pick<MetricsListParams, 'analysis_role' | 'species'> & {
+  quantity_kind?: QuantityKind;
+};
 
 export function useMetricPage(
   search: string,
@@ -49,8 +51,9 @@ export function useMetricPage(
     offset,
     limit: METRIC_PAGE_SIZE,
     include_unreviewed: true,
-    quantity_kind: filter && [filter.quantity_kind],
+    quantity_kind: filter?.quantity_kind ? [filter.quantity_kind] : undefined,
     species: filter?.species,
+    analysis_role: filter?.analysis_role,
   };
   return useQuery({
     queryKey: ['metric-page', scopeKey, params],

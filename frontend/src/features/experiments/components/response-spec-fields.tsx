@@ -26,6 +26,7 @@ export function ResponseSpecFields({
   metrics,
   units,
   toleranceDefaults,
+  metricRole,
   namedQuantity = false,
   fixedBasis = false,
   disabled,
@@ -38,6 +39,7 @@ export function ResponseSpecFields({
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
   toleranceDefaults?: EventToleranceDefaults;
+  metricRole?: string;
   namedQuantity?: boolean;
   fixedBasis?: boolean;
   disabled: boolean;
@@ -107,6 +109,7 @@ export function ResponseSpecFields({
           selectedMetric={selectedMetric}
           massUnitId={massUnit?.id}
           toleranceDefaults={toleranceDefaults}
+          metricRole={metricRole}
           fixedBasis={fixedBasis}
           disabled={disabled || (namedQuantity && !toleranceDefaults)}
           onChange={onChange}

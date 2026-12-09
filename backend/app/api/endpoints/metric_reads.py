@@ -130,6 +130,7 @@ def list_metrics(
     search: Optional[str] = Query(None),
     quantity_kind: Annotated[list[QuantityKind] | None, Query()] = None,
     species: Annotated[SpeciesCode | None, Query()] = None,
+    analysis_role: Annotated[str | None, Query()] = None,
     include_inactive: bool = Query(False),
     include_unreviewed: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
@@ -151,6 +152,8 @@ def list_metrics(
         query = query.filter(MeasurementType.quantity_kind.in_(quantity_kind))
     if species is not None:
         query = query.filter(MeasurementType.species == species)
+    if analysis_role is not None:
+        query = query.filter(MeasurementType.analysis_role == analysis_role)
 
     if search not in (None, ""):
         search_pattern = f"%{escape_like(search)}%"

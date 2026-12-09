@@ -459,7 +459,7 @@ function ResponsesPanel({
                 drafts={drafts}
                 metrics={metricChoices}
                 units={catalog.data ?? []}
-                toleranceDefaults={authoring?.event_tolerance}
+                authoring={authoring}
                 disabled={command.busy || Boolean(command.pending) || Boolean(readOnlyReason)}
                 onChange={(rows) => {
                   if (

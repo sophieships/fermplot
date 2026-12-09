@@ -207,6 +207,7 @@ class MetricListItem(ResponseModel):
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
     reported_as: Species = None
+    analysis_role: str | None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True

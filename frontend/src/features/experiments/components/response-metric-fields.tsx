@@ -20,6 +20,7 @@ export function ResponseMetricFields({
   selectedMetric,
   massUnitId,
   toleranceDefaults,
+  metricRole,
   fixedBasis,
   disabled,
   onChange,
@@ -30,6 +31,7 @@ export function ResponseMetricFields({
   selectedMetric: ReturnType<typeof useSelectedMetrics>;
   massUnitId: string | undefined;
   toleranceDefaults?: EventToleranceDefaults;
+  metricRole?: string;
   fixedBasis: boolean;
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
@@ -80,6 +82,7 @@ export function ResponseMetricFields({
           label={metricLabel}
           placeholder="Choose a metric"
           disabled={disabled}
+          filter={metricRole === undefined ? undefined : { analysis_role: metricRole }}
           selectedIds={draft.metricId ? [draft.metricId] : []}
           onSelect={(row) => {
             const basis = TiterBasisSchema.safeParse(row.quantity_kind);

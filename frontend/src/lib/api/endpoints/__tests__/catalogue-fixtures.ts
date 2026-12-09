@@ -1,13 +1,15 @@
-import type { Metric } from '../metrics';
+import type { Metric, MetricListItem } from '../metrics';
 import type { UnitSummary } from '../units';
 
 const timestamp = '2026-06-01T00:00:00Z';
 
+type MetricFixture = Metric & Pick<MetricListItem, 'analysis_role'>;
+
 export function metricFixture(
   code: string,
   displayName: string,
-  overrides: Partial<Metric> = {}
-): Metric {
+  overrides: Partial<MetricFixture> = {}
+): MetricFixture {
   return {
     id: `id-${code}`,
     code,
@@ -22,6 +24,7 @@ export function metricFixture(
     quantity_kind: null,
     species: null,
     reported_as: null,
+    analysis_role: null,
     is_timeseries: true,
     alternative_names: [],
     sub_metrics: [],

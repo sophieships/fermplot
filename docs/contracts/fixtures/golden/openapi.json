@@ -17127,7 +17127,7 @@
       },
       "HarvestTiterTemplate": {
         "additionalProperties": false,
-        "description": "Harvest titer: method, event, selection and tolerance rule are fixed.\n\nThe label, source kind and titer basis are defaults for a new draft.",
+        "description": "Harvest titer fixes the metric role, method, event, selection and tolerance rule.\n\nThe label, source kind and titer basis are defaults for a new draft.",
         "properties": {
           "label": {
             "title": "Label",
@@ -17136,6 +17136,11 @@
           "method": {
             "const": "event_value:v1",
             "title": "Method",
+            "type": "string"
+          },
+          "metric_role": {
+            "const": "product",
+            "title": "Metric Role",
             "type": "string"
           },
           "quantity": {
@@ -17183,6 +17188,7 @@
         "required": [
           "quantity",
           "label",
+          "metric_role",
           "method",
           "window",
           "selection",
@@ -19566,6 +19572,17 @@
       "MetricListItem": {
         "description": "Summary metric fields for list views.",
         "properties": {
+          "analysis_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Role"
+          },
           "assay_type": {
             "anyOf": [
               {
@@ -19761,6 +19778,7 @@
           "quantity_kind",
           "species",
           "reported_as",
+          "analysis_role",
           "is_timeseries",
           "is_active",
           "is_reviewed",
@@ -68447,6 +68465,22 @@
                 }
               ],
               "title": "Species"
+            }
+          },
+          {
+            "in": "query",
+            "name": "analysis_role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Role"
             }
           },
           {
