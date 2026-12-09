@@ -111,7 +111,11 @@ def _validate_spec_references(
     db: Session, index: int, spec: Mapping[str, Any], quantity: ResponseQuantity | None
 ) -> None:
     metric_id = UUID(spec["input"]["metric_id"])
-    is_titer = db.scalar(select(harvest_titer_metric()).where(MeasurementType.id == metric_id))
+    metric = select(harvest_titer_metric()).where(MeasurementType.id == metric_id)
+    if quantity == HARVEST_TITER.quantity:
+        # Hold eligibility through commit so a role removal can count this response.
+        metric = metric.with_for_update(read=True)
+    is_titer = db.scalar(metric)
     metric_pointer = f"/responses/{index}/spec/input/metric_id"
     if is_titer is None:
         _batch_error(metric_pointer, "metric_unknown")

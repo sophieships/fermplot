@@ -19381,6 +19381,23 @@
             "title": "Alternative Names",
             "type": "array"
           },
+          "analysis_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "biomass",
+                  "product",
+                  "substrate",
+                  "peak"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Role"
+          },
           "assay_type": {
             "anyOf": [
               {
@@ -19639,6 +19656,12 @@
           "analysis_role": {
             "anyOf": [
               {
+                "enum": [
+                  "biomass",
+                  "product",
+                  "substrate",
+                  "peak"
+                ],
                 "type": "string"
               },
               {
@@ -20628,6 +20651,23 @@
             "title": "Alternative Names",
             "type": "array"
           },
+          "analysis_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "biomass",
+                  "product",
+                  "substrate",
+                  "peak"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Role"
+          },
           "assay_type": {
             "anyOf": [
               {
@@ -20868,6 +20908,7 @@
           "wavelength",
           "assay_type",
           "quantity_kind",
+          "analysis_role",
           "species",
           "reported_as",
           "is_timeseries",
@@ -21059,6 +21100,23 @@
             },
             "title": "Alternative Names",
             "type": "array"
+          },
+          "analysis_role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "biomass",
+                  "product",
+                  "substrate",
+                  "peak"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Role"
           },
           "assay_type": {
             "anyOf": [
@@ -68213,6 +68271,34 @@
                 "schema": {
                   "anyOf": [
                     {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_role_in_use",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "response_count": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "response_count"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
                       "$ref": "#/components/schemas/CommandBusy"
                     },
                     {
@@ -68227,7 +68313,8 @@
                                 "code": {
                                   "not": {
                                     "enum": [
-                                      "command_busy"
+                                      "command_busy",
+                                      "metric_role_in_use"
                                     ]
                                   }
                                 }
@@ -68241,7 +68328,7 @@
                 }
               }
             },
-            "description": "The request conflicts with the current state, or was busy",
+            "description": "Metric update conflict",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying a busy command",

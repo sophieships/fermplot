@@ -14,6 +14,7 @@ from app.schemas.common import JsonInteger, ResponseModel, StrictNumber
 from app.services.quality_rules import validate_rule_configs
 
 Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
+AnalysisRole = Literal["biomass", "product", "substrate", "peak"]
 
 
 def _validate_sub_metric_codes_unique(
@@ -63,6 +64,7 @@ class MetricBase(BaseModel):
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
+    analysis_role: AnalysisRole | None = None
     species: Species = None
     reported_as: Species = None
     is_timeseries: bool = True
@@ -108,6 +110,7 @@ class MetricUpdate(BaseModel):
     wavelength: Optional[StrictNumber] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
     quantity_kind: Optional[QuantityKind] = None
+    analysis_role: AnalysisRole | None = None
     species: Species = None
     reported_as: Species = None
     is_timeseries: bool | MISSING = MISSING
@@ -207,7 +210,7 @@ class MetricListItem(ResponseModel):
     quantity_kind: Optional[QuantityKind] = None
     species: Species = None
     reported_as: Species = None
-    analysis_role: str | None
+    analysis_role: AnalysisRole | None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True

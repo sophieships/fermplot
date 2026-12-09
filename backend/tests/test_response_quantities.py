@@ -6,6 +6,7 @@ import pytest
 
 from app.schemas.response_templates import quantity_issue
 from app.schemas.scientific_specs import ScientificSpecV1
+from tests.factories.platform_admins import commit_platform_admin
 from tests.response_fixtures import _experiment_with_runs, _put_responses, _spec, _versions
 from tests.response_fixtures import responses as responses
 
@@ -183,3 +184,100 @@ def test_served_template_authors_a_harvest_titer_only_on_product_titers(response
 
     refuse_metric({"id": stored["id"], "spec": spec_for_metric("glucose")})
     assert _versions(client, experiment)["Harvest titer"] == stored
+
+
+@pytest.mark.integration
+def test_admin_created_product_metric_can_be_used_for_harvest_titer(
+    responses, harvest_spec, api_client
+):
+    client, engine, scientist, catalogue = responses
+    api_client(principal=commit_platform_admin("Catalog Admin"), client=client)
+    created = client.post(
+        "/api/metrics",
+        json={
+            "display_name": "Lab glucose concentration",
+            "quantity_kind": "concentration",
+            "species": "glucose",
+            "analysis_role": "product",
+        },
+    )
+    assert created.status_code == 201, created.text
+    metric = created.json()
+    assert metric["analysis_role"] == "product"
+
+    api_client(principal=scientist, client=client)
+    experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    harvest_spec["input"]["metric_id"] = metric["id"]
+    harvest_spec["output"]["unit_id"] = str(catalogue["unit_id"])
+    stored = _put_responses(
+        client,
+        experiment,
+        {
+            "responses": [
+                {
+                    "quantity": "harvest_titer",
+                    "label": "Lab harvest titer",
+                    "position": 1,
+                    "is_primary": True,
+                    "spec": harvest_spec,
+                }
+            ]
+        },
+    )
+    assert stored.status_code == 200, stored.text
+    response = _versions(client, experiment)["Lab harvest titer"]
+    assert response["quantity"] == "harvest_titer"
+    assert response["active_spec"]["metric_id"] == metric["id"]
+
+
+@pytest.mark.integration
+def test_product_role_removal_reports_only_the_count_of_stored_harvest_titers(
+    responses, harvest_spec, api_client
+):
+    client, engine, scientist, catalogue = responses
+    path = "/api/metrics/product_concentration"
+    product = client.get(path).json()
+    experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+    harvest_spec["input"]["metric_id"] = product["id"]
+    harvest_spec["output"]["unit_id"] = str(catalogue["unit_id"])
+    created = _put_responses(
+        client,
+        experiment,
+        {
+            "responses": [
+                {
+                    "quantity": "harvest_titer",
+                    "label": "First private titer",
+                    "position": 1,
+                    "is_primary": True,
+                    "spec": harvest_spec,
+                },
+                {
+                    "quantity": "harvest_titer",
+                    "label": "Second private titer",
+                    "position": 2,
+                    "spec": harvest_spec,
+                },
+                {
+                    "label": "Maximum product concentration",
+                    "position": 3,
+                    "spec": _spec({**catalogue, "metric_id": product["id"]}),
+                },
+            ]
+        },
+    )
+    assert created.status_code == 200, created.text
+    before = _versions(client, experiment)
+
+    api_client(principal=commit_platform_admin("Catalog Admin"), client=client)
+    refused = client.put(path, json={"analysis_role": None})
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {
+        "code": "metric_role_in_use",
+        "message": "Stored harvest titer responses using this metric (2) require the product role.",
+        "response_count": 2,
+    }
+    assert client.get(path).json()["analysis_role"] == "product"
+    api_client(principal=scientist, client=client)
+    assert _versions(client, experiment) == before

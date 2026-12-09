@@ -49,6 +49,11 @@ A valid species code with no matching metrics gives an empty list.
 
 ## Catalog changes
 
+- A platform admin can set `analysis_role` to `biomass`, `product`, `substrate`, `peak`
+  or `null` when creating or editing a metric. Omitting it on an edit keeps the current role.
+- fermPlot refuses a change to the `product` role with `409 metric_role_in_use` if any
+  stored harvest titer response names the metric in its latest specification. The
+  refusal detail includes `response_count` across all workspaces and identifies no responses.
 - Each edit of a metric stages a `metric_revisions` row that holds the definition before
   the edit (`stage_metric_revision`, `services/metric_revisions.py`). The same
   transaction increases `current_version` by one.

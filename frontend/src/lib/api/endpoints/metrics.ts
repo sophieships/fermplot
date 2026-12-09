@@ -24,27 +24,8 @@ export interface MetricsListParams {
   offset?: number;
 }
 
-interface SubMetricDTO {
-  code: string;
-  display_name: string;
-  priority: number;
-}
-
-export interface MetricCreateDTO {
-  display_name: string;
-  description?: string | null;
-  measurement_category?: MeasurementCategory | null;
-  default_unit_id?: string | null;
-  quantity_kind?: QuantityKind | null;
-  species?: string | null;
-  is_timeseries?: boolean;
-  alternative_names?: string[];
-  sub_metrics?: SubMetricDTO[];
-  validation_min?: number | null;
-  validation_max?: number | null;
-}
-
-export type MetricUpdateDTO = Partial<MetricCreateDTO>;
+export type MetricCreateDTO = Schemas['MetricCreate'];
+export type MetricUpdateDTO = Schemas['MetricUpdate'];
 
 function normalizeMetricList(
   response: MetricListResponse | { items: MetricListItem[]; total: number }
