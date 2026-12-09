@@ -220,7 +220,7 @@ def test_approval_replay_queues_one_job_and_a_repeat_scan_keeps_the_same_tables(
         assert first.state == "succeeded"
         repeated = enqueue_unreceipted(
             db,
-            initiating_actor(db, first),
+            initiating_actor(first),
             NewJob(
                 first.kind, first.max_attempts, payload=first.payload, dedupe_key=first.dedupe_key
             ),

@@ -14,7 +14,7 @@ from sqlalchemy import select, text
 
 from app.core.auth import ROTATION_GRACE
 from app.core.passwords import hash_password
-from app.core.tokens import refresh_ttl, session_ttl
+from app.core.tokens import issue_access_token, refresh_ttl, session_ttl
 from app.db.bootstrap_admin import BootstrapResult, bootstrap_admin
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Role, User, UserRole, UserSession, WorkspaceMembership
@@ -51,6 +51,7 @@ def commit_user(
     *,
     password: str | None = None,
     is_active: bool = True,
+    display_name: str = "Ada Lovelace",
     platform_roles: tuple[str, ...] = (),
 ) -> UUID:
     """Commit one account with optional password and platform roles; return its id."""
@@ -58,7 +59,7 @@ def commit_user(
         user = User(
             id=uuid4(),
             email=email,
-            display_name="Ada Lovelace",
+            display_name=display_name,
             password_hash=hash_password(password) if password else None,
             is_active=is_active,
         )
@@ -99,6 +100,12 @@ def commit_session(user_id: UUID, *, revoked_reason: str | None = None) -> UUID:
         db.add(session)
         db.commit()
         return session.id
+
+
+def session_authorization(user_id: UUID, *, session_id: UUID | None = None) -> str:
+    """Return the Authorization value for a live session."""
+    token = issue_access_token(user_id, session_id=session_id or commit_session(user_id))
+    return f"Bearer {token}"
 
 
 def revoke_family(db, session_id: UUID) -> None:

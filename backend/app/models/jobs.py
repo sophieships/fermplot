@@ -70,7 +70,7 @@ class Job(Base):
         principal_id: Server-derived initiating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Initiating display name.
-        credential_kind: Session, API key, development or system credential.
+        credential_kind: Stored credential kind for the initiating actor.
         session_id: Session family to recheck, when session-authenticated.
         credential_expires_at: Signed expiry the publication rechecks.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.

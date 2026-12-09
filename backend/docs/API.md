@@ -21,9 +21,7 @@ recorded on every audited write.
 
 `AUTH_MODE` selects the credential:
 
-- `api_key`: `X-API-Key: <key>` or `Authorization: Bearer <key>`; resolves to a service
-  principal. A missing key is `401 {"detail": "Missing API key"}`.
-- `jwt`: the `fermplot_access` cookie, or `Authorization: Bearer <token>` for clients
+- `jwt` (default): the `fermplot_access` cookie, or `Authorization: Bearer <token>` for clients
   without cookies. A missing, expired, tampered, wrong-type or unknown-subject token is
   `401` with `WWW-Authenticate: Bearer`; a deactivated account is `401 Principal deactivated`.
 - `disabled`: development only, with the `X-Dev-Persona` header selecting a seeded
@@ -518,8 +516,8 @@ owns cohort, CSV, historical selection and payload limits.
 ## Example session
 
 ```bash
-curl -X POST http://localhost:8100/api/upload -H "X-API-Key: <key>" \
+curl -X POST http://localhost:8100/api/upload -H "Authorization: Bearer <session-access-token>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 export RUN_ID=<run_id from the response>
-curl -H "X-API-Key: <key>" "http://localhost:8100/api/runs/$RUN_ID/data?series_representation=acquisition-v1"
+curl -H "Authorization: Bearer <session-access-token>" "http://localhost:8100/api/runs/$RUN_ID/data?series_representation=acquisition-v1"
 ```

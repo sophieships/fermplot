@@ -1,14 +1,12 @@
 """Ingestion retry and reprocess re-check live workspace authority before they commit (#1359)."""
 
-from uuid import uuid4
-
 import pytest
 
 from app.core.authorization import require_workspace_technician
 from app.db.database import SessionLocal
 from app.models.domain import CommandReceipt, IngestionJob
 from tests.unit_resolution_support import (
-    authorize_ingest_api_key,
+    ingest_session,
     keyed,
     membership_removed_after_admission,
     seed_failed_source,
@@ -29,8 +27,7 @@ def _committed_state() -> tuple:
 def test_ingestion_write_is_refused_when_membership_is_removed_before_commit(
     requires_postgres, client, api_client, monkeypatch, write
 ):
-    api_key = f"ingestion-live-authority-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key, role="technician")
+    auth = ingest_session("technician")
     _run_id, source_id, [job_id] = seed_failed_source("source_file_missing")
     target = job_id if write == "retry" else source_id
     before = _committed_state()
@@ -40,7 +37,7 @@ def test_ingestion_write_is_refused_when_membership_is_removed_before_commit(
         client=client,
     )
     response = client.post(
-        f"/api/ingestions/{target}/{write}", headers=keyed({"X-Api-Key": api_key})
+        f"/api/ingestions/{target}/{write}", headers=keyed({"Authorization": auth})
     )
 
     assert response.status_code == 404, response.text

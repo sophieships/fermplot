@@ -7,14 +7,12 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import DataSource, IngestionJob, MeasurementType, SourceProfileRevision
 from app.services import profile_matching
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
-    OTHER_KEY,
     _approved_revision,
     _decide,
     _ingest,
@@ -22,6 +20,7 @@ from tests.upload_fixtures import (
     _propose,
     _staged,
     metric_rule,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -229,9 +228,7 @@ def test_only_live_approved_revisions_of_the_callers_workspace_are_compared_or_a
     assert _matched(_inspect(client, headers, example)) == [("exact", "Live", 1)]
 
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     own = _staged(client, stranger, "own.csv", EXAMPLE)
 
     assert _inspect(client, stranger, own)["matches"] == []
@@ -324,9 +321,7 @@ def test_a_revision_counts_the_live_staged_files_of_its_workspace_it_reads_exact
     ]
 
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     foreign = _staged(client, stranger, "reader.csv", EXAMPLE)
     foreign_fingerprint = client.get(f"/api/source-files/{foreign}", headers=stranger).json()[
         "layout_fingerprint"

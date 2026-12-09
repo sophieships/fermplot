@@ -501,7 +501,6 @@ class ServicePrincipal(Base):
         id: Primary key UUID, auto-generated.
         name: Human-readable identifier for the service or integration.
         kind: Integration or the reserved system identity.
-        api_key_hash: SHA-256 hash for an integration's API key, null for the system.
         is_active: Whether the principal can still act.
         created_at: Timestamp of record creation.
     """
@@ -509,10 +508,9 @@ class ServicePrincipal(Base):
     __tablename__ = "service_principals"
     __table_args__ = (
         CheckConstraint(
-            f"(id = '{SYSTEM_PRINCIPAL_ID}' AND kind = 'system' AND api_key_hash IS NULL) OR "
-            f"(id <> '{SYSTEM_PRINCIPAL_ID}' AND kind = 'integration' "
-            "AND api_key_hash IS NOT NULL)",
-            name="chk_service_principals_kind_key",
+            f"(id = '{SYSTEM_PRINCIPAL_ID}' AND kind = 'system') OR "
+            f"(id <> '{SYSTEM_PRINCIPAL_ID}' AND kind = 'integration')",
+            name="chk_service_principals_kind",
         ),
     )
 
@@ -521,7 +519,6 @@ class ServicePrincipal(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     kind: Mapped[str] = mapped_column(String(11), nullable=False, server_default="integration")
-    api_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -1646,7 +1643,7 @@ class IngestionJob(Base):
         last_error_at: Most recent worker failure timestamp.
         last_error_type: Exception class name from the latest failure.
         last_error_message: Human-readable latest failure message.
-        actor: Authenticated user/API key that triggered the job.
+        actor: Display name of the actor that triggered the job.
         release: Image tag of the release that ran the latest attempt; null outside a
             container or before the first attempt.
         started_at: When the job began execution.

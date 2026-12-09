@@ -14,7 +14,6 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.core.job_status import JobState
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json
 from app.db.database import SessionLocal, engine
@@ -34,19 +33,19 @@ from app.models.domain import (
     Role,
     Run,
     ScientificStorageReservation,
-    ServicePrincipal,
-    ServicePrincipalRole,
     TargetType,
     Unit,
     UploadedFile,
     User,
-    Workspace,
+    UserRole,
     WorkspaceMembership,
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.scientific_eligibility import EVIDENCE_KEY
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, IngestionWorker
+from tests.factories.access_requests import commit_workspace
+from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.password_fixtures import suite_password_hash
 from tests.unit_resolution_support import (
@@ -54,6 +53,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     keyed,
     prepare_ingest_env,
+    session_user,
 )
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
@@ -369,7 +369,7 @@ def _staged_reservation(engine, staged_id):
 
 @pytest.fixture
 def previewing(requires_postgres, monkeypatch, tmp_path):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     adopt_default_units({"temperature": "C", "ph": "pH", "do": "%"})
     _upload_capacity(engine, tmp_path)
     return headers
@@ -412,29 +412,21 @@ def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
     return response.json()["job_id"]
 
 
-OTHER_KEY = "source-profile-other-workspace-key"
+OTHER_EMAIL = "profiles-other@example.test"
 
 
 def other_workspace() -> UUID:
-    """Seed a second workspace whose one technician is the service principal ``OTHER_KEY``."""
-    other = Workspace(id=uuid4(), slug="profiles-other", name="Profiles Other")
+    """Seed a second workspace with one technician."""
+    workspace_id = commit_workspace("profiles-other", "Profiles Other")
+    user_id = commit_user(OTHER_EMAIL)
+    commit_membership(user_id, workspace_id, "technician")
+    return workspace_id
+
+
+def other_session() -> dict[str, str]:
     with Session(engine) as db:
-        db.add(other)
-        principal = ServicePrincipal(
-            id=uuid4(), name="profiles-other", api_key_hash=sha256_hex(OTHER_KEY.encode())
-        )
-        db.add(principal)
-        db.flush()
-        db.add(
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=other.id,
-                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
-                service_principal_id=principal.id,
-            )
-        )
-        db.commit()
-        return other.id
+        user_id = db.execute(select(User.id).where(User.email == OTHER_EMAIL)).scalar_one()
+    return {"Authorization": session_authorization(user_id)}
 
 
 def metric_rule(code: str, symbol: str) -> dict[str, str]:
@@ -446,15 +438,10 @@ def metric_rule(code: str, symbol: str) -> dict[str, str]:
 
 
 def catalogue_admin(headers: dict[str, str]) -> None:
-    """Give the service principal behind ``headers`` the platform admin role."""
+    """Give the signed-in user the platform admin role."""
     with Session(engine) as db:
-        service = db.scalars(
-            select(ServicePrincipal).where(
-                ServicePrincipal.api_key_hash == sha256_hex(headers["X-Api-Key"].encode())
-            )
-        ).one()
         admin = db.scalar(select(Role.id).where(Role.name == "admin"))
-        db.add(ServicePrincipalRole(service_principal_id=service.id, role_id=admin))
+        db.add(UserRole(user_id=session_user(headers["Authorization"]), role_id=admin))
         db.commit()
 
 
@@ -466,11 +453,7 @@ PROFILE_LAYOUT = document(["Time (h)", "OD 600"], [HOURS, value()])
 
 @pytest.fixture
 def profiling(previewing, client, monkeypatch):
-    """Seed a technician and a viewer in the ingest workspace beside its API key.
-
-    ``session(email)`` signs that member in and returns its headers; ``api_key()`` returns
-    the key's headers. Each switches the deployment's auth mode to its own.
-    """
+    """Seed workspace roles and provide their session headers."""
     with Session(engine) as db:
         for email, role in ((PROFILE_TECHNICIAN, "technician"), (PROFILE_VIEWER, "viewer")):
             user = User(
@@ -493,22 +476,19 @@ def profiling(previewing, client, monkeypatch):
             )
         db.commit()
     monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("JWT_SECRET", "source-profile-suite-secret-of-enough-length")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
 
     def session(email: str = PROFILE_TECHNICIAN) -> dict[str, str]:
-        monkeypatch.setenv("AUTH_MODE", "jwt")
         client.cookies.clear()
         response = client.post(
             "/api/auth/login", json={"email": email, "password": PROFILE_PASSWORD}
         )
         assert response.status_code == 200, response.text
-        return {"X-Workspace-ID": str(INGEST_WORKSPACE_ID)}
+        token = client.cookies["fermplot_access"]
+        client.cookies.clear()
+        return {"Authorization": f"Bearer {token}", "X-Workspace-ID": str(INGEST_WORKSPACE_ID)}
 
-    def api_key() -> dict[str, str]:
-        monkeypatch.setenv("AUTH_MODE", "api_key")
-        return dict(previewing)
-
-    return SimpleNamespace(session=session, api_key=api_key)
+    return SimpleNamespace(session=session, admin=previewing)
 
 
 def _propose(client, headers, staged_id, layout=PROFILE_LAYOUT, *, profile_id=None, **fields):

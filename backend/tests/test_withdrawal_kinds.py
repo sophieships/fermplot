@@ -45,7 +45,7 @@ SHEET = b"Hours,Sample,Broth,Draw,Temperature\n2,S-1,0.060,,32\n3,S-2,0.500, TAK
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _post_sample(client, headers, run_id, hours, volume, kind=None):
@@ -148,7 +148,7 @@ def test_plain_csv_can_declare_the_kind_of_an_existing_defaulted_sample(client, 
     sample = _post_sample(client, headers, run_id, 2, 100)
     result = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "draws.csv",
         "sample_code,sample_time_hours,withdrawal_kind,analyte,value,unit\n"
         "S-2,2, FINAL HARVEST ,glucose,4.2,g/L\n",

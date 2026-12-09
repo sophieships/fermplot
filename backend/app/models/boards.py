@@ -78,7 +78,7 @@ class Board(Base):
         principal_id: Server-derived creating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Creating display name.
-        credential_kind: Session, API key or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at creation.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
@@ -178,7 +178,7 @@ class BoardItem(Base):
         principal_id: Server-derived authoring identity.
         principal_type: Human or service identity discriminator.
         actor_name: Authoring display name.
-        credential_kind: Session, API key or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at authoring.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.

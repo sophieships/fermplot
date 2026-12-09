@@ -47,12 +47,12 @@ from tests.run_export_fixtures import NOW, FakeExportDB, _channel, export_run, u
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 from tests.test_unavailable_observations import (
-    API_KEY,
     UNAVAILABLE_SENTINEL,
     _csv,
     _ingest,
     nan_producer,  # noqa: F401 - pytest fixture
 )
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.unit_resolution_support import keyed, seen_channel
 
 
@@ -451,9 +451,9 @@ def test_series_members_are_grouped_and_chronological_across_pages(
 
 @pytest.mark.integration
 @pytest.mark.usefixtures("nan_producer")
-def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
+def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch, ingest_auth):
     accepted = _ingest(
-        client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3), (3, 0.4)])
+        client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3), (3, 0.4)])
     )
     run_id = UUID(accepted["run_id"])
     points = [
@@ -467,7 +467,7 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
     invalid = client.post(
         "/api/curation/measurements/mark-invalid",
         json={"points": [points[2]], "reason": "Probe fault"},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert invalid.status_code == 200, invalid.text
     edited = client.post(
@@ -478,12 +478,12 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
             "value_numeric": 0.45,
             "reason": "Transcription",
         },
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert edited.status_code == 200, edited.text
 
     exported = client.get(
-        f"/api/runs/{run_id}/export?include=timeseries", headers={"X-Api-Key": API_KEY}
+        f"/api/runs/{run_id}/export?include=timeseries", headers={"Authorization": ingest_auth}
     )
 
     assert exported.status_code == 200, exported.text

@@ -36,11 +36,11 @@ def _edit(row: dict, value: float) -> dict:
 def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("Quality review after metric deactivation")
     ingest(
         client,
-        api_key,
+        auth,
         "retired-glucose.csv",
         "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n",
         run_id,
@@ -55,7 +55,7 @@ def test_quality_tab_keeps_readings_visible_for_a_deactivated_metric(
     listing = client.get(
         "/api/data/normalized",
         params={"run_id": run_id, "measurement_type_id": str(metric_id)},
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert listing.status_code == 200, listing.text
     assert [
@@ -68,12 +68,12 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """The rows the Quality tab lists carry the address its curation writes need (#1275)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Quality tab curation targets")
     ingest(
         client,
-        api_key,
+        auth,
         "quality-tab-targets.csv",
         "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
         run_id,
@@ -129,12 +129,12 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """A curated edit shows on the Quality tab listing beside the stored value (#1286)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Quality tab curated values")
     ingest(
         client,
-        api_key,
+        auth,
         "quality-tab-curated.csv",
         "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
         run_id,
@@ -180,11 +180,11 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
 def test_quality_tab_lists_advisory_pH_flags_and_excludes_impossible_glucose_from_good(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("Advisory quality")
     readings = "Time (h),pH,Glucose (g/L)\n"
     readings += "".join(f"{hour},7.00,{value}\n" for hour, value in enumerate([-0.2] + [2] * 49))
-    ingest(client, api_key, "quality-setpoint.csv", readings, run_id)
+    ingest(client, auth, "quality-setpoint.csv", readings, run_id)
 
     for quality, code, rule, values in (
         ("good", "ph", "flatline", [7.0] * 50),
@@ -196,7 +196,7 @@ def test_quality_tab_lists_advisory_pH_flags_and_excludes_impossible_glucose_fro
         response = client.get(
             "/api/data/normalized",
             params={"run_id": run_id, "quality": quality, "measurement_type_id": str(metric_id)},
-            headers={"X-Api-Key": api_key},
+            headers={"Authorization": auth},
         )
         assert response.status_code == 200, response.text
         assert [
@@ -213,12 +213,12 @@ def test_quality_tab_lists_advisory_pH_flags_and_excludes_impossible_glucose_fro
 def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Quality tab automatic quality")
     ingest(
         client,
-        api_key,
+        auth,
         "quality-tab-flags.csv",
         "Time (h),DO (%),Temperature (C)\n0,250,20\n2,1100,20\n3,-5,-300\n",
         run_id,
@@ -291,12 +291,12 @@ def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_the_curated_q
 def test_flagged_points_list_automatic_rules_and_the_action_that_set_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Flagged points")
     ingest(
         client,
-        api_key,
+        auth,
         "flagged-points.csv",
         "Time (h),Temperature (C)\n0,20\n2,-300\n3,-310\n",
         run_id,
@@ -350,12 +350,12 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """The Quality tab asks the server for one metric's rows in a window, not the whole run (#1287)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Quality tab scoped reads")
     ingest(
         client,
-        api_key,
+        auth,
         "quality-tab-scoped.csv",
         "Time (h),Glucose (g/L),OD 600,pH (furlongs)\n"
         "0.5,11.0,0.1,1\n1.0,12.0,0.2,2\n2.0,13.0,0.3,3\n",
@@ -415,8 +415,8 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
 @pytest.mark.integration
 def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch, tmp_path):
     """History past one page continues on the next instead of stopping at 50 (#1287)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Quality tab history paging")
     started = datetime(2026, 10, 1, tzinfo=timezone.utc)
     with SessionLocal() as db:

@@ -75,12 +75,12 @@ def _completed(client, headers, response) -> dict:
 def test_reversing_a_unit_remap_restores_a_confirmed_unitless_mapping_and_its_rows(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Remap reversal units")
     source_id = ingest(
         client,
-        api_key,
+        auth,
         "remap-units.csv",
         "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
         run_id,

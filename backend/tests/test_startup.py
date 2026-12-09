@@ -27,7 +27,7 @@ def test_application_startup_refuses_disabled_auth_in_production(monkeypatch: py
 
 @pytest.mark.parametrize(
     ("auth_mode", "env"),
-    [("api_key", "production"), ("jwt", "production"), ("disabled", "development")],
+    [("jwt", "production"), ("disabled", "development")],
 )
 def test_application_starts_and_reports_healthy_with_a_valid_auth_mode(
     monkeypatch: pytest.MonkeyPatch, api_client, auth_mode: str, env: str
@@ -38,3 +38,23 @@ def test_application_starts_and_reports_healthy_with_a_valid_auth_mode(
     client = api_client(db=MagicMock())
 
     assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "environment,expected",
+    [
+        ({}, "JWT_SECRET"),
+        (
+            {"JWT_SECRET": "startup-test-secret-of-enough-length", "JWT_ACCESS_TTL_SECONDS": "15m"},
+            "JWT_ACCESS_TTL_SECONDS",
+        ),
+    ],
+)
+def test_default_mode_refuses_unusable_token_configuration(monkeypatch, environment, expected):
+    monkeypatch.delenv("AUTH_MODE", raising=False)
+    monkeypatch.delenv("JWT_SECRET", raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match=expected):
+        with TestClient(app):
+            pass

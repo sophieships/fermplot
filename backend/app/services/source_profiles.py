@@ -71,11 +71,10 @@ def _proposed(revision: SourceProfileRevision) -> None:
 
 
 def require_session_credential(actor: Principal) -> None:
-    """Refuse an approver that is not a person on their own session.
+    """Require a human session or a development persona.
 
     Raises:
-        Refusal: ``403 session_credential_required`` for a service principal, an API key
-            or a delegated credential, whatever role its membership carries.
+        Refusal: ``403 session_credential_required`` for any other actor.
     """
     # A null credential is the development persona, which exists only with auth disabled.
     if actor.principal_type != "user" or actor.credential_type not in (None, "session"):

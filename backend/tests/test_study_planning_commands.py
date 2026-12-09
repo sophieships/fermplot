@@ -39,7 +39,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.auth import Principal
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandRequest
 from app.services.command_transactions import CommandBusyError
@@ -465,44 +465,6 @@ def test_noneditable_studies_reject_metadata_mutation(planning, status):
     assert _counts(engine) == (1, 0, 0, 0)
 
 
-def test_service_key_rotation_revokes_command_replay(planning, api_client):
-
-    client, engine, _ = planning
-    service_id = uuid4()
-    with Session(engine) as db:
-        db.add(ServicePrincipal(id=service_id, name="Service", api_key_hash="a" * 64))
-        db.flush()
-        db.add(
-            WorkspaceMembership(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                service_principal_id=service_id,
-                role_id=db.query(Role.id).filter(Role.name == "scientist").scalar(),
-            )
-        )
-        db.commit()
-    actor = Principal(
-        id=service_id,
-        display_name="Service",
-        principal_type="service",
-        roles=["scientist"],
-        credential_type="api_key",
-        api_key_hash="a" * 64,
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="sandbox", name="Sandbox", role="scientist"
-        ),
-    )
-    api_client(principal=actor, client=client)
-    first = _create(client)
-    assert first.status_code == 201, first.text
-    with Session(engine) as db:
-        db.get(ServicePrincipal, service_id).api_key_hash = "b" * 64
-        db.commit()
-    api_client(authorization=actor, client=client)
-    replay = _create(client)
-    assert replay.status_code == 401
-    assert _counts(engine) == (1, 1, 1, 1)
-
-
 @pytest.mark.parametrize(
     "mutation",
     [
@@ -727,7 +689,7 @@ def test_owner_discovery_is_bounded_workspace_local_and_active_scientists_only(p
                 )
             )
         service_id = uuid4()
-        db.add(ServicePrincipal(id=service_id, name="Automaton", api_key_hash="c" * 64))
+        db.add(ServicePrincipal(id=service_id, name="Automaton"))
         db.flush()
         db.add(
             WorkspaceMembership(

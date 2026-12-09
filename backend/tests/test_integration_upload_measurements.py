@@ -17,12 +17,12 @@ from app.models.domain import AuditLog, DataSource, IngestionJob, Job, Run, Targ
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.upload_storage import resolve_upload_path
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest_session, keyed
 
 
 def _post_upload(
     client,
-    api_key: str,
+    auth: str,
     filename: str,
     csv_content: str,
     timezone: str | None = "UTC",
@@ -42,7 +42,7 @@ def _post_upload(
         "/api/upload",
         data=data,
         files=files,
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
@@ -74,19 +74,13 @@ def _run_next_ingestion(
         return result
 
 
-def _job_detail(client, api_key: str, job_id: str) -> dict:
+def _job_detail(client, auth: str, job_id: str) -> dict:
     response = client.get(
         f"/api/ingestions/{job_id}",
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return response.json()
-
-
-def _set_api_key(monkeypatch, api_key: str) -> None:
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    register_ingest_principal(api_key)
 
 
 @pytest.mark.integration
@@ -95,15 +89,14 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
     with SessionLocal() as db:
         seed_metrics(db)
 
-    api_key = "test-integration-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
 
     csv_content = """Time (h),Glucose (g/L),OD 600
 0,13.0,0.10
 2,15.0,0.25
 """
 
-    response = _post_upload(client, api_key, "test.csv", csv_content)
+    response = _post_upload(client, auth, "test.csv", csv_content)
     assert response.status_code == 202, response.text
     payload = response.json()
     file_id = payload["file_id"]
@@ -120,7 +113,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         assert db.get(Run, payload["run_id"]).data_revision == 0
 
     _run_next_ingestion()
-    detail = _job_detail(client, api_key, payload["job_id"])
+    detail = _job_detail(client, auth, payload["job_id"])
     assert detail["status"] == "completed"
     assert detail["result"]["data_revision"] == "1"
     assert detail["result"]["rows_processed"] == 2
@@ -154,15 +147,14 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
 
     from app.models.domain import Measurement
 
-    api_key = "test-naive-zone-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-07-15T08:00:00,0.25\n"
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "naive-zone.csv",
         csv_content,
         timezone="America/Los_Angeles",
@@ -194,13 +186,12 @@ def test_naive_timestamps_persist_declared_zone_utc_instants(
 def test_naive_timestamp_without_upload_timezone_fails_with_stable_code(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-naive-no-zone-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "naive-no-zone.csv",
         "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n",
         timezone=None,
@@ -222,8 +213,7 @@ def test_naive_timestamp_without_upload_timezone_fails_with_stable_code(
 def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-validation-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -236,7 +226,7 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
 0,13.0
 """
 
-    response = _post_upload(client, api_key, "validation-failure.csv", csv_content)
+    response = _post_upload(client, auth, "validation-failure.csv", csv_content)
 
     assert response.status_code == 202, response.text
     payload = response.json()
@@ -255,8 +245,7 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
 def test_upload_pipeline_failure_preserves_durable_file(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-pipeline-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -278,7 +267,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
 0,13.0
 """
 
-    response = _post_upload(client, api_key, "pipeline-failure.csv", csv_content)
+    response = _post_upload(client, auth, "pipeline-failure.csv", csv_content)
 
     assert response.status_code == 202, response.text
     with pytest.raises(RuntimeError, match="pipeline exploded"):
@@ -336,8 +325,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
 def test_upload_with_valid_run_id_attaches_to_existing_run(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-existing-run-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -349,7 +337,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "existing-run.csv",
         csv_content,
         run_id=run_id,
@@ -360,7 +348,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
     assert payload["run_id"] == run_id
     assert payload["is_duplicate"] is False
     _run_next_ingestion()
-    assert _job_detail(client, api_key, payload["job_id"])["result"]["data_revision"] == "1"
+    assert _job_detail(client, auth, payload["job_id"])["result"]["data_revision"] == "1"
 
     with SessionLocal() as db:
         run = db.query(Run).filter(Run.id == run_id).first()
@@ -372,8 +360,7 @@ def test_upload_with_valid_run_id_attaches_to_existing_run(
 
 @pytest.mark.integration
 def test_upload_with_invalid_run_id_returns_404(requires_postgres, client, monkeypatch):
-    api_key = "test-invalid-run-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
 
     csv_content = """Time (h),Glucose (g/L)
 0,13.0
@@ -381,7 +368,7 @@ def test_upload_with_invalid_run_id_returns_404(requires_postgres, client, monke
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "missing-run.csv",
         csv_content,
         run_id=str(uuid4()),
@@ -395,8 +382,7 @@ def test_upload_with_invalid_run_id_returns_404(requires_postgres, client, monke
 def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-duplicate-run-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -406,8 +392,8 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 1,0.25
 """
 
-    first = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
-    second = _post_upload(client, api_key, "duplicate.csv", csv_content, run_id=run_id)
+    first = _post_upload(client, auth, "duplicate.csv", csv_content, run_id=run_id)
+    second = _post_upload(client, auth, "duplicate.csv", csv_content, run_id=run_id)
 
     assert first.status_code == 202, first.text
     assert second.status_code == 202, second.text
@@ -422,7 +408,7 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
     assert second_payload["job_id"] == first_payload["job_id"]
 
     _run_next_ingestion()
-    detail = _job_detail(client, api_key, first_payload["job_id"])
+    detail = _job_detail(client, auth, first_payload["job_id"])
     assert detail["result"]["data_revision"] == "1"
 
     with SessionLocal() as db:
@@ -443,22 +429,21 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_active(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-reinterpreted-source-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("reinterpreted-source-run")
     csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
 
-    first = _post_upload(client, api_key, "profile.csv", csv_content, run_id=run_id)
+    first = _post_upload(client, auth, "profile.csv", csv_content, run_id=run_id)
     assert first.status_code == 202, first.text
     source_id = first.json()["data_source_id"]
     _run_next_ingestion()
 
     refused = _post_upload(
         client,
-        api_key,
+        auth,
         "profile.csv",
         csv_content,
         timezone="America/Chicago",
@@ -475,7 +460,7 @@ def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_activ
         "data_source_id": source_id,
     }
 
-    repeated = _post_upload(client, api_key, "profile.csv", csv_content, run_id=run_id)
+    repeated = _post_upload(client, auth, "profile.csv", csv_content, run_id=run_id)
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()["is_duplicate"] is True
     assert repeated.json()["data_source_id"] == source_id
@@ -491,20 +476,19 @@ def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_activ
 def test_same_bytes_under_another_timezone_are_accepted_after_the_source_failed(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-reinterpreted-failed-source-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     run_id = _create_run("reinterpreted-failed-source-run", timezone=None)
     csv_content = "Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
 
-    first = _post_upload(client, api_key, "naive.csv", csv_content, timezone=None, run_id=run_id)
+    first = _post_upload(client, auth, "naive.csv", csv_content, timezone=None, run_id=run_id)
     assert first.status_code == 202, first.text
     with pytest.raises(ValueError, match="declared no IANA timezone"):
         _run_next_ingestion()
 
-    second = _post_upload(client, api_key, "naive.csv", csv_content, timezone="UTC", run_id=run_id)
+    second = _post_upload(client, auth, "naive.csv", csv_content, timezone="UTC", run_id=run_id)
 
     assert second.status_code == 202, second.text
     assert second.json()["is_duplicate"] is False
@@ -517,8 +501,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """The reused `data_source_id` is what the client navigates to without a file (#490)."""
-    api_key = "test-duplicate-null-file-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -549,7 +532,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "duplicate-null-file.csv",
         csv_content,
         run_id=run_id,
@@ -567,8 +550,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
 def test_duplicate_upload_persists_missing_run_timezone_backfill(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-duplicate-timezone-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -616,7 +598,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "duplicate-timezone.csv",
         csv_content,
         timezone="America/Chicago",
@@ -636,8 +618,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
 def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-force-reprocess-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -647,15 +628,15 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
 1,0.25
 """
 
-    first = _post_upload(client, api_key, "reprocess.csv", csv_content, run_id=run_id)
+    first = _post_upload(client, auth, "reprocess.csv", csv_content, run_id=run_id)
     assert first.status_code == 202, first.text
     first_payload = first.json()
     _run_next_ingestion()
-    assert _job_detail(client, api_key, first_payload["job_id"])["result"]["data_revision"] == "1"
+    assert _job_detail(client, auth, first_payload["job_id"])["result"]["data_revision"] == "1"
 
     second = _post_upload(
         client,
-        api_key,
+        auth,
         "reprocess.csv",
         csv_content,
         run_id=run_id,
@@ -671,7 +652,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
     assert second_payload["data_source_id"] == first_payload["data_source_id"]
     assert second_payload["file_id"] == first_payload["file_id"]
     _run_next_ingestion()
-    assert _job_detail(client, api_key, second_payload["job_id"])["result"]["data_revision"] == "2"
+    assert _job_detail(client, auth, second_payload["job_id"])["result"]["data_revision"] == "2"
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
@@ -690,8 +671,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
 def test_duplicate_checksum_in_different_runs_creates_new_data_source(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-different-run-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -702,8 +682,8 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
 1,0.25
 """
 
-    first = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_one_id)
-    second = _post_upload(client, api_key, "shared.csv", csv_content, run_id=run_two_id)
+    first = _post_upload(client, auth, "shared.csv", csv_content, run_id=run_one_id)
+    second = _post_upload(client, auth, "shared.csv", csv_content, run_id=run_two_id)
 
     assert first.status_code == 202, first.text
     assert second.status_code == 202, second.text
@@ -736,8 +716,7 @@ def test_duplicate_checksum_in_different_runs_creates_new_data_source(
 def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-multi-file-run-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -745,14 +724,14 @@ def test_upload_multiple_files_to_existing_run_create_separate_data_sources(
 
     first = _post_upload(
         client,
-        api_key,
+        auth,
         "first.csv",
         "Time (h),Glucose (g/L)\n0,13.0\n",
         run_id=run_id,
     )
     second = _post_upload(
         client,
-        api_key,
+        auth,
         "second.csv",
         "Time (h),OD 600\n0,0.10\n",
         run_id=run_id,
@@ -780,14 +759,13 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """#650, #661."""
-    api_key = "test-malformed-upload-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "duplicate-instant.csv",
         "Timestamp,OD 600\n2025-01-15T08:00:00Z,0.10\n2025-01-15T08:00:00Z,0.25\n",
     )
@@ -798,7 +776,7 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
         with pytest.raises(Exception, match="two values at"):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = _job_detail(client, api_key, payload["job_id"])
+    detail = _job_detail(client, auth, payload["job_id"])
     assert detail["status"] == "dead_letter"
     assert detail["failure_kind"] == "permanent"
     assert detail["error_code"] == "duplicate_timestamp"
@@ -819,14 +797,13 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
 def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = "test-missing-source-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
     response = _post_upload(
         client,
-        api_key,
+        auth,
         "vanished.csv",
         "Time (h),OD 600\n0,0.10\n1,0.25\n",
     )
@@ -841,7 +818,7 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
         with pytest.raises(FileNotFoundError):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = _job_detail(client, api_key, payload["job_id"])
+    detail = _job_detail(client, auth, payload["job_id"])
     assert detail["error_code"] == "source_file_missing"
     assert detail["current_step"] == "intake"
     assert detail["safe_error_message"] == "The retained source file is unavailable."
@@ -856,8 +833,7 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
 
 @pytest.mark.integration
 def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, monkeypatch):
-    api_key = "cleanup-failure-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setattr(
         upload_endpoint, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload"))
     )
@@ -873,7 +849,7 @@ def test_failed_upload_cleanup_is_recorded_durably(requires_postgres, client, mo
 
     monkeypatch.setattr(Path, "unlink", refuse_temp)
 
-    response = _post_upload(client, api_key, filename, "Time (h),OD 600\n0,0.1\n")
+    response = _post_upload(client, auth, filename, "Time (h),OD 600\n0,0.1\n")
 
     assert response.status_code == 500
     with SessionLocal() as db:

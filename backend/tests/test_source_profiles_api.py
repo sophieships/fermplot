@@ -128,7 +128,7 @@ def test_an_approval_is_refused_once_a_bound_metric_changes_until_its_new_previe
     profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
 
-    admin = profiling.api_key()
+    admin = dict(profiling.admin)
     catalogue_admin(admin)
     edited = client.put("/api/metrics/od_600", json={"display_name": "Turbidity"}, headers=admin)
     assert edited.status_code == 200, edited.text
@@ -367,16 +367,12 @@ def test_a_retried_proposal_replays_though_the_revision_it_named_is_now_stale(pr
     ] == [2, 1]
 
 
-def test_a_viewer_reads_profiles_and_a_principal_off_a_session_never_approves(profiling, client):
-    headers = profiling.api_key()
+def test_a_viewer_reads_profiles_but_cannot_change_them(profiling, client):
+    headers = dict(profiling.admin)
     staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
     profile_id = _propose(client, headers, staged_id).json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
     approval = {"preview_digest": revision["preview_digest"], "source_file_id": staged_id}
-    keyed_approval = _decide(client, headers, profile_id, revision["id"], **approval)
-    assert keyed_approval.status_code == 403, keyed_approval.text
-    assert _code(keyed_approval) == "session_credential_required"
-
     viewer = profiling.session(PROFILE_VIEWER)
     assert client.get("/api/source-profiles", headers=viewer).status_code == 200
     assert client.get(f"/api/source-profiles/{profile_id}", headers=viewer).status_code == 200

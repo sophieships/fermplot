@@ -42,7 +42,7 @@ CASES = {
 
 @pytest.fixture
 def promoting(requires_postgres, monkeypatch, tmp_path):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     adopt_default_units({"ph": "pH"})
     _upload_capacity(engine, tmp_path)
     return headers

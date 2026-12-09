@@ -133,7 +133,7 @@ def _artifact_edge_shape() -> str:
 _ARTIFACT_EDGE_SHAPE = _artifact_edge_shape()
 _ARTIFACT_AUTHORITY = INITIATING_AUTHORITY_CHECK + (
     # An agent acting under a human's delegation attributes the work to that human
-    # and carries the delegation's own expiry, with no session and no api key.
+    # and carries the delegation's own expiry.
     " OR (credential_kind = 'delegated' AND principal_type = 'user' AND session_id IS NULL "
     "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL)"
 )
@@ -160,7 +160,7 @@ class Artifact(Base):
         principal_id: Server-derived creating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Creating display name.
-        credential_kind: Session, API key or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at creation.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
@@ -275,7 +275,7 @@ class ArtifactVersion(Base):
         principal_id: Server-derived authoring identity.
         principal_type: Human or service identity discriminator.
         actor_name: Authoring display name.
-        credential_kind: Session, API key or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at authoring.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.

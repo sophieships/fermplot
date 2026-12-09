@@ -2,11 +2,11 @@
 
 from uuid import uuid4
 
-from app.models.domain import ServicePrincipal, User
+from app.models.domain import User
 from app.schemas.auth import Principal
 
 
-def test_principal_schema_from_user_and_service_principal():
+def test_principal_schema_from_user():
     user = User(
         id=uuid4(),
         email="scientist@example.com",
@@ -15,17 +15,6 @@ def test_principal_schema_from_user_and_service_principal():
     )
     user_principal = Principal.from_user(user, ["scientist", "viewer"])
 
-    service_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Automation Worker",
-        api_key_hash="a" * 64,
-        is_active=True,
-    )
-    service_principal_model = Principal.from_service_principal(service_principal, ["admin"])
-
     assert user_principal.display_name == "Dr. Ada Scientist"
     assert user_principal.principal_type == "user"
     assert user_principal.roles == ["scientist", "viewer"]
-    assert service_principal_model.display_name == "Automation Worker"
-    assert service_principal_model.principal_type == "service"
-    assert service_principal_model.roles == ["admin"]

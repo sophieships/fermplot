@@ -35,9 +35,8 @@ visibility before returning the retained receipt, and precedes precondition chec
 The transaction acquires the scoped key mutex, Workspace FOR SHARE, human User or
 ServicePrincipal FOR SHARE, UserSession FOR SHARE when applicable, and Membership
 FOR SHARE, in that order. It checks active workspace/identity/membership, live role,
-signed access expiry and the matching unrevoked session family, or the current API
-key hash. A credential-free identity is accepted only in registered development
-with disabled authentication. Dependency-time authorization is rechecked during
+and the matching live session family or delegated credential when applicable.
+The development persona uses disabled authentication. Dependency-time authorization is rechecked during
 publication. Target and non-null body references are also scoped before the route
 role gate, so hidden references return generic 404 even to a visible viewer.
 

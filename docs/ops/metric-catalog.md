@@ -90,7 +90,7 @@ For a single data source with an operator signed in, the HTTP route does the sam
 
 ```
 POST /api/ingestions/{data_source_id}/reprocess
-  X-Api-Key: ...            (or a session cookie)
+  Authorization: Bearer <session access token> (or a session cookie)
   X-Workspace-ID: ...       (workspace technician or above)
 ```
 

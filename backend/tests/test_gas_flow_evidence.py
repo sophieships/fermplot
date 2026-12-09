@@ -35,7 +35,7 @@ from tests.upload_fixtures import profiling as profiling
 pytestmark = pytest.mark.integration
 
 
-def _legacy_setpoint(client, api_key, run_id, monkeypatch):
+def _legacy_setpoint(client, auth, run_id, monkeypatch):
     def bind_legacy_setpoint(db, *_args, **_kwargs):
         metric = db.scalars(select(MeasurementType).filter_by(code="airflow_lpm")).one()
         unit_id = db.scalar(select(Unit.id).filter_by(symbol="NL/min 0°C 1 atm"))
@@ -48,9 +48,7 @@ def _legacy_setpoint(client, api_key, run_id, monkeypatch):
         db.commit()
     with monkeypatch.context() as patch:
         patch.setattr(ingestion_pipeline, "bind_channel", bind_legacy_setpoint)
-        detail = ingest(
-            client, api_key, "legacy.csv", "Time (h),Air Flow (setpoint)\n0,1.0\n", run_id
-        )
+        detail = ingest(client, auth, "legacy.csv", "Time (h),Air Flow (setpoint)\n0,1.0\n", run_id)
     with SessionLocal() as db:
         db.scalars(
             select(MeasurementType).filter_by(code="airflow_lpm")
@@ -101,7 +99,7 @@ def test_unchecked_setpoint_stays_withheld_when_empty_reprocessing_preserves_it(
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db, pytest.raises(ingestion_pipeline.CodedIngestionInputError):

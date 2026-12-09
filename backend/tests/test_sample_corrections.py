@@ -13,9 +13,9 @@ from app.services.ingestion_pipeline import AssayRowResolutionError
 from app.services.reactor_inputs import sample_withdrawals
 from tests.test_curation_reprocess import _replace_stored_source
 from tests.unit_resolution_support import (
-    authorize_ingest_api_key,
     create_run,
     ingest,
+    ingest_session,
     keyed,
     prepare_ingest_env,
     run_ingestion_worker,
@@ -28,7 +28,7 @@ ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,uni
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def test_corrections_survive_source_reprocess_on_the_same_observations(client, headers):
@@ -36,7 +36,7 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
     base = f"/api/runs/{run_id}"
     ingested = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "assay.csv",
         ASSAY_HEADER + "S-1,8,100,glucose,4200,mg/L\n",
         run_id,
@@ -136,7 +136,7 @@ def test_replacement_reconciles_corrected_assay_results(client, headers, omit):
     recorded = "S-1,8,100,glucose,4,g/L\n"
     ingested = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "assay.csv",
         ASSAY_HEADER + recorded + retained,
         run_id,
@@ -258,15 +258,14 @@ def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers
         response = client.post(path, headers=keyed(headers), json=body)
         assert response.status_code == 422, response.text
 
-    technician = "correction-technician"
-    authorize_ingest_api_key(monkeypatch, technician, role="technician")
+    technician = ingest_session("technician")
     response = client.post(
         path,
-        headers=keyed({"X-Api-Key": technician}),
+        headers=keyed({"Authorization": technician}),
         json={"volume_ml": 10, "reason": "Checked volume"},
     )
     assert response.status_code == 403, response.text
-    assert client.get(path, headers={"X-Api-Key": technician}).json() == {
+    assert client.get(path, headers={"Authorization": technician}).json() == {
         "observation_id": created.json()["result"]["id"],
         "corrections": [],
     }
@@ -285,7 +284,7 @@ def test_correcting_a_conflicting_sample_allows_the_failed_import_to_retry(clien
     sample_id = created.json()["result"]["id"]
     accepted = upload(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "conflicting-assay.csv",
         "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
         "S-1,8,125,glucose,4.2,g/L\n",

@@ -18,12 +18,12 @@ from tests.unit_resolution_support import (
 
 @pytest.fixture
 def gas_reference_api_key(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     with SessionLocal() as db:
         unit = db.query(Unit).filter_by(symbol="SL/min 20°C 1 atm").one()
         unit.set_conversion_factor(Fraction(5, 2))
         db.commit()
-    return api_key
+    return auth
 
 
 @pytest.mark.integration
@@ -65,7 +65,7 @@ def test_assay_csv_refuses_a_rejected_gas_unit(
         assert db.query(Sample).filter(Sample.run_id == run_id).count() == 0
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 0
     detail = client.get(
-        f"/api/ingestions/{job_id}", headers={"X-Api-Key": gas_reference_api_key}
+        f"/api/ingestions/{job_id}", headers={"Authorization": gas_reference_api_key}
     ).json()
     assert detail["safe_error_message"] == (
         "Row 3 cannot be imported for airflow_lpm because the unit catalog rejects "
@@ -78,7 +78,7 @@ def test_manual_assay_refuses_a_rejected_canonical_unit(gas_reference_api_key, a
     adopt_default_units({"airflow_lpm": "SL/min 20°C 1 atm"})
     client = api_client(lifespan=False, raise_server_exceptions=False)
     run_id = create_run("manual-assay-invalid-canonical-unit")
-    headers = {"X-Api-Key": gas_reference_api_key}
+    headers = {"Authorization": gas_reference_api_key}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},

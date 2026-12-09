@@ -44,9 +44,9 @@ CANONICAL_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(CANONICAL_UNITS)
-    return api_key
+    return auth
 
 
 def _token(member: str, key: str) -> str:
@@ -57,7 +57,7 @@ def _member(member: str) -> bytes:
     return (FIXTURES / member.removeprefix("01/")).read_bytes()
 
 
-def _upload(client, api_key, zip_path, run_id, *, options=None, timezone="UTC"):
+def _upload(client, auth, zip_path, run_id, *, options=None, timezone="UTC"):
     data = {"file_kind": "ambr250_station", "run_id": run_id}
     if timezone is not None:
         data["timezone"] = timezone
@@ -67,7 +67,7 @@ def _upload(client, api_key, zip_path, run_id, *, options=None, timezone="UTC"):
         "/api/upload",
         data=data,
         files={"file": ("station.zip", Path(zip_path).read_bytes(), "application/zip")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
@@ -76,26 +76,26 @@ def _run_worker() -> None:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
-def _job(client, api_key, job_id) -> dict:
-    response = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key})
+def _job(client, auth, job_id) -> dict:
+    response = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def _import(client, api_key, zip_path, run_id, *, options=None) -> dict:
-    response = _upload(client, api_key, zip_path, run_id, options=options)
+def _import(client, auth, zip_path, run_id, *, options=None) -> dict:
+    response = _upload(client, auth, zip_path, run_id, options=options)
     assert response.status_code == 202, response.text
     _run_worker()
-    detail = _job(client, api_key, response.json()["job_id"])
+    detail = _job(client, auth, response.json()["job_id"])
     assert detail["status"] == "completed", detail
     return detail
 
 
-def _run_data(client, api_key, run_id) -> dict:
+def _run_data(client, auth, run_id) -> dict:
     response = client.get(
         f"/api/runs/{run_id}/data",
         params={"series_representation": "acquisition-v1", "max_points": 10_000},
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return {variable["variable_name"]: variable for variable in response.json()["variables"]}
@@ -183,13 +183,13 @@ def test_do_curates_once_its_unit_is_confirmed_and_the_source_reprocessed(
     response = client.patch(
         f"/api/metric-mappings/{mapping.id}",
         json={"unit_symbol": "%", "confirm": True},
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code == 200, response.text
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     _run_worker()

@@ -74,7 +74,7 @@ class ReportPublication(Base):
         principal_id: Server-derived publishing identity.
         principal_type: Always ``user``; a service identity cannot publish.
         actor_name: Publisher display name.
-        credential_kind: Session or registered development authentication.
+        credential_kind: Session or development authentication.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at publication.
         api_key_fingerprint: Always null; kept for the shared authority shape.

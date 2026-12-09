@@ -201,7 +201,7 @@ class IngestionUploadDestination(Base):
         principal_id: Server-derived initiating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Initiating display name retained for authored history.
-        credential_kind: Session, API key, or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family to recheck, when session-authenticated.
         credential_expires_at: Signed expiry; publication rechecks it for a delegation
             and the live family for a session.

@@ -21,7 +21,6 @@ from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     ingest_principal,
-    register_ingest_principal,
     seed_failed_source,
 )
 
@@ -33,10 +32,9 @@ _REPROCESS = inspect.unwrap(ingestion_endpoint.reprocess_data_source)
 
 def _seed_source_with_two_terminal_jobs():
     """Register a technician and seed one source whose two generations failed retryably."""
-    api_key = f"retry-race-{uuid4()}"
-    register_ingest_principal(api_key, role="technician")
+    actor = ingest_principal("technician")
     _run_id, source_id, job_ids = seed_failed_source("source_file_missing", "source_file_missing")
-    return ingest_principal(api_key, "technician"), source_id, job_ids
+    return actor, source_id, job_ids
 
 
 def _retry(db: Session, principal, job_id: UUID):

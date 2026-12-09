@@ -17,9 +17,9 @@ from tests.unit_resolution_support import (
     ingest,
     prepare_ingest_env,
     run_data_admission,
+    session_user,
 )
-
-API_KEY = "test-unit-resolution-key"
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 
 pytestmark = pytest.mark.integration
 
@@ -33,14 +33,12 @@ SUPERSEDED_GLOBAL_DIGEST = "77ee26e3" + "0" * 56
 
 @pytest.fixture
 def superseded(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     with SessionLocal() as db:
         db.query(MeasurementType).filter_by(code="glucose").one().is_reviewed = True
         db.commit()
     run_id = UUID(create_run("superseded-evidence"))
-    ingest(
-        client, api_key, "superseded.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id)
-    )
+    ingest(client, auth, "superseded.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
     with SessionLocal() as db:
         channel = _channel(db, run_id)
         channel.unit_evidence = {
@@ -68,7 +66,9 @@ def _restamp(workspace_id, plan, *, apply):
     )
 
 
-def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(superseded, client):
+def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(
+    ingest_auth, superseded, client
+):
     from app.services.scientific_catalog import workspace_has_stale_catalogue
 
     run_id, workspace_id = superseded
@@ -91,34 +91,28 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(super
             == unit_evidence_fingerprints(db)[str(channel.measurement_type_id)]
         )
         assert channel.value == [1.0, 2.0]
-    assert run_data_admission(client, API_KEY, str(run_id)) == ({"glucose": [1.0, 2.0]}, [])
+    assert run_data_admission(client, ingest_auth, str(run_id)) == ({"glucose": [1.0, 2.0]}, [])
     assert _restamp(workspace_id, plan, apply=True)["examined"] == 0
 
 
-def test_catalogue_status_reports_only_the_selected_workspace(superseded, client):
+def test_catalogue_status_reports_only_the_selected_workspace(ingest_auth, superseded, client):
     from app.models.domain import Role, Workspace, WorkspaceMembership
 
     _, workspace_id = superseded
     other_id = uuid4()
     with SessionLocal() as db:
-        member = db.scalars(
-            select(WorkspaceMembership.service_principal_id).where(
-                WorkspaceMembership.workspace_id == workspace_id,
-                WorkspaceMembership.service_principal_id.is_not(None),
-            )
-        ).one()
         db.add(Workspace(id=other_id, slug="catalogue-status-other", name="Other lab"))
         db.flush()
         db.add(
             WorkspaceMembership(
                 id=uuid4(),
                 workspace_id=other_id,
-                service_principal_id=member,
+                user_id=session_user(ingest_auth),
                 role_id=db.scalar(select(Role.id).where(Role.name == "viewer")),
             )
         )
         db.commit()
-    key = {"X-Api-Key": API_KEY}
+    key = {"Authorization": ingest_auth}
 
     def status(selected):
         return client.get("/api/catalogue-status", headers={**key, "X-Workspace-ID": str(selected)})
@@ -176,14 +170,20 @@ def test_stale_total_leaves_out_archived_workspaces(superseded):
         assert stale_observation_count(db) == 0
 
 
-def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superseded, client):
+def test_unitless_rows_are_restamped_when_their_canonical_target_changes(
+    ingest_auth, superseded, client
+):
     from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
     from app.services.scientific_catalog import workspace_has_stale_catalogue
 
     _, workspace_id = superseded
     run_id = UUID(create_run("unitless-target-change"))
     ingest(
-        client, API_KEY, "unitless.csv", "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n", str(run_id)
+        client,
+        ingest_auth,
+        "unitless.csv",
+        "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n",
+        str(run_id),
     )
     with SessionLocal() as db:
         for code in ("od_600", "ph"):
@@ -215,7 +215,7 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superse
     assert (report["restamped"], report["still_stale"]) == (6, {})
     with SessionLocal() as db:
         assert workspace_has_stale_catalogue(db, workspace_id) is False
-    assert sorted(run_data_admission(client, API_KEY, str(run_id))[1]) == [
+    assert sorted(run_data_admission(client, ingest_auth, str(run_id))[1]) == [
         ("od_600", "reported_unit_missing", 2),
         ("ph", "reported_unit_missing", 2),
     ]
@@ -262,7 +262,7 @@ def test_a_mapping_unit_that_no_longer_names_the_source_unit_stays_stale(superse
 @pytest.fixture
 def chunked(requires_postgres, monkeypatch, tmp_path, client):
     """Three stale glucose channels of one run, each stored as chunks of 2, 2 and 1 points."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     monkeypatch.setattr("app.services.measurement_channels.CHUNK_POINTS", 2)
     with SessionLocal() as db:
         db.query(MeasurementType).filter_by(code="glucose").one().is_reviewed = True
@@ -270,7 +270,7 @@ def chunked(requires_postgres, monkeypatch, tmp_path, client):
     run_id = UUID(create_run("chunked-evidence"))
     for offset, name in enumerate(("first.csv", "second.csv", "third.csv")):
         rows = "".join(f"{row},{1000 * (row + 1 + offset)}\n" for row in range(5))
-        ingest(client, api_key, name, f"Time (h),Glucose (mg/L)\n{rows}", str(run_id))
+        ingest(client, auth, name, f"Time (h),Glucose (mg/L)\n{rows}", str(run_id))
     with SessionLocal() as db:
         channels = _chunks(db, run_id)
         assert [row.point_count for row in channels] == [2, 2, 1] * 3

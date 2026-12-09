@@ -97,7 +97,7 @@ def test_hourly_mapping_patch_refuses_a_minute_reference_and_keeps_an_hourly_ref
         minute_id = db.scalar(select(Unit.id).where(Unit.symbol == "SL/min 20°C 1 atm"))
         hour_id = db.scalar(select(Unit.id).where(Unit.symbol == "SL/h 20°C 1 atm"))
     path = f"/api/metric-mappings/{mapping.id}"
-    headers = {"X-Api-Key": gas_flow_ingest_env}
+    headers = {"Authorization": gas_flow_ingest_env}
     refused = client.patch(
         path, json={"unit_id": str(minute_id), "confirm": True}, headers=keyed(headers)
     )
@@ -173,7 +173,7 @@ def test_mapping_patch_refuses_an_invalid_gas_unit(
     reply = client.patch(
         f"/api/metric-mappings/{mapping.id}",
         json={"unit_id": str(unit_id), "confirm": True},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert reply.status_code == 422, reply.text
     assert reply.json()["detail"]["code"] == code
@@ -230,7 +230,7 @@ def test_unit_only_patch_refuses_a_legacy_setpoint_and_reprocess_unbinds_it(
     reply = client.patch(
         f"/api/metric-mappings/{mapping_id}",
         json={"unit_symbol": "NL/min 0°C 1 atm"},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert reply.status_code == 422, reply.text
     assert reply.json()["detail"]["code"] == "mapping_setpoint_requires_setpoint_metric"
@@ -268,7 +268,7 @@ def test_setpoint_metric_repair_refuses_a_reference_for_unrecognized_unit_text(
     reply = client.patch(
         f"/api/metric-mappings/{mapping_id}",
         json={"measurement_type_code": "airflow_setpoint", "unit_symbol": "NL/min 0°C 1 atm"},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert reply.status_code == 422, reply.text
     assert reply.json()["detail"]["code"] == "gas_unit_contradicts_header"
@@ -309,7 +309,7 @@ def test_a_mapping_edit_cannot_give_gas_flow_an_assumed_unit(
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, header).id}",
         json={**edit, "confirm": True},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert response.status_code == 200, response.text
     mapping = mapping_for(run_id, header)
@@ -347,7 +347,7 @@ def test_reprocess_keeps_the_metric_and_requires_review_of_a_previously_inferred
     response = client.patch(
         f"/api/metric-mappings/{mapping.id}",
         json={"confirm": True},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert response.status_code == 200, response.text
     reviewed = mapping_for(run_id, "Airflow")

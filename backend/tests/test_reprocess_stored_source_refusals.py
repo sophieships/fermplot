@@ -42,18 +42,18 @@ SAMPLES_LAYOUT = document(
 
 
 @pytest.fixture
-def api_key(requires_postgres, monkeypatch, tmp_path):
+def auth(requires_postgres, monkeypatch, tmp_path):
     key = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units({"glucose": "g/L"})
     return key
 
 
-def _upload(client, api_key: str, run_id: str, name: str, content: str, **fields: str) -> dict:
+def _upload(client, auth: str, run_id: str, name: str, content: str, **fields: str) -> dict:
     response = client.post(
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, **fields},
         files={"file": (name, io.BytesIO(content.encode()), "text/csv")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     return response.json()
@@ -69,16 +69,16 @@ def _work(*, refused: bool) -> None:
             assert worker.run_once() is not None
 
 
-def _reprocess(client, api_key: str, source_id: str) -> str:
+def _reprocess(client, auth: str, source_id: str) -> str:
     response = client.post(
-        f"/api/ingestions/{source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+        f"/api/ingestions/{source_id}/reprocess", headers=keyed({"Authorization": auth})
     )
     assert response.status_code == 202, response.text
     return response.json()["id"]
 
 
-def _failed(client, api_key: str, job_id: str) -> dict:
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key})
+def _failed(client, auth: str, job_id: str) -> dict:
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth})
     assert detail.status_code == 200, detail.text
     body = detail.json()
     assert (body["status"], body["failure_kind"]) == ("dead_letter", "permanent")
@@ -92,7 +92,7 @@ def _measurements(run_id: str) -> list[tuple[str, float]]:
 
 
 def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_job(
-    api_key, client, monkeypatch
+    auth, client, monkeypatch
 ):
     parse = CSVProcessor.parse_to_raw
 
@@ -104,10 +104,10 @@ def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_j
 
     monkeypatch.setattr(CSVProcessor, "parse_to_raw", repeating)
     run_id = create_run("duplicate metric instant")
-    accepted = _upload(client, api_key, run_id, "repeated.csv", CSV)
+    accepted = _upload(client, auth, run_id, "repeated.csv", CSV)
     _work(refused=True)
 
-    body = _failed(client, api_key, accepted["job_id"])
+    body = _failed(client, auth, accepted["job_id"])
     assert body["error_code"] == "duplicate_timestamp"
     with SessionLocal() as db:
         detail = db.get(IngestionJob, UUID(accepted["job_id"])).error_detail
@@ -124,7 +124,7 @@ def test_two_readings_of_one_metric_at_one_instant_in_one_acquisition_fail_the_j
 
 
 def test_a_channel_token_a_release_describes_differently_fails_the_reprocess(
-    api_key, client, monkeypatch
+    auth, client, monkeypatch
 ):
     parse = CSVProcessor.parse_to_raw
     stored = {"header": "OD 600", "unit": "AU"}
@@ -138,14 +138,14 @@ def test_a_channel_token_a_release_describes_differently_fails_the_reprocess(
     run_id = create_run("channel token collision")
     with monkeypatch.context() as earlier:
         earlier.setattr(CSVProcessor, "parse_to_raw", described)
-        accepted = _upload(client, api_key, run_id, "od.csv", CSV)
+        accepted = _upload(client, auth, run_id, "od.csv", CSV)
         _work(refused=False)
     kept = _measurements(run_id)
 
-    job_id = _reprocess(client, api_key, accepted["data_source_id"])
+    job_id = _reprocess(client, auth, accepted["data_source_id"])
     _work(refused=True)
 
-    body = _failed(client, api_key, job_id)
+    body = _failed(client, auth, job_id)
     assert body["error_code"] == "channel_token_collision"
     with SessionLocal() as db:
         detail = db.get(IngestionJob, UUID(job_id)).error_detail
@@ -171,20 +171,20 @@ def _a_timeseries_profile(text: str):
     "reread", [_no_longer_a_profile, _a_timeseries_profile], ids=["not_a_profile", "not_samples"]
 )
 def test_a_samples_profile_a_release_no_longer_reads_fails_the_reprocess(
-    api_key, client, monkeypatch, reread
+    auth, client, monkeypatch, reread
 ):
     run_id = create_run("stale samples profile")
     fields = {"file_kind": "assay", "layout_profile": json.dumps(SAMPLES_LAYOUT)}
-    accepted = _upload(client, api_key, run_id, "samples.csv", SAMPLES_CSV, **fields)
+    accepted = _upload(client, auth, run_id, "samples.csv", SAMPLES_CSV, **fields)
     _work(refused=False)
     source_id = UUID(accepted["data_source_id"])
 
     monkeypatch.setattr(profiled_samples, "parse_profile", reread)
-    job_id = _reprocess(client, api_key, accepted["data_source_id"])
+    job_id = _reprocess(client, auth, accepted["data_source_id"])
     with SessionLocal() as db, pytest.raises(Exception, match="unavailable parser profile"):
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    body = _failed(client, api_key, job_id)
+    body = _failed(client, auth, job_id)
     assert body["error_code"] == "source_interpretation_unsupported"
     with SessionLocal() as db:
         detail = db.get(IngestionJob, UUID(job_id)).error_detail

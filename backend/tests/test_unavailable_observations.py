@@ -7,7 +7,6 @@ the record a source with NaN tokens emits.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 from uuid import UUID
@@ -24,13 +23,12 @@ from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
     prepare_catalog,
-    register_ingest_principal,
     seen_channel,
 )
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 
 pytestmark = pytest.mark.integration
 
-API_KEY = "unavailable-observation-key"
 UNAVAILABLE_SENTINEL = -1.0
 
 
@@ -53,9 +51,7 @@ def _csv(values: list[tuple[float, float]]) -> str:
     return "Time (h),Glucose (g/L)\n" + "".join(f"{time},{value}\n" for time, value in values)
 
 
-def _ingest(client, monkeypatch, content: str, **form: str) -> dict:
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
-    register_ingest_principal(API_KEY)
+def _ingest(client, ingest_auth, content: str, **form: str) -> dict:
     prepare_catalog()
     with SessionLocal() as db:
         run = Run(
@@ -71,7 +67,7 @@ def _ingest(client, monkeypatch, content: str, **form: str) -> dict:
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, **form},
         files={"file": ("unavailable.csv", io.BytesIO(content.encode("utf-8")), "text/csv")},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
@@ -79,22 +75,24 @@ def _ingest(client, monkeypatch, content: str, **form: str) -> dict:
     return {**response.json(), "run_id": run_id}
 
 
-def _variable(client, run_id: str, **params) -> dict:
+def _variable(client, ingest_auth, run_id: str, **params) -> dict:
     response = client.get(
         f"/api/runs/{run_id}/data",
         params={"series_representation": "acquisition-v1", "max_points": 10_000, **params},
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text
     (variable,) = response.json()["variables"]
     return variable
 
 
-def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(client, monkeypatch):
+def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(
+    client, monkeypatch, ingest_auth
+):
     layout = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()], missing=("BAD",))
     accepted = _ingest(
         client,
-        monkeypatch,
+        ingest_auth,
         "Time (h),Glucose (g/L)\n0,0.50\n1,\n2,0.48\n3,BAD\n4,BAD\n5,0.45\n6,NaN\n7,0.43\n8,0.42\n",
         layout_profile=json.dumps(layout),
     )
@@ -116,20 +114,22 @@ def test_layout_missing_markers_break_the_plot_line_and_blank_cells_do_not(clien
             (9, 0.42, "0.42", "finite"),
         ]
 
-    variable = _variable(client, accepted["run_id"])
+    variable = _variable(client, ingest_auth, accepted["run_id"])
     assert variable["times"] == [0.0, 2.0, 5.0, 7.0, 8.0]
     assert variable["gap_after"] == [False, True, True, False, False]
     assert variable["gap_reasons"] == [None, "source_unavailable", "source_unavailable", None, None]
 
 
-def test_nan_between_finite_observations_breaks_the_line(client, monkeypatch, nan_producer):
+def test_nan_between_finite_observations_breaks_the_line(
+    client, monkeypatch, nan_producer, ingest_auth
+):
     accepted = _ingest(
         client,
-        monkeypatch,
+        ingest_auth,
         _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, UNAVAILABLE_SENTINEL), (4, 0.5), (5, 0.6)]),
     )
 
-    variable = _variable(client, accepted["run_id"])
+    variable = _variable(client, ingest_auth, accepted["run_id"])
 
     assert variable["times"] == [0.0, 1.0, 2.0, 4.0, 5.0]
     assert variable["gap_after"] == [False, False, True, False, False]
@@ -152,29 +152,31 @@ def test_nan_between_finite_observations_breaks_the_line(client, monkeypatch, na
         assert (normalized.value_numeric, normalized.value_condition) == (None, "nan")
 
 
-def test_trailing_nan_marks_the_series_end(client, monkeypatch, nan_producer):
+def test_trailing_nan_marks_the_series_end(client, monkeypatch, nan_producer, ingest_auth):
     accepted = _ingest(
         client,
-        monkeypatch,
+        ingest_auth,
         _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
     )
 
-    variable = _variable(client, accepted["run_id"])
+    variable = _variable(client, ingest_auth, accepted["run_id"])
 
     assert variable["gap_after"] == [False] * 5
     assert variable["gap_reasons"] == [None] * 5
     assert variable["terminal_gap_reason"] == "source_unavailable"
 
 
-def test_nan_just_outside_a_window_changes_nothing_inside_it(client, monkeypatch, nan_producer):
+def test_nan_just_outside_a_window_changes_nothing_inside_it(
+    client, monkeypatch, nan_producer, ingest_auth
+):
     accepted = _ingest(
         client,
-        monkeypatch,
+        ingest_auth,
         _csv([(0, 0.1), (1, 0.2), (2, 0.3), (3, 0.4), (4, 0.5), (5, UNAVAILABLE_SENTINEL)]),
     )
 
-    before = _variable(client, accepted["run_id"], start_hours=0, end_hours=4.5)
-    including = _variable(client, accepted["run_id"], start_hours=0, end_hours=5)
+    before = _variable(client, ingest_auth, accepted["run_id"], start_hours=0, end_hours=4.5)
+    including = _variable(client, ingest_auth, accepted["run_id"], start_hours=0, end_hours=5)
 
     assert before["times"] == [0.0, 1.0, 2.0, 3.0, 4.0]
     assert before["original_point_count"] == 5
@@ -185,14 +187,14 @@ def test_nan_just_outside_a_window_changes_nothing_inside_it(client, monkeypatch
 
 
 def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
-    client, monkeypatch, nan_producer
+    client, monkeypatch, nan_producer, ingest_auth
 ):
     rows = [(hour, 1.0 + hour / 1000) for hour in range(200)]
     rows[100] = (100, UNAVAILABLE_SENTINEL)
     rows += [(hour, 2.0 + hour / 1000) for hour in range(300, 310)]
-    accepted = _ingest(client, monkeypatch, _csv(rows))
+    accepted = _ingest(client, ingest_auth, _csv(rows))
 
-    variable = _variable(client, accepted["run_id"], max_points=10)
+    variable = _variable(client, ingest_auth, accepted["run_id"], max_points=10)
 
     breaks = [
         (variable["times"][index], variable["times"][index + 1], reason)
@@ -209,8 +211,10 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
     assert before_gap <= 199 and after_gap >= 300
 
 
-def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypatch, nan_producer):
-    accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
+def test_unavailable_value_breaks_the_line_whatever_its_quality(
+    client, monkeypatch, nan_producer, ingest_auth
+):
+    accepted = _ingest(client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
     finite = [
         {
             "data_source_id": accepted["data_source_id"],
@@ -222,7 +226,7 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypa
     marked = client.post(
         "/api/curation/measurements/mark-suspect",
         json={"points": finite, "reason": "Probe review"},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert marked.status_code == 200, marked.text
     edited = client.post(
@@ -233,20 +237,20 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypa
             "reason": "Fill the missing reading",
             "value_numeric": 0.2,
         },
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert (edited.status_code, edited.json()) == (422, {"detail": {"code": "value_kind_change"}})
     listing = client.get(
         "/api/data/normalized",
         params={"run_id": accepted["run_id"]},
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": ingest_auth},
     )
     assert [
         (row["row_index"], row["value_numeric"], row["curated_value_numeric"])
         for row in listing.json()["measurements"]
     ] == [(0, 0.1, 0.1), (1, None, None), (2, 0.3, 0.3)]
 
-    variable = _variable(client, accepted["run_id"], quality="suspect")
+    variable = _variable(client, ingest_auth, accepted["run_id"], quality="suspect")
 
     assert variable["times"] == [0.0, 2.0]
     assert variable["qualities"] == ["suspect", "suspect"]
@@ -255,10 +259,12 @@ def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypa
     assert variable["original_point_count"] == 2
 
 
-def test_withheld_unavailable_value_does_not_break_the_line(client, monkeypatch, nan_producer):
-    accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
+def test_withheld_unavailable_value_does_not_break_the_line(
+    client, monkeypatch, nan_producer, ingest_auth
+):
+    accepted = _ingest(client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
     run_id = accepted["run_id"]
-    assert _variable(client, run_id)["gap_reasons"] == ["source_unavailable", None]
+    assert _variable(client, ingest_auth, run_id)["gap_reasons"] == ["source_unavailable", None]
 
     with SessionLocal() as db:
         channel = db.scalars(
@@ -278,7 +284,7 @@ def test_withheld_unavailable_value_does_not_break_the_line(client, monkeypatch,
         }
         db.commit()
 
-    variable = _variable(client, run_id)
+    variable = _variable(client, ingest_auth, run_id)
 
     assert variable["times"] == [0.0, 2.0]
     assert variable["gap_after"] == [False, False]
@@ -298,16 +304,16 @@ PLOTTED_FIELDS = (
 )
 
 
-def test_a_run_of_unavailable_values_is_one_break(client, monkeypatch, nan_producer):
-    single = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (501, 0.2)]))
+def test_a_run_of_unavailable_values_is_one_break(client, monkeypatch, nan_producer, ingest_auth):
+    single = _ingest(client, ingest_auth, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (501, 0.2)]))
     run = _ingest(
         client,
-        monkeypatch,
+        ingest_auth,
         _csv([(0, 0.1)] + [(hour, UNAVAILABLE_SENTINEL) for hour in range(1, 501)] + [(501, 0.2)]),
     )
 
-    single_variable = _variable(client, single["run_id"])
-    run_variable = _variable(client, run["run_id"])
+    single_variable = _variable(client, ingest_auth, single["run_id"])
+    run_variable = _variable(client, ingest_auth, run["run_id"])
 
     assert run_variable["times"] == [0.0, 501.0]
     assert run_variable["values"] == [0.1, 0.2]

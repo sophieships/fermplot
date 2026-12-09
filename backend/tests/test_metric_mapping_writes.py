@@ -15,7 +15,7 @@ from app.models.domain import (
     Unit,
 )
 from tests.unit_resolution_support import (
-    authorize_ingest_api_key,
+    ingest_session,
     keyed,
     prepare_ingest_env,
     seed_mapping,
@@ -28,7 +28,7 @@ UNRESOLVED = "Unresolved mappings must be assigned a metric before confirmation"
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _metric_id(code: str) -> UUID:
@@ -392,9 +392,8 @@ def test_confirm_of_an_unresolved_mapping_is_refused(client, headers):
 def test_mapping_writes_below_technician_are_refused(client, headers, monkeypatch, write):
     mapping_id = seed_mapping()
     before = _row(mapping_id)
-    viewer = f"mapping-viewer-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
-    viewer_headers = {"X-Api-Key": viewer}
+    viewer = ingest_session("viewer")
+    viewer_headers = {"Authorization": viewer}
 
     response = (
         _patch(client, viewer_headers, mapping_id, {"measurement_type_code": "glucose"})

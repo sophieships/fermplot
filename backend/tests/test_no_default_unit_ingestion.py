@@ -22,7 +22,7 @@ def test_series_and_assays_stay_in_the_reported_unit(ingest_env, client):
         milligrams = db.query(Unit).filter(Unit.symbol == "mg/L").one()
         assert db.get(Unit, milligrams.base_unit_id).symbol == "g/L"
     run_id = create_run("no-default-unit-run")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     series = ingest(client, ingest_env, "series.csv", "Time (h),Lysozyme (mg/L)\n0,250\n", run_id)
     assays = ingest(
         client,

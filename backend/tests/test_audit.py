@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from contextlib import contextmanager
@@ -29,7 +28,7 @@ from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
 from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
-from app.models.domain import AuditAction, AuditLog, ServicePrincipal, TargetType
+from app.models.domain import AuditAction, AuditLog, TargetType
 from app.models.runs import Run
 from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal
@@ -43,7 +42,7 @@ from app.services.audit import (
     stage_required_audit,
 )
 from app.services.audit_context import AuditContext
-from tests.unit_resolution_support import register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest_session
 
 requires_guarded_postgres = pytest.mark.integration
 
@@ -736,17 +735,16 @@ def test_middleware_preserves_request_id_on_error_response():
 
 
 @requires_guarded_postgres
-def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client, monkeypatch):
-    api_key = "audit-run-event"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    workspace_id = register_ingest_principal(api_key)
+def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client):
+    actor_name = "Audit run author"
+    auth = ingest_session(name=actor_name)
     with SessionLocal() as db:
-        run = Run(workspace_id=workspace_id, name="Audit run", status="draft", timezone="UTC")
+        run = Run(
+            workspace_id=INGEST_WORKSPACE_ID, name="Audit run", status="draft", timezone="UTC"
+        )
         db.add(run)
         db.commit()
         run_id = run.id
-        actor_name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
 
     payload = RunEventCreate(
         event_type="note",
@@ -757,7 +755,7 @@ def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client, m
     response = client.post(
         f"/api/runs/{run_id}/events",
         json=payload,
-        headers={"X-Api-Key": api_key, "Idempotency-Key": f"audit-event-{run_id}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"audit-event-{run_id}"},
     )
 
     assert response.status_code == 201, response.text

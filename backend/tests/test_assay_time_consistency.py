@@ -55,7 +55,7 @@ def test_a_row_whose_hours_and_timestamp_disagree_refuses_the_file(ingest_env, c
         with pytest.raises(CodedIngestionInputError, match="Row 3: sample_timestamp"):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
     assert detail["error_code"] == "time_inconsistent"
     assert detail["current_step"] == "assay_ingest"
     assert detail["safe_error_message"] == (
@@ -76,14 +76,14 @@ def test_a_row_whose_hours_and_timestamp_disagree_refuses_the_file(ingest_env, c
     assert _stored(run_id) == ([], 0)
 
 
-def _refused(client, api_key: str, run_id: str, filename: str, csv: str) -> dict:
-    response = upload(client, api_key, filename, csv, run_id, file_kind="assay")
+def _refused(client, auth: str, run_id: str, filename: str, csv: str) -> dict:
+    response = upload(client, auth, filename, csv, run_id, file_kind="assay")
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         with pytest.raises(CodedIngestionInputError):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     return client.get(
-        f"/api/ingestions/{response.json()['job_id']}", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{response.json()['job_id']}", headers={"Authorization": auth}
     ).json()
 
 

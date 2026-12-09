@@ -40,11 +40,11 @@ MAPS = {
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(
         {"viable_cell_density": "10^6 cells/mL", "viability_percent": "%", "cell_diameter": "um"}
     )
-    return api_key
+    return auth
 
 
 def _reader(reader: str, analytes: dict[str, str | None] | None = None) -> str:
@@ -53,7 +53,7 @@ def _reader(reader: str, analytes: dict[str, str | None] | None = None) -> str:
     )
 
 
-def _upload(client, api_key, run_id, name, *, upload_name=None, payload=None, **form):
+def _upload(client, auth, run_id, name, *, upload_name=None, payload=None, **form):
     fields = {"run_id": run_id, "timezone": "Europe/Berlin", "file_kind": "assay", **form}
     fields = {key: value for key, value in fields.items() if value is not None}
     payload = (ANALYSERS / name).read_bytes() if payload is None else payload
@@ -61,7 +61,7 @@ def _upload(client, api_key, run_id, name, *, upload_name=None, payload=None, **
         "/api/upload",
         data=fields,
         files={"file": (upload_name or name, payload, "text/plain")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
@@ -75,23 +75,23 @@ def _run_worker(refusal: str | None = None) -> None:
                 worker.run_once()
 
 
-def _job(client, api_key, job_id) -> dict:
-    response = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key})
+def _job(client, auth, job_id) -> dict:
+    response = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def _ingest(client, api_key, run_id, name, reader, *, refusal=None, payload=None, **form) -> dict:
+def _ingest(client, auth, run_id, name, reader, *, refusal=None, payload=None, **form) -> dict:
     response = _upload(
-        client, api_key, run_id, name, payload=payload, assay_reader=_reader(reader), **form
+        client, auth, run_id, name, payload=payload, assay_reader=_reader(reader), **form
     )
     assert response.status_code == 202, response.text
     _run_worker(refusal)
-    return _job(client, api_key, response.json()["job_id"])
+    return _job(client, auth, response.json()["job_id"])
 
 
-def _read_back(client, api_key, run_id) -> tuple[dict, list]:
-    headers = {"X-Api-Key": api_key}
+def _read_back(client, auth, run_id) -> tuple[dict, list]:
+    headers = {"Authorization": auth}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
     results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
     codes = {sample["id"]: sample["sample_code"] for sample in samples}
@@ -226,7 +226,7 @@ def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, cli
 
     response = client.post(
         f"/api/ingestions/{first['data_source_id']}/reprocess",
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     _run_worker()
@@ -295,7 +295,7 @@ def test_a_censored_result_is_stored_as_its_bound_and_withheld_from_run_reads(
     detail = _ingest(client, ingest_env, run_id, name, reader, payload=payload)
 
     assert detail["status"] == "completed", detail
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
     assert (
         sorted(

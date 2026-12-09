@@ -131,7 +131,7 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
         **configured_capabilities(),
     }
     workspace = principal.active_workspace
-    ready = bool(principal.registered and workspace and not principal.context_required)
+    ready = bool(workspace and not principal.context_required)
     role = workspace.role if ready else None
     states = {}
     for name, enabled in configured.items():

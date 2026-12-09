@@ -1,13 +1,11 @@
 """Tests for run-centric API endpoints and authentication."""
 
-import hashlib
 import inspect
 import math
-import os
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import numpy as np
@@ -19,7 +17,6 @@ from starlette.requests import Request
 
 from app.api.endpoints.runs import get_run
 from app.core import performance
-from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
 from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
@@ -138,80 +135,6 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
         frame=fields.pop("frame", "run_relative"),
         **fields,
     )
-
-
-class TestAuthMode:
-    """Tests for the get_auth_mode function."""
-
-    @pytest.mark.parametrize(
-        ("auth_mode", "env", "expected"),
-        [
-            ("api_key", "production", AuthMode.API_KEY),
-            ("disabled", "development", AuthMode.DISABLED),
-            (None, None, AuthMode.API_KEY),
-        ],
-        ids=["api_key", "disabled_in_development", "unset"],
-    )
-    def test_get_auth_mode_reads_the_environment(
-        self, monkeypatch: pytest.MonkeyPatch, auth_mode, env, expected
-    ):
-        for name, value in (("AUTH_MODE", auth_mode), ("ENV", env)):
-            if value is None:
-                monkeypatch.delenv(name, raising=False)
-            else:
-                monkeypatch.setenv(name, value)
-
-        assert get_auth_mode() == expected
-
-    @pytest.mark.parametrize(
-        ("auth_mode", "message"),
-        [
-            ("disabled", "AUTH_MODE=disabled only allowed"),
-            (
-                "not-a-mode",
-                "Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
-            ),
-        ],
-        ids=["disabled_outside_development", "unknown_mode"],
-    )
-    def test_get_auth_mode_rejects_an_unusable_mode(
-        self, monkeypatch: pytest.MonkeyPatch, auth_mode, message
-    ):
-        monkeypatch.setenv("AUTH_MODE", auth_mode)
-        monkeypatch.setenv("ENV", "production")
-
-        with pytest.raises(RuntimeError, match=message):
-            get_auth_mode()
-
-
-class TestApiKeyVerification:
-    """Tests for API key verification."""
-
-    @pytest.mark.parametrize(
-        ("configured_key", "supplied_key", "expected"),
-        [
-            ("test-secret-key-12345", "test-secret-key-12345", True),
-            ("correct-key", "wrong-key", False),
-            ("correct-key", "", False),
-        ],
-        ids=["matching_key", "wrong_key", "empty_key"],
-    )
-    def testverify_api_key(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        configured_key: str,
-        supplied_key: str,
-        expected: bool,
-    ):
-        monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(configured_key.encode()).hexdigest())
-
-        assert verify_api_key(supplied_key) is expected
-
-    def testverify_api_key_no_hash_configured(self):
-        with patch.dict(os.environ, {}, clear=True):
-            os.environ.pop("API_KEY_HASH", None)
-            os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-            assert verify_api_key("any-key") is False
 
 
 class TestRunSchemas:

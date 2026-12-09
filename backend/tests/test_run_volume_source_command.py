@@ -7,26 +7,25 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, MeasurementType, Run, RunVolumeSource, Workspace
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run
+from tests.unit_resolution_support import create_run, ingest_session
 
 pytestmark = pytest.mark.integration
 
-API_KEY = "run-volume-source-command"
 PATH = "/api/runs/{}/volume-source"
 
 
-def _put(client, run_id, body):
+def _put(auth, client, run_id, body):
     return client.put(
         PATH.format(run_id),
         json=body,
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"volume-{uuid4()}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"volume-{uuid4()}"},
     )
 
 
-def _delete(client, run_id):
+def _delete(auth, client, run_id):
     return client.delete(
         PATH.format(run_id),
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"volume-{uuid4()}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"volume-{uuid4()}"},
     )
 
 
@@ -83,17 +82,21 @@ def _weight_over_density(density: dict | None = CONSTANT, **fields: object) -> d
 
 
 @pytest.fixture
-def run_id(requires_postgres, monkeypatch) -> UUID:
-    authorize_ingest_api_key(monkeypatch, API_KEY, role="scientist")
+def auth(requires_postgres):
+    return ingest_session("scientist")
+
+
+@pytest.fixture
+def run_id(auth) -> UUID:
     return UUID(create_run("Volume source command"))
 
 
-def test_a_declaration_is_stored_read_back_and_moves_the_revision_once(client, run_id):
+def test_a_declaration_is_stored_read_back_and_moves_the_revision_once(auth, client, run_id):
     body = _weight_over_density()
 
-    first = _put(client, run_id, body)
-    again = _put(client, run_id, body)
-    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+    first = _put(auth, client, run_id, body)
+    again = _put(auth, client, run_id, body)
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth})
 
     assert first.status_code == 200, first.text
     assert first.json()["result"]["data_revision"] == "1"
@@ -115,19 +118,20 @@ def test_a_declaration_is_stored_read_back_and_moves_the_revision_once(client, r
     }
 
 
-def test_a_changed_source_replaces_the_row_and_removing_it_leaves_none(client, run_id):
-    _put(client, run_id, _weight_over_density())
+def test_a_changed_source_replaces_the_row_and_removing_it_leaves_none(auth, client, run_id):
+    _put(auth, client, run_id, _weight_over_density())
     (first,) = _rows(run_id)
 
     changed = _put(
+        auth,
         client,
         run_id,
         {"source": "measured", "metric_id": _metric("vessel_volume"), "reading": "gassed_level"},
     )
     (second,) = _rows(run_id)
-    removed = _delete(client, run_id)
-    removed_again = _delete(client, run_id)
-    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+    removed = _delete(auth, client, run_id)
+    removed_again = _delete(auth, client, run_id)
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth})
 
     assert changed.status_code == 200, changed.text
     assert second.id != first.id
@@ -143,14 +147,15 @@ def test_a_changed_source_replaces_the_row_and_removing_it_leaves_none(client, r
     assert read.json() == {"run_id": str(run_id), "volume_source": None}
 
 
-def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, run_id):
+def test_a_density_series_and_a_density_value_are_stored_in_their_forms(auth, client, run_id):
     density_metric = _density_metric()
 
     series = _put(
-        client, run_id, _weight_over_density({"form": "series", "metric_id": density_metric})
+        auth, client, run_id, _weight_over_density({"form": "series", "metric_id": density_metric})
     )
     stored_series = _rows(run_id)[0]
     value = _put(
+        auth,
         client,
         run_id,
         _weight_over_density(
@@ -185,7 +190,9 @@ def evaporation_metric_id(run_id) -> str:
 
 @pytest.mark.parametrize("source", ["measured", "weight_over_density", "reconstructed"])
 @pytest.mark.parametrize("form", ["series", "constant"])
-def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metric_id, source, form):
+def test_density_and_evaporation_are_read_back(
+    auth, client, run_id, evaporation_metric_id, source, form
+):
     evaporation = (
         {"form": "series", "metric_id": evaporation_metric_id}
         if form == "series"
@@ -205,10 +212,10 @@ def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metri
         else:
             body["gas_and_evaporation"] = "not_counted"
 
-    declared_response = _put(client, run_id, body)
+    declared_response = _put(auth, client, run_id, body)
     assert declared_response.status_code == 200, declared_response.text
-    assert _put(client, run_id, body).json()["result"]["data_revision"] == "1"
-    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+    assert _put(auth, client, run_id, body).json()["result"]["data_revision"] == "1"
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth})
     assert read.status_code == 200, read.text
     declared = read.json()["volume_source"]
 
@@ -306,8 +313,10 @@ def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metri
         "controller-with-evaporation",
     ],
 )
-def test_a_refused_declaration_names_its_field_and_changes_nothing(client, run_id, body, field):
-    refused = _put(client, run_id, body())
+def test_a_refused_declaration_names_its_field_and_changes_nothing(
+    auth, client, run_id, body, field
+):
+    refused = _put(auth, client, run_id, body())
 
     assert refused.status_code == 422, refused.text
     detail = refused.json()["detail"]
@@ -317,11 +326,11 @@ def test_a_refused_declaration_names_its_field_and_changes_nothing(client, run_i
 
 
 def test_a_viewer_reads_but_cannot_declare(requires_postgres, client, monkeypatch):
-    authorize_ingest_api_key(monkeypatch, API_KEY, role="viewer")
+    auth = ingest_session("viewer")
     run_id = UUID(create_run("Read only"))
 
-    refused = _put(client, run_id, _weight_over_density())
-    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+    refused = _put(auth, client, run_id, _weight_over_density())
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth})
 
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"]["code"] == "workspace_permission_denied"
@@ -329,7 +338,7 @@ def test_a_viewer_reads_but_cannot_declare(requires_postgres, client, monkeypatc
     assert _rows(run_id) == []
 
 
-def test_a_run_in_another_workspace_is_not_found(client, run_id):
+def test_a_run_in_another_workspace_is_not_found(auth, client, run_id):
     with SessionLocal() as db:
         other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
         db.add(other)
@@ -340,9 +349,9 @@ def test_a_run_in_another_workspace_is_not_found(client, run_id):
         hidden_id = hidden.id
 
     responses = [
-        _put(client, hidden_id, _weight_over_density()),
-        _delete(client, hidden_id),
-        client.get(PATH.format(hidden_id), headers={"X-Api-Key": API_KEY}),
+        _put(auth, client, hidden_id, _weight_over_density()),
+        _delete(auth, client, hidden_id),
+        client.get(PATH.format(hidden_id), headers={"Authorization": auth}),
     ]
 
     assert [(r.status_code, r.json()) for r in responses] == [

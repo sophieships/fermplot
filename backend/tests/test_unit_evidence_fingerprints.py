@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 @pytest.fixture
 def authored_run(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     with SessionLocal() as db:
         temperature = db.scalar(
             select(MeasurementType).where(MeasurementType.code == "temperature")
@@ -36,13 +36,13 @@ def authored_run(requires_postgres, monkeypatch, tmp_path, client):
     run_id = create_run("per-metric-evidence")
     result = ingest(
         client,
-        api_key,
+        auth,
         "metrics.csv",
         "Time (h),Glucose (mg/L),Temperature (°C)\n0,1000,20\n1,2000,25\n",
         run_id,
     )
     assert result["status"] == "completed"
-    return run_id, {"X-Api-Key": api_key}
+    return run_id, {"Authorization": auth}
 
 
 @pytest.mark.parametrize(

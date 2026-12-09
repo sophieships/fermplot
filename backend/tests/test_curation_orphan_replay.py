@@ -24,7 +24,7 @@ from tests.test_curation_reprocess import (
 )
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
-    authorize_ingest_api_key,
+    ingest_session,
     keyed,
 )
 
@@ -55,9 +55,8 @@ def _reprocess_with(
 
 
 def _api_headers(monkeypatch) -> dict[str, str]:
-    api_key = f"curation-history-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key)
-    return {"X-Api-Key": api_key}
+    auth = ingest_session()
+    return {"Authorization": auth}
 
 
 def _history_entry(client, monkeypatch, run_id: str, action_id: str) -> dict:

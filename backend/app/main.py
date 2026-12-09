@@ -97,7 +97,7 @@ from app.api.refusals import (
     refusal_response,
 )
 from app.core.access_log import install_access_log_redaction
-from app.core.auth_config import get_auth_mode
+from app.core.auth_config import AuthMode, get_auth_mode
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.mail import email_backend
@@ -105,6 +105,7 @@ from app.core.origins import allowed_origins
 from app.core.passwords import warm_password_hasher
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.rate_limit import limiter
+from app.core.tokens import validate_token_config
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
@@ -135,7 +136,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
             as a background task after a 202, where a typo would lose the notification
             silently.
     """
-    get_auth_mode()
+    if get_auth_mode() == AuthMode.JWT:
+        validate_token_config()
     configured_capabilities()
     email_backend()
     warm_password_hasher()

@@ -3,18 +3,11 @@
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
 
-from app.core import auth
-from app.core.auth_config import verify_api_key
 from app.core.delegated_credentials import InvalidDelegatedCredential, load_live_credential
 from app.core.tokens import TokenType, decode_token
 from app.services import delegated_credentials as credential_service
 from app.services.access_requests import InvalidInviteError, _validate_invite, issue_invite
-from app.services.initiating_authority import (
-    initiating_authority_fields,
-    restore_initiating_authority,
-)
 from app.services.password_reset import (
     InvalidPasswordResetError,
     _validate_password_reset,
@@ -24,18 +17,6 @@ from tests.identity_doubles import make_user
 from tests.test_stored_digests import IDENTITY, WHEN
 
 pytestmark = pytest.mark.core
-
-
-API_KEY = "fermplot-µ-key"
-API_KEY_HASH = "f022772bbc78c3fcc2021b42debde5e8d3ba664db85e75c3dca7b9d7066e9217"
-
-
-def test_an_api_key_authenticates_against_its_stored_hash(monkeypatch):
-    monkeypatch.setenv("API_KEY_HASH", API_KEY_HASH)
-    monkeypatch.setattr(auth, "_resolve_service_principal", lambda db, key_hash: SimpleNamespace())
-    assert verify_api_key(API_KEY)
-    assert not verify_api_key("fermplot-µ-kez")
-    assert auth._resolve_api_key_principal(None, API_KEY).api_key_hash == API_KEY_HASH
 
 
 DELEGATED_SECRET = "fp_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG"
@@ -154,41 +135,3 @@ def test_an_invite_binds_the_credential_fingerprint(password_hash, fingerprint):
     user.password_hash = (password_hash or "") + "x"
     with pytest.raises(InvalidInviteError):
         _validate_invite(user, claims)
-
-
-class _ServicePrincipalHash:
-    def __init__(self, api_key_hash):
-        self.api_key_hash = api_key_hash
-
-    def query(self, column):
-        return self
-
-    def filter(self, condition):
-        return self
-
-    def scalar(self):
-        return self.api_key_hash
-
-
-def test_a_queued_command_keeps_its_api_key_fingerprint():
-    actor = SimpleNamespace(
-        id=IDENTITY,
-        principal_type="service",
-        display_name="µ bot",
-        credential_type="api_key",
-        session_id=None,
-        credential_expires_at=None,
-        api_key_hash=API_KEY_HASH,
-    )
-    fields = initiating_authority_fields(actor)
-    assert fields["api_key_fingerprint"] == (
-        "35f68b0ec4c96d7546f3585efb82c810605c500a74aa3ccd522b34ae0e6afdce"
-    )
-    restored = restore_initiating_authority(
-        _ServicePrincipalHash(API_KEY_HASH), workspace_id=IDENTITY, fields=fields
-    )
-    assert restored.id == IDENTITY
-    with pytest.raises(HTTPException):
-        restore_initiating_authority(
-            _ServicePrincipalHash(API_KEY_HASH[:-1] + "0"), workspace_id=IDENTITY, fields=fields
-        )

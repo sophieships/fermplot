@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -32,18 +31,12 @@ from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.ingestion_job_fixtures import make_ingestion_job_due
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    ingest_session,
     keyed,
     prepare_catalog,
-    register_ingest_principal,
 )
 
-API_KEY = "run-origin-integration"
 T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
-
-
-def _authorize(monkeypatch) -> None:
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
-    register_ingest_principal(API_KEY)
 
 
 def _create_run(name: str) -> UUID:
@@ -59,12 +52,12 @@ def _create_run(name: str) -> UUID:
         return run.id
 
 
-def _upload(client, *, run_id: UUID, filename: str, content: str) -> dict:
+def _upload(auth, client, *, run_id: UUID, filename: str, content: str) -> dict:
     response = client.post(
         "/api/upload",
         data={"run_id": str(run_id), "timezone": "UTC"},
         files={"file": (filename, io.BytesIO(content.encode()), "text/csv")},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     return response.json()
@@ -110,12 +103,13 @@ def test_timestamp_sources_share_origin_in_both_upload_orders(
     monkeypatch,
     upload_order,
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run(f"origin order {upload_order}")
     jobs = []
 
     for start_hour in upload_order:
         payload = _upload(
+            auth,
             client,
             run_id=run_id,
             filename=f"start-{start_hour}.csv",
@@ -151,9 +145,10 @@ def test_relative_source_stays_unanchored_with_coded_provenance(
     client,
     monkeypatch,
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("historical relative frame")
     payload = _upload(
+        auth,
         client,
         run_id=run_id,
         filename="historical-relative.csv",
@@ -176,9 +171,10 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
     client,
     monkeypatch,
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("run data origin")
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="run-data-origin.csv",
@@ -188,7 +184,7 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
 
     response = client.get(
         f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -208,9 +204,10 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     client,
     monkeypatch,
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("declared origin")
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="declared-late.csv",
@@ -222,7 +219,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     response = client.patch(
         f"/api/runs/{run_id}",
         json={"origin_ts_utc": declared.isoformat()},
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"declare-{run_id}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"declare-{run_id}"},
     )
     assert response.status_code == 200, response.text
     assert response.json()["result"] == {
@@ -236,6 +233,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
         assert _channel_hours(db, run_id=run_id) == [32.0, 33.0]
 
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="declared-earlier.csv",
@@ -254,9 +252,10 @@ def test_reprocess_reproduces_identical_time_hours(
     client,
     monkeypatch,
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("reprocess origin")
     payload = _upload(
+        auth,
         client,
         run_id=run_id,
         filename="reprocess-origin.csv",
@@ -289,9 +288,10 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
     monkeypatch,
 ):
     """Rows the frontend reads by elapsed hours must move with the origin (#633 rework 4)."""
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("phase rebase")
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="phase-late.csv",
@@ -335,6 +335,7 @@ def test_phase_and_sample_hours_follow_an_earlier_origin(
         db.commit()
 
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="phase-early.csv",
@@ -363,9 +364,10 @@ def test_a_failed_generation_leaves_the_run_time_frame_untouched(
     monkeypatch,
 ):
     """Parsing reads the origin; only a published generation may move it (#633 rework 1)."""
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("failed generation origin")
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="published-late.csv",
@@ -377,6 +379,7 @@ def test_a_failed_generation_leaves_the_run_time_frame_untouched(
         before = _run_time_frame(db, run_id)
 
     _upload(
+        auth,
         client,
         run_id=run_id,
         filename="unmapped-early.csv",
@@ -423,24 +426,24 @@ def _after_parsing(monkeypatch, change) -> None:
     monkeypatch.setattr(CSVProcessor, "parse_to_raw", parse_then_change)
 
 
-def _retry_after_the_origin_moved(client, job_id: str) -> IngestionJob:
+def _retry_after_the_origin_moved(auth, client, job_id: str) -> IngestionJob:
     """Run an attempt that meets a moved origin, check it waits to retry, and run the retry."""
     with SessionLocal() as db:
         with pytest.raises(RunOriginChanged):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
-    waiting = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": API_KEY}).json()
+    waiting = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth}).json()
     assert (waiting["status"], waiting["error_code"]) == ("pending", "run_origin_changed")
     make_ingestion_job_due(engine, job_id)
     return _run_next_job()
 
 
-def _published_frame(client, run_id: UUID) -> tuple[datetime, str, list[float], list[float]]:
+def _published_frame(auth, client, run_id: UUID) -> tuple[datetime, str, list[float], list[float]]:
     """Return the run's origin, its kind, each point's hours and each point's instant less it."""
-    run = client.get(f"/api/runs/{run_id}", headers={"X-Api-Key": API_KEY}).json()
+    run = client.get(f"/api/runs/{run_id}", headers={"Authorization": auth}).json()
     origin = datetime.fromisoformat(run["origin_ts_utc"])
     points = sorted(
         (hours, datetime.fromisoformat(stamp))
-        for series in _glucose_series(client, run_id)
+        for series in _glucose_series(auth, client, run_id)
         for hours, stamp in zip(series["times"], series["timestamps"], strict=True)
     )
     return (
@@ -455,19 +458,19 @@ def _published_frame(client, run_id: UUID) -> tuple[datetime, str, list[float], 
 def test_an_origin_declared_while_parsing_is_the_origin_of_the_published_hours(
     requires_postgres, client, monkeypatch
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     prepare_catalog()
     run_id = _create_run("origin declared while parsing")
-    _declare_origin(client, run_id, T0)
+    _declare_origin(auth, client, run_id, T0)
     payload = _upload(
-        client, run_id=run_id, filename="declared-while-parsing.csv", content=_glucose_csv(2)
+        auth, client, run_id=run_id, filename="declared-while-parsing.csv", content=_glucose_csv(2)
     )
     declared = T0 + timedelta(hours=6)
-    _after_parsing(monkeypatch, lambda: _declare_origin(client, run_id, declared))
+    _after_parsing(monkeypatch, lambda: _declare_origin(auth, client, run_id, declared))
 
-    job = _retry_after_the_origin_moved(client, payload["job_id"])
+    job = _retry_after_the_origin_moved(auth, client, payload["job_id"])
 
-    origin, kind, hours, from_origin = _published_frame(client, run_id)
+    origin, kind, hours, from_origin = _published_frame(auth, client, run_id)
     assert (origin, kind) == (declared, "declared")
     assert hours == from_origin == [18.0, 19.5]
     assert job.step_details["parse"]["origin_ts_utc"] == declared.isoformat()
@@ -477,22 +480,24 @@ def test_an_origin_declared_while_parsing_is_the_origin_of_the_published_hours(
 def test_a_derived_origin_moved_while_parsing_is_the_origin_of_the_published_hours(
     requires_postgres, client, monkeypatch
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     prepare_catalog()
     run_id = _create_run("derived origin moved while parsing")
-    _upload(client, run_id=run_id, filename="day-two.csv", content=_glucose_csv(2))
+    _upload(auth, client, run_id=run_id, filename="day-two.csv", content=_glucose_csv(2))
     _run_next_job()
-    payload = _upload(client, run_id=run_id, filename="day-three.csv", content=_glucose_csv(3))
+    payload = _upload(
+        auth, client, run_id=run_id, filename="day-three.csv", content=_glucose_csv(3)
+    )
 
     def publish_an_earlier_source():
-        _upload(client, run_id=run_id, filename="day-one.csv", content=_glucose_csv(1))
+        _upload(auth, client, run_id=run_id, filename="day-one.csv", content=_glucose_csv(1))
         _run_next_job()
 
     _after_parsing(monkeypatch, publish_an_earlier_source)
 
-    job = _retry_after_the_origin_moved(client, payload["job_id"])
+    job = _retry_after_the_origin_moved(auth, client, payload["job_id"])
 
-    origin, kind, hours, from_origin = _published_frame(client, run_id)
+    origin, kind, hours, from_origin = _published_frame(auth, client, run_id)
     assert (origin, kind) == (T0, "derived")
     assert hours == from_origin == [0.0, 1.5, 24.0, 25.5, 48.0, 49.5]
     assert job.step_details["parse"]["origin_ts_utc"] == T0.isoformat()
@@ -502,7 +507,7 @@ def test_a_derived_origin_moved_while_parsing_is_the_origin_of_the_published_hou
 def test_publication_compares_the_locked_origin_not_the_one_its_session_holds(
     requires_postgres, monkeypatch
 ):
-    _authorize(monkeypatch)
+    ingest_session()
     run_id = _create_run("origin held by the publishing session")
     with SessionLocal() as publisher:
         held = publisher.get(Run, run_id)
@@ -520,10 +525,10 @@ def test_first_origin_projects_existing_timestamp_only_sample(
     requires_postgres, client, monkeypatch, tmp_path, origin_kind
 ):
 
-    _authorize(monkeypatch)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = _create_run("timestamp sample before origin")
-    headers = {"X-Api-Key": API_KEY}
+    headers = {"Authorization": auth}
     response = client.post(
         f"/api/runs/{run_id}/samples",
         headers=keyed(headers),
@@ -539,7 +544,7 @@ def test_first_origin_projects_existing_timestamp_only_sample(
     )
     revision = int(response.json()["result"]["data_revision"])
     if origin_kind == "derived":
-        _upload(client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0))
+        _upload(auth, client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0))
         _run_next_job()
     else:
         declared = client.patch(
@@ -557,7 +562,7 @@ def test_first_origin_projects_existing_timestamp_only_sample(
 PROJECTED_HOURS = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
 
 
-def _glucose_series(client, run_id: UUID) -> list[dict]:
+def _glucose_series(auth, client, run_id: UUID) -> list[dict]:
     with SessionLocal() as db:
         metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "glucose").scalar()
     response = client.post(
@@ -568,14 +573,14 @@ def _glucose_series(client, run_id: UUID) -> list[dict]:
             "run_ids": [str(run_id)],
             "metric_ids": [str(metric_id)],
         },
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return response.json()["series"]
 
 
-def _glucose_instants(client, run_id: UUID) -> list[datetime | None]:
-    [series] = _glucose_series(client, run_id)
+def _glucose_instants(auth, client, run_id: UUID) -> list[datetime | None]:
+    [series] = _glucose_series(auth, client, run_id)
     assert series["times"] == PROJECTED_HOURS
     return [
         None if stamp is None else datetime.fromisoformat(stamp) for stamp in series["timestamps"]
@@ -597,12 +602,13 @@ def _sql_projection(origin: datetime) -> list[datetime]:
 def test_relative_projection_matches_sql_before_and_after_origin_declaration(
     requires_postgres, client, monkeypatch, predeclared
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     prepare_catalog()
     run_id = _create_run("relative projection precision")
     if predeclared:
-        _declare_origin(client, run_id, T0)
+        _declare_origin(auth, client, run_id, T0)
     payload = _upload(
+        auth,
         client,
         run_id=run_id,
         filename="projection.csv",
@@ -619,25 +625,27 @@ def test_relative_projection_matches_sql_before_and_after_origin_declaration(
             None,
             None,
         )
-    assert _glucose_instants(client, run_id) == (_sql_projection(T0) if predeclared else [None] * 3)
+    assert _glucose_instants(auth, client, run_id) == (
+        _sql_projection(T0) if predeclared else [None] * 3
+    )
 
     next_origin = T0 + timedelta(days=1)
-    _declare_origin(client, run_id, next_origin)
+    _declare_origin(auth, client, run_id, next_origin)
     with SessionLocal() as db:
         [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
         assert (channel.time_source, channel.ts_utc) == ("projected", None)
         assert channel.time_hours == PROJECTED_HOURS
-    assert _glucose_instants(client, run_id) == _sql_projection(next_origin)
+    assert _glucose_instants(auth, client, run_id) == _sql_projection(next_origin)
 
 
 RELATIVE_DUPLICATE_CSV = "Time (h),OD 600\n0,0.1\n0.5,0.2\n0.5,0.3\n"
 
 
-def _declare_origin(client, run_id: UUID, origin: datetime) -> None:
+def _declare_origin(auth, client, run_id: UUID, origin: datetime) -> None:
     response = client.patch(
         f"/api/runs/{run_id}",
         json={"origin_ts_utc": origin.isoformat()},
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"declare-{run_id}-{origin:%s}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"declare-{run_id}-{origin:%s}"},
     )
     assert response.status_code == 200, response.text
 
@@ -677,11 +685,15 @@ def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
     requires_postgres, client, monkeypatch
 ):
     """A projected instant is not a source instant, so it carries no uniqueness."""
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("declared origin before relative duplicates")
-    _declare_origin(client, run_id, T0)
+    _declare_origin(auth, client, run_id, T0)
     payload = _upload(
-        client, run_id=run_id, filename="relative-duplicates.csv", content=RELATIVE_DUPLICATE_CSV
+        auth,
+        client,
+        run_id=run_id,
+        filename="relative-duplicates.csv",
+        content=RELATIVE_DUPLICATE_CSV,
     )
     _run_next_job()
 
@@ -705,23 +717,27 @@ def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
 def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
     requires_postgres, client, monkeypatch
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("relative duplicates before origin")
     payload = _upload(
-        client, run_id=run_id, filename="relative-duplicates.csv", content=RELATIVE_DUPLICATE_CSV
+        auth,
+        client,
+        run_id=run_id,
+        filename="relative-duplicates.csv",
+        content=RELATIVE_DUPLICATE_CSV,
     )
     _run_next_job()
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("export")
 
-    _declare_origin(client, run_id, T0)
+    _declare_origin(auth, client, run_id, T0)
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("projected")
         assert db.get(Run, run_id).run_end_ts_utc == T0 + timedelta(minutes=30)
 
     later = datetime(2025, 1, 2, 8, tzinfo=UTC)
-    _declare_origin(client, run_id, later)
+    _declare_origin(auth, client, run_id, later)
     with SessionLocal() as db:
         assert _relative_duplicates(db, source_id) == _duplicates("projected")
         assert db.get(Run, run_id).run_end_ts_utc == later + timedelta(minutes=30)
@@ -731,9 +747,9 @@ def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
 def test_an_absolute_instant_stays_unique_within_its_acquisition(
     requires_postgres, client, monkeypatch
 ):
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("absolute instant identity")
-    _upload(client, run_id=run_id, filename="absolute.csv", content=_timestamp_csv(0))
+    _upload(auth, client, run_id=run_id, filename="absolute.csv", content=_timestamp_csv(0))
     _run_next_job()
 
     with SessionLocal() as db:
@@ -773,10 +789,10 @@ def test_a_database_error_during_ingestion_is_recorded_as_itself(
         self._db.execute(text("SELECT 1 / 0"))
 
     monkeypatch.setattr(IngestionPipeline, "_publish_run_time_axis", divide_by_zero)
-    _authorize(monkeypatch)
+    auth = ingest_session()
     run_id = _create_run("database error during ingestion")
     payload = _upload(
-        client, run_id=run_id, filename="database-error.csv", content=RELATIVE_DUPLICATE_CSV
+        auth, client, run_id=run_id, filename="database-error.csv", content=RELATIVE_DUPLICATE_CSV
     )
     with SessionLocal() as db:
         with pytest.raises(DataError, match="division by zero"):

@@ -109,11 +109,10 @@ class PublicationRefused(HTTPException):
 
 
 def assert_human_publisher(actor: Principal) -> None:
-    """Refuse every credential that is not a human's own session.
+    """Require a human session or a development persona.
 
     Raises:
-        HTTPException: 403 ``human_publisher_required`` for a service principal, an API
-            key or any delegated credential, whatever role its membership carries.
+        HTTPException: 403 ``human_publisher_required`` for any other actor.
     """
     if actor.principal_type != "user" or actor.credential_type not in (None, "session"):
         raise PublicationRefused(403, "human_publisher_required")

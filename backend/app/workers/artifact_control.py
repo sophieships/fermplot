@@ -84,8 +84,8 @@ def reauthorize(db: Session, job: Job) -> Principal:
     Raises:
         JobRefused: The credential or the workspace role no longer covers the work.
     """
-    actor = initiating_actor(db, job)
     try:
+        actor = initiating_actor(job)
         assert_live_workspace_authority(db, actor, "technician")
         assert_deferred_credential_current(db, actor)
     except HTTPException as exc:

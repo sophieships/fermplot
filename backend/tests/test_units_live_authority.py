@@ -30,28 +30,17 @@ def unit(requires_postgres):
 
 
 @pytest.mark.parametrize(
-    "human, kind, expected",
+    "kind, expected",
     [
-        (False, "deactivated", REVOKED),
-        (False, "grant_removed", ADMIN_REQUIRED),
-        (False, "key_rotated", REVOKED),
-        (True, "deactivated", REVOKED),
-        (True, "session_revoked", REVOKED),
-        (True, "grant_removed", ADMIN_REQUIRED),
-    ],
-    ids=[
-        "service-deactivated",
-        "service-grant_removed",
-        "service-key_rotated",
-        "human-deactivated",
-        "human-session_revoked",
-        "human-grant_removed",
+        ("deactivated", REVOKED),
+        ("grant_removed", ADMIN_REQUIRED),
+        ("session_revoked", REVOKED),
     ],
 )
 def test_unit_update_is_refused_when_platform_authority_is_lost_before_commit(
-    unit, api_client, human, kind, expected
+    unit, api_client, kind, expected
 ):
-    admin = commit_platform_admin("Platform Admin", human=human)
+    admin = commit_platform_admin("Platform Admin")
     client = api_client(
         principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
     )
@@ -69,7 +58,7 @@ def test_unit_update_is_refused_when_platform_authority_is_lost_before_commit(
     ids=["identity", "session", "grant"],
 )
 def test_unit_update_authority_is_locked_until_commit(unit, api_client, monkeypatch, kind):
-    admin = commit_platform_admin("Platform Admin", human=True)
+    admin = commit_platform_admin("Platform Admin")
     race = Race(
         revocation(kind, admin),
         lambda db: db.scalar(select(Unit.conversion_factor_denominator).where(Unit.id == unit)),

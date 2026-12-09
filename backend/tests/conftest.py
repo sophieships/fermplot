@@ -64,6 +64,7 @@ else:
 # Upload modules resolve these at import time, so ambient paths must be replaced
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
+os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
 
 
 @pytest.hookimpl(tryfirst=True)

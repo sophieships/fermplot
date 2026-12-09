@@ -116,7 +116,7 @@ def _resolve(
         if job.cancel_requested_at is not None:
             raise _refuse(JobRefusal.CANCELLED)
         subject = db.get_one(ResponseJob, claim.job_id)
-        actor = initiating_actor(db, job)
+        actor = initiating_actor(job)
         assert_live_response_authority(db, actor)
         evaluator, resolver = response_implementation_digests(subject.method)
         if subject.implementation_digest != evaluator or (

@@ -7,16 +7,15 @@ import pytest
 from app.db.database import SessionLocal
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import RunEvent
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
+from tests.unit_resolution_support import create_run, ingest_session, keyed
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch):
-    api_key = "run-instants-core"
-    authorize_ingest_api_key(monkeypatch, api_key)
-    return {"X-Api-Key": api_key}
+    auth = ingest_session()
+    return {"Authorization": auth}
 
 
 @pytest.mark.parametrize(

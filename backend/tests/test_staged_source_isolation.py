@@ -1,6 +1,5 @@
 """A staged source file is its workspace's alone, in the API and in the database (#2035)."""
 
-import hashlib
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -10,14 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.db.database import engine
 from app.models.domain import (
-    Role,
     Run,
-    ServicePrincipal,
     StagedSourceFile,
-    Workspace,
-    WorkspaceMembership,
 )
 from app.services.retained_storage import reserve_retained_upload
+from tests.factories.access_requests import commit_workspace
+from tests.factories.users import commit_membership, commit_user, session_authorization
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.source_file_split_fixtures import _plate, _split, _staged
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, prepare_ingest_env
@@ -31,7 +28,6 @@ from tests.upload_fixtures import (
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-OTHER_KEY = "staged-source-other-workspace-key"
 NOT_FOUND = (404, {"detail": {"code": "not_found"}})
 
 
@@ -39,45 +35,26 @@ NOT_FOUND = (404, {"detail": {"code": "not_found"}})
 def two_workspaces(requires_postgres, monkeypatch, tmp_path):
     owner_key = prepare_ingest_env(monkeypatch, tmp_path)
     _upload_capacity(engine, tmp_path)
-    other = uuid4()
+    other = commit_workspace("staged-other", "Staged Other")
+    user = commit_user("staged-other@example.test")
+    commit_membership(user, other, "technician")
+    stranger = {"Authorization": session_authorization(user)}
     with Session(engine) as db:
-        db.add(Workspace(id=other, slug="staged-other", name="Staged Other"))
-        principal = ServicePrincipal(
-            id=uuid4(),
-            name="staged-other",
-            api_key_hash=hashlib.sha256(OTHER_KEY.encode()).hexdigest(),
-        )
-        db.add(principal)
-        db.flush()
-        db.add(
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=other,
-                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
-                service_principal_id=principal.id,
-            )
-        )
         run = Run(workspace_id=other, name="Other run", status="completed", timezone="UTC")
         db.add(run)
         db.commit()
         other_run = str(run.id)
-
-    def acting_as(key: str) -> dict[str, str]:
-        monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(key.encode()).hexdigest())
-        return {"X-Api-Key": key}
-
-    return acting_as, owner_key, other, other_run
+    return {"Authorization": owner_key}, stranger, other, other_run
 
 
 def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_delete(
     two_workspaces, client, tmp_path
 ):
-    acting_as, owner_key, _, other_run = two_workspaces
-    staged = _stage(client, acting_as(owner_key))
+    owner, stranger, _, other_run = two_workspaces
+    staged = _stage(client, owner)
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]
 
-    stranger = acting_as(OTHER_KEY)
     read = client.get(f"/api/source-files/{staged_id}", headers=stranger)
     listed = client.get("/api/source-files", headers=stranger)
     promoted = client.post(
@@ -99,21 +76,21 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_dele
     assert _staged_reservation(engine, staged_id) == ("active", len(PLAIN_CSV), len(PLAIN_CSV))
     own = _stage(client, stranger, filename="own.csv")
     assert own.status_code == 201, own.text
-    owner_view = client.get("/api/source-files", headers=acting_as(owner_key)).json()["items"]
+    owner_view = client.get("/api/source-files", headers=owner).json()["items"]
     assert [item["id"] for item in owner_view] == [staged_id]
 
 
 def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_list_keys(
     two_workspaces, client, ambr_station_zip
 ):
-    acting_as, owner_key, _, _ = two_workspaces
-    staged = _stage(client, acting_as(owner_key))
+    owner, stranger, _, _ = two_workspaces
+    staged = _stage(client, owner)
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]
     layout = document(["Time (h)", "OD 600"], [HOURS, value()])
     station = _stage(
         client,
-        acting_as(owner_key),
+        owner,
         content=ambr_station_zip().read_bytes(),
         filename="station.zip",
         media="application/zip",
@@ -121,7 +98,6 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
     assert station.status_code == 201, station.text
     channels_path = f"/api/source-files/{station.json()['result']['id']}/ambr-channels"
 
-    stranger = acting_as(OTHER_KEY)
     inspected = client.get(f"/api/source-files/{staged_id}/inspection", headers=stranger)
     channels = client.get(channels_path, headers=stranger)
     previewed = client.post(
@@ -139,7 +115,6 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
         params={"reader": "cedex_bio_ht"},
         headers=stranger,
     )
-    owner = acting_as(owner_key)
     own_preview = client.post(
         f"/api/source-files/{staged_id}/preview", json={"layout_profile": layout}, headers=owner
     )
@@ -157,9 +132,9 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
 def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_split(
     two_workspaces, client, tmp_path
 ):
-    acting_as, owner_key, _, other_run = two_workspaces
+    owner, stranger, _, other_run = two_workspaces
     plate = b"Time (h),Well,OD 600\n0,A01,0.1\n0,A02,0.2\n"
-    staged = _stage(client, acting_as(owner_key), content=plate)
+    staged = _stage(client, owner, content=plate)
     assert staged.status_code == 201, staged.text
     staged_id = staged.json()["result"]["id"]
     layout = document(["Time (h)", "Well", "OD 600"], [HOURS, {"role": "series_key"}, value()])
@@ -171,8 +146,7 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
             headers=keyed(headers),
         )
 
-    taken = split(acting_as(OTHER_KEY), [{"series": "A01", "run_id": other_run}])
-    owner = acting_as(owner_key)
+    taken = split(stranger, [{"series": "A01", "run_id": other_run}])
     foreign_run = split(owner, [{"series": "A01", "run_id": other_run}])
     foreign_unit = split(
         owner,
@@ -187,7 +161,7 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
     assert own.status_code == 202, own.text
     split_id = own.json()["result"]["id"]
     owner_read = client.get(f"/api/source-file-splits/{split_id}", headers=owner)
-    stranger_read = client.get(f"/api/source-file-splits/{split_id}", headers=acting_as(OTHER_KEY))
+    stranger_read = client.get(f"/api/source-file-splits/{split_id}", headers=stranger)
 
     for refused in (taken, foreign_run, foreign_unit, stranger_read):
         assert (refused.status_code, refused.json()) == NOT_FOUND
@@ -196,14 +170,13 @@ def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_sp
 
 
 def test_a_split_refuses_only_a_matching_source_in_its_own_workspace(two_workspaces, client):
-    acting_as, owner_key, _, other_run = two_workspaces
+    owner, stranger, _, other_run = two_workspaces
     content = _plate(["A01", "A02"])
-    other = acting_as(OTHER_KEY)
+    other = stranger
     foreign_file = _staged(client, content, headers=other, filename="foreign.csv")
     foreign = _split(client, foreign_file, [{"series": "A01", "run_id": other_run}], headers=other)
     assert foreign.status_code == 202, foreign.text
 
-    owner = acting_as(owner_key)
     local_file = _staged(client, content, headers=owner, filename="local.csv")
     copied_file = _staged(client, content, headers=owner, filename="copy.csv")
     own = _split(

@@ -200,7 +200,8 @@ publish it again: a rebuild gives a new digest, and the deploy log and the slot 
 name the old one.
 
 The frontend image holds no settings, so one image serves every deployment. The browser
-asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.
+asks the backend for the auth mode. Production uses `jwt`, the default when
+`AUTH_MODE` is unset.
 
 One-time push credential, Sophie's login:
 
@@ -586,7 +587,7 @@ cat /tmp/fermplot.csr
 
 **API route.** The Origin CA endpoint authenticates with the account's *Origin CA Key*
 (Cloudflare dashboard > SSL/TLS > Origin Server > "Origin CA Key"), passed as
-`X-Auth-User-Service-Key`; not a normal API token, and not the global API key:
+`X-Auth-User-Service-Key`; which is separate from session and delegated credentials:
 
 ```bash
 # on the box; needs jq

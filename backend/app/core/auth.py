@@ -5,17 +5,16 @@ import os
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Optional
-from uuid import NAMESPACE_URL, UUID, uuid5
+from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import ColumnElement, and_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.auth_config import AuthMode, extract_api_key, get_auth_mode, verify_api_key
+from app.core.auth_config import AuthMode, get_auth_mode
 from app.core.clock import statement_time
 from app.core.demo_access import demo_workspace_slug, is_demo_address
-from app.core.digests import sha256_hex
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl, session_ttl
@@ -24,8 +23,6 @@ from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.models.domain import (
     Role,
-    ServicePrincipal,
-    ServicePrincipalRole,
     User,
     UserRole,
     UserSession,
@@ -46,10 +43,6 @@ MISSING_SESSION_TOKEN_DETAIL = "Missing session token"
 INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 # Long enough for two tabs racing the same refresh; short enough that a replayed copy is useless.
 ROTATION_GRACE = timedelta(seconds=60)
-
-
-class InactiveServicePrincipalError(Exception):
-    """Raised when a matched service principal has been deactivated."""
 
 
 class InactiveUserError(Exception):
@@ -147,11 +140,10 @@ def charge_to_principal(request: Request, principal: Principal) -> Principal:
     Every demo visitor signs in as the same account, so the demo principal's budget is
     also keyed by client address: one visitor cannot exhaust it for the rest.
     """
-    if principal.registered:
-        identity = budget_identity(principal.id)
-        if principal.demo:
-            identity = f"{identity}:{client_rate_key(request)}"
-        request.state.budget_identity = identity
+    identity = budget_identity(principal.id)
+    if principal.demo:
+        identity = f"{identity}:{client_rate_key(request)}"
+    request.state.budget_identity = identity
     return principal
 
 
@@ -174,89 +166,9 @@ def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
     return _resolve_dev_persona(db, request)
 
 
-def _build_legacy_api_key_principal(api_key_hash: str) -> Principal:
-    """Return the synthetic principal used when no DB principal is registered."""
-    return Principal(
-        id=uuid5(NAMESPACE_URL, f"legacy-api-key:{api_key_hash}"),
-        display_name=f"api_key:{api_key_hash[:12]}",
-        principal_type="service",
-        roles=[],
-        registered=False,
-    )
-
-
 def _request_client_host(request: Request) -> str:
     """Return the client host string used in auth logs."""
     return request.client.host if request.client else "unknown"
-
-
-def _resolve_service_principal(
-    db: Session,
-    api_key_hash: str | None,
-) -> Principal:
-    """Resolve a DB-backed service principal or fall back to the legacy form."""
-    if api_key_hash is None or api_key_hash == "":
-        raise HTTPException(status_code=401, detail="Missing API key")
-    try:
-        service_principal = (
-            db.query(ServicePrincipal)
-            .filter(
-                ServicePrincipal.kind == "integration",
-                ServicePrincipal.api_key_hash == api_key_hash,
-            )
-            .first()
-        )
-    except SQLAlchemyError:
-        logger.exception(
-            "Failed to resolve service principal for API key hash prefix %s",
-            api_key_hash[:12],
-        )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
-
-    if service_principal is None:
-        logger.info(
-            "No DB record for API key hash prefix %s; using legacy principal",
-            api_key_hash[:12],
-        )
-        return _build_legacy_api_key_principal(api_key_hash)
-    if not service_principal.is_active:
-        raise InactiveServicePrincipalError(f"Service principal {service_principal.id} is inactive")
-
-    try:
-        role_rows = (
-            db.query(Role.name)
-            .join(
-                ServicePrincipalRole,
-                ServicePrincipalRole.role_id == Role.id,
-            )
-            .filter(ServicePrincipalRole.service_principal_id == service_principal.id)
-            .order_by(Role.name)
-            .all()
-        )
-    except SQLAlchemyError:
-        logger.exception(
-            "Failed to resolve roles for service principal %s",
-            service_principal.id,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
-
-    roles = [role_name for (role_name,) in role_rows]
-    return Principal.from_service_principal(service_principal, roles)
-
-
-def _resolve_api_key_principal(db: Session, api_key: str) -> Principal:
-    """Resolve a principal for a validated API key."""
-    api_key_hash = sha256_hex(api_key.encode())
-    principal = _resolve_service_principal(db, api_key_hash)
-    principal.credential_type = "api_key"
-    principal.api_key_hash = api_key_hash
-    return principal
 
 
 def _resolve_user_principal(
@@ -296,8 +208,6 @@ def _parse_workspace_id(raw_workspace_id: str | None) -> UUID | None:
 
 def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceAccess]:
     """Load only active memberships in active workspaces for a principal."""
-    if not principal.registered:
-        return []
     principal_filter = (
         WorkspaceMembership.user_id == principal.id
         if principal.principal_type == "user"
@@ -392,7 +302,6 @@ def resolve_workspace_context(
 
 def require_auth(
     request: Request,
-    x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ) -> Principal:
@@ -408,119 +317,74 @@ def require_auth(
     if delegated is not None:
         return delegated
 
-    auth_mode = get_auth_mode()
-
-    if auth_mode == AuthMode.DISABLED:
+    if get_auth_mode() == AuthMode.DISABLED:
         return charge_to_principal(request, _resolve_disabled_principal(db, request))
 
-    if auth_mode == AuthMode.API_KEY:
-        api_key = extract_api_key(x_api_key, authorization)
-        if api_key is None or api_key == "":
-            logger.warning(
-                "Authentication failed: missing API key from %s",
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Missing API key",
-                headers={"WWW-Authenticate": "X-API-Key"},
-            )
+    token = _extract_access_token(request, authorization)
+    if token is None or token == "":
+        logger.warning(
+            "Authentication failed: missing session token from %s",
+            _request_client_host(request),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=MISSING_SESSION_TOKEN_DETAIL,
+            headers=JWT_CHALLENGE,
+        )
+    try:
+        claims = decode_token(token, TokenType.ACCESS)
+    except InvalidToken as exc:
+        logger.warning(
+            "Authentication failed: unusable session token from %s (%s)",
+            _request_client_host(request),
+            exc,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=INVALID_SESSION_TOKEN_DETAIL,
+            headers=JWT_CHALLENGE,
+        ) from None
 
-        if not verify_api_key(api_key):
-            logger.warning(
-                "Authentication failed: invalid API key from %s",
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid API key",
-                headers={"WWW-Authenticate": "X-API-Key"},
-            )
-
-        try:
-            return charge_to_principal(request, _resolve_api_key_principal(db, api_key))
-        except InactiveServicePrincipalError:
-            logger.warning(
-                "Authentication failed: inactive service principal from %s",
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=PRINCIPAL_DEACTIVATED_DETAIL,
-                headers={"WWW-Authenticate": "X-API-Key"},
-            ) from None
-
-    if auth_mode == AuthMode.JWT:
-        token = _extract_access_token(request, authorization)
-        if token is None or token == "":
-            logger.warning(
-                "Authentication failed: missing session token from %s",
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=MISSING_SESSION_TOKEN_DETAIL,
-                headers=JWT_CHALLENGE,
-            )
-        try:
-            claims = decode_token(token, TokenType.ACCESS)
-        except InvalidToken as exc:
-            logger.warning(
-                "Authentication failed: unusable session token from %s (%s)",
-                _request_client_host(request),
-                exc,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=INVALID_SESSION_TOKEN_DETAIL,
-                headers=JWT_CHALLENGE,
-            ) from None
-
-        try:
-            user = _load_token_user(db, claims.subject)
-        except InactiveUserError:
-            logger.warning(
-                "Authentication failed: deactivated user %s from %s",
-                claims.subject,
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=PRINCIPAL_DEACTIVATED_DETAIL,
-                headers=JWT_CHALLENGE,
-            ) from None
-        if user is None:
-            logger.warning(
-                "Authentication failed: session token names unknown user %s from %s",
-                claims.subject,
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=INVALID_SESSION_TOKEN_DETAIL,
-                headers=JWT_CHALLENGE,
-            )
-        with identity_read("Failed to read session %s", claims.session_id):
-            live = session_is_live(db, claims.session_id, user.id)
-        if not live:
-            logger.warning(
-                "Authentication failed: session %s of user %s is not live, from %s",
-                claims.session_id,
-                user.id,
-                _request_client_host(request),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=INVALID_SESSION_TOKEN_DETAIL,
-                headers=JWT_CHALLENGE,
-            )
-        principal = _resolve_user_principal(db, user)
-        principal.credential_type = "session"
-        principal.session_id = claims.session_id
-        principal.credential_expires_at = claims.expires_at
-        return charge_to_principal(request, principal)
-
-    raise HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail=f"Unknown auth mode: {auth_mode}",
-    )
+    try:
+        user = _load_token_user(db, claims.subject)
+    except InactiveUserError:
+        logger.warning(
+            "Authentication failed: deactivated user %s from %s",
+            claims.subject,
+            _request_client_host(request),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=PRINCIPAL_DEACTIVATED_DETAIL,
+            headers=JWT_CHALLENGE,
+        ) from None
+    if user is None:
+        logger.warning(
+            "Authentication failed: session token names unknown user %s from %s",
+            claims.subject,
+            _request_client_host(request),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=INVALID_SESSION_TOKEN_DETAIL,
+            headers=JWT_CHALLENGE,
+        )
+    with identity_read("Failed to read session %s", claims.session_id):
+        live = session_is_live(db, claims.session_id, user.id)
+    if not live:
+        logger.warning(
+            "Authentication failed: session %s of user %s is not live, from %s",
+            claims.session_id,
+            user.id,
+            _request_client_host(request),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=INVALID_SESSION_TOKEN_DETAIL,
+            headers=JWT_CHALLENGE,
+        )
+    principal = _resolve_user_principal(db, user)
+    principal.credential_type = "session"
+    principal.session_id = claims.session_id
+    principal.credential_expires_at = claims.expires_at
+    return charge_to_principal(request, principal)

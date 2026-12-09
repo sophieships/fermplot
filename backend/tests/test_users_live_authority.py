@@ -15,7 +15,6 @@ from app.models.domain import User
 from app.schemas.auth import Principal
 from tests.factories.access_requests import admin as admin
 from tests.factories.access_requests import mail as mail
-from tests.factories.platform_admins import commit_platform_admin
 from tests.factories.users import (
     EACH_WRITE,
     USERS,
@@ -68,30 +67,6 @@ def test_user_admin_write_is_refused_when_platform_authority_is_removed_before_c
 ):
     assert _refused_after_losing(api_client, admin, write, kind) == (expected, True)
     mail.assert_not_called()
-
-
-@EACH_WRITE
-@pytest.mark.parametrize(
-    "kind, expected", [("key_rotated", REVOKED), ("grant_removed", ADMIN_REQUIRED)]
-)
-def test_service_principal_admin_write_is_refused_when_its_key_or_grant_changes(
-    requires_postgres, api_client, mail, write, kind, expected
-):
-    service = commit_platform_admin("Platform Service")
-
-    assert _refused_after_losing(api_client, service, write, kind) == (expected, True)
-    mail.assert_not_called()
-
-
-@EACH_WRITE
-def test_a_service_principal_with_the_admin_grant_can_write(
-    requires_postgres, api_client, mail, write
-):
-    response = WRITES[write](
-        api_client(principal=commit_platform_admin("Platform Service")), commit_targets()
-    )
-
-    assert response.status_code in (200, 201), response.text
 
 
 @pytest.mark.parametrize(

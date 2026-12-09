@@ -136,12 +136,12 @@ CANONICAL_UNITS = {
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(CANONICAL_UNITS)
-    return api_key
+    return auth
 
 
-def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezone="UTC", data=None):
+def _upload(client, auth, run_id, name, layout, *, file_kind="assay", timezone="UTC", data=None):
     return client.post(
         "/api/upload",
         data={
@@ -151,12 +151,12 @@ def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezon
             "layout_profile": json.dumps(layout),
         },
         files={"file": (name, data or (ANALYSERS / name).read_bytes(), "text/csv")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
-def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None, data=None) -> dict:
-    response = _upload(client, api_key, run_id, name, layout, timezone=timezone, data=data)
+def _ingest(client, auth, run_id, name, layout, *, timezone, refusal=None, data=None) -> dict:
+    response = _upload(client, auth, run_id, name, layout, timezone=timezone, data=data)
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         worker = IngestionWorker(db, heartbeat_session_factory=None)
@@ -166,14 +166,14 @@ def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None, da
             with pytest.raises(Exception, match=refusal):
                 worker.run_once()
     detail = client.get(
-        f"/api/ingestions/{response.json()['job_id']}", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{response.json()['job_id']}", headers={"Authorization": auth}
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
 
 
-def _read_back(client, api_key, run_id) -> tuple[dict, dict]:
-    headers = {"X-Api-Key": api_key}
+def _read_back(client, auth, run_id) -> tuple[dict, dict]:
+    headers = {"Authorization": auth}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
     results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
     by_id = {sample["id"]: sample for sample in samples}
@@ -348,7 +348,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     detail = _ingest(client, ingest_env, run_id, "samples.csv", layout, timezone="UTC", data=data)
 
     assert detail["status"] == "completed", detail
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
     codes = {sample["id"]: sample["sample_code"] for sample in samples}
     listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
@@ -434,7 +434,7 @@ def test_a_samples_workbook_becomes_samples_with_typed_times_values_and_storage(
     )
 
     assert detail["status"] == "completed", detail
-    read = client.get(f"/api/runs/{run_id}/samples", headers={"X-Api-Key": ingest_env})
+    read = client.get(f"/api/runs/{run_id}/samples", headers={"Authorization": ingest_env})
     first, second = read.json()["samples"]
     assert first["storage_condition"] == storage
     assert "storage_condition" not in second

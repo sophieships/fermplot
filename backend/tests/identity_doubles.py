@@ -66,7 +66,7 @@ def make_user(
     )
 
 
-def synthetic_principal(platform_roles: list[str], registered: bool = True) -> Principal:
+def synthetic_principal(platform_roles: list[str]) -> Principal:
     """Build a caller with no stored identity, for routes refused before any write."""
     return Principal(
         id=uuid4(),
@@ -74,7 +74,6 @@ def synthetic_principal(platform_roles: list[str], registered: bool = True) -> P
         principal_type="user",
         roles=platform_roles,
         platform_roles=platform_roles,
-        registered=registered,
     )
 
 

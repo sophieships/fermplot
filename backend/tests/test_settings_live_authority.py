@@ -33,19 +33,17 @@ def _committed() -> tuple:
 
 
 @pytest.mark.parametrize(
-    "human, kind, expected",
+    "kind, expected",
     [
-        (True, "deactivated", REVOKED),
-        (True, "session_revoked", REVOKED),
-        (False, "deactivated", REVOKED),
-        (False, "grant_removed", ADMIN_REQUIRED),
+        ("deactivated", REVOKED),
+        ("session_revoked", REVOKED),
+        ("grant_removed", ADMIN_REQUIRED),
     ],
-    ids=["user_deactivated", "session_revoked", "service_deactivated", "grant_removed"],
 )
 def test_setting_update_is_refused_when_platform_authority_is_removed_before_commit(
-    requires_postgres, api_client, human, kind, expected
+    requires_postgres, api_client, kind, expected
 ):
-    admin = commit_platform_admin("Platform Admin", human=human)
+    admin = commit_platform_admin("Platform Admin")
     client = api_client(
         principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
     )
@@ -64,7 +62,7 @@ def test_setting_update_is_refused_when_platform_authority_is_removed_before_com
 def test_setting_update_holds_platform_authority_until_commit(
     requires_postgres, api_client, monkeypatch, kind
 ):
-    admin = commit_platform_admin("Platform Admin", human=True)
+    admin = commit_platform_admin("Platform Admin")
     race = Race(
         revocation(kind, admin),
         lambda db: db.scalar(

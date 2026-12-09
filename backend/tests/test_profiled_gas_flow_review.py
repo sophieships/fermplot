@@ -80,7 +80,7 @@ def long_flow(client, profiling, long_flow_file):
     job = run_ingestion_worker()
     assert job is not None and job.status == "completed"
     state = source_state(job_id)
-    return state["run_id"], state["source_id"], job.id, profiling.api_key()
+    return state["run_id"], state["source_id"], job.id, profiling.admin
 
 
 @pytest.mark.parametrize("source_units", [("sL/h", "SL/min 20°C 1 atm")])
@@ -229,7 +229,7 @@ def test_reprocess_withholds_a_reference_that_conflicts_with_the_value_header(
     run_id, source_id, job_id, headers = long_flow
     mapping = mapping_for(run_id, flow_column)
 
-    reprocess_ingestion(client, headers["X-Api-Key"], source_id)
+    reprocess_ingestion(client, headers["Authorization"], source_id)
 
     retained = mapping_for(run_id, flow_column)
     assert (retained.id, retained.measurement_type_id) == (
@@ -250,7 +250,7 @@ def test_reprocess_withholds_a_reference_that_conflicts_with_the_value_header(
     if origin == "mapping":
         choose_mapping_and_reprocess(
             client,
-            headers["X-Api-Key"],
+            headers["Authorization"],
             run_id,
             "Air Flow",
             source_id,
@@ -309,7 +309,7 @@ def test_reprocess_preserves_a_custom_flows_saved_default_provenance(client, lon
         db.get_one(MeasurementType, mapping.measurement_type_id).default_unit_id = None
         db.commit()
 
-    reprocess_ingestion(client, headers["X-Api-Key"], source_id)
+    reprocess_ingestion(client, headers["Authorization"], source_id)
 
     retained = mapping_for(run_id, "Custom flow")
     assert (retained.unit_resolution, retained.unit_origin) == ("absent_default", "metric_default")
