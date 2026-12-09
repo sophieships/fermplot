@@ -192,12 +192,6 @@ jobs:
         with:
           bun: "true"
 
-      - &install-graphviz-step
-        name: Install Graphviz development headers for the docs dependency group
-        run: &install-graphviz |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
-
       - name: Run the pull-request gate
         uses: ./.github/actions/pr-gate
         with:
@@ -240,8 +234,6 @@ jobs:
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
-
-      - *install-graphviz-step
 
       # Durability off on the disposable service container: every per-case DROP DATABASE
       # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
@@ -354,7 +346,9 @@ jobs:
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz
         if: github.event_name != 'pull_request'
-        run: *install-graphviz
+        run: &install-graphviz |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
 
       - name: Install docs dependencies
         if: github.event_name != 'pull_request'

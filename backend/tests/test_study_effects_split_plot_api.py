@@ -57,7 +57,7 @@ def test_split_plot_reference(study, split_plot):
     declare()
     fit = study.effects()["fit"]
 
-    assert fit["model_version"] == 26
+    assert fit["model_version"] == 27
     assert fit["whole_plot_error"] == pytest.approx({"sum_of_squares": 4.5, "df": 2})
     assert (fit["residual_sum_of_squares"], fit["residual_df"]) == pytest.approx((0.5, 2))
     terms = fit["terms"]

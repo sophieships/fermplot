@@ -232,8 +232,8 @@ def test_log_event_creates_audit_log_row(audit_db, audit_request):
         assert row.target_id == "evt-1"
         assert row.after_json == {"status": "created"}
         assert row.request_id == request.state.request_id
-        assert row.ip_address == "127.0.0.1"
-        assert row.user_agent == "pytest-agent"
+        assert row.ip_address is None
+        assert row.user_agent is None
 
 
 @requires_guarded_postgres
@@ -755,7 +755,12 @@ def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client):
     response = client.post(
         f"/api/runs/{run_id}/events",
         json=payload,
-        headers={"Authorization": auth, "Idempotency-Key": f"audit-event-{run_id}"},
+        headers={
+            "Authorization": auth,
+            "Idempotency-Key": f"audit-event-{run_id}",
+            "X-Real-IP": "192.0.2.14",
+            "User-Agent": "Workspace audit browser",
+        },
     )
 
     assert response.status_code == 201, response.text
@@ -775,6 +780,8 @@ def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client):
     assert audit_row.actor == actor_name
     assert audit_row.after_json["run_id"] == str(run_id)
     assert audit_row.request_id is not None
+    assert audit_row.ip_address == "192.0.2.14"
+    assert audit_row.user_agent == "Workspace audit browser"
 
 
 def test_resolve_audit_actor_name_falls_back_when_not_strict():

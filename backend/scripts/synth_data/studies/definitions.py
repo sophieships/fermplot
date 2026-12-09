@@ -30,6 +30,7 @@ from app.db.corpus.studies import (
 )
 from app.db.corpus.study_design import ConditionValue, StudyReference
 from scripts.synth_data.models import PathologySpec
+from scripts.synth_data.studies.productivity import productivity_response
 
 HARVEST_WINDOW = {
     "kind": "event",
@@ -315,8 +316,9 @@ ECOLI_INDUCTION_DOE = StudySpec(
             range_low=0.0,
             range_high=2.0,
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
-        _yield_response("Soluble protein yield on glucose", 4, formed_source="assay_results"),
+        _yield_response("Soluble protein yield on glucose", 3, formed_source="assay_results"),
+        productivity_response(4, source_kind="assay_results"),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
     ),
 )
 
@@ -412,10 +414,12 @@ CHO_FEED_DOE = StudySpec(
             source_kind="assay_results",
             objective="minimize",
         ),
-        _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
+        _yield_response("Antibody yield on glucose", 3),
+        productivity_response(4),
+        _response("Peak VCD", 5, "viable_cell_density", "10^6 cells/mL", "max:v1"),
         _response(
             "Final viability",
-            4,
+            6,
             "viability_percent",
             "%",
             "last:v1",
@@ -423,7 +427,6 @@ CHO_FEED_DOE = StudySpec(
             range_low=70.0,
             range_high=100.0,
         ),
-        _yield_response("Antibody yield on glucose", 5),
     ),
 )
 CHO_FEED_CONSTANTS = {"temperature_c": 36.5, "production_temperature_c": 33.0}
@@ -512,13 +515,14 @@ PICHIA_METHANOL = StudySpec(
             range_low=0.0,
             range_high=4.0,
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
         _yield_response(
             "Secreted protein yield on methanol",
-            4,
+            3,
             consumed="methanol_conc",
             delivered="methanol_delivered",
         ),
+        productivity_response(4),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1"),
     ),
 )
 
@@ -594,10 +598,11 @@ YEAST_CLONES_STUDY = StudySpec(
             source_kind="assay_results",
             objective="minimize",
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
         _yield_response(
-            "Ethanol yield on glucose", 4, formed="ethanol_conc", formed_source="assay_results"
+            "Ethanol yield on glucose", 3, formed="ethanol_conc", formed_source="assay_results"
         ),
+        productivity_response(4, "ethanol_conc", source_kind="assay_results"),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1"),
     ),
 )
 
@@ -701,6 +706,7 @@ BACILLUS_MEDIUM_PH = StudySpec(
             window=HARVEST_WINDOW,
         ),
         _yield_response("Secreted protein yield on glucose", 3),
+        productivity_response(4),
     ),
 )
 
@@ -793,6 +799,7 @@ ECOLI_SCALE_UP = StudySpec(
             range_high=100.0,
         ),
         _yield_response("Soluble protein yield on glucose", 3, formed_source="assay_results"),
+        productivity_response(4, source_kind="assay_results"),
     ),
 )
 SCALE_UP_CONSTANTS = {"production_temperature_c": 30.0, "inducer_mm": 0.5}
@@ -893,8 +900,9 @@ CHO_CAMPAIGN = StudySpec(
             range_low=70.0,
             range_high=100.0,
         ),
-        _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
-        _yield_response("Antibody yield on glucose", 4),
+        _yield_response("Antibody yield on glucose", 3),
+        productivity_response(4),
+        _response("Peak VCD", 5, "viable_cell_density", "10^6 cells/mL", "max:v1"),
     ),
     lifecycle=StudyLifecycle(
         status="completed",
@@ -976,6 +984,7 @@ PENICILLIN_GOLDEN = StudySpec(
             range_high=400.0,
         ),
         _yield_response("Penicillin yield on glucose", 3, formed="penicillin_conc"),
+        productivity_response(4, "penicillin_conc"),
     ),
 )
 
@@ -1043,6 +1052,7 @@ QA_FIXTURE_STUDY = StudySpec(
         ),
         _response("Max temperature", 2, "temperature", "C", "max:v1"),
         _response("Min DO", 3, "do", "%", "min:v1"),
+        productivity_response(4, source_kind="assay_results"),
     ),
     run_name_override=lambda unit: f"QA-{unit.label}",
 )

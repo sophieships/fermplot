@@ -218,39 +218,78 @@ class StudyYieldInputs(StudySidecarModel):
     formed_delivered: StudyBalanceInput | None = None
 
 
-class StudyYieldResponse(_Response):
-    """Net formed product per gram of consumed substrate over one shared window."""
-
-    method: Literal["yield:v1"]
-    inputs: StudyYieldInputs
-    unit: Literal["g/g"]
-    window: Annotated[AllWindow | PhaseWindow | IntervalWindow, Field(discriminator="kind")]
+class _StudyBalanceResponse(_Response):
     max_bracket_gap_hours: FiniteNumber = Field(ge=0)
 
-    def upsert(self, metric_id: Callable[[str], str]) -> dict[str, Any]:
-        """Build the v2 response command with the catalog identities for its inputs."""
+    def _balance_upsert(
+        self,
+        metric_id: Callable[[str], str],
+        roles: StudySidecarModel,
+        window: AllWindow | PhaseWindow | IntervalWindow,
+        method: str,
+        **parameters: Any,
+    ) -> dict[str, Any]:
         inputs = {
             role: {
                 "metric_id": metric_id(entry["metric_code"]),
                 "source_kind": entry["source_kind"],
                 "acquisition_selection": {"policy": "unique_eligible_acquisition:v1"},
             }
-            for role, entry in self.inputs.model_dump(exclude_none=True).items()
+            for role, entry in roles.model_dump(exclude_none=True).items()
         }
         return self._upsert(
             {
                 "schema_version": 2,
                 "inputs": inputs,
-                "selection": self._selection(self.window),
+                "selection": self._selection(window),
                 "calculation": {
-                    "method": self.method,
-                    "parameters": {"max_bracket_gap_hours": self.max_bracket_gap_hours},
+                    "method": method,
+                    "parameters": {
+                        "max_bracket_gap_hours": self.max_bracket_gap_hours,
+                        **parameters,
+                    },
                 },
             }
         )
 
 
-ResponseDeclaration = Annotated[StudyResponse | StudyYieldResponse, Field(discriminator="method")]
+class StudyYieldResponse(_StudyBalanceResponse):
+    """Net formed product per gram of consumed substrate over one shared window."""
+
+    method: Literal["yield:v1"]
+    inputs: StudyYieldInputs
+    unit: Literal["g/g"]
+    window: Annotated[AllWindow | PhaseWindow | IntervalWindow, Field(discriminator="kind")]
+
+    def upsert(self, metric_id: Callable[[str], str]) -> dict[str, Any]:
+        """Build the yield response command with catalog identities for its inputs."""
+        return self._balance_upsert(metric_id, self.inputs, self.window, self.method)
+
+
+class StudyProductivityInputs(StudySidecarModel):
+    """The assay and analytical sample counter used by headline productivity."""
+
+    concentration: StudyBalanceInput
+    sampled_volume: StudyBalanceInput
+
+
+class StudyProductivityResponse(_StudyBalanceResponse):
+    """Product delivered to the final harvest per pre-harvest liter and elapsed hour."""
+
+    method: Literal["volumetric_productivity:v1"]
+    inputs: StudyProductivityInputs
+    unit: Literal["g/(L·h)"]
+
+    def upsert(self, metric_id: Callable[[str], str]) -> dict[str, Any]:
+        """Build the headline productivity command with catalog identities for its inputs."""
+        return self._balance_upsert(
+            metric_id, self.inputs, AllWindow(), self.method, variant="final_pre_harvest"
+        )
+
+
+ResponseDeclaration = Annotated[
+    StudyResponse | StudyYieldResponse | StudyProductivityResponse, Field(discriminator="method")
+]
 
 
 class StudyLifecycle(StudySidecarModel):

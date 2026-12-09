@@ -163,8 +163,8 @@ recomputes eligible results in planned, active and completed experiments. Watch
 experiments and cells, failed cells, and the reason if the sweep is blocked.
 Completion snapshots, board figures and report editions keep their saved evidence.
 
-The read-only demo readiness check reports the sweep status along with saved evidence
-and featured response counts:
+The read-only demo readiness check reports the sweep status, saved evidence, featured
+response counts, and the current productivity cells in g/(L·h) for each demo study.
 
 ```bash
 cd backend

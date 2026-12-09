@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
+import signal
 import sys
 import tempfile
 from collections.abc import Generator, Iterable, Mapping, MutableMapping, Sequence
@@ -25,6 +25,7 @@ from app.db.routing_guard import (
     ROUTING_QUERY_KEYS,
     without_libpq_routing_environment,
 )
+from app.db.test_processes import handle_shutdown, reap_detached_children
 
 _ALLOWED_DATABASE_NAME = re.compile(r"^(test|fermplot_test)(?:_[a-z0-9]+)*$")
 _PYTEST_WORKER_ID = re.compile(r"^gw[0-9]+$")
@@ -240,14 +241,13 @@ def sibling_database_names(
     ``fermplot_test_other_gw0``, and anything failing the name guard — are never
     returned.
     """
-    base = config.target.database
-    _, master_template = derive_worker_database_configs(config, None)
-    template_name = master_template.target.database
+    prefix = f"{config.target.database}_"
     siblings = []
     for name in sorted(set(existing_names)):
-        if name == base or not _is_disposable_database_name(name):
+        if not name.startswith(prefix) or not _is_disposable_database_name(name):
             continue
-        if name == template_name or _is_worker_sibling_name(config, name):
+        suffix = name[len(prefix) :]
+        if suffix == "template" or _PYTEST_WORKER_ID.fullmatch(suffix.split("_", 1)[0]):
             siblings.append(name)
     return tuple(siblings)
 
@@ -373,18 +373,39 @@ def run_guarded(
     """Own a validated target while resetting and running its child process."""
     if not command:
         raise TestDatabaseSafetyError("A command is required after --")
-    with own_test_database(config) as ownership:
+    with handle_shutdown() as shutdown, own_test_database(config) as ownership:
+        before = _sibling_database_oids(config, ownership) if reset else {}
         if reset:
             reset_test_database(config)
         child = config.child_environment(environ)
         child["FERMPLOT_TEST_DATABASE_OWNER"] = os.environ["FERMPLOT_TEST_DATABASE_OWNER"]
-        # A killed guard must leave its lease alive until the direct child exits.
-        completed = subprocess.run(
-            list(command), env=child, cwd=cwd, pass_fds=(ownership.fileno(),), check=False
-        )
-        if reset and completed.returncode == 0:
-            prune_sibling_databases(config)
-        return completed.returncode
+        with reap_detached_children():
+            # uv expects terminal SIGINT to reach its whole group. The deadline covers
+            # both journey shutdown waits, and the child keeps a lease if the guard is killed.
+            returncode = shutdown.run(
+                command,
+                env=child,
+                cwd=cwd,
+                pass_fds=(ownership.fileno(),),
+                grace=25,
+                group_signals=(signal.SIGINT,),
+            )
+        if reset:
+            if shutdown.exit_status(returncode) == 0:
+                prune_sibling_databases(config)
+            else:
+                after = _sibling_database_oids(config, ownership)
+                drop_disposable_databases(
+                    config, [name for name, oid in after.items() if before.get(name) != oid]
+                )
+    return shutdown.exit_status(returncode)
+
+
+def _sibling_database_oids(
+    config: TestDatabaseConfig, connection: psycopg.Connection[TupleRow]
+) -> dict[str, int]:
+    databases = dict(connection.execute("SELECT datname, oid FROM pg_database").fetchall())
+    return {name: databases[name] for name in sibling_database_names(config, databases)}
 
 
 def apply_test_database_environment(
@@ -432,18 +453,6 @@ def _is_disposable_database_name(database: str) -> bool:
     except TestDatabaseSafetyError:
         return False
     return True
-
-
-def _is_worker_sibling_name(config: TestDatabaseConfig, name: str) -> bool:
-    prefix = f"{config.target.database}_"
-    if not name.startswith(prefix):
-        return False
-    worker_id = name[len(prefix) :].split("_", 1)[0]
-    if not _PYTEST_WORKER_ID.fullmatch(worker_id):
-        return False
-    working, _ = derive_worker_database_configs(config, worker_id)
-    working_name = working.target.database
-    return name == working_name or name.startswith(f"{working_name}_")
 
 
 def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:

@@ -254,11 +254,39 @@ def _fake_artifact(key: str, truth: dict, path: str = "run.truth.json", csv_path
     )
 
 
+def _observed_study_csv(path, *, product, viability, opening=True):
+    header = "Time (h),Product Concentration (g/L),Ethanol (g/L),Penicillin (g/L),Viability (%),Vessel Volume (L)\n"
+    first = "0,0,0,0,98,1\n" if opening else ""
+    path.write_text(f"{header}{first}312,{product},{product},{product},{viability},2\n")
+
+
+def _observed_study_truth(run):
+    return {
+        "recipe": run.name,
+        "model_key": run.recipe,
+        "events": [
+            {"event_type": "inoculation", "time_hours": 0},
+            {"event_type": "harvest", "time_hours": 312},
+        ],
+        "series_groups": [
+            {
+                "time_column": "Time (h)",
+                "metrics": [
+                    "Product Concentration (g/L)",
+                    "Ethanol (g/L)",
+                    "Penicillin (g/L)",
+                    "Vessel Volume (L)",
+                ],
+            }
+        ],
+    }
+
+
 def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(tmp_path):
     campaign = build_campaign("alpha_studies")
     artifacts = []
     csv_path = tmp_path / "observed.csv"
-    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n0,0,98\n312,4,80\n")
+    _observed_study_csv(csv_path, product=4, viability=80)
     for run in campaign.runs:
         recipe = _recipe(run)
         achieved = {
@@ -277,7 +305,11 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
             )
             if getattr(recipe, field) is not None
         }
-        truth = {"recipe": run.name, "scale_l": recipe.scale_l, "recorded_conditions": achieved}
+        truth = {
+            **_observed_study_truth(run),
+            "scale_l": recipe.scale_l,
+            "recorded_conditions": achieved,
+        }
         artifacts.append(
             _fake_artifact(run.corpus_run_key, truth, f"{run.name}.truth.json", csv_path)
         )
@@ -287,13 +319,20 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
         for unit in study.units:
             if unit.corpus_run_key is None:
                 assert unit.recorded is None and unit.recorded_provenance is None
+                assert unit.productivity is None
             else:
                 assert unit.recorded is not None, (study.key, unit.label)
+                assert unit.recorded_provenance is not None
                 assert set(unit.recorded) == set(unit.planned)
                 assert unit.corpus_run_key in unit.recorded_provenance
                 assert ".truth.json" in unit.recorded_provenance
+                assert unit.productivity is not None
+                assert unit.productivity.harvest_hours == 312
+                assert unit.productivity.harvest_volume_l == 2
+                assert unit.productivity.opening is None
     ecoli = next(s for s in sidecar.studies if s.key == "ecoli-induction-doe")
     unit = ecoli.units[1]
+    assert unit.recorded is not None and unit.recorded_provenance is not None
     assert unit.recorded["Induction temperature"] == pytest.approx(
         unit.planned["Induction temperature"] + 0.2
     )
@@ -304,9 +343,10 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
         == cho.units[0].planned["Temperature shift day"]
     )
     campaign_study = next(s for s in sidecar.studies if s.key == "cho-manufacturing-campaign")
+    assert campaign_study.lifecycle.conclusion is not None
     assert campaign_study.lifecycle.conclusion.startswith("24 of 24 batches")
     assert "assigned metadata" in campaign_study.units[0].recorded_provenance
-    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n312,2,60\n")
+    _observed_study_csv(csv_path, product=2, viability=60, opening=False)
     rebuilt = build_sidecar(artifacts)
     conclusion = next(
         s.lifecycle.conclusion for s in rebuilt.studies if s.key == "cho-manufacturing-campaign"
@@ -318,10 +358,12 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
 
 def test_sidecar_refuses_or_skips_runs_without_achieved_values(tmp_path):
     csv_path = tmp_path / "observed.csv"
-    csv_path.write_text("Time (h),Product Concentration (g/L),Viability (%)\n312,4,80\n")
+    _observed_study_csv(csv_path, product=4, viability=80, opening=False)
     campaign = build_campaign("alpha_studies")
     artifacts = [
-        _fake_artifact(run.corpus_run_key, {"recipe": run.name, "scale_l": 2.0}, csv_path=csv_path)
+        _fake_artifact(
+            run.corpus_run_key, {**_observed_study_truth(run), "scale_l": 2.0}, csv_path=csv_path
+        )
         for run in campaign.runs
     ]
     with pytest.raises(RecordedConditionsMissing):

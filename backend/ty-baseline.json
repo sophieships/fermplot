@@ -1250,6 +1250,12 @@
       },
       {
         "rule": "missing-union-attribute",
+        "startColumn": 13,
+        "endColumn": 76,
+        "lineCount": 1
+      },
+      {
+        "rule": "missing-union-attribute",
         "startColumn": 12,
         "endColumn": 30,
         "lineCount": 1
@@ -1302,44 +1308,14 @@
       },
       {
         "rule": "unsupported-operator",
-        "startColumn": 23,
-        "endColumn": 70,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 23,
-        "endColumn": 64,
-        "lineCount": 1
-      },
-      {
-        "rule": "not-subscriptable",
-        "startColumn": 11,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
         "startColumn": 8,
         "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 11,
-        "endColumn": 83,
         "lineCount": 1
       },
       {
         "rule": "not-subscriptable",
         "startColumn": 8,
         "endColumn": 54,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 11,
-        "endColumn": 57,
         "lineCount": 1
       },
       {
@@ -1368,8 +1344,8 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 23,
-        "endColumn": 41,
+        "startColumn": 12,
+        "endColumn": 30,
         "lineCount": 1
       },
       {
@@ -15018,20 +14994,6 @@
         "rule": "missing-attribute",
         "startColumn": 69,
         "endColumn": 78,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_test_database_safety.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 36,
         "lineCount": 1
       }
     ],

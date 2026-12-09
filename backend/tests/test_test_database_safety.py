@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -471,6 +470,14 @@ def test_prune_claims_only_the_configured_base_siblings():
     )
 
 
+def test_prune_classifies_a_worker_name_at_the_identifier_limit():
+    base = f"fermplot_test_{'a' * 45}"
+    config = validate_test_database_environment(_environment()).for_sibling_database(base)
+    worker = f"{base}_gw0"
+
+    assert sibling_database_names(config, [base, worker, f"{worker}_template"]) == (worker,)
+
+
 @pytest.mark.parametrize(
     "database_name",
     [
@@ -655,6 +662,7 @@ with context as ownership:
         text=True,
         start_new_session=True,
     )
+    assert guard.stdout is not None
     try:
         assert select.select([guard.stdout], [], [], 10)[0], "child did not start"
         assert guard.stdout.readline().strip() == "ready"
@@ -672,9 +680,7 @@ with context as ownership:
         assert refused.returncode == 2, refused.stderr
         assert "already has an active run" in refused.stderr
     finally:
-        try:
-            os.killpg(guard.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        if guard.poll() is None:
+            guard.terminate()
         guard.communicate(timeout=10)
         test_database.drop_disposable_databases(config, [config.target.database])

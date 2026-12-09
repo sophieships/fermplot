@@ -223,6 +223,12 @@ file = "backend/session-commit-allowlist.txt"
 pattern = '^backend/app/\S+\.py::\S+$'
 removals_tighten = true
 
+[metrics.ignore_list.doc_style_exempt]
+kind = "pattern"
+file = "scripts/doc-style-exempt.txt"
+pattern = '^\S+\.md$'
+removals_tighten = true
+
 [metrics.ignore_list.depcruise_ignores]
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
