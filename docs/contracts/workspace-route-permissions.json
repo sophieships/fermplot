@@ -131,6 +131,8 @@
   "DELETE /api/runs/{run_id}/opening-amounts/{species}": "workspace_scientist",
   "GET /api/runs/{run_id}/ph-calibration": "workspace_viewer",
   "PUT /api/runs/{run_id}/ph-calibration": "workspace_scientist",
+  "GET /api/runs/{run_id}/do-calibration": "workspace_viewer",
+  "PUT /api/runs/{run_id}/do-calibration": "workspace_scientist",
   "PUT /api/runs/{run_id}/gas-source": "workspace_scientist",
   "GET /api/runs/{run_id}/gas-series": "workspace_viewer",
   "GET /api/runs/{run_id}/gas-source": "workspace_viewer",

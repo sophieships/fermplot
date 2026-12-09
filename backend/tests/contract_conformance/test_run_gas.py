@@ -10,7 +10,6 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     AuditLog,
     MeasurementChannel,
-    MeasurementType,
     Run,
     RunGasSource,
     Workspace,
@@ -24,7 +23,8 @@ from tests.contract_conformance._harness import check_case, registered, schema
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
-    ingest,
+    dry_gas_source,
+    ingest_run_gas,
     ingest_session,
     keyed,
 )
@@ -39,89 +39,18 @@ def _url(path, run):
     return path.format(run_id=run)
 
 
-def _run_channels(run):
-    with SessionLocal() as db:
-        rows = db.execute(
-            select(MeasurementType.code, MeasurementChannel.acquisition_id, MeasurementType.id)
-            .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
-            .where(MeasurementChannel.run_id == UUID(run))
-            .distinct()
-        )
-        return {
-            code: {
-                "metric_id": str(metric_id),
-                "source_kind": "measurements",
-                "assay_method": None,
-                "acquisition_selection": {
-                    "policy": "explicit_per_run:v1",
-                    "bindings": [{"run_id": run, "acquisition_id": str(acquisition_id)}],
-                },
-            }
-            for code, acquisition_id, metric_id in rows
-        }
-
-
-def _ingest_gas(client, key, run, flow_header, rows, extra_header=""):
-    adopt_default_units(
-        {
-            "o2_percent": "%",
-            "co2_percent": "%",
-            "inlet_o2_percent": "%",
-            "vessel_volume": "L",
-            "h2o_percent": "%",
-            "o2_flow": "mol/h",
-            "off_gas_flow": "mol/h",
-        }
-    )
-    job = ingest(
-        client,
-        key,
-        "off-gas.csv",
-        f"Time (h),{flow_header},O2 (%),CO2 (%),Inlet O2 (%),Vessel Volume (L),rq (mol/mol){extra_header}\n"
-        + rows,
-        run,
-    )
-    assert job["status"] == "completed", job
-    return _run_channels(run)
-
-
-def _dry_source(channels):
-    return {
-        "form": "composition",
-        "lines": {
-            "air": {
-                "flow": channels["airflow_lpm"],
-                "flow_basis": "dry",
-                "fraction_basis": "dry",
-                "oxygen": {"constant": 0.2095},
-                "carbon_dioxide": {"constant": 0.0004},
-                "inert": None,
-                "water": None,
-            },
-        },
-        "outlet": {
-            "fraction_basis": "dry",
-            "oxygen": channels["o2_percent"],
-            "carbon_dioxide": channels["co2_percent"],
-            "flow": None,
-            "inert": None,
-            "water": None,
-        },
-    }
-
-
 @pytest.fixture
 def gas_run(client, gas_flow_ingest_env):
     key = gas_flow_ingest_env
     run = create_run("Off-gas rates")
-    channels = _ingest_gas(
+    channels = ingest_run_gas(
         client,
         key,
         run,
         "Air Flow (mol/h)",
         "0,5,19.80,1.10,20.95,2,1.242\n1,5,19.80,1.10,20.95,3,0.95\n",
     )
-    body = {"gas": _dry_source(channels), "volume_l": 2}
+    body = {"gas": dry_gas_source(channels), "volume_l": 2}
     return run, {"Authorization": key}, body, channels
 
 
@@ -176,7 +105,7 @@ def test_source_correction_and_replay_record_only_changes(client, gas_run):
     first = client.put(path, headers=command_headers, json=body)
     replay = client.put(path, headers=command_headers, json=body)
     same = client.put(path, headers=keyed(headers), json=body)
-    corrected_gas = _dry_source(channels)
+    corrected_gas = dry_gas_source(channels)
     corrected_gas["lines"]["air"]["oxygen"] = channels["inlet_o2_percent"]
     correction = {"gas": corrected_gas, "volume_l": None}
     updated = client.put(path, headers=keyed(headers), json=correction)
@@ -297,14 +226,14 @@ def test_source_routes_are_scoped_to_the_run_and_its_channels(client, gas_run, m
 def test_registered_volumetric_flow_is_converted_to_molar(client, gas_flow_ingest_env):
     run = create_run("Volumetric gas flow")
     key = gas_flow_ingest_env
-    channels = _ingest_gas(
+    channels = ingest_run_gas(
         client, key, run, "Air Flow (NL/h 0°C 1 atm)", "0,112.069848,19.80,1.10,20.95,2,1.242\n"
     )
     headers = {"Authorization": key}
     put = client.put(
         _url(SOURCE, run),
         headers=keyed(headers),
-        json={"gas": _dry_source(channels)},
+        json={"gas": dry_gas_source(channels)},
     )
     assert put.status_code == 200, put.text
     result = client.get(_url(SERIES, run), headers=headers)
@@ -318,7 +247,7 @@ def test_gas_series_derives_per_liter_rates_from_kilograms_and_density(client, g
     key = gas_flow_ingest_env
     run = create_run("Scale volume for gas exchange")
     adopt_default_units({"vessel_weight": "kg"})
-    channels = _ingest_gas(
+    channels = ingest_run_gas(
         client,
         key,
         run,
@@ -338,7 +267,7 @@ def test_gas_series_derives_per_liter_rates_from_kilograms_and_density(client, g
         },
     )
     assert volume.status_code == 200, volume.text
-    gas = _dry_source(channels)
+    gas = dry_gas_source(channels)
     gas["lines"]["air"].update(oxygen={"constant": 0.3}, carbon_dioxide={"constant": 0})
     declared = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})
     assert declared.status_code == 200, declared.text
@@ -358,7 +287,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
     extra_header, extra_value = (
         (",H2O (%)", "3") if configuration == "wet_outlet" else (",O2 Flow (mol/h)", "1")
     )
-    channels = _ingest_gas(
+    channels = ingest_run_gas(
         client,
         key,
         run,
@@ -366,7 +295,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
         f"0,5,19.80,1.10,20.95,2,1.242,{extra_value}\n1,5,19.80,1.10,20.95,2,1.242,{extra_value}\n",
         extra_header,
     )
-    gas = _dry_source(channels)
+    gas = dry_gas_source(channels)
     values = {
         "gas.lines.air.flow": 5,
         "gas.outlet.oxygen": 0.198,
@@ -419,7 +348,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
 def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_ingest_env):
     key = gas_flow_ingest_env
     run = create_run("Measured outlet flow")
-    channels = _ingest_gas(
+    channels = ingest_run_gas(
         client,
         key,
         run,
@@ -427,7 +356,7 @@ def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_i
         "0,5,18.819,1.1,20.95,2,1,10,4\n1,5,18.819,1.1,20.95,2,1,100,4\n",
         ",H2O (%),Off-gas flow (mol/h)",
     )
-    gas = _dry_source(channels)
+    gas = dry_gas_source(channels)
     gas["outlet"].update(
         fraction_basis="wet",
         water=channels["h2o_percent"],

@@ -6,6 +6,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -60,6 +61,7 @@ class Run(Base):
         organism_code: Optional code of the catalogue organism the run grew.
         strain: Optional free-text strain or cell line inside the organism.
         ph_calibration_buffers: Declared pH buffer values for the inline probe.
+        do_calibration: Declared dissolved oxygen calibration conditions.
         data_revision: Monotonic freshness identity for persisted scientific plot inputs.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -168,6 +170,7 @@ class Run(Base):
     )
     strain: Mapped[str | None] = mapped_column(String(200), nullable=True)
     ph_calibration_buffers: Mapped[list[Decimal] | None] = mapped_column(ARRAY(Numeric()))
+    do_calibration: Mapped[dict[str, JsonValue] | None] = mapped_column(JSONB(none_as_null=True))
     data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(
         "created_at",

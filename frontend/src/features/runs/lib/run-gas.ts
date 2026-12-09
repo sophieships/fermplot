@@ -14,6 +14,8 @@ export const GAS_METRICS: Readonly<Record<string, string>> = {
   rq: 'RQ',
   o2_uptake_total: 'Cumulative O₂ uptake',
   co2_release_total: 'Cumulative CO₂ release',
+  oxygen_transfer_capacity: 'Transfer capacity',
+  kla: 'kLa (freshwater solubility at the calibration temperature and pressure)',
 };
 
 export function gasSeriesQuery(scopeKey: string, runId: string, revision?: DataRevision) {

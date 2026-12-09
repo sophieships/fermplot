@@ -1,4 +1,4 @@
-"""Read and declare a run's optical density and inline pH calibrations."""
+"""Read and declare a run's optical density and inline probe calibrations."""
 
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
+from app.schemas.do_calibration import DOCalibrationDeclare, DOCalibrationRead
 from app.schemas.ph_calibration import PHCalibrationDeclare, PHCalibrationRead
 from app.schemas.run_calibrations import RunCalibrationDeclare, RunCalibrationsResponse
 from app.schemas.runs import RunCommandReceiptRead
@@ -24,7 +25,9 @@ from app.services.command_receipts import command_body
 from app.services.run_calibrations import (
     CALIBRATION_INVALID,
     declare_calibration,
+    declare_do_calibration,
     declare_ph_calibration,
+    do_calibration,
     read_calibrations,
     remove_calibration,
 )
@@ -172,6 +175,56 @@ def declare_run_ph_calibration(
         visible=visible_run,
         body=command_body(declaration),
         handler=lambda context, scoped_id: declare_ph_calibration(
+            db, context, scoped_id, declaration
+        ),
+    )
+
+
+@router.get(
+    "/runs/{run_id}/do-calibration",
+    response_model=DOCalibrationRead,
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_do_calibration(
+    request: Request,
+    run_id: UUID,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+) -> DOCalibrationRead:
+    """Read the run's declared dissolved oxygen calibration."""
+    run = visible_run(db, active_workspace(actor).id, run_id)
+    return DOCalibrationRead(calibration=do_calibration(run))
+
+
+@router.put(
+    "/runs/{run_id}/do-calibration",
+    response_model=RunCommandReceiptRead,
+    dependencies=[Depends(require_workspace_scientist)],
+)
+@limiter.limit(WRITE_LIMIT)
+def declare_run_do_calibration(
+    request: Request,
+    response: Response,
+    run_id: UUID,
+    declaration: DOCalibrationDeclare,
+    key: str = Depends(require_idempotency_key),
+    actor: Principal = Depends(require_workspace_scientist),
+    db: Session = Depends(get_db),
+) -> RunCommandReceiptRead:
+    """Declare or replace the run's dissolved oxygen calibration."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="run.do_calibration.declare",
+        target=("run_id", run_id),
+        minimum_role="scientist",
+        visible=visible_run,
+        body=command_body(declaration),
+        handler=lambda context, scoped_id: declare_do_calibration(
             db, context, scoped_id, declaration
         ),
     )

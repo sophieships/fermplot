@@ -4,12 +4,20 @@ from collections.abc import Callable, Sequence
 from math import isclose, isfinite, ulp
 
 from app.core.analysis_balance_choices import MASS_BASIS_RELATIVE_TOLERANCE, OXYGEN_DROP_MIN
+from app.core.oxygen_transfer import (
+    OXYGEN_MOLAR_MASS,
+    OxygenTransferRefusal,
+    freshwater_saturation_mg_per_l,
+    oxygen_transfer,
+)
+from app.schemas.do_calibration import DOCalibrationDeclare
 from app.schemas.run_gas import GasPoint, GasSeries
 from app.services.reactor_gas_record import CompositionRate
 from app.services.reactor_reading import trapezoid_step
 from app.services.reactor_refusals import Refusal
 
 ValueAt = Callable[[float], float | None]
+DOInterval = Callable[[float, float], tuple[float, float] | None]
 
 _MASS_BASIS_RATIO = 44.01 / 32.00
 
@@ -106,6 +114,69 @@ def derived_gas_series(
     return [
         GasSeries(metric=metric, unit=unit, origin="derived", points=points)
         for metric, unit, points in values
+    ]
+
+
+def oxygen_transfer_series(
+    hours: Sequence[float],
+    our: Sequence[GasPoint] | None,
+    dry_outlet: Sequence[float | None],
+    do_interval: DOInterval | None,
+    calibration: DOCalibrationDeclare | None,
+    breaks: frozenset[float],
+) -> list[GasSeries]:
+    """Evaluate oxygen transfer capacity and kLa on the outlet oxygen clock."""
+    saturation = None
+    pressure_ratio = 1.0
+    if calibration is not None:
+        mg_per_l = freshwater_saturation_mg_per_l(
+            calibration.temperature_c, calibration.pressure_atm, calibration.oxygen_fraction
+        )
+        if mg_per_l is not None:
+            saturation = mg_per_l / OXYGEN_MOLAR_MASS
+        head_pressure = calibration.head_pressure_atm or calibration.pressure_atm
+        pressure_ratio = head_pressure / calibration.pressure_atm / calibration.oxygen_fraction
+
+    capacity, kla = [], []
+    for index, (hour, outlet) in enumerate(zip(hours, dry_outlet, strict=True)):
+        rate = None if our is None else our[index]
+        if calibration is None:
+            reason = OxygenTransferRefusal.CALIBRATION_MISSING
+        elif not saturation:
+            reason = OxygenTransferRefusal.CALIBRATION_OUT_OF_RANGE
+        elif rate is None:
+            reason = "volume_unavailable"
+        elif rate.value is None:
+            reason = rate.reason or "input_unavailable"
+        elif rate.value <= 0:
+            reason = "non_positive_oxygen_uptake"
+        elif outlet is None:
+            reason = "gas_basis_unresolved"
+        elif (
+            index == 0
+            or hour in breaks
+            or do_interval is None
+            or (signal := do_interval(hours[index - 1], hour)) is None
+        ):
+            reason = OxygenTransferRefusal.DO_INTERVAL_UNAVAILABLE
+        else:
+            do_percent, do_change = signal
+            transfer = oxygen_transfer(
+                rate.value, outlet * pressure_ratio, do_percent, do_change, saturation
+            )
+            if not isinstance(transfer, OxygenTransferRefusal):
+                capacity.append(GasPoint(time_hours=hour, value=transfer.capacity))
+                kla.append(GasPoint(time_hours=hour, value=transfer.kla))
+                continue
+            reason = transfer
+        point = GasPoint(time_hours=hour, value=None, reason=reason)
+        capacity.append(point)
+        kla.append(point)
+    return [
+        GasSeries(
+            metric="oxygen_transfer_capacity", unit="mmol/(L·h)", origin="derived", points=capacity
+        ),
+        GasSeries(metric="kla", unit="1/h", origin="derived", points=kla),
     ]
 
 
