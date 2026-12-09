@@ -41,7 +41,7 @@ jobs:
               core.notice('This event is not for the live head and draft state; nothing to cancel.');
               return;
             }
-            for (const status of ['queued', 'in_progress']) {
+            for (const status of ['queued', 'pending', 'in_progress']) {
               const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
                 owner,
                 repo,
