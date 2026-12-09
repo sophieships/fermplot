@@ -110,7 +110,7 @@ def _prediction(
     if not math.isfinite(estimate):
         return None, "prediction_out_of_bounds"
     interval = None
-    if count and reason is None:
+    if count is not None and count > 0 and reason is None:
         try:
             bounds = evaluated.prediction_bounds(count)
         except OverflowError:
@@ -166,7 +166,7 @@ def _comparison(
     count = len(units) if reason is None else None
     m = sum(map(len, units))
     observed = None
-    if count:
+    if count is not None and count > 0:
         if not predictor.fit.log_scale:
             observed = mean(map(mean, units))
         elif all(value > 0 for row in units for value in row):

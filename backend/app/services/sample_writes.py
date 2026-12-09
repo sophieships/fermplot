@@ -233,7 +233,7 @@ def convert_assay_value(
         catalogue_fingerprint = species_fingerprints.through_species[str(metric.id)]
     result.canonical_value_numeric = canonical_value
     result.canonical_unit_id = (
-        canonical_unit.id if canonical_unit and canonical_value is not None else None
+        canonical_unit.id if canonical_unit is not None and canonical_value is not None else None
     )
     record_assay_unit_evidence(
         result,

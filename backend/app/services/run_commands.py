@@ -1,6 +1,8 @@
 """Run lifecycle, event and phase commands, staged for the scoped command runner."""
 
+from collections.abc import Collection, Mapping
 from datetime import datetime
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -21,14 +23,14 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_frame_hours import hours_on_origin
 from app.services.run_status_moves import move_run_status
-from app.services.run_temporal_boundaries import declare_run_origin
+from app.services.run_temporal_boundaries import declare_run_origin, phase_audit_payload
 
 # Fields the server sets in response to a patched one, which the patch schema
 # therefore does not name but the audit snapshot still has to carry.
 RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
 
 
-def run_audit_payload(run: Run) -> dict:
+def run_audit_payload(run: Run) -> dict[str, object]:
     """Return the patchable run fields and derived audit fields."""
     # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
     # snapshot, plus the fields the server derives from one.
@@ -82,7 +84,7 @@ def _bump(db: Session, run: Run) -> int:
     return revision.data_revision
 
 
-def _refuse_organism(db: Session, run: Run, updates: dict) -> None:
+def _refuse_organism(db: Session, run: Run, updates: Mapping[str, object]) -> None:
     code = updates.get("organism_code", run.organism_code)
     if code is not None and code != run.organism_code:
         organism = db.get(Organism, code)
@@ -230,30 +232,15 @@ def create_run_event(
     )
 
 
-def phase_audit_payload(phase: ProcessPhase) -> dict:
-    """Return the plot-visible phase fields the audit snapshot compares."""
-    return {
-        "run_id": str(phase.run_id),
-        "phase_type": phase.phase_type,
-        "start_event_id": str(phase.start_event_id) if phase.start_event_id else None,
-        "end_event_id": str(phase.end_event_id) if phase.end_event_id else None,
-        "start_ts_utc": str(phase.start_ts_utc) if phase.start_ts_utc else None,
-        "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
-        "start_time_hours": phase.start_time_hours,
-        "end_time_hours": phase.end_time_hours,
-        "description": phase.description,
-        "metadata": phase.phase_metadata,
-    }
-
-
 INVALID_PROCESS_PHASE = "invalid_process_phase"
-_PHASE_INTERVAL_FIELDS = (
-    "start_event_id",
-    "start_ts_utc",
-    "end_ts_utc",
-    "start_time_hours",
-    "end_time_hours",
-)
+
+
+class _PhaseInterval(TypedDict):
+    start_event_id: UUID | None
+    start_ts_utc: datetime | None
+    end_ts_utc: datetime | None
+    start_time_hours: float | None
+    end_time_hours: float | None
 
 
 class InvalidProcessPhase(Refusal):
@@ -305,7 +292,9 @@ def _validate_phase_interval(
         )
 
 
-def _place_phase_interval(origin: datetime | None, interval: dict, sent: dict) -> None:
+def _place_phase_interval(
+    origin: datetime | None, interval: _PhaseInterval, sent: Collection[str]
+) -> None:
     """Place each bound the request sent on the run origin, then check the interval.
 
     A sent bound with a timestamp on a run with an origin takes the hours of that
@@ -335,9 +324,14 @@ def create_run_phase(
     run = locked_run(db, context, run_id)
     _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
     _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
-    sent = phase.model_dump()
-    interval = {field: sent[field] for field in _PHASE_INTERVAL_FIELDS}
-    _place_phase_interval(run.origin_ts_utc, interval, sent)
+    interval = _PhaseInterval(
+        start_event_id=phase.start_event_id,
+        start_ts_utc=phase.start_ts_utc,
+        end_ts_utc=phase.end_ts_utc,
+        start_time_hours=phase.start_time_hours,
+        end_time_hours=phase.end_time_hours,
+    )
+    _place_phase_interval(run.origin_ts_utc, interval, interval)
     db_phase = ProcessPhase(
         run_id=run.id,
         phase_type=phase.phase_type,
@@ -388,8 +382,13 @@ def update_run_phase(
         _validate_phase_event(db, run.id, updates["start_event_id"], "start_event_id")
     if "end_event_id" in updates:
         _validate_phase_event(db, run.id, updates["end_event_id"], "end_event_id")
-    candidate = {field: getattr(phase, field) for field in _PHASE_INTERVAL_FIELDS}
-    candidate.update({key: value for key, value in updates.items() if key in candidate})
+    candidate = _PhaseInterval(
+        start_event_id=updates.get("start_event_id", phase.start_event_id),
+        start_ts_utc=updates.get("start_ts_utc", phase.start_ts_utc),
+        end_ts_utc=updates.get("end_ts_utc", phase.end_ts_utc),
+        start_time_hours=updates.get("start_time_hours", phase.start_time_hours),
+        end_time_hours=updates.get("end_time_hours", phase.end_time_hours),
+    )
     _place_phase_interval(run.origin_ts_utc, candidate, updates)
     updates.update(candidate)
     for field_name, value in updates.items():

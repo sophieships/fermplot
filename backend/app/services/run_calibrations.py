@@ -87,7 +87,7 @@ def _result(
     after: RunCalibration | None,
 ) -> CommandResult:
     data_revision = run.data_revision
-    if calibration := after or before:
+    if (calibration := after if after is not None else before) is not None:
         stage_required_audit(
             db,
             ctx=context.audit,

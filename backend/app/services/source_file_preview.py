@@ -230,9 +230,9 @@ def _preview_digest(
         "metrics": {
             b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
             for b in pinned
-            if b["metric"]
+            if b["metric"] is not None
         },
-        "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
+        "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"] is not None},
     }
     if species:
         document["species"] = {

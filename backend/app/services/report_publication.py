@@ -307,7 +307,7 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
         HTTPException: 409 ``publication_items_incoherent`` naming the identity kinds
             that disagree across items.
     """
-    observed: dict[tuple[str, object], set] = defaultdict(set)
+    observed: dict[tuple[str, object], set[int | str | UUID | None]] = defaultdict(set)
     for item in items:
         if isinstance(item.payload, EffectsPayload):
             for edge in item.edges:

@@ -8,6 +8,7 @@ absent or superseded. Admission also checks the catalogue rows the plan approves
 
 import json
 from dataclasses import dataclass
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select, text
@@ -39,7 +40,7 @@ from app.services.scientific_rate_units import load_rate_units
 class PlanRegistrationError(Exception):
     """The supplied plan failed validation against the current catalogue."""
 
-    def __init__(self, report: dict) -> None:
+    def __init__(self, report: dict[str, Any]) -> None:
         super().__init__("pilot catalog plan is not ready")
         self.report = report
 
@@ -52,7 +53,7 @@ class ActivePlan:
     control_revision: int
 
 
-def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict, str]:
+def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict[str, Any], str]:
     """Return the plan's canonical JSON and the digest the validation report uses."""
     payload = plan.model_dump(mode="json")
     return payload, canonical_digest(payload, ASCII_COMPACT_FINITE_STR)
@@ -60,7 +61,7 @@ def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict, str]:
 
 def register_pilot_plan(
     db: Session, *, plan: PilotCataloguePlan, operator: str, activate: bool
-) -> tuple[PilotCatalogueRegistration, dict]:
+) -> tuple[PilotCatalogueRegistration, dict[str, Any]]:
     """Validate, register and optionally activate a reviewed plan in the caller's transaction.
 
     Raises:
@@ -180,7 +181,7 @@ def registered_plan(registration: PilotCatalogueRegistration) -> PilotCatalogueP
     return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
 
 
-def current_schema(plan: dict) -> bool:
+def current_schema(plan: dict[str, object]) -> bool:
     """Whether stored plan JSON has the schema this release admits under."""
     return plan.get("schema_version") == PLAN_SCHEMA_VERSION
 
@@ -253,7 +254,7 @@ def changed_plan_rows(
     return changed
 
 
-def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
+def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
     """Require the exact reviewed observation basis and rate result tuple when applicable."""
     approvals = {approval["metric_id"]: approval for approval in plan["metrics"]}
     approval = approvals.get(str(spec.input.metric_id))

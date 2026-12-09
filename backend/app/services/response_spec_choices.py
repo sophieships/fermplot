@@ -1,6 +1,7 @@
 """Stamp the effective scientific specification choices at authoring."""
 
 from collections.abc import Sequence
+from typing import Any
 
 from pydantic import JsonValue
 from sqlalchemy.orm import Session
@@ -21,7 +22,7 @@ from app.schemas.analysis_choice_records import (
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 
 
-def _balance_choices(spec: dict) -> dict[ChoiceKey, tuple[JsonValue, bool]]:
+def _balance_choices(spec: dict[str, Any]) -> dict[ChoiceKey, tuple[JsonValue, bool]]:
     inputs = {
         key: given.model_dump(mode="json")
         for key, given in spec_inputs(ScientificSpecV2.model_validate(spec)).items()
@@ -54,7 +55,7 @@ def _balance_choices(spec: dict) -> dict[ChoiceKey, tuple[JsonValue, bool]]:
 
 
 def specification_choices(
-    spec: dict,
+    spec: dict[str, Any],
     authored: PersonOrigin | GuaranteeOrigin,
     previous: Sequence[ChoiceRecord] = (),
     *,

@@ -374,7 +374,7 @@ class ReadinessInventory:
             if len(page) < BATCH_SIZE:
                 break
 
-    def _evidence(self, record: PointRecord | AssayRecord) -> list:
+    def _evidence(self, record: PointRecord | AssayRecord) -> list[dict[str, object] | None]:
         if isinstance(record, AssayRecord):
             return [_stored(record.assay)]
         lineage, position = record.lineage, record.position
@@ -563,7 +563,7 @@ class ReadinessInventory:
 
 def readiness_counts(batches: Iterator[ReadinessBatch]) -> dict[str, int]:
     """Count canonical observations and projection aliases without pooling them."""
-    counts: Counter = Counter()
+    counts: Counter[str] = Counter()
     for batch in batches:
         for row in batch.observations:
             counts[f"{row.kind}.{row.status}"] += 1
@@ -581,7 +581,7 @@ def apply_readiness_batch(
     reason: str,
     enqueue_repair: bool,
     deadline: float,
-) -> dict:
+) -> dict[str, str | int | list[str]]:
     """Recheck one reviewed run batch, then contain/admit and optionally queue repair.
 
     The caller owns the bounded transaction and commits the review, revision, jobs and
@@ -654,7 +654,7 @@ def apply_readiness_batch(
     ):
         raise ValueError("Observation evidence changed; inventory and review a new batch")
     changed = 0
-    reviewed: dict[UUID, tuple[StoredChannel, dict[int, dict]]] = {}
+    reviewed: dict[UUID, tuple[StoredChannel, dict[int, dict[str, str | int | None]]]] = {}
     repair_sources: set[UUID] = set()
     for record, row in evaluated:
         inventory.check_budget()
@@ -713,7 +713,7 @@ def apply_readiness_batch(
             if source_id is None:
                 raise ValueError("A reprocess repair needs a source_id")
             repair_sources.add(source_id)
-    queued = []
+    queued: list[str] = []
     if repair_sources:
         from app.workers.ingestion import enqueue_reprocess_job
 
@@ -759,7 +759,7 @@ def apply_readiness_batch(
         db, workspace_id=batch.workspace_id, run_ids=[batch.run_id]
     )
     fence_catalog_epoch(db, epoch)
-    report = {
+    report: dict[str, str | int | list[str]] = {
         "manifest_digest": digest,
         "changed_observations": changed,
         "queued_job_ids": queued,

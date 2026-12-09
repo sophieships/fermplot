@@ -135,6 +135,7 @@ from app.services.run_companions import (
     read_run_companions,
     run_event_summary,
 )
+from app.services.run_data_warnings import run_data_warnings
 from app.services.run_detail import run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
@@ -146,7 +147,6 @@ from app.services.run_discovery import (
     apply_run_discovery_filters,
     facet_statements,
     facet_value,
-    run_data_warnings,
     run_sort_criteria,
     run_summary_query,
 )
@@ -169,10 +169,10 @@ from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     scientific_metric_definitions,
 )
+from app.services.series_diagnostics import no_curated_measurement_diagnostics
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
-    no_curated_measurement_diagnostics,
     prepare_series,
     resolve_series_scope,
 )

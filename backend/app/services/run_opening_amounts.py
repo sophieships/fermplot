@@ -106,7 +106,7 @@ def check_opening_amount(db: Session, workspace_id: UUID, run_id: UUID, species:
             Sample.sample_time_hours.between(inoculation, inoculation + OPENING_ASSAY_MAX_HOURS),
         )
     )
-    if not db.scalar(select(assay.exists())):
+    if db.scalar(select(assay.exists())) is not True:
         raise Refusal(RefusalKind.CONFLICT, RefusalReason.OPENING_AMOUNT_MISSING, species=species)
 
 

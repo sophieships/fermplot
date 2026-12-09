@@ -238,7 +238,11 @@ def _check_approval_preview(
 
 
 def _audit(
-    db: Session, context: CommandContext, profile_id: UUID, action: AuditAction, after: dict
+    db: Session,
+    context: CommandContext,
+    profile_id: UUID,
+    action: AuditAction,
+    after: dict[str, str | int | None],
 ) -> None:
     log_event(
         db,
@@ -283,7 +287,7 @@ def _propose(
     return revision
 
 
-def _proposal_audit(revision: SourceProfileRevision) -> dict:
+def _proposal_audit(revision: SourceProfileRevision) -> dict[str, str | int | None]:
     sample_order = revision_sample_order(revision)
     return {
         "revision_id": str(revision.id),

@@ -77,10 +77,14 @@ def read_effects_suggestions(
     if len(rows) <= limit:
         revision = current_analysis_plan(db, visible_experiment(db, workspace_id, experiment_id))
         requested = (
-            AnalysisPlanV1.model_validate(revision.document).effects_model if revision else None
+            AnalysisPlanV1.model_validate(revision.document).effects_model
+            if revision is not None
+            else None
         )
         codings = (
-            {item.factor_id: item.coding for item in revision.factor_codings} if revision else {}
+            {item.factor_id: item.coding for item in revision.factor_codings}
+            if revision is not None
+            else {}
         )
         runs = prepare_design_runs(db, workspace_id, rows)
         planned, _ = planned_study_units(

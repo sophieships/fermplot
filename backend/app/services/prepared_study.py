@@ -656,7 +656,7 @@ def prepare_cohort(
     epoch = read_catalog_epoch(db)
     plan = prepared_refresh_plan(db)
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
-    digests = CurrentResponseDigests(db, epoch, plan_id, plan.plan if plan else None)
+    digests = CurrentResponseDigests(db, epoch, plan_id, plan.plan if plan is not None else None)
     query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)
     over_capacity = totals.home_runs > PLANNING_LIMITS["home_runs"]
@@ -756,8 +756,8 @@ def prepare_cohort(
         prepared = run.model_copy(
             update={
                 "cells": cells,
-                "reference_label": reference.label if reference else None,
-                "reference_removed_at": reference.removed_at if reference else None,
+                "reference_label": reference.label if reference is not None else None,
+                "reference_removed_at": reference.removed_at if reference is not None else None,
             }
         )
         size += _budget(prepared)

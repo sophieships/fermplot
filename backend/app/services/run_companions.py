@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import func
@@ -19,7 +20,7 @@ from app.models.domain import (
     Unit,
 )
 from app.schemas.runs import ComparisonEventSummary, ProcessPhaseRead, RunEventSummary
-from app.schemas.samples import AssayResultRead
+from app.schemas.samples import AssayResultRead, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import (
     assay_projection,
@@ -31,6 +32,20 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineligibility_reason
 
 COMPANION_ROW_LIMIT = 5000
+
+
+class _RunCompanions(TypedDict):
+    samples: list[SampleRead]
+    assay_results: list[AssayResultRead]
+    assay_censored_results: list[AssayResultRead]
+    assay_projection_count: int
+    assay_eligibility_exclusions: list[dict[str, object]]
+    assay_quality_exclusions: list[dict[str, object]]
+    sample_total: int
+    assay_result_total: int
+    assay_censored_total: int
+    events: list[RunEventSummary]
+    phases: list[ProcessPhaseRead]
 
 
 def run_event_summary(row: RunEvent) -> RunEventSummary:
@@ -108,7 +123,7 @@ def read_run_companions(
     qualities: Sequence[str],
     start_hours: float | None,
     end_hours: float | None,
-) -> dict:
+) -> _RunCompanions:
     """Read independent assay observations and chart annotations in the same snapshot.
 
     A censored result is counted under ``result_censored`` and returned only on
@@ -240,7 +255,7 @@ def read_run_companions(
 
     assay_results = described(assay_rows)
     assay_censored_results = described(censored_rows)
-    quality_exclusions = [
+    quality_exclusions: list[dict[str, object]] = [
         {
             "descriptor": descriptor(acquisition, metric, version, unit_id, effective_method),
             "run_id": str(run_id),

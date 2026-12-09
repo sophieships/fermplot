@@ -130,7 +130,7 @@ def _stream(
     pin = current_analysis_plan(db, experiment)
     convention = (
         db.get_one(AnalysisConventionVersion, pin.convention_version_id)
-        if pin
+        if pin is not None
         else current_analysis_convention(db)
     )
     facts = read_run_facts(db, run_id)
@@ -323,7 +323,7 @@ def _stream(
             ),
             metric=to_jsonable_python(metric_facts[metric.id]),
             basis_unit_id=cast(UUID, view.basis.unit_id),
-            conversion_factor=str(view.root_factor) if view.root_factor else None,
+            conversion_factor=str(view.root_factor) if view.root_factor is not None else None,
             acquisition=acquisition,
             acquisition_reason=acq_reason,
             eligible_acquisition_count=eligible,
@@ -331,7 +331,7 @@ def _stream(
             window=window,
             selected_count=0,
             resolver_exclusions={},
-            clock_alignment=alignment_evidence(alignment) if alignment else None,
+            clock_alignment=alignment_evidence(alignment) if alignment is not None else None,
             reason=reason,
         )
         records = reader.records(

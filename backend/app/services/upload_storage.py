@@ -14,7 +14,7 @@ MAX_FILE_SIZE = 50 * 1024 * 1024
 def resolve_upload_storage_dir() -> Path:
     """Resolve configured upload storage without creating filesystem state."""
     configured_dir = os.getenv("UPLOAD_STORAGE_DIR")
-    if not configured_dir:
+    if configured_dir is None or configured_dir == "":
         return UPLOAD_STORAGE_DIR
     storage_dir = Path(configured_dir)
     if storage_dir.is_absolute():
