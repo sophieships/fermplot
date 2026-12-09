@@ -11,8 +11,8 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, Run, RunSolution, RunSolutionAddition, TargetType
 from app.schemas.run_solutions import AdditionDeclare, RunSolutionAdditionRead
 from app.services.audit import stage_required_audit
+from app.services.balance.run_facts.terms import amount_basis, strengths_on_basis
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.reactor_inputs import amount_basis, strengths_on_basis
 from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.solution_recipes import locked_solutions, recipe_catalogs, solution_declaration

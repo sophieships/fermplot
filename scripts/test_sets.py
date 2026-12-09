@@ -16,13 +16,11 @@ SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 SCIENTIFIC_ROOTS = (
     "app.services.scientific_methods",
     "app.services.retained_execution",
-    "app.services.retained_balance",
+    "app.services.balance.retained.resolve",
     "app.services.scientific_queries",
     "app.services.scientific_admission",
     "app.services.growth_window",
-    "app.services.scientific_balance",
-    "app.services.scientific_closure",
-    "app.services.scientific_mass",
+    "app.services.balance.evaluator",
 )
 SCIENTIFIC_DIRECT = ("app.services.scientific_readiness",)
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
@@ -64,7 +62,7 @@ def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
     They are the modules ``SCIENTIFIC_ROOTS`` import, directly or through others, and the
     ``SCIENTIFIC_DIRECT`` modules themselves. ``scientific_methods`` and
     ``retained_execution`` are the evaluator and the resolver; they hold
-    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``retained_balance`` resolves the
+    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``balance.retained.resolve`` resolves the
     inputs to balance methods and holds ``BALANCE_RESOLVER_VERSION``. ``scientific_queries`` and
     ``scientific_admission`` are the public read path whose answers the regression records
     in each baseline's ``reads`` section. Growth windows, balances, closures and mass closures are

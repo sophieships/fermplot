@@ -10,10 +10,10 @@ from sqlalchemy.exc import IntegrityError
 from app.db.database import SessionLocal
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import Run, Sample
-from app.services.reactor_balance import species_balance
-from app.services.reactor_balance_results import SpeciesBalance
-from app.services.reactor_inputs import sample_withdrawals
-from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.balance.kernel.balance import species_balance
+from app.services.balance.kernel.balance_results import SpeciesBalance
+from app.services.balance.kernel.record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.balance.run_facts.terms import sample_withdrawals
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 from tests.upload_fixtures import (

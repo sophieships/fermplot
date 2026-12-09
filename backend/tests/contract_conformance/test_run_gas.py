@@ -16,9 +16,9 @@ from app.models.domain import (
 )
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.gas_specs import CompositionGas
-from app.services.reactor_gas_record import GasTotals
-from app.services.reactor_record import Series
-from app.services.scientific_gas import gas_totals
+from app.services.balance.evaluator.gas import gas_totals
+from app.services.balance.kernel.gas_record import GasTotals
+from app.services.balance.kernel.record import Series
 from tests.contract_conformance._harness import check_case, registered, schema
 from tests.unit_resolution_support import (
     adopt_default_units,

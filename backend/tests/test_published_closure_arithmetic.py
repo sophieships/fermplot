@@ -11,8 +11,12 @@ from collections import defaultdict
 import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
-from app.services.reactor_elements import ClosureTotals, ElementTerms, element_closure_from_terms
-from app.services.reactor_refusals import Refusal
+from app.services.balance.kernel.elements import (
+    ClosureTotals,
+    ElementTerms,
+    element_closure_from_terms,
+)
+from app.services.balance.kernel.refusals import Refusal
 from tests.published_closure_fixtures import ClosureFixture, ElementTerm, closure_fixture
 
 EXACT = 1e-9

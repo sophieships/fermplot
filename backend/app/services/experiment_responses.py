@@ -35,7 +35,7 @@ from app.schemas.scientific_specs import (
     event_selectors,
 )
 from app.services.analysis_plans import ensure_analysis_plan
-from app.services.balance_response_specs import balance_output, balance_response_metrics
+from app.services.balance.retained.definitions import balance_output, balance_response_metrics
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import (
     _batch_error,

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
-from app.services.reactor_record import RateDeliveryEvidence, VolumeSource, WithdrawalSource
+from app.services.balance.kernel.record import RateDeliveryEvidence, VolumeSource, WithdrawalSource
 
 
 @dataclass(frozen=True, slots=True)

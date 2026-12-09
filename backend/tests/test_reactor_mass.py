@@ -7,9 +7,9 @@ calculated end mass is 1,000 + 500 + 40 − 55 − 61.8 − 20 = 1,403.2 g, whic
 
 import pytest
 
-from app.services.reactor_elements import Coverage
-from app.services.reactor_mass import MassClosure, mass_closure
-from app.services.reactor_record import (
+from app.services.balance.kernel.elements import Coverage
+from app.services.balance.kernel.mass import MassClosure, mass_closure
+from app.services.balance.kernel.record import (
     ControllerVolume,
     DensityConstant,
     DensitySeries,
@@ -23,7 +23,7 @@ from app.services.reactor_record import (
     WeightOverDensity,
     WithdrawalSource,
 )
-from app.services.reactor_refusals import Channel, Refusal, RefusalReason
+from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
 
 SIX_PLACES = 5e-7
 DENSITY = DensityConstant(1030.0, "pycnometer, 2026-11-20")

@@ -12,8 +12,8 @@ from app.schemas.run_volumes import (
     EvaporationFromSeries,
     RunVolumeSourceDeclare,
 )
-from app.services.reactor_gas_record import GasTotals
-from app.services.reactor_record import (
+from app.services.balance.kernel.gas_record import GasTotals
+from app.services.balance.kernel.record import (
     ControllerVolume,
     Density,
     DensityConstant,

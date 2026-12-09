@@ -16,8 +16,8 @@ from app.schemas.balance_specs import (
     ScientificSpecV2,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput
-from app.services.scientific_balance import evaluate_balance
-from app.services.scientific_balance_results import BalanceResult
+from app.services.balance.evaluator.methods import evaluate_balance
+from app.services.balance.evaluator.results import BalanceResult
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 from scripts.analysis_scoring.columns import (
     DRY_CELL_WEIGHT,

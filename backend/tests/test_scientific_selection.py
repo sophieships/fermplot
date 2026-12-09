@@ -25,7 +25,7 @@ def _over_the_cap():
     [
         ("backend/app/services/scientific_methods.py", _over_the_cap()),
         ("backend/app/services/retained_execution.py", _over_the_cap()),
-        ("backend/app/services/retained_balance.py", _over_the_cap()),
+        ("backend/app/services/balance/retained/resolve.py", _over_the_cap()),
         ("backend/tests/fixtures/scientific_regression/profile.json", {}),
         ("backend/app/db/corpus/loader.py", _over_the_cap()),
         ("sample-data/company/manifest.json", {}),

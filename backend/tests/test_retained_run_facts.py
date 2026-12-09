@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
-from app.services.retained_balance_projection import retain_balance_result
+from app.services.balance.evaluator.projection import retain_balance_result
 from tests.balance_response_fixtures import (
     _author_version,
     _formation_spec,

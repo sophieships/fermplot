@@ -11,7 +11,13 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from itertools import accumulate, pairwise
 
-from app.services.reactor_record import Pairs, ReactorRecord, SampleOrder, Series, require_number
+from app.services.balance.kernel.record import (
+    Pairs,
+    ReactorRecord,
+    SampleOrder,
+    Series,
+    require_number,
+)
 
 
 def check_number(value: float, name: str) -> None:

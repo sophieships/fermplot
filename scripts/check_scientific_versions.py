@@ -40,8 +40,8 @@ VERSIONS = {
 }
 BALANCE_RESOLVER = "BALANCE_RESOLVER_VERSION"
 BALANCE_VERSIONS = {
-    BALANCE_RESOLVER: "backend/app/services/retained_balance.py",
-    "BALANCE_METHODS": "backend/app/services/scientific_balance.py",
+    BALANCE_RESOLVER: "backend/app/services/balance/retained/resolve.py",
+    "BALANCE_METHODS": "backend/app/services/balance/evaluator/methods.py",
 }
 
 

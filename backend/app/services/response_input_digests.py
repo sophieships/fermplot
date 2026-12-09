@@ -34,7 +34,7 @@ from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
 
 if TYPE_CHECKING:
-    from app.services.run_balance_inputs import RunFacts
+    from app.services.balance.run_facts.facts import RunFacts
 
 type CatalogueRow = MeasurementType | ScientificRateUnit | Species | SpeciesPart | Unit | UnitAlias
 

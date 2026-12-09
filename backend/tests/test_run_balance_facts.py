@@ -10,11 +10,11 @@ from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, RunSolution, Species, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_record import Series
-from app.services.run_balance_inputs import read_run_facts
-from app.services.scientific_balance import evaluate_balance
-from app.services.scientific_closure import evaluate_closure
-from app.services.scientific_mass import evaluate_mass_closure
+from app.services.balance.evaluator.closure import evaluate_closure
+from app.services.balance.evaluator.mass import evaluate_mass_closure
+from app.services.balance.evaluator.methods import evaluate_balance
+from app.services.balance.kernel.record import Series
+from app.services.balance.run_facts.facts import read_run_facts
 from tests import scientific_closure_fixtures as closure
 from tests.balance_response_fixtures import DENSITY, ORIGIN
 from tests.scientific_balance_fixtures import GROWTH, NET, YIELD, balance_value, run_input

@@ -50,7 +50,8 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.retained_inputs import ResponseValueChange
-from app.services import prepared_balance, prepared_cells
+from app.services import prepared_cells
+from app.services.balance.retained import prepared as prepared_balance
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused

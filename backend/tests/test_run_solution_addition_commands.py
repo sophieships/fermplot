@@ -8,10 +8,10 @@ from sqlalchemy import func, select
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, MeasurementType, Run, RunSolutionAddition, Workspace
 from app.schemas.run_solutions import AdditionDeclare
-from app.services.reactor_balance import species_balance
-from app.services.reactor_balance_results import SpeciesBalance
-from app.services.reactor_inputs import added_species
-from app.services.reactor_record import ControllerVolume, ReactorRecord, Series
+from app.services.balance.kernel.balance import species_balance
+from app.services.balance.kernel.balance_results import SpeciesBalance
+from app.services.balance.kernel.record import ControllerVolume, ReactorRecord, Series
+from app.services.balance.run_facts.terms import added_species
 from app.services.solution_strengths import Strengths
 from app.services.unit_resolution import load_unit_resolver
 from tests.unit_resolution_support import (

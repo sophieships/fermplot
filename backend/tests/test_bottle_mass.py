@@ -9,9 +9,9 @@ from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_balance import species_balance
-from app.services.reactor_record import MeasuredVolume, ReactorRecord, Series, VolumeReading
-from app.services.reactor_refusals import Refusal
+from app.services.balance.kernel.balance import species_balance
+from app.services.balance.kernel.record import MeasuredVolume, ReactorRecord, Series, VolumeReading
+from app.services.balance.kernel.refusals import Refusal
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,

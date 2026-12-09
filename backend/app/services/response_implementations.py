@@ -3,8 +3,9 @@
 from typing import cast
 
 from app.schemas.scientific_specs import BalanceMethod
-from app.services import retained_balance, retained_execution, scientific_methods
-from app.services.scientific_balance import BALANCE_METHODS, method_implementation_digest
+from app.services import retained_execution, scientific_methods
+from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
+from app.services.balance.retained import resolve as retained_balance
 
 
 def response_implementation_digests(method: str | None) -> tuple[str, str]:

@@ -31,8 +31,8 @@ from app.schemas.analysis_choice_records import (
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.retained_balance import BalanceSnapshotContext
 from app.schemas.retained_inputs import ScalarSnapshotContext
+from app.services.balance.evaluator.results import BalanceResult
 from app.services.response_spec_choices import version_choices
-from app.services.scientific_balance_results import BalanceResult
 
 
 def _run_person(origin: dict[str, Any]) -> PersonOrigin:

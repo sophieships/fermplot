@@ -7,8 +7,8 @@ import math
 
 import pytest
 
-from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance_results import BalanceInputAccounting
+from app.services.balance.evaluator.results import BalanceInputAccounting
+from app.services.balance.kernel.refusals import RefusalReason
 from app.services.scientific_methods import (
     Observation,
     Outcome,

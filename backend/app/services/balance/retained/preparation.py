@@ -22,8 +22,8 @@ from app.schemas.auth import Principal
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import BalanceManifestContext
+from app.services.balance.retained.resolve import _stream
 from app.services.response_result_choices import balance_result_choices
-from app.services.retained_balance import _stream
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES
 from app.services.retained_execution import RETAINED_BUDGET, _scientific_snapshot
 from app.services.retained_publication import (

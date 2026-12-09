@@ -8,7 +8,7 @@ from sys import float_info
 from pydantic_core import to_json
 
 from app.schemas.retained_balance_results import RetainedBalanceResult, balance_output_identity
-from app.services.scientific_balance_results import BalanceResult
+from app.services.balance.evaluator.results import BalanceResult
 
 
 def _relative_spread(value: Fraction | None) -> float | str | None:

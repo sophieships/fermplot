@@ -16,7 +16,7 @@ from app.models.domain import (
     SpeciesPart,
     SystemRecomputeState,
 )
-from app.services import scientific_balance
+from app.services.balance.evaluator import methods as scientific_balance
 from tests.balance_response_fixtures import (
     _addition,
     _amount_growth,

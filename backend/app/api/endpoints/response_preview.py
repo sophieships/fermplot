@@ -35,6 +35,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.retained_balance import BalanceResponsePreview
+from app.services.balance.retained.resolve import preview_balance
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_preview import (
     PreviewBusy,
@@ -46,7 +47,6 @@ from app.services.response_preview import (
     release_preview_payload,
     storage_refusal_code,
 )
-from app.services.retained_balance import preview_balance
 from app.services.retained_storage import RetainedStorageError
 from app.services.upload_storage import resolve_upload_storage_dir
 

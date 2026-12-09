@@ -21,8 +21,8 @@ from app.schemas.balance_specs import (
 )
 from app.schemas.gas_specs import RatesGas
 from app.schemas.scientific_specs import SpecInput
-from app.services.scientific_balance_results import BalanceResult
-from app.services.scientific_closure import evaluate_closure
+from app.services.balance.evaluator.closure import evaluate_closure
+from app.services.balance.evaluator.results import BalanceResult
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,

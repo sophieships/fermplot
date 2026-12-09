@@ -20,13 +20,13 @@ from app.schemas.gas_specs import (
     gas_inputs,
 )
 from app.schemas.scientific_specs import SpecInput
-from app.services.reactor_gas import (
+from app.services.balance.kernel.gas import (
     gas_totals_from_composition,
     gas_totals_from_rates,
     gas_totals_from_totals,
     uses_water,
 )
-from app.services.reactor_gas_record import (
+from app.services.balance.kernel.gas_record import (
     ControllerRate,
     ControllerTotal,
     FlowSource,
@@ -38,8 +38,8 @@ from app.services.reactor_gas_record import (
     Outlet,
     Sign,
 )
-from app.services.reactor_record import Series
-from app.services.reactor_refusals import Refusal
+from app.services.balance.kernel.record import Series
+from app.services.balance.kernel.refusals import Refusal
 
 
 def _fraction(value: SpecInput | GasConstant, key: str, series: Mapping[str, Series]) -> Fraction:

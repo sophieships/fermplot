@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import NamedTuple
 
-from app.services.reactor_reading import check_number
-from app.services.reactor_record import Series
+from app.services.balance.kernel.reading import check_number
+from app.services.balance.kernel.record import Series
 
 Fraction = Series | float
 
