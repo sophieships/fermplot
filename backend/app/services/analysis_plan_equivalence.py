@@ -23,7 +23,7 @@ from app.schemas.analysis_plans import (
     EquivalenceFactorOption,
 )
 from app.schemas.prepared_study import PreparedCondition, PreparedUnit
-from app.services.study_effects import StudyUnit, effects_coding_defaults
+from app.services.effects.fit import StudyUnit, effects_coding_defaults
 
 
 def planned_conditions(

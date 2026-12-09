@@ -32,7 +32,7 @@ from app.services.completion_responses import (
     freeze_completion_responses,
     load_completion_effects,
 )
-from app.services.effects_captures import PreparedEffects, prepare_effects
+from app.services.effects.retained import PreparedEffects, prepare_effects
 from app.services.experiment_context import capture_experiment_context, encoded_context
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (

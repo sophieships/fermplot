@@ -14,16 +14,16 @@ import scipy
 from scipy.stats import binomtest
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
-from app.services.study_effects import (
+from app.services.effects.fit import (
     STUDY_MODEL_VERSION,
+    EffectsOLS,
+    Refusal,
     Scale,
     StudyEffects,
     StudyEffectsDesign,
     StudyUnit,
     fit_effects_design,
 )
-from app.services.study_effects_matrix import Refusal
-from app.services.study_effects_ols import EffectsOLS
 from scripts.effects_reference.datasets import _data
 from scripts.effects_reference.designs import Design, composite, factorial
 from scripts.effects_reference.predictions import intervals

@@ -9,8 +9,10 @@ import numpy as np
 import pytest
 
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
-from app.services import study_effects
-from app.services.study_effects import (
+from app.services.effects.fit import model as study_effects
+from app.services.effects.fit.contrasts import EquivalenceContrast
+from app.services.effects.fit.matrix import Refusal, RefusalReason
+from app.services.effects.fit.model import (
     Scale,
     StudyEffects,
     StudyEffectsDesign,
@@ -18,8 +20,6 @@ from app.services.study_effects import (
     fit_effects_design,
     fit_study_effects,
 )
-from app.services.study_effects_contrasts import EquivalenceContrast
-from app.services.study_effects_matrix import Refusal, RefusalReason
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 

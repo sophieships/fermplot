@@ -7,7 +7,7 @@ import numpy as np
 from scipy import optimize, stats
 from scipy.linalg import solve_triangular
 
-from app.services.study_effects_design import EffectsDesign
+from app.services.effects.fit.design import EffectsDesign
 
 LEVERAGE_ONE = 1e-9
 ROUNDING = 1e-12

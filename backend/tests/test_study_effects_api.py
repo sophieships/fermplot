@@ -13,7 +13,7 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import Measurement, MeasurementNormalized, Run, Unit
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.model import Scale, StudyEffects, StudyUnit, fit_study_effects
 from tests.analysis_plan_fixtures import insert_convention_version_three
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels

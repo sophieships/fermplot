@@ -7,9 +7,9 @@ from itertools import product
 import numpy as np
 import pytest
 
-from app.services import study_effects
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_effects_matrix import Refusal
+from app.services.effects.fit import model as study_effects
+from app.services.effects.fit.matrix import Refusal
+from app.services.effects.fit.model import Scale, StudyEffects, StudyUnit, fit_study_effects
 from tests.test_study_effects_reference import _assert_check, _fit, _fixture
 
 

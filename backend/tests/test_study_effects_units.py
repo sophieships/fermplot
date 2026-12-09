@@ -6,18 +6,19 @@ from uuid import uuid4
 
 import pytest
 
-from app.services import study_effects_cell_means, study_effects_read
-from app.services.experiment_refusals import ExperimentRefused
-from app.services.study_effects import (
+from app.services.effects.fit import cell_means as study_effects_cell_means
+from app.services.effects.fit.model import (
     STUDY_MODEL_VERSION,
     Scale,
     StudyEffects,
     StudyUnit,
     fit_study_effects,
 )
-from app.services.study_effects_ols import EffectsOLS
-from app.services.study_effects_prepared_design import ActiveFactor
-from app.services.study_effects_read import study_effects
+from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.retained import read as study_effects_read
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from app.services.experiment_refusals import ExperimentRefused
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 

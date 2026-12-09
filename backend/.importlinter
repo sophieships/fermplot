@@ -108,6 +108,26 @@ ignore_imports =
     app.schemas.response_history -> app.services.scientific_methods
     app.schemas.retained_inputs -> app.services.scientific_methods
 
+[importlinter:contract:effects-fit-public]
+name = only app.services.effects.fit imports its submodules
+type = protected
+protected_modules = app.services.effects.fit.*
+allowed_importers = app.services.effects.fit
+
+[importlinter:contract:effects-retained-public]
+name = only app.services.effects.retained imports its submodules
+type = protected
+protected_modules = app.services.effects.retained.*
+allowed_importers = app.services.effects.retained
+
+[importlinter:contract:effects-layers]
+name = retained effects may import fitting code
+type = layers
+containers = app.services.effects
+layers =
+    retained
+    fit
+
 [importlinter:contract:db-database-http]
 name = db.database never imports fastapi
 type = forbidden

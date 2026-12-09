@@ -11,7 +11,7 @@ from app.schemas.study_effects import (
     EffectsStationaryCoordinate,
     EffectsStationarySurface,
 )
-from app.services.study_effects_design import EffectsDesign, natural_value
+from app.services.effects.fit.design import EffectsDesign, natural_value
 
 COORDINATE_TOLERANCE = 1e-9
 RIDGE_RELATIVE_TOLERANCE = 1e-9

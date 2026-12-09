@@ -37,6 +37,7 @@ from app.schemas.scientific_specs import (
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.balance.retained import balance_output, balance_response_metrics
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.effects.fit import Scale
 from app.services.experiment_design import (
     _batch_error,
     _capacity,
@@ -49,7 +50,6 @@ from app.services.experiments import publish_experiment_change, visible_experime
 from app.services.response_spec_choices import specification_choices, version_choices
 from app.services.response_spec_versions import latest_spec_version
 from app.services.scientific_catalog import harvest_titer_metric
-from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
     "label",

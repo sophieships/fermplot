@@ -12058,7 +12058,7 @@
       },
       "EffectsFit": {
         "additionalProperties": false,
-        "description": "The fitted model, with the field names of ``app.services.study_effects``.",
+        "description": "The fitted model, with the field names of ``app.services.effects.fit``.",
         "properties": {
           "best_levels": {
             "additionalProperties": {

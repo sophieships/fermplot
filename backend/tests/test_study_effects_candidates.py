@@ -8,10 +8,10 @@ import pytest
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import AnalysisPlanResponseLimit
 from app.schemas.study_effects_screening import EffectsScreeningFit
-from app.services import study_effects_read
-from app.services.study_effects import Scale, fit_study_effects
-from app.services.study_effects_prepared_design import ActiveFactor
-from app.services.study_effects_read import study_effects
+from app.services.effects.fit.model import Scale, fit_study_effects
+from app.services.effects.retained import read as study_effects_read
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 from tests.test_study_effects_reference import _fixture
