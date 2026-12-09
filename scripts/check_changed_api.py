@@ -8,8 +8,19 @@ from hypothesis import Phase, find, settings
 from schemathesis.core import NOT_SET
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
+from schemathesis.schemas import APIOperation
+from schemathesis.specs.openapi._hypothesis import can_negate_headers, can_negate_path_parameters
 
 CASE_SETTINGS = settings(derandomize=True, phases=(Phase.generate,), deadline=None)
+
+
+def _has_negatable_parameters(operation: APIOperation) -> bool:
+    if operation.query or (operation.path_parameters and can_negate_path_parameters(operation)):
+        return True
+    return any(
+        operation.get_parameter_set(location) and can_negate_headers(operation, location)
+        for location in (ParameterLocation.HEADER, ParameterLocation.COOKIE)
+    )
 
 
 def _negated_batch_body(document: dict, method: str, path: str) -> dict | None:
@@ -60,19 +71,25 @@ def _negated_batch_body(document: dict, method: str, path: str) -> dict | None:
 
 
 def build_cases(document: dict, operations: list[tuple[str, str]]) -> None:
-    """Build one case of each kind per operation without using an HTTP transport."""
+    """Build valid cases and any applicable invalid cases without using an HTTP transport."""
     if not operations:
         print("No changed OpenAPI operations.")
         return
     schema = schemathesis.openapi.from_dict(document)
+    invalid_cases = 0
     for method, path in operations:
         operation = schema[path][method]
         label = f"{method.upper()} {path}"
         print(f"Building a valid case for {label}", flush=True)
         find(operation.as_strategy(), lambda _: True, settings=CASE_SETTINGS)
 
-        print(f"Building an invalid case for {label}", flush=True)
         negated = _negated_batch_body(document, method, path)
+        negate_body = negated is None and any(body.is_negatable for body in operation.body)
+        if negated is None and not (negate_body or _has_negatable_parameters(operation)):
+            print(f"Skipping invalid case for {label} (no negatable request inputs).", flush=True)
+            continue
+
+        print(f"Building an invalid case for {label}", flush=True)
         if negated is not None:
             inverted = schemathesis.openapi.from_dict(negated)[path][method]
             find(
@@ -81,7 +98,6 @@ def build_cases(document: dict, operations: list[tuple[str, str]]) -> None:
                 settings=CASE_SETTINGS,
             )
         else:
-            negate_body = any(body.is_negatable for body in operation.body)
             find(
                 operation.as_strategy(GenerationMode.NEGATIVE),
                 lambda case, negate_body=negate_body: (
@@ -91,7 +107,11 @@ def build_cases(document: dict, operations: list[tuple[str, str]]) -> None:
                 ),
                 settings=CASE_SETTINGS,
             )
-    print(f"Built valid and invalid cases for {len(operations)} changed OpenAPI operations.")
+        invalid_cases += 1
+    print(
+        f"Built {len(operations)} valid and {invalid_cases} invalid cases. "
+        f"Skipped {len(operations) - invalid_cases} invalid cases."
+    )
 
 
 def main() -> None:

@@ -13,7 +13,7 @@ root prints the same target list with one-line descriptions.
 | Pull-request gate | root | `make ci-pr BASE_REF=origin/main` | Static checks, backend core and selected tests up to 30 backend and 25 frontend test files; backend fallback runs the full unit suite and bounded integration, frontend fallback the full frontend unit suite; gate-definition changes add the gate's own test files; migrations run their full lanes |
 | Diff-owned full lanes | root | `make ci-changed BASE_REF=origin/main` | Full lanes selected by the diff; unknown paths or an empty diff run everything, a diff no lane reads runs nothing |
 | Inner loop | root | `make test-changed BASE_REF=origin/main` | The pull-request gate's bounded selection, caps and fallbacks for the diff, including uncommitted work (`scripts/test_changed.py`). Migration diffs also use the bounded plan. Not merge evidence |
-| Changed API operations | root | `make check-changed-api BASE_REF=origin/main` | Build a valid and an invalid Schemathesis case for each changed golden OpenAPI operation. Sends no requests |
+| Changed API operations | root | `make check-changed-api BASE_REF=origin/main` | Build Schemathesis cases for changed golden OpenAPI operations. Sends no requests |
 | Backend | root | `make ci-backend` | Unit tests, ruff, model-docstring validation |
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run by every full CI run with a backend change and by pull requests that change the generator or analysis scoring |
@@ -155,9 +155,10 @@ that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
 `.github/dependabot.yml` holds each version update until the release is a week old.
-When a pull request changes the golden OpenAPI schema, its gate builds one valid and
-one invalid Schemathesis case per added or changed operation. The diff follows references
-to shared schemas. A case-generation error fails the gate. The cases are never sent.
+When a pull request changes the golden OpenAPI schema, its gate builds a valid
+Schemathesis case for each added or changed operation. It also builds an invalid case
+when the operation has a request input that Schemathesis can negate. The diff follows
+references to shared schemas. A case-generation error fails the gate. The cases are never sent.
 The generative contract-conformance sweep runs
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
