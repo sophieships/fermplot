@@ -15,6 +15,7 @@ SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "alarm_email.
 @pytest.fixture(scope="module")
 def alarm_email():
     spec = importlib.util.spec_from_file_location("alarm_email", SCRIPT)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
