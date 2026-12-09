@@ -40,7 +40,7 @@ def historical(requires_postgres, monkeypatch, tmp_path, client):
         db.query(MetricMapping).update({"is_confirmed": True})
         _override(db, channel, 0, 9.25)
         db.commit()
-        return run_id, db.get(Run, run_id).workspace_id, glucose_plan(db)
+        return run_id, db.get_one(Run, run_id).workspace_id, glucose_plan(db)
 
 
 def _override(db, channel, row_index, value) -> None:

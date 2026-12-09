@@ -63,7 +63,7 @@ class UnitState:
 def unit_state(unit_id: UUID) -> UnitState:
     """Read the committed state a unit edit may change."""
     with SessionLocal() as db:
-        unit = db.get(Unit, unit_id)
+        unit = db.get_one(Unit, unit_id)
         return UnitState(
             columns=(
                 unit.base_unit_id,

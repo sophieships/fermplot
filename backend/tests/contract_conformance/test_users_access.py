@@ -331,7 +331,7 @@ def test_pin_duplicate_email(access_world):
     """An account email already stored answers the declared 409."""
     user_id = access_world.target_user()
     with Session(access_world.engine) as db:
-        email = db.get(User, user_id).email
+        email = db.get_one(User, user_id).email
     operation = next(
         op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST"
     )

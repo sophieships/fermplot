@@ -4,18 +4,6 @@
     "tests/artifact_fixtures.py": [
       {
         "rule": "missing-union-attribute",
-        "startColumn": 44,
-        "endColumn": 53,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 49,
-        "endColumn": 71,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
         "startColumn": 34,
         "endColumn": 43,
         "lineCount": 1
@@ -44,38 +32,6 @@
         "rule": "no-matching-overload",
         "startColumn": 8,
         "endColumn": 53,
-        "lineCount": 1
-      }
-    ],
-    "tests/channel_rules_fixtures.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 20,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 17,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 20,
-        "endColumn": 30,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 42,
         "lineCount": 1
       }
     ],
@@ -195,18 +151,6 @@
         "startColumn": 42,
         "endColumn": 63,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 81,
-        "endColumn": 85,
-        "lineCount": 1
       }
     ],
     "tests/contract_conformance/test_curation.py": [
@@ -299,14 +243,6 @@
         "lineCount": 1
       }
     ],
-    "tests/contract_conformance/test_metrics_units.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 80,
-        "lineCount": 1
-      }
-    ],
     "tests/contract_conformance/test_runs.py": [
       {
         "rule": "missing-union-attribute",
@@ -371,12 +307,6 @@
         "startColumn": 19,
         "endColumn": 25,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 43,
-        "lineCount": 1
       }
     ],
     "tests/database_synchronization.py": [
@@ -439,44 +369,8 @@
     ],
     "tests/factories/catalogue_units.py": [
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 33,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 16,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 12,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 23,
         "endColumn": 38,
         "lineCount": 1
       },
@@ -492,18 +386,6 @@
         "rule": "import-not-found",
         "startColumn": 25,
         "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 15,
-        "endColumn": 50,
         "lineCount": 1
       },
       {
@@ -548,12 +430,6 @@
         "rule": "deprecated",
         "startColumn": 1,
         "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 8,
-        "endColumn": 43,
         "lineCount": 1
       }
     ],
@@ -727,14 +603,6 @@
         "lineCount": 1
       }
     ],
-    "tests/scientific_readiness_fixtures.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 23,
-        "endColumn": 55,
-        "lineCount": 1
-      }
-    ],
     "tests/scientific_regression/readback.py": [
       {
         "rule": "invalid-assignment",
@@ -746,12 +614,6 @@
         "rule": "invalid-assignment",
         "startColumn": 12,
         "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 17,
-        "endColumn": 81,
         "lineCount": 1
       }
     ],
@@ -766,18 +628,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 24,
         "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 30,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 66,
-        "endColumn": 78,
         "lineCount": 1
       },
       {
@@ -841,33 +691,9 @@
         "lineCount": 18
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 79,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 35,
-        "endColumn": 93,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 33,
-        "endColumn": 89,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 8,
         "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 29,
-        "endColumn": 41,
         "lineCount": 1
       },
       {
@@ -16295,12 +16121,6 @@
         "startColumn": 12,
         "endColumn": 13,
         "lineCount": 9
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 25,
-        "endColumn": 57,
-        "lineCount": 1
       }
     ],
     "tests/upload_fixtures.py": [
@@ -16326,12 +16146,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 34,
         "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 63,
-        "endColumn": 86,
         "lineCount": 1
       }
     ],

@@ -110,14 +110,14 @@ def session_authorization(user_id: UUID, *, session_id: UUID | None = None) -> s
 
 def revoke_family(db, session_id: UUID) -> None:
     """Revoke one session family as a sign-out would, inside ``db``'s transaction."""
-    family = db.get(UserSession, session_id)
+    family = db.get_one(UserSession, session_id)
     family.revoked_at = datetime.now(timezone.utc)
     family.revoked_reason = "logout"
 
 
 def lapse_family(db, session_id: UUID) -> None:
     """Move one session family past its refresh window, inside ``db``'s transaction."""
-    family = db.get(UserSession, session_id)
+    family = db.get_one(UserSession, session_id)
     family.created_at = family.last_rotated_at = (
         datetime.now(timezone.utc) - refresh_ttl() - ROTATION_GRACE - timedelta(minutes=1)
     )
@@ -237,7 +237,7 @@ def operator_client(operator):
 def set_password(user_id: UUID, password: str) -> None:
     """Commit a new password for ``user_id`` from outside any request."""
     with SessionLocal() as db:
-        db.get(User, user_id).password_hash = hash_password(password)
+        db.get_one(User, user_id).password_hash = hash_password(password)
         db.commit()
 
 
