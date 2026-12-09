@@ -51,9 +51,10 @@ class DemoAvailability(BaseModel):
 
 
 class AuthModeResponse(BaseModel):
-    """Authentication mode configured for this deployment."""
+    """Settings a client reads before sign-in."""
 
     mode: AuthMode
+    privacy_notice_url: str | None = None
 
 
 class Principal(ResponseModel):

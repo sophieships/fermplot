@@ -25,7 +25,7 @@ from app.api.session_cookies import (
     signed_in,
 )
 from app.core.auth import InactiveUserError
-from app.core.auth_config import AuthMode, get_auth_mode
+from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.authorization import get_authorization_context
 from app.core.demo_access import (
     DemoAccountUnsafeError,
@@ -88,8 +88,8 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 @router.get("/auth/mode", response_model=AuthModeResponse)
 @limiter.limit(AUTH_LIMIT)
 def read_auth_mode(request: Request) -> AuthModeResponse:
-    """Return the deployment's authentication mode for clients before sign-in."""
-    return AuthModeResponse(mode=get_auth_mode())
+    """Return the deployment's authentication mode and privacy notice link before sign-in."""
+    return AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
 
 
 @router.get("/auth/me", response_model=Principal)

@@ -4546,10 +4546,21 @@
         "type": "string"
       },
       "AuthModeResponse": {
-        "description": "Authentication mode configured for this deployment.",
+        "description": "Settings a client reads before sign-in.",
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/AuthMode"
+          },
+          "privacy_notice_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacy Notice Url"
           }
         },
         "required": [
@@ -51655,7 +51666,7 @@
     },
     "/api/auth/mode": {
       "get": {
-        "description": "Return the deployment's authentication mode for clients before sign-in.",
+        "description": "Return the deployment's authentication mode and privacy notice link before sign-in.",
         "operationId": "read_auth_mode_api_auth_mode_get",
         "responses": {
           "200": {

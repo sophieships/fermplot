@@ -2,6 +2,9 @@
 
 import os
 from enum import Enum
+from urllib.parse import urlsplit
+
+PRIVACY_NOTICE_URL_ENV = "PRIVACY_NOTICE_URL"
 
 
 class AuthMode(str, Enum):
@@ -29,3 +32,20 @@ def get_auth_mode() -> AuthMode:
     except ValueError as exc:
         valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
         raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
+
+
+def privacy_notice_url() -> str | None:
+    """Return the address of the operator's privacy notice, or None when none is set.
+
+    Raises:
+        RuntimeError: If PRIVACY_NOTICE_URL is set but is not an absolute http or https URL.
+    """
+    value = os.getenv(PRIVACY_NOTICE_URL_ENV, "").strip()
+    if not value:
+        return None
+    parts = urlsplit(value)
+    if parts.scheme not in {"http", "https"} or not parts.netloc:
+        raise RuntimeError(
+            f"Invalid {PRIVACY_NOTICE_URL_ENV}={value!r}. Give an absolute http or https URL."
+        )
+    return value
