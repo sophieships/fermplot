@@ -281,7 +281,7 @@ Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0010.
 
 `EXPERIMENT_ACTIONS` in `core/experiment_status.py` lists the moves that each action
 makes. A binding, or a move of a run into a `planned` experiment, makes the `start` move.
-Nothing moves an experiment into `legacy`. A trigger on `experiments` refuses any other move.
+A trigger on `experiments` refuses any other move.
 
 Rule: `docs/contracts/study-planning.md`. Reason: ADR-0010.
 
