@@ -16,6 +16,7 @@ import {
   eventLabelDrawing,
   layoutEventLabels,
   mergeCoincidentMarkers,
+  type PlacedEventLabel,
   type RunEventMarker,
 } from './event-label-placement';
 
@@ -89,26 +90,33 @@ export function runEventMarkLine(
 
 /**
  * Draws the labels at render time against the plot ECharts laid out, so they are placed
- * again on every zoom and resize. Every call lays out the whole set and draws its own.
+ * again on every zoom and resize. ECharts calls this once per label; the first call of a
+ * render lays out the whole set and the others reuse it.
  */
 function renderEventLabels(
   labelled: readonly RunEventMarker[],
   rules: readonly RunEventMarker[],
   theme: ChartTheme
 ) {
+  let layout: { key: string; placed: Map<number, PlacedEventLabel> } | null = null;
   return (
     params: CustomSeriesRenderItemParams,
     api: CustomSeriesRenderItemAPI
   ): CustomSeriesRenderItemReturn => {
     const box = params.coordSys as unknown as { x: number; y: number; width: number };
     const toPx = (hours: number) => api.coord([hours, Number.NaN])[0];
-    const placed = layoutEventLabels(
-      labelled.map((marker) => ({ rulePx: toPx(marker.hours), text: marker.label })),
-      rules.map((marker) => toPx(marker.hours)),
-      { left: box.x, right: box.x + box.width },
-      theme.sans
-    );
-    const mine = placed.find((label) => label.index === params.dataIndex);
+    // The time axis is linear, so the plot span and two points fix every position.
+    const key = [box.x, box.width, toPx(0), toPx(1)].join(' ');
+    if (layout?.key !== key) {
+      const placed = layoutEventLabels(
+        labelled.map((marker) => ({ rulePx: toPx(marker.hours), text: marker.label })),
+        rules.map((marker) => toPx(marker.hours)),
+        { left: box.x, right: box.x + box.width },
+        theme.sans
+      );
+      layout = { key, placed: new Map(placed.map((label) => [label.index, label])) };
+    }
+    const mine = layout.placed.get(params.dataIndex);
     if (!mine) return null;
     const { textLeft, textBottom, leader } = eventLabelDrawing(mine, box.y);
     return {
