@@ -47,6 +47,11 @@ eligibility rule as [harvest titer authoring](scientific-specifications.md#harve
 Each list item reports its `analysis_role` or `null`. An unknown kind returns `422`.
 A valid species code with no matching metrics gives an empty list.
 
+Offline analyser metrics `total_cell_density` and `dead_cell_density` use `concentration`
+for `total_cells` and `dead_cells` in the same unit tree as `viable_cell_density`.
+`pco2` and `po2` use `partial_pressure` for `carbon_dioxide` and `oxygen`. The pressure
+tree converts 1 mmHg to 0.1333224 kPa. [NIST Guide to the SI, Appendix B.8](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8).
+
 ## Catalog changes
 
 - A platform admin can set `analysis_role` to `biomass`, `product`, `substrate`, `peak`

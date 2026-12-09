@@ -16,6 +16,7 @@ export const QUANTITY_KIND_LABELS: Record<QuantityKind, string> = {
   vessel_consumption_rate: 'Vessel consumption rate',
   vessel_evolution_rate: 'Vessel evolution rate',
   optical_density: 'Optical density',
+  partial_pressure: 'Partial pressure',
   volume: 'Volume',
   cumulative_volume_withdrawn: 'Cumulative volume withdrawn',
   vessel_mass: 'Vessel mass',
@@ -53,6 +54,7 @@ const SPECIES_KINDS: ReadonlySet<QuantityKind> = new Set([
   'vessel_consumption_rate',
   'vessel_evolution_rate',
   'optical_density',
+  'partial_pressure',
 ]);
 
 export function takesSpecies(kind: QuantityKind | ''): boolean {

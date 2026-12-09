@@ -1,0 +1,199 @@
+{
+  "layout": {
+    "grammar_version": 1,
+    "container": {
+      "kind": "delimited",
+      "encoding": "utf-8",
+      "delimiter": "comma"
+    },
+    "header": {
+      "find": [
+        "Cedex ID",
+        "System name",
+        "System description",
+        "Default system",
+        "Cedex ID (processed)",
+        "System name (processed)",
+        "System description (processed)",
+        "Default system (processed)",
+        "Workarea name",
+        "Reactor identifer",
+        "Sample identifer",
+        "Data set name",
+        "Comment",
+        "Dilution",
+        "Sample volume",
+        "Cell type name",
+        "Sample draw Time",
+        "Date finished",
+        "Username",
+        "Avg Diameter",
+        "Avg Area",
+        "Avg Perimeter",
+        "Avg Segm. Area",
+        "Avg Compactness",
+        "Viable Cell Count",
+        "Dead Cell Count",
+        "Total Object Count",
+        "Viability",
+        "Viable Cell Conc.",
+        "Dead Cell Conc.",
+        "Total Cell Conc.",
+        "Std Dev.",
+        "Total Cell Count",
+        "Aggregate Rate"
+      ]
+    },
+    "units": "none",
+    "number": {
+      "decimal": ".",
+      "missing": []
+    },
+    "columns": [
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "series_key"
+      },
+      {
+        "role": "sample_code"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "unread",
+        "reason": "comment"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "time",
+        "time": {
+          "kind": "timestamp",
+          "format": "mm/dd/yyyy hh:mm:ss am/pm"
+        }
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "text"
+      },
+      {
+        "role": "analyte",
+        "metric": "cell_diameter",
+        "unit": "um"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "analyte",
+        "metric": "viability_percent",
+        "unit": "%"
+      },
+      {
+        "role": "analyte",
+        "metric": "viable_cell_density",
+        "unit": "cells/mL"
+      },
+      {
+        "role": "analyte",
+        "metric": "dead_cell_density",
+        "unit": "cells/mL"
+      },
+      {
+        "role": "analyte",
+        "metric": "total_cell_density",
+        "unit": "cells/mL"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      },
+      {
+        "role": "unread",
+        "reason": "other"
+      }
+    ],
+    "shape": "wide",
+    "target": "samples"
+  }
+}
