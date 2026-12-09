@@ -17,15 +17,15 @@ from app.schemas.study_effects import (
     EffectsEquivalence,
     EffectsEquivalenceResult,
 )
-from app.services.effects.critical_values import (
+from app.services.effects.fit.critical_values import (
     ComparisonCriticals,
     ComparisonValueCache,
     CriticalFamily,
     HsuFamilies,
 )
-from app.services.effects.design import CellBudgetExceeded, EffectsDesign, Level
-from app.services.effects.matrix import Refusal, RefusalReason
-from app.services.effects.ols import EffectsOLS
+from app.services.effects.fit.design import CellBudgetExceeded, EffectsDesign, Level
+from app.services.effects.fit.matrix import Refusal, RefusalReason
+from app.services.effects.fit.ols import EffectsOLS
 
 
 @dataclass(frozen=True, slots=True)

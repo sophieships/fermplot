@@ -9,8 +9,12 @@ from app.core.study_levels import FactorCoding, study_level_label
 from app.schemas.analysis_plans import EffectsModel, EffectsModelSuggestion
 from app.schemas.prepared_study import PreparedRun, PreparedUnit
 from app.schemas.study_effects import EffectsExclusion, EffectsRefusal
-from app.services.effects.design import EffectsDesignShape
-from app.services.effects.model import StudyEffectsDesign, StudyUnit, effects_coding_defaults
+from app.services.effects.fit import (
+    EffectsDesignShape,
+    StudyEffectsDesign,
+    StudyUnit,
+    effects_coding_defaults,
+)
 from app.services.prepared_matrix_values import FactorLevel, treatment_level
 from app.services.study_summary import cohort_exclusion
 

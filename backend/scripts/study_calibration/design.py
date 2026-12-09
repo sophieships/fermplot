@@ -31,7 +31,7 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
-from app.services.effects import StudyUnit
+from app.services.effects.fit import StudyUnit
 from app.services.scientific_methods import (
     Observation,
     Outcome,

@@ -37,7 +37,7 @@ from app.schemas.scientific_specs import (
 from app.services.analysis_plans import ensure_analysis_plan
 from app.services.balance_response_specs import balance_output, balance_response_metrics
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.effects import Scale
+from app.services.effects.fit import Scale
 from app.services.experiment_design import (
     _batch_error,
     _capacity,

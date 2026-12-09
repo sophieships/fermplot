@@ -21,9 +21,8 @@ from app.schemas.study_effects_confirmations import (
     EffectsConfirmationPrediction,
     EffectsConfirmationRun,
 )
-from app.services.effects.design import coded_value
-from app.services.effects.predictions import TOLERANCE, EffectsPredictor
-from app.services.effects.prepared_design import (
+from app.services.effects.fit import TOLERANCE, EffectsPredictor, coded_value
+from app.services.effects.retained.prepared_design import (
     EffectsRunSetting,
     PreparedEffectsDesign,
     UnitShape,

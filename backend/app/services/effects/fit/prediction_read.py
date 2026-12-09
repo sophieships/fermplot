@@ -14,13 +14,13 @@ from app.schemas.study_effects_prediction import (
     EffectsNamedPrediction,
     EffectsPredictionRead,
 )
-from app.services.effects.candidates import (
+from app.services.effects.fit.candidates import (
     block_spread_payload,
     response_limit_verdict,
     unavailable_prediction_reason,
 )
-from app.services.effects.design import coded_value
-from app.services.effects.predictions import EffectsPredictor, SettingSupport
+from app.services.effects.fit.design import coded_value
+from app.services.effects.fit.predictions import EffectsPredictor, SettingSupport
 
 _NUMERIC_INVALID = "Give a finite decimal value in the factor's planned units."
 

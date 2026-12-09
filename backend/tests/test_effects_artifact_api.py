@@ -17,7 +17,7 @@ from app.db.seeds.workspaces import (
 from app.models.domain import Artifact, ArtifactMaterialization, ArtifactVersion, Board, Run
 from app.models.effects_captures import ExperimentEffectsCapture
 from app.services import artifacts, starter_templates
-from app.services.effects import inputs as study_effects_inputs
+from app.services.effects.retained import inputs as study_effects_inputs
 from tests.analysis_plan_fixtures import effects_artifact_spec
 from tests.analysis_plan_fixtures import enable_effects_artifacts as enable_effects_artifacts
 from tests.analysis_plan_fixtures import study as study

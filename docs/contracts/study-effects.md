@@ -4,7 +4,7 @@
 accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
 request. Effects captures retain the response and its model version.
 
-`backend/app/services/effects/model.py` fits one model to one response of one experiment and
+`backend/app/services/effects/fit/model.py` fits one model to one response of one experiment and
 returns either the fit or a named refusal with no number. It is the one inferential method
 the [scientific workbench](scientific-workbench.md) accepts.
 

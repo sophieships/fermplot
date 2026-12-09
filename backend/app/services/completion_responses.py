@@ -24,7 +24,7 @@ from app.schemas.experiment_lifecycle import (
 )
 from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.command_transactions import InputsChanged
-from app.services.effects import (
+from app.services.effects.retained import (
     EffectsInputs,
     PreparedEffects,
     capture_effects,

@@ -317,7 +317,7 @@ class EffectsEquivalence(ClosedStrict):
 
 @choice_bearing()
 class EffectsFit(ClosedStrict):
-    """The fitted model, with the field names of ``app.services.effects``."""
+    """The fitted model, with the field names of ``app.services.effects.fit``."""
 
     model_version: Annotated[int, NotAChoice("Identifies the version of the fitted model.")]
     model: EffectsModel

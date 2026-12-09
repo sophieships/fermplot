@@ -18,7 +18,7 @@ from app.schemas.prepared_study import PreparedRun, PreparedSelection, PreparedU
 from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import current_analysis_plan
 from app.services.cohort import resolve_cohort
-from app.services.effects.prepared_design import ActiveFactor, effects_suggestions
+from app.services.effects.retained.prepared_design import ActiveFactor, effects_suggestions
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_design_runs
 

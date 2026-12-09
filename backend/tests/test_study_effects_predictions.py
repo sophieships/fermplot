@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.effects.predictions import block_spread, limit_verdict, predict_setting
+from app.services.effects.fit.predictions import block_spread, limit_verdict, predict_setting
 from tests.test_study_effects_reference import _fixture
 
 

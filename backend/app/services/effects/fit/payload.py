@@ -17,11 +17,11 @@ from app.schemas.study_effects import (
     EffectsTerm,
     EffectsUnit,
 )
-from app.services.effects.candidates import block_spread_payload, supported_region
-from app.services.effects.cell_means import CellMean
-from app.services.effects.matrix import Refusal
-from app.services.effects.model import StudyEffects, UnitFit
-from app.services.effects.outliers import OutlierTest, OutlierUnavailableReason
+from app.services.effects.fit.candidates import block_spread_payload, supported_region
+from app.services.effects.fit.cell_means import CellMean
+from app.services.effects.fit.matrix import Refusal
+from app.services.effects.fit.model import StudyEffects, UnitFit
+from app.services.effects.fit.outliers import OutlierTest, OutlierUnavailableReason
 
 
 def refusal_payload(refusal: Refusal, names: Mapping[str, str]) -> EffectsRefusal:

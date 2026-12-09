@@ -30,7 +30,7 @@ from app.schemas.study_effects import (
 from app.services.analysis_plan_capture_scope import RevisionCaptureScope
 from app.services.analysis_plans import current_analysis_plan, read_analysis_plan_update
 from app.services.command_transactions import InputsChanged
-from app.services.effects.inputs import EffectsInputs, fit_effects, load_effects_inputs
+from app.services.effects.retained.inputs import EffectsInputs, fit_effects, load_effects_inputs
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (
     assert_delegated_draft,

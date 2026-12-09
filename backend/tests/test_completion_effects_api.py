@@ -24,8 +24,8 @@ from app.models.effects_captures import ExperimentCompletionEffectsPin, Experime
 from app.schemas.experiment_lifecycle import CompletionEffectsOutcome
 from app.schemas.prepared_study import PreparedSelection
 from app.services import completion_responses, experiment_lifecycle
-from app.services.effects import captures as effects_captures
-from app.services.effects import inputs as study_effects_inputs
+from app.services.effects.retained import captures as effects_captures
+from app.services.effects.retained import inputs as study_effects_inputs
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.analysis_plan_fixtures import study as study
 from tests.planning_fixtures import _transition

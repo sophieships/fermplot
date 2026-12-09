@@ -24,7 +24,7 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
-from app.services.effects import (
+from app.services.effects.retained import (
     capture_revision_effects,
     prepare_revision_effects,
     read_effects_suggestions,

@@ -512,7 +512,7 @@ def use_cached_selection_graphs(monkeypatch, cached_backend_graph, cached_fronte
 
 @pytest.fixture
 def effects_prediction_fit(monkeypatch):
-    from app.services.effects import model as study_effects
+    from app.services.effects.fit import model as study_effects
     from tests.test_study_effects_reference import _fit
 
     fitted_margins = study_effects.fitted_margins

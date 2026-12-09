@@ -21,8 +21,8 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
-from app.services.effects.model import Scale
-from app.services.effects.read import EffectsPlan, EffectsScale
+from app.services.effects.fit.model import Scale
+from app.services.effects.retained.read import EffectsPlan, EffectsScale
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
 
 EFFECTS_PLAN = EffectsPlan(

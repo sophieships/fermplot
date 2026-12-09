@@ -7,8 +7,8 @@ from statistics import fmean
 import pytest
 from scipy import optimize, stats
 
-from app.services.effects.matrix import Refusal, RefusalReason
-from app.services.effects.model import (
+from app.services.effects.fit.matrix import Refusal, RefusalReason
+from app.services.effects.fit.model import (
     LeftOutReason,
     LeftOutUnit,
     Scale,

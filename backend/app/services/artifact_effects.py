@@ -21,7 +21,12 @@ from app.services.artifact_preparation import (
     input_vector_hash,
 )
 from app.services.artifact_response_evidence import frozen_cells, prepared_manifest, response_edges
-from app.services.effects import EffectsInputs, capture_effects, fit_effects, load_effects_inputs
+from app.services.effects.retained import (
+    EffectsInputs,
+    capture_effects,
+    fit_effects,
+    load_effects_inputs,
+)
 
 
 @dataclass(frozen=True)

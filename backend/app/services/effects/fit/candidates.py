@@ -16,8 +16,8 @@ from app.schemas.study_effects_candidates import (
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
-from app.services.effects.optimum import search_optima
-from app.services.effects.predictions import (
+from app.services.effects.fit.optimum import search_optima
+from app.services.effects.fit.predictions import (
     EffectsPredictor,
     FittedRegion,
     SettingPrediction,

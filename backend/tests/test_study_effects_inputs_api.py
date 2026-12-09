@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 from app.db import transaction_budget
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.schemas.prepared_study import PreparedSelection
-from app.services.effects import inputs as study_effects_inputs
-from app.services.effects.inputs import fit_effects, load_effects_inputs
+from app.services.effects.retained import inputs as study_effects_inputs
+from app.services.effects.retained.inputs import fit_effects, load_effects_inputs
 from tests.analysis_plan_fixtures import study as study
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 

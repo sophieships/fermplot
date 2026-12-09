@@ -5,9 +5,9 @@ import pytest
 from scipy.stats import multivariate_t, studentized_range
 
 from app.core.response_objective import ResponseObjective
-from app.services.effects.contrasts import ComparisonPlan
-from app.services.effects.critical_values import ComparisonCriticals, ComparisonValueCache
-from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.contrasts import ComparisonPlan
+from app.services.effects.fit.critical_values import ComparisonCriticals, ComparisonValueCache
+from app.services.effects.fit.model import Scale, StudyEffects, StudyUnit, fit_study_effects
 
 
 def _unbalanced_two_factor_hsu(levels):

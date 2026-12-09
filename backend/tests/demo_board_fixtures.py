@@ -10,9 +10,9 @@ from app.schemas.artifact_templates import TemplateRequest
 from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
 from app.schemas.reports import ReportPublishRequest
-from app.services.effects.contrasts import ComparisonPlan
-from app.services.effects.matrix import Refusal
-from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.contrasts import ComparisonPlan
+from app.services.effects.fit.matrix import Refusal
+from app.services.effects.fit.model import Scale, StudyEffects, StudyUnit, fit_study_effects
 from app.services.starter_templates import TEMPLATES
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)

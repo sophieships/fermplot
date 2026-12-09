@@ -7,8 +7,8 @@ from typing import Literal, NotRequired, TypedDict
 
 from scipy.stats import t
 
-from app.services.effects.design import EffectsDesign, Level
-from app.services.effects.ols import EffectsOLS
+from app.services.effects.fit.design import EffectsDesign, Level
+from app.services.effects.fit.ols import EffectsOLS
 
 __all__ = [
     "BlockSpread",

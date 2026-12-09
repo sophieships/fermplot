@@ -21,10 +21,10 @@ from app.schemas.study_effects import (
     FitWarning,
 )
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
-from app.services.effects.aliases import omitted_interactions
-from app.services.effects.canonical import canonical_analysis
-from app.services.effects.cell_means import CellMean, fitted_cell_means
-from app.services.effects.contrasts import (
+from app.services.effects.fit.aliases import omitted_interactions
+from app.services.effects.fit.canonical import canonical_analysis
+from app.services.effects.fit.cell_means import CellMean, fitted_cell_means
+from app.services.effects.fit.contrasts import (
     ComparisonPlan,
     Effect,
     EquivalenceContrast,
@@ -32,7 +32,7 @@ from app.services.effects.contrasts import (
     fitted_margins,
     judge_equivalence,
 )
-from app.services.effects.design import (
+from app.services.effects.fit.design import (
     CellBudgetExceeded,
     EffectsDesign,
     EffectsDesignShape,
@@ -40,18 +40,22 @@ from app.services.effects.design import (
     effects_design_shape,
     numeric_coding_from_design,
 )
-from app.services.effects.fit_checks import study_fit_checks
-from app.services.effects.matrix import (
+from app.services.effects.fit.fit_checks import study_fit_checks
+from app.services.effects.fit.matrix import (
     Refusal,
     RefusalReason,
     design_matrix,
     interaction_refusal,
     model_matrix,
 )
-from app.services.effects.ols import ROUNDING, EffectsOLS, TermTest, term_tests
-from app.services.effects.outliers import OutlierTest, OutlierUnavailableReason, study_outlier_test
-from app.services.effects.predictions import EffectsPredictor
-from app.services.effects.screening import fit_screening, screening_basis
+from app.services.effects.fit.ols import ROUNDING, EffectsOLS, TermTest, term_tests
+from app.services.effects.fit.outliers import (
+    OutlierTest,
+    OutlierUnavailableReason,
+    study_outlier_test,
+)
+from app.services.effects.fit.predictions import EffectsPredictor
+from app.services.effects.fit.screening import fit_screening, screening_basis
 
 STUDY_MODEL_VERSION = 24
 

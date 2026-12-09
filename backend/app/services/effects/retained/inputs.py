@@ -33,12 +33,10 @@ from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
 from app.services.analysis_plan_equivalence import planned_study_units
 from app.services.analysis_plans import analysis_plan_document, current_analysis_plan
-from app.services.effects.model import Scale, StudyUnit
-from app.services.effects.prediction_read import named_prediction
-from app.services.effects.predictions import EffectsPredictor
-from app.services.effects.prepared_design import ActiveFactor
-from app.services.effects.queries import active_factors, planned_unit_symbols
-from app.services.effects.read import EffectsPlan, EffectsScale, study_effects
+from app.services.effects.fit import EffectsPredictor, Scale, StudyUnit, named_prediction
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.queries import active_factors, planned_unit_symbols
+from app.services.effects.retained.read import EffectsPlan, EffectsScale, study_effects
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import prepare_study, read_unit_conditions
 

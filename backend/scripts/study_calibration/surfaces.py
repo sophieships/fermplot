@@ -14,7 +14,7 @@ import scipy
 from scipy.stats import binomtest
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
-from app.services.effects import (
+from app.services.effects.fit import (
     STUDY_MODEL_VERSION,
     EffectsOLS,
     Refusal,

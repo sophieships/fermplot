@@ -13,9 +13,9 @@ from app.schemas.study_effects_screening import (
     EffectsScreeningEffect,
     EffectsScreeningFit,
 )
-from app.services.effects.design import EffectsDesign, Level
-from app.services.effects.matrix import design_matrix
-from app.services.effects.ols import ROUNDING
+from app.services.effects.fit.design import EffectsDesign, Level
+from app.services.effects.fit.matrix import design_matrix
+from app.services.effects.fit.ols import ROUNDING
 
 
 def screening_basis(design: EffectsDesign, cells: list[tuple[Level, ...]]) -> np.ndarray | None:

@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
-from app.services.effects import model as study_effects
-from app.services.effects.contrasts import EquivalenceContrast
-from app.services.effects.matrix import Refusal, RefusalReason
-from app.services.effects.model import (
+from app.services.effects.fit import model as study_effects
+from app.services.effects.fit.contrasts import EquivalenceContrast
+from app.services.effects.fit.matrix import Refusal, RefusalReason
+from app.services.effects.fit.model import (
     Scale,
     StudyEffects,
     StudyEffectsDesign,

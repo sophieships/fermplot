@@ -42,7 +42,7 @@ from app.schemas.experiment_lifecycle import (
 from app.schemas.experiments import CommandReceiptRead
 from app.schemas.study_effects import EffectsCaptureRead
 from app.services.command_receipts import CommandRequest
-from app.services.effects import effects_capture_read
+from app.services.effects.retained import effects_capture_read
 from app.services.experiment_lifecycle import (
     ADMIN_TRANSITIONS,
     prepare_completion_effects,

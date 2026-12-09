@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.fit.model import Scale, StudyEffects, StudyUnit, fit_study_effects
 from scripts.study_calibration.design import (
     DEFAULT_BASE_SEED,
     FACTORS,

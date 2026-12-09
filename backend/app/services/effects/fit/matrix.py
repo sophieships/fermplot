@@ -7,8 +7,8 @@ from itertools import product
 
 import numpy as np
 
-from app.services.effects.design import EffectsDesign, Level
-from app.services.effects.ols import unsupported_term
+from app.services.effects.fit.design import EffectsDesign, Level
+from app.services.effects.fit.ols import unsupported_term
 
 
 class RefusalReason(StrEnum):

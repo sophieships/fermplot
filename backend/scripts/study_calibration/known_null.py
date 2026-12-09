@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from numpy.random import default_rng
 
 from app.core.response_objective import ResponseObjective
-from app.services.effects import (
+from app.services.effects.fit import (
     ComparisonPlan,
     Refusal,
     Scale,
