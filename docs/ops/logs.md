@@ -45,6 +45,17 @@ fields @timestamp, request_id, method, path, status, duration_ms
 | sort @timestamp desc
 ```
 
+To follow a request into the worker, use the request ID from the response's
+`X-Request-ID` header:
+
+```text
+fields @timestamp, @logStream, logger, message
+| filter request_id = "<request-id>"
+| sort @timestamp asc
+```
+
+Worker jobs queued outside an HTTP request have an empty `request_id`.
+
 ## Configure the log group and alarm
 
 The `app-errors` metric filter counts error lines from application code and unhandled

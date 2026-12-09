@@ -23,6 +23,12 @@ class RequestLogContext:
 request_id_context = ContextVar[RequestLogContext | None]("request_id", default=None)
 
 
+def current_request_id() -> str:
+    """Return the active request ID or an empty string."""
+    context = request_id_context.get()
+    return context.request_id if context is not None else ""
+
+
 @dataclass(frozen=True, slots=True)
 class RequestLogFields:
     """The HTTP metadata included in a request line."""
@@ -38,8 +44,7 @@ class RequestIdFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Set the request ID or an empty value and keep the record."""
-        context = request_id_context.get()
-        record.request_id = context.request_id if context is not None else ""
+        record.request_id = current_request_id()
         return True
 
 

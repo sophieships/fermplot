@@ -202,7 +202,7 @@ def test_approval_replay_queues_one_job_and_a_repeat_scan_keeps_the_same_tables(
         receipt = db.get_one(CommandReceipt, UUID(approved.headers["Command-Receipt-ID"]))
         assert (job.state, job.payload, job.dedupe_key) == (
             "queued",
-            {"revision_id": revision_id},
+            {"revision_id": revision_id, "request_id": approved.headers["X-Request-ID"]},
             revision_id,
         )
         assert (job.workspace_id, job.principal_id, job.receipt_id) == (
