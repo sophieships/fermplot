@@ -42,7 +42,7 @@ export function cohortEventBands(
   mode: CohortAxisMode
 ): MetricPanelEventBand[] {
   const spans = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
-  const marks = new Map<string, MetricPanelEventBand>();
+  const marks = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
   const known = knownKinds(runs);
 
   for (const run of runs) {
@@ -68,7 +68,9 @@ export function cohortEventBands(
       // a span would tint the plot between unrelated upsets.
       if (!drawsRule({ kind }) || isFault({ kind })) {
         const at = JSON.stringify([key, hours]);
-        if (!marks.has(at)) marks.set(at, { label, from: hours, to: hours, kind });
+        const mark = marks.get(at);
+        if (mark) mark.runIds.add(run.runId);
+        else marks.set(at, { label, from: hours, to: hours, kind, runIds: new Set([run.runId]) });
         continue;
       }
       const span = spans.get(key);
@@ -85,11 +87,9 @@ export function cohortEventBands(
   }
 
   const placed = runs.filter((run) => mode === 'clock' || run.originMs !== null).length;
-  const bands = [...spans.values()].map(({ runIds, ...band }) => ({
-    ...band,
-    everyRun: runIds.size === placed,
-  }));
-  return [...bands, ...marks.values()].sort((left, right) => left.from - right.from);
+  return [...spans.values(), ...marks.values()]
+    .map(({ runIds, ...band }) => ({ ...band, everyRun: runIds.size === placed }))
+    .sort((left, right) => left.from - right.from);
 }
 
 export function bandsInDomain(

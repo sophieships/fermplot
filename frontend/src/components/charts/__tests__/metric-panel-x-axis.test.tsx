@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
+import { TEST_CHART_THEME } from './fixtures/chart-theme';
 import {
   eventGeometry,
   metricPanelInput as input,
@@ -167,5 +168,67 @@ describe('the event a metric panel counts hours from', () => {
 
     expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(['Batch']);
     expect(renderedTexts(svg)).toContain('Hours from inoculation');
+  });
+
+  it('names the cohort axis after a contamination every run is aligned to, with no rule for it', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [],
+          eventBands: [
+            {
+              label: 'Contamination detected',
+              from: 0,
+              to: 0,
+              kind: 'contamination_detected',
+              everyRun: true,
+            },
+            { label: 'Harvest', from: 40, to: 44, everyRun: true },
+          ],
+          xAxisName: 'Hours from contamination detected',
+        })
+      )
+    );
+    const { rules, labels } = eventGeometry(svg);
+
+    expect(rules.map(({ x }) => x)).not.toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(labels.map((label) => label.text)).toEqual(['Harvest']);
+    expect(renderedTexts(svg)).toContain('Hours from contamination detected');
+  });
+
+  it('keeps the aligned event in the axis title when a milestone shares its hour 0', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [],
+          eventBands: [
+            { label: 'Checkpoint', from: 0, to: 0, kind: 'unassigned', everyRun: true },
+            { label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true },
+          ],
+          xAxisName: 'Hours from unassigned',
+        })
+      )
+    );
+
+    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(['Transfer']);
+    expect(renderedTexts(svg)).toContain('Hours from unassigned');
+  });
+
+  it('draws no ring for an unrecognised event the axis is named after', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [
+            { hours: 0, label: 'Checkpoint', kind: 'unassigned' },
+            { hours: 8, label: 'Feed start' },
+          ],
+        })
+      )
+    );
+
+    expect(svg).not.toMatch(
+      new RegExp(`A[^"]*"[^>]*fill="${TEST_CHART_THEME.card}" stroke="${TEST_CHART_THEME.event}"`)
+    );
+    expect(renderedTexts(svg)).toContain('Hours from checkpoint');
   });
 });

@@ -178,14 +178,6 @@ describe('axisOriginLabel', () => {
   it.each([
     ['one event at hour 0', [{ hours: 0, label: 'Inoculation' }], 'Inoculation'],
     [
-      'one event at hour 0 beside an unrecognised one',
-      [
-        { hours: 0, label: 'Inoculation' },
-        { hours: 0, label: 'Media fill', kind: 'unassigned' },
-      ],
-      'Inoculation',
-    ],
-    [
       'the same event twice at hour 0',
       [0, 0].map((hours) => ({ hours, label: 'Inoculation' })),
       'Inoculation',

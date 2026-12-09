@@ -97,8 +97,8 @@ describe('cohortEventBands', () => {
     );
 
     expect(bands).toEqual([
-      { label: 'Antifoam addition', from: 10, to: 10, kind: 'antifoam_addition' },
-      { label: 'Antifoam addition', from: 30, to: 30, kind: 'antifoam_addition' },
+      { label: 'Antifoam addition', from: 10, to: 10, kind: 'antifoam_addition', everyRun: false },
+      { label: 'Antifoam addition', from: 30, to: 30, kind: 'antifoam_addition', everyRun: false },
     ]);
   });
 
@@ -112,8 +112,20 @@ describe('cohortEventBands', () => {
     );
 
     expect(bands).toEqual([
-      { label: 'Contamination detected', from: 30, to: 30, kind: 'contamination_detected' },
-      { label: 'Contamination detected', from: 90, to: 90, kind: 'contamination_detected' },
+      {
+        label: 'Contamination detected',
+        from: 30,
+        to: 30,
+        kind: 'contamination_detected',
+        everyRun: false,
+      },
+      {
+        label: 'Contamination detected',
+        from: 90,
+        to: 90,
+        kind: 'contamination_detected',
+        everyRun: false,
+      },
     ]);
   });
 
@@ -130,7 +142,9 @@ describe('cohortEventBands', () => {
       'relative'
     );
 
-    expect(bands).toEqual([{ label: 'Foam out', from: 3, to: 3, kind: 'foam_out' }]);
+    expect(bands).toEqual([
+      { label: 'Foam out', from: 3, to: 3, kind: 'foam_out', everyRun: true },
+    ]);
   });
 
   it('keeps an incident apart from a source label that names it with its hour', () => {
@@ -168,8 +182,8 @@ describe('cohortEventBands', () => {
     );
 
     expect(bands).toEqual([
-      { label: 'Do cascade on', from: 5, to: 5, kind: 'unassigned' },
-      { label: 'Do cascade on', from: 9, to: 9, kind: 'unassigned' },
+      { label: 'Do cascade on', from: 5, to: 5, kind: 'unassigned', everyRun: false },
+      { label: 'Do cascade on', from: 9, to: 9, kind: 'unassigned', everyRun: false },
     ]);
   });
 
@@ -197,6 +211,26 @@ describe('cohortEventBands', () => {
       [12, 'transfer'],
     ]);
     expect(drawn([...runs].reverse())).toEqual(drawn(runs));
+  });
+
+  it('counts a mark that every run has at one hour as every run’s', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ contamination_detected: 0 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ contamination_detected: 0 }) },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      {
+        label: 'Contamination detected',
+        from: 0,
+        to: 0,
+        kind: 'contamination_detected',
+        everyRun: true,
+      },
+    ]);
   });
 
   it('bands a type the catalogue knows in one run as that kind in every run', () => {

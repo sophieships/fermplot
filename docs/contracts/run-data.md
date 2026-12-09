@@ -840,7 +840,8 @@ come inoculation and the final harvest, which the ends of the data already show.
 never slides to make room for a lower-ranked one, and a leader runs only a short way under
 another label. The chart leaves out a label that cannot fit, keeps its rule, and the hover
 card names it. The chart sets a contamination label in a heavier weight. When the axis title
-names the event at hour 0, the chart draws no rule for that event.
+names the event at hour 0, the chart draws no rule or mark for that event. An incident never
+names the axis.
 
 The incident kinds are `antifoam_addition`, `foam_out`, `utility_upset` and
 `probe_calibration`. A chart draws each incident as a filled mark at the top of the plot,

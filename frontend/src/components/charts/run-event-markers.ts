@@ -232,7 +232,7 @@ export interface EventAnnotationInput {
   id: string;
   markers: readonly RunEventMarker[];
   theme: ChartTheme;
-  /** The event the time axis names, from `axisOriginLabel`: it draws no rule at hour 0. */
+  /** The event the time axis names, from `axisOriginLabel`: it draws nothing at hour 0. */
   axisOrigin: string | null;
   markArea?: MarkAreaComponentOption;
 }
@@ -251,10 +251,9 @@ export function eventAnnotationSeries({
   axisOrigin,
   markArea,
 }: EventAnnotationInput): EventAnnotationSeries | undefined {
-  const timeline = markers.filter(
-    (marker) => drawsRule(marker) && (marker.hours !== 0 || marker.label !== axisOrigin)
-  );
-  const marks = marksOf(markers);
+  const shown = markers.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin);
+  const timeline = shown.filter(drawsRule);
+  const marks = marksOf(shown);
   const markLine = runEventMarkLine(timeline, theme);
   if (!markLine && marks.length === 0 && !markArea) return undefined;
   const rules = mergeCoincidentMarkers(timeline);
