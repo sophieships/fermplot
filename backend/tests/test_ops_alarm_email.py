@@ -81,6 +81,7 @@ def test_an_error_alarm_gives_the_command_that_shows_the_error_lines(alarm_email
 
     assert subject == "fermPlot alpha: the backend or the worker logged an error"
     assert "aws logs tail fermplot-alpha --region us-east-1 --since 30m" in body
+    assert '($.level = "ERROR" && $.logger = "app.*")' in body
     assert "Runbook: docs/ops/logs.md." in body
 
 

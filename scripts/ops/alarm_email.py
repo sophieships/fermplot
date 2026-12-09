@@ -155,7 +155,9 @@ MESSAGES = {
                 (
                     "What to check, from the Mac:\n"
                     "aws logs tail fermplot-alpha --region us-east-1 --since 30m "
-                    "--filter-pattern '?\"ERROR app.\" ?\"Exception in ASGI application\"'"
+                    "--filter-pattern '{{ ($.level = \"ERROR\" && $.logger = \"app.*\") || "
+                    "($.level = \"ERROR\" && $.logger = \"uvicorn.error\" && "
+                    "$.message = \"Exception in ASGI application*\") }}'"
                 ),
                 f"Runbook: {LOGS_DOC}.",
                 "You will get another email after five minutes with no new error.",

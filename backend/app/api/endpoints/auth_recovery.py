@@ -36,7 +36,6 @@ from app.core.rate_limit import (
     AUTH_LIMIT,
     LOGIN_LIMIT,
     PASSWORD_RESET_LIMIT,
-    _get_client_ip,
     limiter,
 )
 from app.db.database import get_db
@@ -131,7 +130,7 @@ def request_access(
             target_type=TargetType.ACCESS_REQUEST,
             target_id=request_id,
         )
-        logger.info("Recorded access request %s from %s", request_id, _get_client_ip(request))
+        logger.info("Recorded access request %s", request_id)
     return AccessRequestReceived()
 
 
@@ -181,7 +180,7 @@ def preview_invite(
     try:
         user = resolve_invite(db, token)
     except InvalidInviteError as exc:
-        logger.info("Invite preview refused from %s (%s)", _get_client_ip(request), exc)
+        logger.info("Invite preview refused (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_INVITE_DETAIL,
@@ -216,7 +215,7 @@ def accept_invite(
         try:
             user = redeem_invite(db, payload.token)
         except InvalidInviteError as exc:
-            logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
+            logger.warning("Invite refused (%s)", exc)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=INVALID_INVITE_DETAIL,
@@ -258,10 +257,7 @@ def forgot_password(
     user = find_user_by_email(db, payload.email)
     if user is None or not user.is_active or is_demo_address(user.email):
         logger.info(
-            "Password reset requested from %s for %s (account_found=%s, active=%s, demo=%s); "
-            "nothing sent",
-            _get_client_ip(request),
-            user.id if user is not None else payload.email,
+            "Password reset requested (account_found=%s, active=%s, demo=%s); nothing sent",
             user is not None,
             user.is_active if user is not None else None,
             user is not None and is_demo_address(user.email),
@@ -294,7 +290,7 @@ def forgot_password(
         target_type=TargetType.USER,
         target_id=str(user_id),
     )
-    logger.info("Password reset link issued for user %s from %s", user_id, _get_client_ip(request))
+    logger.info("Password reset link issued for user %s", user_id)
     return ForgotPasswordReceived()
 
 
@@ -319,7 +315,7 @@ def preview_password_reset(
     try:
         user = resolve_password_reset(db, token)
     except InvalidPasswordResetError as exc:
-        logger.info("Reset preview refused from %s (%s)", _get_client_ip(request), exc)
+        logger.info("Reset preview refused (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_PASSWORD_RESET_DETAIL,
@@ -355,7 +351,7 @@ def reset_password(
         try:
             user = redeem_password_reset(db, payload.token)
         except InvalidPasswordResetError as exc:
-            logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
+            logger.warning("Password reset refused (%s)", exc)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=INVALID_PASSWORD_RESET_DETAIL,

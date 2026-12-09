@@ -167,11 +167,6 @@ def _resolve_disabled_principal(db: Session, request: Request) -> Principal:
     return _resolve_dev_persona(db, request)
 
 
-def _request_client_host(request: Request) -> str:
-    """Return the client host string used in auth logs."""
-    return request.client.host if request.client else "unknown"
-
-
 def _resolve_user_principal(
     db: Session, user: User, *, busy: Callable[[], Exception] = AuthServiceBusy
 ) -> Principal:
@@ -323,10 +318,7 @@ def require_auth(
 
     token = _extract_access_token(request, authorization)
     if token is None or token == "":
-        logger.warning(
-            "Authentication failed: missing session token from %s",
-            _request_client_host(request),
-        )
+        logger.warning("Authentication failed: missing session token")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=MISSING_SESSION_TOKEN_DETAIL,
@@ -335,11 +327,7 @@ def require_auth(
     try:
         claims = decode_token(token, TokenType.ACCESS)
     except InvalidToken as exc:
-        logger.warning(
-            "Authentication failed: unusable session token from %s (%s)",
-            _request_client_host(request),
-            exc,
-        )
+        logger.warning("Authentication failed: unusable session token (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=INVALID_SESSION_TOKEN_DETAIL,
@@ -349,22 +337,14 @@ def require_auth(
     try:
         user = _load_token_user(db, claims.subject)
     except InactiveUserError:
-        logger.warning(
-            "Authentication failed: deactivated user %s from %s",
-            claims.subject,
-            _request_client_host(request),
-        )
+        logger.warning("Authentication failed: deactivated user %s", claims.subject)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=PRINCIPAL_DEACTIVATED_DETAIL,
             headers=JWT_CHALLENGE,
         ) from None
     if user is None:
-        logger.warning(
-            "Authentication failed: session token names unknown user %s from %s",
-            claims.subject,
-            _request_client_host(request),
-        )
+        logger.warning("Authentication failed: session token names unknown user %s", claims.subject)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=INVALID_SESSION_TOKEN_DETAIL,
@@ -374,10 +354,9 @@ def require_auth(
         live = session_is_live(db, claims.session_id, user.id)
     if not live:
         logger.warning(
-            "Authentication failed: session %s of user %s is not live, from %s",
+            "Authentication failed: session %s of user %s is not live",
             claims.session_id,
             user.id,
-            _request_client_host(request),
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
