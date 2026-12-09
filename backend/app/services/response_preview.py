@@ -177,8 +177,7 @@ def admit_preview(
     Raises:
         Refusal: 422 when the specification declares a dimensionless identity, 429 when
             the workspace or principal preparation limits are exhausted, or 409 when the
-            active plan is absent or does not cover this specification.
-        HTTPException: The active plan's catalogue approval is stale.
+            active plan is absent, is stale or does not cover this specification.
     """
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
@@ -300,10 +299,9 @@ def release_preview_payload(
     still be reading, and its result is not evidence.
 
     Raises:
-        HTTPException: The caller's live authority is gone, or
-            the credential expired or the approved catalogue changed before release.
+        HTTPException: The caller's live authority is gone or the credential expired.
         NotVisible: The caller is not the principal that asked, in its workspace.
-        Refusal: The stored payload no longer decodes strictly.
+        Refusal: The active plan's catalogue approval is stale or the payload cannot be decoded.
     """
     preview = db.execute(
         select(PreviewJob).where(PreviewJob.id == job_id).with_for_update()

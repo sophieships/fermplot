@@ -10,12 +10,12 @@ import json
 from typing import Any
 from uuid import uuid4
 
-from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest, signed_lock_key
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
@@ -221,10 +221,10 @@ def require_current_plan_catalogue(
     """Refuse scientific work when its approved catalogue rows no longer match."""
     changed_rows = changed_plan_rows(db, registration, epoch)
     if changed_rows is not None:
-        detail = (
+        detail: dict[str, Any] = (
             {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
         )
-        raise HTTPException(409, detail={"code": "pilot_plan_stale", **detail})
+        raise Refusal(RefusalKind.CONFLICT, "pilot_plan_stale", **detail)
 
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:
