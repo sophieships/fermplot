@@ -39,6 +39,7 @@ SNAPSHOT_FIELDS = (
     "species",
     "reported_as",
 )
+_ASSAY_QUALITY_FIELDS = ("quality_rules", "valid_range_min", "valid_range_max", "default_unit_id")
 
 
 def metric_snapshot(db: Session, metric: MeasurementType) -> dict[str, object]:
@@ -62,7 +63,7 @@ def stage_metric_revision(
     *,
     change_note: str | None = None,
 ) -> MetricRevision:
-    """Stage the pre-change state and increment its version in the caller's transaction."""
+    """Stage a metric revision and refresh affected assays in the caller's transaction."""
     revision = MetricRevision(
         measurement_type_id=metric.id,
         version=metric.current_version,
@@ -73,7 +74,11 @@ def stage_metric_revision(
     db.add(revision)
     metric.current_version += 1
     db.flush()
-    if snapshot["quality_rules"] != metric.quality_rules:
+    if any(
+        snapshot[field] != jsonable_encoder(getattr(metric, field))
+        for field in _ASSAY_QUALITY_FIELDS
+    ):
+        db.refresh(metric, attribute_names=_ASSAY_QUALITY_FIELDS)
         _reevaluate_assays(db, metric)
     return revision
 

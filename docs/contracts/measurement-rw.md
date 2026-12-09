@@ -95,9 +95,9 @@ Assays use the same parameters, flags and severity policy as channels. A rule
 that removes a reading changes `good` to `suspect` and preserves the reported
 quality for later evaluation.
 
-A metric revision that changes its quality rules refreshes flags and quality
-for existing independent assay results in the same transaction. Channel flags
-refresh when ingestion reprocesses their source.
+A revision to a metric's quality rules, physical range bounds, or canonical unit
+refreshes existing independent assay flags and quality. The refresh runs in the
+revision transaction. Channel flags refresh when ingestion reprocesses their source.
 
 A validation flag is an object with these four keys:
 
