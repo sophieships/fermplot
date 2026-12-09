@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.origins import untrusted_origin_reason
 from app.main import cors_origins
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
@@ -136,30 +139,24 @@ def test_a_refused_request_still_carries_cors_headers(client: TestClient):
 
 
 @pytest.mark.core
-def test_a_request_for_another_host_name_is_refused(client: TestClient):
-    response = client.get("/api/metrics", headers={"Host": "evil.example:8100"})
+@pytest.mark.parametrize("mode", ["development", "production"])
+def test_host_policy_for_the_running_api(mode: str):
+    script = """
+from fastapi.testclient import TestClient
+from app.main import app
 
-    assert response.status_code == 400
-    assert "access-control-allow-origin" not in response.headers
-
-
-def test_a_request_for_the_local_dev_host_reaches_the_route(client: TestClient):
-    response = client.get("/api/metrics", headers={"Host": "127.0.0.1:8100"})
-
-    assert response.status_code == 401
-
-
-@pytest.mark.parametrize(
-    ("hosts", "reason"),
-    [
-        pytest.param({"evil.example"}, None, id="allowed-host"),
-        pytest.param({"localhost"}, "cross-origin request", id="other-host"),
-    ],
-)
-def test_the_own_origin_counts_only_for_an_allowed_host(http_request, hosts, reason):
-    request = http_request(
-        "POST",
-        headers=[(b"host", b"evil.example"), (b"origin", b"http://evil.example")],
+client = TestClient(app)
+for host in ("unknown.example:8100", "127.0.0.1:8100", "backend", "ui.example"):
+    response = client.get("/", headers={"Host": host})
+    print(response.status_code)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env=dict(os.environ, ENV=mode, AUTH_MODE="jwt", ALLOWED_ORIGINS="http://ui.example:3100"),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
-
-    assert untrusted_origin_reason(request, hosts) == reason
+    expected = "400\n200\n200\n200" if mode == "development" else "200\n200\n200\n200"
+    assert result.stdout.strip() == expected

@@ -65,8 +65,6 @@ else:
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
 os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
-# The app fixes its allowed hosts at import, and TestClient sends ``Host: testserver``.
-os.environ["ALLOWED_ORIGINS"] = "http://localhost:3100,http://testserver"
 
 
 @pytest.hookimpl(tryfirst=True)

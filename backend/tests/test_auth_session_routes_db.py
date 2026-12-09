@@ -160,7 +160,8 @@ def test_logout_clears_both_cookies(credential_client):
         pytest.param(
             None,
             {
-                "Origin": "https://testserver",
+                "Origin": "https://app.example",
+                "Host": "app.example",
                 "X-Forwarded-Proto": "https, http",
             },
             id="browser-scheme-first",
@@ -179,7 +180,7 @@ def test_logout_clears_both_cookies(credential_client):
 def test_login_accepts_a_trusted_origin(credential_client, monkeypatch, configured, headers):
     if configured is not None:
         monkeypatch.setenv("ALLOWED_ORIGINS", configured)
-        headers = {**headers, "Host": "localhost"}
+        headers = {**headers, "Host": "other.example"}
     account()
 
     response = credential_client.post(

@@ -165,7 +165,7 @@ async def _stream_request(app, chunks, *, method="POST", path="/probe", declared
     async def send(message):
         messages.append(message)
 
-    headers = [(b"host", b"localhost"), (b"content-type", b"application/json")]
+    headers = [(b"content-type", b"application/json")]
     if declared_length is not None:
         headers.append((b"content-length", str(declared_length).encode()))
     await app(

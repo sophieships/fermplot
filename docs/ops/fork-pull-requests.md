@@ -32,8 +32,8 @@ Registering a self-hosted runner to this repository would run carried code on it
 that is Sophie's decision.
 
 - `Detect changed areas` runs `scripts/ci_changed.py` and `scripts/test_changed.py`
-  from the checkout with a read-only token; `actions: write` is only in `Cancel
-  superseded CI runs`, which checks out nothing;
+  from the checkout with read permissions. `Cancel superseded CI runs` gets its
+  own `actions: write` permission and checks out nothing.
 - `CI success` has `issues: write`;
 - `Public text` gets `REPO_GATES_PRIVATE_TERMS`.
 
