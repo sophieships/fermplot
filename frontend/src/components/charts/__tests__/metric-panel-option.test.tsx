@@ -255,8 +255,8 @@ describe('buildMetricPanelOption', () => {
           xDomain: [-10, 20],
           events: [],
           eventBands: [
-            { label: 'Feed start', from: -6, to: 0 },
-            { label: 'Antifoam', from: 0, to: 4 },
+            { label: 'Feed start', from: -6, to: 0, everyRun: true },
+            { label: 'Antifoam', from: 0, to: 4, everyRun: true },
           ],
           xAxisName: 'Hours from feed start',
         })
@@ -269,6 +269,30 @@ describe('buildMetricPanelOption', () => {
     ]);
     expect(renderedTexts(svg)).toContain('Hours from feed start');
   });
+
+  it.each([
+    [true, 'Hours from induction', ['Harvest']],
+    [false, 'Elapsed hours', ['Induction', 'Harvest']],
+  ])(
+    'names the cohort axis after a rule at hour 0 only when every run records it (%s)',
+    (everyRun, title, labels) => {
+      const svg = renderSvg(
+        buildMetricPanelOption(
+          input({
+            events: [],
+            eventBands: [
+              { label: 'Induction', from: 0, to: 0, everyRun },
+              { label: 'Harvest', from: 40, to: 44, everyRun: true },
+            ],
+            xAxisName: 'Elapsed hours',
+          })
+        )
+      );
+
+      expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(labels);
+      expect(renderedTexts(svg)).toContain(title);
+    }
+  );
 
   it('labels events that share hour 0 and leaves the axis title as it was', () => {
     const svg = renderSvg(

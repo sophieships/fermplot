@@ -81,8 +81,8 @@ describe('cohortEventBands', () => {
     );
 
     expect(bands).toEqual([
-      { label: 'Induction', from: 8, to: 14 },
-      { label: 'Harvest', from: 40, to: 44 },
+      { label: 'Induction', from: 8, to: 14, everyRun: true },
+      { label: 'Harvest', from: 40, to: 44, everyRun: true },
     ]);
   });
 
@@ -95,7 +95,7 @@ describe('cohortEventBands', () => {
       'relative'
     );
 
-    expect(bands).toEqual([{ label: 'Feed Start', from: 8, to: 14 }]);
+    expect(bands).toEqual([{ label: 'Feed Start', from: 8, to: 14, everyRun: true }]);
   });
 
   it('collapses to a rule when the cohort agrees on the event', () => {
@@ -107,7 +107,23 @@ describe('cohortEventBands', () => {
       'relative'
     );
 
-    expect(bands).toEqual([{ label: 'Induction', from: 0, to: 0 }]);
+    expect(bands).toEqual([{ label: 'Induction', from: 0, to: 0, everyRun: true }]);
+  });
+
+  it('marks a band that some placed run does not record', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ inoculation: 0, induction: 8 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ induction: 14 }) },
+        { runId: 'run-c', originMs: null, events: events({ inoculation: 0 }) },
+      ],
+      'relative'
+    );
+
+    expect(bands.map(({ label, everyRun }) => [label, everyRun])).toEqual([
+      ['Inoculation', false],
+      ['Induction', true],
+    ]);
   });
 
   it('gives a run with no origin no events at all, rather than events at a guess', () => {

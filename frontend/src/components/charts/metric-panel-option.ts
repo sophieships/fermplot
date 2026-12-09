@@ -108,6 +108,8 @@ export interface MetricPanelEventBand {
   label: string;
   from: number;
   to: number;
+  /** Every run on the time axis records the event. */
+  everyRun?: boolean;
 }
 
 export interface MetricPanelSeriesInput {
@@ -291,14 +293,17 @@ function bandStarts(bands: readonly MetricPanelEventBand[] | undefined): RunEven
 }
 
 /**
- * The events that can name the time axis. A cohort band counts only when it is one rule: a
- * band that starts at hour 0 may hold the event at hour 0 in one run alone.
+ * The events that can name the time axis. A cohort band counts only when every run records
+ * the event and it is one rule: otherwise some run's hours do not count from it.
  */
 export function axisOriginCandidates(
   events: readonly RunEventMarker[],
   bands: readonly MetricPanelEventBand[] | undefined
 ): RunEventMarker[] {
-  return [...events, ...bandStarts(bands?.filter((band) => band.from === band.to))];
+  return [
+    ...events,
+    ...bandStarts(bands?.filter((band) => band.everyRun && band.from === band.to)),
+  ];
 }
 
 function panelAnnotationSeries(
