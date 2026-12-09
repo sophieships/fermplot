@@ -260,6 +260,7 @@ def purge_dead_sessions(db: Session) -> int:
 
     A family is dead once it is no longer live or, for the demo account, once it is
     older than the demo cap plus one access token's life.
+    Update https://fermplot.com/privacy if sign-in record retention changes.
     """
     dead = not_(session_live())
     try:

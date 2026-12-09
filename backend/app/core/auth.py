@@ -37,6 +37,7 @@ PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 DEV_PERSONA_HEADER = "X-Dev-Persona"
 DEV_PERSONA_COOKIE = "fermplot_dev_persona"
 DEFAULT_DEV_PERSONA = "developer"
+# Update https://fermplot.com/privacy if the cookies used to keep users signed in change.
 JWT_ACCESS_COOKIE = "fermplot_access"
 JWT_CHALLENGE = {"WWW-Authenticate": "Bearer"}
 MISSING_SESSION_TOKEN_DETAIL = "Missing session token"

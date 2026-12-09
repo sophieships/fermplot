@@ -106,6 +106,12 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
   await expect(
     page.getByRole('heading', { level: 1, name: 'Renamed by the browser journey', exact: true })
   ).toBeVisible();
+
+  await test.step('Keep only the session cookies after toggling the sidebar', async () => {
+    await page.getByRole('button', { name: 'Toggle sidebar', exact: true }).click();
+    const cookies = await page.context().cookies();
+    expect(cookies.map(({ name }) => name).sort()).toEqual(['fermplot_access', 'fermplot_refresh']);
+  });
 });
 
 test('redirects a signed-out run visit to sign-in', async ({ page, expectResponseDuring }) => {
