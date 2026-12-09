@@ -130,6 +130,11 @@
       }
     }
   },
+  "cho_qp": {
+    "median": 0.255,
+    "p95": 0.43,
+    "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. The clean generator qP divides final titer by IVCD, while the evaluator uses net product amount and IVCC."
+  },
   "ethanol_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12

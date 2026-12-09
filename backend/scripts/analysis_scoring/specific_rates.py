@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from app.core.quantity_kinds import CELL_DENSITY_ROOT
 from app.schemas.balance_specs import (
     BalanceRole,
     BalanceSelection,
@@ -11,7 +12,7 @@ from app.schemas.balance_specs import (
     SpecificRateParameters,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput
-from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.evaluator import BalanceResult, evaluate_balance_spec
 from scripts.analysis_scoring.columns import (
     DRY_CELL_WEIGHT,
     ETHANOL,
@@ -20,10 +21,11 @@ from scripts.analysis_scoring.columns import (
     GRAMS_PER_KG,
     MAX_BRACKET_GAP_HOURS,
     SAMPLED_VOLUME,
+    VIABLE_CELL_DENSITY,
     ScoringMetrics,
     vessel_facts,
 )
-from scripts.analysis_scoring.corpus import CorpusRun
+from scripts.analysis_scoring.corpus import CorpusRun, Readings
 from scripts.analysis_scoring.results import Measured, Refused, RunScore
 
 
@@ -56,41 +58,8 @@ def score_specific_rate(run: CorpusRun, *, method: SpecificRateMethodName) -> Ru
         if len(fed_times) < 2:
             return Refused("insufficient_observations")
         window = IntervalWindow(kind="interval", start_hours=fed_times[0], end_hours=fed_times[-1])
-    metrics = ScoringMetrics()
-    inputs: dict[BalanceRole, SpecInput] = {
-        "species": metrics.add("concentration", pool, species),
-        "biomass": metrics.add("concentration", "biomass", biomass),
-    }
-    if SAMPLED_VOLUME in run.channels:
-        inputs["sampled_volume"] = metrics.add(
-            "cumulative_volume_withdrawn", None, run.channels[SAMPLED_VOLUME]
-        )
     consumed = pool == "glucose"
-    if consumed and GLUCOSE_DELIVERED in run.channels:
-        inputs["delivered"] = metrics.add(
-            "cumulative_mass_delivered", pool, run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG
-        )
-    spec = ScientificSpecV2(
-        schema_version=2,
-        inputs=inputs,
-        selection=BalanceSelection(window=window),
-        calculation=SpecificRateCalculation(
-            method=method,
-            parameters=SpecificRateParameters(
-                max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS,
-                direction="consumption" if consumed else "formation",
-            ),
-        ),
-    )
-    facts, channels = vessel_facts(run)
-    result = evaluate_balance_spec(
-        spec,
-        {role: metrics.readings[given.metric_id] for role, given in inputs.items()},
-        metrics.identities,
-        {},
-        facts=facts,
-        channels=channels,
-    )
+    result = _evaluate_rate(run, method, pool, species, biomass, window)
     if result.value is None:
         return Refused(str(result.reason))
 
@@ -117,3 +86,69 @@ def score_specific_rate(run: CorpusRun, *, method: SpecificRateMethodName) -> Ru
     if reference == 0:
         return None
     return Measured(result.value, -reference if consumed else reference)
+
+
+def score_cho_qp(run: CorpusRun) -> RunScore:
+    """Compare mean CHO productivity with the generator's clean qP."""
+    if run.model_key != "cho_fed_batch":
+        return None
+    reference = run.truth["signatures"]["mean_qp_pg_per_cell_day"]
+    result = _evaluate_rate(
+        run,
+        "mean_specific_rate:v1",
+        "product",
+        run.channels.get("Product Concentration (g/L)"),
+        run.channels.get(VIABLE_CELL_DENSITY),
+        AllWindow(),
+        cell_density=True,
+    )
+    return (
+        Refused(str(result.reason)) if result.value is None else Measured(result.value, reference)
+    )
+
+
+def _evaluate_rate(
+    run: CorpusRun,
+    method: SpecificRateMethodName,
+    pool: str,
+    species: Readings | None,
+    biomass: Readings | None,
+    window: AllWindow | IntervalWindow,
+    *,
+    cell_density: bool = False,
+) -> BalanceResult:
+    metrics = ScoringMetrics()
+    inputs: dict[BalanceRole, SpecInput] = {
+        "species": metrics.add("concentration", pool, species),
+        "biomass": metrics.add(
+            "concentration",
+            "viable_cells" if cell_density else "biomass",
+            biomass,
+            canonical_symbol=CELL_DENSITY_ROOT if cell_density else None,
+        ),
+    }
+    if SAMPLED_VOLUME in run.channels:
+        inputs["sampled_volume"] = metrics.add(
+            "cumulative_volume_withdrawn", None, run.channels[SAMPLED_VOLUME]
+        )
+    consumed = pool == "glucose"
+    if consumed and GLUCOSE_DELIVERED in run.channels:
+        inputs["delivered"] = metrics.add(
+            "cumulative_mass_delivered", pool, run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG
+        )
+    spec = ScientificSpecV2(
+        schema_version=2,
+        inputs=inputs,
+        selection=BalanceSelection(window=window),
+        calculation=SpecificRateCalculation(
+            method=method,
+            parameters=SpecificRateParameters(
+                max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS,
+                direction="consumption" if consumed else "formation",
+            ),
+        ),
+    )
+    facts, channels = vessel_facts(run)
+    return evaluate_balance_spec(
+        spec, metrics.inputs(spec), metrics.identities, {}, facts=facts, channels=channels
+    )
