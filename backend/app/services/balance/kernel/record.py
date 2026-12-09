@@ -1,7 +1,7 @@
 """The inputs of a reactor balance: time series in canonical units (g, L, h) and one run's record.
 
 The working volume arrives in one of four forms, and the form is its declared source; a
-density arrives in one of three. ``reactor_balance`` reads them
+density arrives in one of three. The balance kernel reads them
 (``docs/contracts/reactor-balance.md``, "Inputs").
 """
 

@@ -1,6 +1,6 @@
 """The arithmetic a reactor balance reads its series with, none of which refuses.
 
-``reactor_balance`` checks brackets, segments, counters and ranges before it calls these,
+The balance kernel checks brackets, segments, counters and ranges before it calls these,
 and checks its callers' arguments with them.
 """
 

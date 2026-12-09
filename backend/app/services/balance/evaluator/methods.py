@@ -1,6 +1,6 @@
 """Evaluate balance quantities of an open reactor from one resolved input per role.
 
-The arithmetic is ``reactor_balance``'s and the growth fit is ``rate:v1``'s. The evaluator
+The arithmetic comes from the balance kernel and the growth fit from ``rate:v1``. The evaluator
 reduces admitted observations and turns balance refusals into no-result reasons of the same name
 (``docs/contracts/scientific-specifications.md``, "Balance quantities on several inputs").
 """
@@ -215,8 +215,8 @@ def evaluate_balance(
     no-result reason of the same name, with the role and the time or segment that decided it.
     The run facts and their channels supply the working volume, withdrawals, solution
     deliveries, opening context and calibrations. The metric identities name the species.
-    An element closure is ``scientific_closure.evaluate_closure``'s and a mass closure
-    ``scientific_mass.evaluate_mass_closure``'s.
+    Use ``evaluate_closure`` for an element closure and ``evaluate_mass_closure`` for a
+    mass closure.
 
     Raises:
         ValueError: the spec is a closure or a mass closure, or the inputs contradict the

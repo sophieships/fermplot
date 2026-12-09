@@ -292,6 +292,14 @@ through closed response models. Scientific services apply the choices where they
 calculate results or prepare reads. See the [analysis choices contract](contracts/analysis-choices.md)
 and [ADR-0013](adr/0013-one-register-for-analysis-choices.md).
 
+## Balance packages
+
+The `app.services.balance.retained` package resolves and prepares balance
+responses. The `evaluator` applies scientific methods and projects their results.
+The `run_facts` package reads declarations and builds reactor records that the
+`kernel` computes on. Each layer exposes its package as its public module.
+Import contracts enforce that boundary and the order of dependencies.
+
 ## A job changes only along declared moves
 
 A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`. The last three are

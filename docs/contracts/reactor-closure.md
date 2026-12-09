@@ -1,11 +1,11 @@
 # Reactor closure
 
-**Status:** Pure module, 2026-11-27. `services/scientific_closure.py` calls it for a
+**Status:** Pure module, 2026-11-27. `services/balance/evaluator/closure.py` calls it for a
 `closure:v1` spec (`scientific-specifications.md`, "Closures"); no route, job or stored
 result uses it.
 
-`backend/app/services/reactor_elements.py` closes carbon, nitrogen and electrons over one
-run. It reads the species balances of `services/reactor_balance.py` (`reactor-balance.md`)
+`backend/app/services/balance/kernel/elements.py` closes carbon, nitrogen and electrons over one
+run. It reads the species balances of `services/balance/kernel/balance.py` (`reactor-balance.md`)
 and the compositions of `core/composition.py`, and it has no interpolation, integration or
 interval rule of its own.
 
@@ -149,7 +149,7 @@ the result partial.
 
 ## Mass
 
-`backend/app/services/reactor_mass.py` closes a vessel's broth mass over one interval on
+`backend/app/services/balance/kernel/mass.py` closes a vessel's broth mass over one interval on
 the inventory basis. It compares the calculated end mass with the measured end mass. It
 needs no assay and no species.
 
@@ -205,7 +205,7 @@ resolved acquisition, and its unresolved context or invalid readings do not refu
 `out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
 refusal of the gas form names `gas`.
 
-`evaluate_mass_closure` (`services/scientific_mass.py`) builds the reactor record
+`evaluate_mass_closure` (`services/balance/evaluator/mass.py`) builds the reactor record
 from the run's admitted channels and declarations using the vessel step shared by
 the other balance methods. A complete closure publishes the ratio. A partial
 closure returns `missing` with `partial_coverage` and keeps the ledger under

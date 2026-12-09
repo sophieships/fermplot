@@ -449,9 +449,9 @@ number with no default: the widest online segment, two consecutive readings of o
 input, that a value or an integral may interpolate across. See the
 [balance clock rules](reactor-balance-clocks.md#reading-times).
 
-`evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
+`evaluate_balance` (`services/balance/evaluator/methods.py`) evaluates one run from the spec and
 one `RunEvaluationInput` per role, the metric identities, the run facts and their channels.
-`load_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
+`read_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
 facts and the admitted channels. The run supplies the working volume, withdrawals, deliveries,
 initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
 withdrawals when present. The vessel step is shared by all balance methods.
@@ -463,8 +463,8 @@ Balance resolver version 3 resolves the mass closure's run volume, density, evap
 and solution channels, and retains each in-run addition's amount. Mass closure uses
 implementation version 3. For a v2 regression response with the
 same source data and specification, a change to the resolved inputs requires an increase
-to `BALANCE_RESOLVER_VERSION` in `services/retained_balance.py`. A change to the result
-requires an increase to that method's version in `services/scientific_balance.py`.
+to `BALANCE_RESOLVER_VERSION` in `services/balance/retained/resolve.py`. A change to the result
+requires an increase to that method's version in `services/balance/evaluator/methods.py`.
 The API publishes balance methods and reasons in `MethodName` and `ReasonCode`. The
 inputs arrive on the run's clock: deciding that they share one (same source, an origin or
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
@@ -641,7 +641,7 @@ An entry's problem is keyed `species.<index>`, counting from 0, and an input's p
 No input holds a liquid fraction yet. So every concentration is read per litre of broth,
 and the evidence says so for each species.
 
-`evaluate_closure` (`services/scientific_closure.py`) evaluates one run. It takes the spec,
+`evaluate_closure` (`services/balance/evaluator/closure.py`) evaluates one run. It takes the spec,
 one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
 them), the catalog facts of the role check, and the run facts and their channels. A spec whose
 metrics do not fit is a caller defect.

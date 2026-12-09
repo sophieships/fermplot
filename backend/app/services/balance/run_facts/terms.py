@@ -1,4 +1,4 @@
-"""Turning a run's stored data into the inputs of a reactor balance (``reactor_record``)."""
+"""Build reactor record inputs from a run's stored data."""
 
 from __future__ import annotations
 
