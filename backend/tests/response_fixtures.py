@@ -30,7 +30,7 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.experiment_responses import SystemRefreshRequest
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.services.system_commands import execute_system_command
+from app.services.system_recompute import execute_system_command
 from app.workers import job_queue, job_threads
 from app.workers.attempt_updates import control_engine
 from app.workers.job_kinds import JobKind

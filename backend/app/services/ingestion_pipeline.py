@@ -53,6 +53,7 @@ from app.models.domain import (
     AuditAction,
     CurationAction,
     DataSource,
+    DataSourceKind,
     DataSourceOriginProvenance,
     IngestionJob,
     Measurement,
@@ -126,7 +127,6 @@ from app.services.scientific_eligibility import (
     record_normalization_unit_evidence,
     retained_profile_revisions,
 )
-from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     ConversionOverflowError,
     NonFiniteValueError,
@@ -1860,7 +1860,7 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
-        if is_assay_source(data_source):
+        if data_source.source_kind == DataSourceKind.ASSAY:
             return self.run_assay(
                 file_path=self._resolve_file_path_for_data_source(data_source),
                 data_source_id=data_source_id,
