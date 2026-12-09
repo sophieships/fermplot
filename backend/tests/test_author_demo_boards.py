@@ -1,5 +1,7 @@
 """Demo content planning rule, idempotent authoring and verification against a fake API."""
 
+from math import inf, nextafter
+
 import pytest
 
 from app.db import author_demo_boards
@@ -250,6 +252,27 @@ def test_the_lead_report_gives_means_only_without_a_balanced_fit(values, scale, 
 
     assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
         "In this simulated study, the observed mean Titer at harvest was " + finding
+    )
+
+
+def test_a_log_scale_interval_survives_a_server_log_one_digit_apart(monkeypatch):
+    study = demo_study("Screen", 6, levels=2, values=(1, 2, 2, 4, 4, 8), scale=Scale.LOG)
+    api = FakeDemoApi([study])
+    request = api.request
+
+    def request_from_another_libm(method, path, **kwargs):
+        answer = request(method, path, **kwargs)
+        if "/effects?" in path:
+            for unit in answer["responses"][0]["fit"]["units"]:
+                if unit["response"]:
+                    unit["response"] = nextafter(unit["response"], inf)
+        return answer
+
+    monkeypatch.setattr(api, "request", request_from_another_libm)
+
+    assert (
+        "(95% interval for the ratio of geometric means from 0.416 to 9.63)"
+        in (plan_workspace(api)["lead"]["finding"])
     )
 
 

@@ -1,6 +1,6 @@
 """Write the demo lead board finding from its response matrix and Effects read."""
 
-from math import exp, floor, log, log10
+from math import exp, floor, isclose, log, log10
 from typing import Any
 from urllib.parse import urlencode
 
@@ -130,7 +130,11 @@ def _top_two_interval(
         value = observed_values.get(run_id)
         if value is None or (log_scale and value <= 0):
             return None
-        if (log(value) if log_scale else value) != unit["response"]:
+        if log_scale:
+            # The server's libm can round log one unit in the last place away from this one.
+            if not isclose(log(value), unit["response"], rel_tol=1e-12, abs_tol=0):
+                return None
+        elif value != unit["response"]:
             return None
         units[run_id] = unit
     if units.keys() != observed_values.keys():
