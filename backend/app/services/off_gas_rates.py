@@ -147,7 +147,7 @@ def oxygen_transfer_series(
         rate = None if our is None else our[index]
         if calibration is None:
             reason = OxygenTransferRefusal.CALIBRATION_MISSING
-        elif not saturation:
+        elif saturation is None:
             reason = OxygenTransferRefusal.CALIBRATION_OUT_OF_RANGE
         elif rate is None:
             reason = "volume_unavailable"
