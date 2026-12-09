@@ -667,6 +667,7 @@ publish run's summary once the run succeeds. Both commands run on the Mac:
 
 ```bash
 make publish-images
+git fetch origin main
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 

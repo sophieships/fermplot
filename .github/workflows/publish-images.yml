@@ -56,7 +56,7 @@ jobs:
 
           green="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
             --commit "$SHA" --status success --json event \
-            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" \
+            --jq '[.[] | select(.event == "push")] | length')" \
             || die "cannot read the CI runs for $SHA; refusing."
           if [ "$green" = 0 ]; then
             green="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses" \
@@ -217,6 +217,11 @@ jobs:
             published="${image^^}_DIGEST"
             digest="${!published}"
             note="already published, kept"
+            # A re-run of this job keeps the check job's outputs: read the registry again
+            # so a tag another run published since is never overwritten.
+            if [ -z "$digest" ] && current="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGES/$image:$TAG" 2>/dev/null)"; then
+              digest="$current"
+            fi
             if [ -z "$digest" ]; then
               refs=()
               for arch in amd64 arm64; do
@@ -236,15 +241,17 @@ jobs:
             echo "| \`$IMAGES/$image\` | \`$digest\` | $note |" >> "$GITHUB_STEP_SUMMARY"
           done
 
+      # The attestation names the dispatch commit as the source, so it is made only when
+      # that is the commit built.
       - name: Attest the backend
-        if: steps.manifests.outputs.backend_new == 'true'
+        if: steps.manifests.outputs.backend_new == 'true' && inputs.sha == github.sha
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGES }}/backend
           subject-digest: ${{ steps.manifests.outputs.backend_digest }}
 
       - name: Attest the frontend
-        if: steps.manifests.outputs.frontend_new == 'true'
+        if: steps.manifests.outputs.frontend_new == 'true' && inputs.sha == github.sha
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGES }}/frontend
