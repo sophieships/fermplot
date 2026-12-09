@@ -34,6 +34,8 @@ class OperatorSession(requests.Session):
         # requests merges the cookies into a new jar with the default policy, which drops
         # Secure cookies to http://127.0.0.1; redirects reuse this jar too.
         jar = prepared._cookies
+        if jar is None:
+            return prepared
         jar.set_policy(self.cookies.get_policy())
         prepared.headers.pop("Cookie", None)
         prepared.prepare_cookies(jar)
