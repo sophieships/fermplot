@@ -1062,6 +1062,7 @@ recovery path for an expired, used, or superseded invite.
 Schema changes do not touch accounts: a revision is applied to the existing data by
 `alembic upgrade head` during a routine deploy (g), never by rebuilding the database.
 
-The [privacy notice](https://fermplot.com/privacy) promises a reply to privacy requests
-within 30 days and an email to account holders about large changes. No one owns those
-duties yet. [Issue #731](https://github.com/sophieships/fermplot/issues/731) tracks them.
+The deployment operator handles privacy requests through the
+[personal data runbook](personal-data-requests.md). The
+[privacy notice](https://fermplot.com/privacy) also promises an email to account holders
+about large changes.
