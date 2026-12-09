@@ -13,6 +13,7 @@ import {
   type CohortPanel,
   cohortCoordinateDomain,
   cohortHoverRows,
+  cohortPanelAlignedToEvent,
   cohortPanelFootnote,
   cohortPanelXAxisName,
   cohortUnitNote,
@@ -116,6 +117,7 @@ export function CohortPanelGrid({
         yDomain: panel.yDomain,
         xMode,
         xAxisName: cohortPanelXAxisName(panel),
+        alignedToEvent: cohortPanelAlignedToEvent(panel),
         clockOriginMs,
       })),
     [panels, eventBands, xDomain, xMode, clockOriginMs]

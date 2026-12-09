@@ -48,7 +48,12 @@ import {
 import { overlayRunLineWidth } from '@/lib/run-styles';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
-import { type CohortPlot, cohortPanelXAxisName, cohortXDomain } from './compare-cohort';
+import {
+  type CohortPlot,
+  cohortPanelAlignedToEvent,
+  cohortPanelXAxisName,
+  cohortXDomain,
+} from './compare-cohort';
 import { bandsNarrowerThanHalf } from './compare-events';
 
 export type CompareOverlayOption = ComposeOption<
@@ -391,7 +396,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
   const eventMarkers = overlayEventMarkers(input, plotted);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin =
-    clockAxis || eventMarkers.length === 0
+    clockAxis || eventMarkers.length === 0 || cohortPanelAlignedToEvent(plotted[0])
       ? null
       : axisOriginLabel(axisOriginCandidates([], overlayEventBands(input, xDomain)));
   const events = overlayEventSeries(input, xDomain, eventMarkers, axisOrigin);

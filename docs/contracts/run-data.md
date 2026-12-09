@@ -834,11 +834,23 @@ trims the label for lookup against active aliases. A label without a matching
 alias receives `unassigned`. The rule origin records the original label, rule ID,
 and version. A scientist's declaration records their actor, principal ID, and time.
 
-The run data and comparison responses carry each event's `event_kind`. A chart labels
-the process milestones before other events. The incident kinds are `antifoam_addition`,
-`foam_out`, `contamination_detected`, `utility_upset` and `probe_calibration`. A chart
-draws each incident as a mark at the top of the plot, without a label, and the hover card
-names it.
+The run data and comparison responses carry each event's `event_kind`. A chart gives the
+label line above the plot to a contamination first, then to the process milestones. Next
+come inoculation and the final harvest, which the ends of the data already show. A label
+never slides to make room for a lower-ranked one, and a leader runs only a short way under
+another label. The chart leaves out a label that cannot fit, keeps its rule, and the hover
+card names it. The chart sets a contamination label in a heavier weight. When the axis title
+names the event at hour 0, the chart draws no rule or mark for that event. An event with a
+rule names the axis before an event drawn as a ring, and an incident never names it. When
+Compare aligns the runs to an event, the axis title names that event and no other event
+replaces it. The chart then draws nothing for the aligned event in any run.
+
+The incident kinds are `antifoam_addition`, `foam_out`, `utility_upset` and
+`probe_calibration`. A chart draws each incident as a filled mark at the top of the plot,
+with no rule or label. The hover card names it. The chart draws an event of kind
+`unassigned` the same way, as a ring. Compare marks these events and a contamination where
+they happened in each run. An event of kind `unassigned` takes the kind its type has in
+another run of the cohort.
 
 The global catalogs at `GET /api/event-kinds` and `GET /api/operation-modes`
 are available to authenticated readers in position order. Codes are stable

@@ -90,6 +90,51 @@ describe('layoutEventLabels', () => {
     expect(placed.map(({ text }) => text)).toEqual(['Feed start']);
   });
 
+  it('lets a leader pass under the end of the label before it', () => {
+    const placed = place([
+      { rulePx: 64.5, text: 'Feed start' },
+      { rulePx: 101, text: 'Induction' },
+    ]);
+
+    expect(placed.map(({ text, leader }) => [text, leader])).toEqual([
+      ['Feed start', false],
+      ['Induction', true],
+    ]);
+    expectApart(placed);
+  });
+
+  it('turns a label to the other side of its rule to make room for a lower-ranked one', () => {
+    const placed = layoutEventLabels(
+      [
+        { rulePx: 150, text: 'Feed start', rank: 1 },
+        { rulePx: 160, text: 'Media change', rank: 3 },
+      ],
+      [150, 160],
+      PLOT,
+      FONT
+    );
+
+    expect(placed.map(({ text, side, leader }) => [text, side, leader])).toEqual([
+      ['Feed start', 'left', false],
+      ['Media change', 'right', false],
+    ]);
+  });
+
+  it('slides a label for one of the same rank, but never for a lower rank', () => {
+    const requests = (rank: number) => [
+      { rulePx: 60, text: 'Feed start', rank: 1 },
+      { rulePx: 56, text: 'pH', rank },
+    ];
+    const same = layoutEventLabels(requests(1), [56, 60], PLOT, FONT);
+    const lower = layoutEventLabels(requests(3), [56, 60], PLOT, FONT);
+
+    expect(same.map(({ text, leader }) => [text, leader])).toEqual([
+      ['pH', false],
+      ['Feed start', true],
+    ]);
+    expect(lower.map(({ text, left }) => [text, left])).toEqual([['Feed start', 63]]);
+  });
+
   it('leaves a label out when no arrangement fits it', () => {
     const placed = place(
       ['Feed start', 'Base addition', 'Temperature shift', 'Antifoam', 'Sample'].map((text, i) => ({
@@ -119,13 +164,13 @@ describe('mergeCoincidentMarkers', () => {
     ]);
   });
 
-  it('ranks a merged label as its best-known event', () => {
+  it('ranks a merged label as its highest-ranked event', () => {
     expect(
       mergeCoincidentMarkers([
-        { hours: 8, label: 'Media change', kind: 'unassigned' },
-        { hours: 8, label: 'Feed start', kind: 'feed_start' },
+        { hours: 0, label: 'Inoculation', kind: 'inoculation' },
+        { hours: 0, label: 'Transfer', kind: 'transfer' },
       ])
-    ).toEqual([{ hours: 8, label: 'Media change · Feed start', kind: 'feed_start' }]);
+    ).toEqual([{ hours: 0, label: 'Inoculation · Transfer', kind: 'transfer' }]);
   });
 });
 

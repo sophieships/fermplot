@@ -23,6 +23,10 @@ const EVENT_LABEL_MOVED_PX = 0.5;
 // What putting a label on the far side of its rule counts as, in px slid, when two
 // arrangements are compared.
 const EVENT_LABEL_FLIP_COST_PX = 4;
+// A leader may pass under the end of the label beside it, about one short word, and no
+// farther: past that it reads as that label's underline, so the label is left out instead.
+const EVENT_LEADER_MAX_UNDER_PX = 24;
+const EVENT_LABEL_STRONG_WEIGHT = 600;
 
 export interface RunEventMarker {
   hours: number;
@@ -34,7 +38,6 @@ export interface RunEventMarker {
 const INCIDENT_KINDS: ReadonlySet<string> = new Set([
   'antifoam_addition',
   'foam_out',
-  'contamination_detected',
   'utility_upset',
   'probe_calibration',
 ]);
@@ -44,15 +47,37 @@ export function isIncident(marker: Pick<RunEventMarker, 'kind'>): boolean {
   return marker.kind !== undefined && INCIDENT_KINDS.has(marker.kind);
 }
 
-/**
- * Lower claims the label line first. An unrecognised source label can still name a
- * milestone, so it keeps a label, after the known kinds.
- */
-export function labelRank(marker: Pick<RunEventMarker, 'kind'>): number {
-  return marker.kind === 'unassigned' ? 1 : 0;
+/** Contamination makes every reading after it suspect: it is labelled first, in a heavier weight. */
+export function isFault(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return marker.kind === 'contamination_detected';
 }
 
-/** Labels in the order they claim space: known kinds first, then by time. */
+/** A source label the catalogue does not know: drawn as a ring the hover card names. */
+export function isUnrecognised(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return marker.kind === 'unassigned';
+}
+
+/**
+ * A rule promises a name above it, so only the events that claim the label line get one. The
+ * others are marks at the top of the plot.
+ */
+export function drawsRule(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return !isIncident(marker) && !isUnrecognised(marker);
+}
+
+const RUN_END_KINDS: ReadonlySet<string> = new Set(['inoculation', 'final_harvest']);
+
+/**
+ * Lower claims the label line first: contamination, then the process milestones, then the
+ * run's two ends, which the start and end of the data already show.
+ */
+export function labelRank(marker: Pick<RunEventMarker, 'kind'>): number {
+  if (isFault(marker)) return 0;
+  if (marker.kind !== undefined && RUN_END_KINDS.has(marker.kind)) return 2;
+  return 1;
+}
+
+/** Labels in the order they claim space: by `labelRank`, then by time. */
 export function byLabelPriority(markers: readonly RunEventMarker[]): RunEventMarker[] {
   return [...markers].sort(
     (left, right) => labelRank(left) - labelRank(right) || left.hours - right.hours
@@ -68,6 +93,10 @@ export interface PlotSpan {
 export interface EventLabelRequest {
   rulePx: number;
   text: string;
+  /** From `labelRank`; requests come in rank order, and a label never slides for a later rank. */
+  rank?: number;
+  /** Set in the heavier weight. */
+  strong?: boolean;
 }
 
 export interface PlacedEventLabel extends EventLabelRequest {
@@ -81,9 +110,15 @@ export interface PlacedEventLabel extends EventLabelRequest {
   leader: boolean;
 }
 
+/** The weight a label is drawn in. */
+export function eventLabelWeight(strong: boolean | undefined): number | 'normal' {
+  return strong ? EVENT_LABEL_STRONG_WEIGHT : 'normal';
+}
+
 /** The label's drawn width, from the text measurer ECharts lays its own text out with. */
-export function eventLabelWidthPx(label: string, fontFamily: string): number {
-  return format.getTextRect(label, `${EVENT_LABEL_SIZE_PX}px ${fontFamily}`).width;
+export function eventLabelWidthPx(label: string, fontFamily: string, strong = false): number {
+  const weight = strong ? `${EVENT_LABEL_STRONG_WEIGHT} ` : '';
+  return format.getTextRect(label, `${weight}${EVENT_LABEL_SIZE_PX}px ${fontFamily}`).width;
 }
 
 /**
@@ -108,13 +143,14 @@ export function mergeCoincidentMarkers(markers: readonly RunEventMarker[]): RunE
 }
 
 /**
- * The event the time axis counts from: one event type at hour 0. The axis title names it,
- * so its rule carries no label of its own.
+ * The event the time axis counts from: one event type at hour 0, not an incident. An event
+ * with a rule there comes before one drawn as a ring. The axis title names it, so it draws no
+ * rule or mark: one would sit on the y axis and say the title again.
  */
 export function axisOriginLabel(markers: readonly RunEventMarker[]): string | null {
-  const labels = new Set(
-    markers.filter((marker) => marker.hours === 0 && !isIncident(marker)).map((m) => m.label)
-  );
+  const atZero = markers.filter((marker) => marker.hours === 0 && !isIncident(marker));
+  const ruled = atZero.filter(drawsRule);
+  const labels = new Set((ruled.length > 0 ? ruled : atZero).map((marker) => marker.label));
   return labels.size === 1 ? [...labels][0] : null;
 }
 
@@ -124,9 +160,15 @@ export function hoursFromAxisName(originLabel: string): string {
 
 interface Candidate extends EventLabelRequest {
   index: number;
+  rank: number;
   side: 'right' | 'left';
   preferred: 'right' | 'left';
   width: number;
+  /**
+   * Set once a later-ranked label is being placed: it may still turn to the other side of its
+   * rule, which keeps it beside the rule, but never slides. One already slid stays put.
+   */
+  settled?: { left: number } | 'beside';
   /** The nearest rules either side, which a slid label may not pass. */
   previousRulePx: number;
   nextRulePx: number;
@@ -142,29 +184,44 @@ function besideRule({ rulePx, side, width }: Candidate): number {
   return side === 'right' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
 }
 
+/** Whether every leader runs under other labels no farther than the allowance. */
+function leadersClear(labels: readonly Candidate[], lefts: readonly number[]): boolean {
+  return labels.every((label, i) => {
+    const near = label.side === 'right' ? lefts[i] : lefts[i] + label.width;
+    const from = Math.min(label.rulePx, near);
+    const to = Math.max(label.rulePx, near);
+    return labels.every(
+      (other, j) =>
+        j === i ||
+        Math.min(to, lefts[j] + other.width) - Math.max(from, lefts[j]) <= EVENT_LEADER_MAX_UNDER_PX
+    );
+  });
+}
+
 /**
  * Lefts for labels in rule order, each slid only away from its rule and never past the next
- * rule, so no leader crosses a rule; null when they cannot all fit on the line.
+ * rule, so no leader crosses a rule or runs far under another label; null when they cannot
+ * all fit on the line.
  */
 function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null {
   const bounds = labels.map((label) => {
-    const beside = besideRule(label);
-    if (label.side === 'right') {
-      return {
-        low: beside,
-        high: Math.min(
-          plot.right - label.width,
-          Math.max(beside, label.nextRulePx - EVENT_LABEL_PAD_PX)
-        ),
-      };
+    if (label.settled && label.settled !== 'beside') {
+      return { low: label.settled.left, high: label.settled.left };
     }
-    return {
-      low: Math.max(
-        plot.left,
-        Math.min(beside, label.previousRulePx + EVENT_LABEL_PAD_PX - label.width)
-      ),
-      high: beside,
-    };
+    const beside = besideRule(label);
+    const fixed = label.settled === 'beside';
+    if (label.side === 'right') {
+      const high = Math.min(
+        plot.right - label.width,
+        Math.max(beside, label.nextRulePx - EVENT_LABEL_PAD_PX)
+      );
+      return { low: beside, high: fixed ? Math.min(high, beside) : high };
+    }
+    const low = Math.max(
+      plot.left,
+      Math.min(beside, label.previousRulePx + EVENT_LABEL_PAD_PX - label.width)
+    );
+    return { low: fixed ? Math.max(low, beside) : low, high: beside };
   });
 
   const lowest: number[] = [];
@@ -178,7 +235,8 @@ function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null 
     highest[i] = Math.min(bounds[i].high, before - EVENT_LABEL_GAP_PX - labels[i].width);
   }
   if (labels.some((_, i) => lowest[i] > highest[i])) return null;
-  return labels.map((label, i) => (label.side === 'right' ? lowest[i] : highest[i]));
+  const lefts = labels.map((label, i) => (label.side === 'right' ? lowest[i] : highest[i]));
+  return leadersClear(labels, lefts) ? lefts : null;
 }
 
 function displacement(labels: readonly Candidate[], lefts: readonly number[]): number {
@@ -197,10 +255,11 @@ function flip(label: Candidate): Candidate {
 
 /**
  * Horizontal labels on one line above the plot. A label sits beside its rule, on the right
- * unless it is near the plot's right edge. When a neighbour is in the way, the two face away
- * from each other or the label slides along the line, whichever moves the labels least, and a
- * leader joins a slid label to its rule. Requests are placed in order, and one that cannot fit
- * is left out: its rule is still drawn.
+ * unless it is near the plot's right edge. When a neighbour of the same rank is in the way, the
+ * two face away from each other or the label slides along the line, whichever moves
+ * the labels least, and a leader joins a slid label to its rule. Requests are placed in order,
+ * a label never slides to make room for a lower-ranked one, and one that cannot fit is left out:
+ * its rule is still drawn.
  */
 export function layoutEventLabels(
   requests: readonly EventLabelRequest[],
@@ -215,11 +274,18 @@ export function layoutEventLabels(
 
   requests.forEach((request, index) => {
     if (!(request.rulePx >= plot.left && request.rulePx <= plot.right)) return;
-    const width = eventLabelWidthPx(request.text, fontFamily);
+    const rank = request.rank ?? 0;
+    kept = kept.map((label, i) => {
+      if (label.rank >= rank || label.settled) return label;
+      const slid = Math.abs(lefts[i] - besideRule(label)) > EVENT_LABEL_MOVED_PX;
+      return { ...label, settled: slid ? { left: lefts[i] } : 'beside' };
+    });
+    const width = eventLabelWidthPx(request.text, fontFamily, request.strong);
     const preferred = preferredSide(request.rulePx, width, plot);
     const own: Candidate = {
       ...request,
       index,
+      rank,
       side: preferred,
       preferred,
       width,
@@ -229,7 +295,11 @@ export function layoutEventLabels(
     const before = kept.findLastIndex((label) => label.rulePx <= request.rulePx);
     const turned = (from: number, to: number, side?: 'left' | 'right') =>
       kept.map((label, i) =>
-        i < from || i > to ? label : side ? { ...label, side } : flip(label)
+        i < from || i > to || (label.settled && label.settled !== 'beside')
+          ? label
+          : side
+            ? { ...label, side }
+            : flip(label)
       );
     // Labels near the new one turned: a neighbour either way, or a run of neighbours turned
     // away from it, since a crowded line makes room only when several turn together. Built
@@ -270,6 +340,7 @@ export function layoutEventLabels(
     index: label.index,
     rulePx: label.rulePx,
     text: label.text,
+    ...(label.strong ? { strong: true } : {}),
     side: label.side,
     left: lefts[i],
     right: lefts[i] + label.width,

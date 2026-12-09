@@ -526,6 +526,20 @@ describe('buildCompareOverlayOption', () => {
     expect(option.xAxis).toMatchObject({ name: 'Elapsed hours' });
     expect(axes.map((axis) => axis?.name)).toEqual(['g/L', undefined]);
   });
+
+  it('keeps the aligned event in the x axis title when another event shares its hour 0', () => {
+    const { view, ...descriptor } = fixtureDescriptor('a');
+    const aligned = runSeries({
+      descriptor: { ...descriptor, view: { ...view, frame: 'anchor_relative' } },
+    });
+    const option = optionFor(
+      [panel({ series: [aligned], anchorLabel: 'Unassigned' })],
+      TEST_CHART_THEME,
+      [{ label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true }]
+    );
+
+    expect(option.xAxis).toMatchObject({ name: 'Hours from Unassigned' });
+  });
 });
 
 describe('overlay event bands', () => {

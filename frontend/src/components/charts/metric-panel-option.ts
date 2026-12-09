@@ -152,6 +152,9 @@ export interface MetricPanelInput {
   xMode: RunTimeAxisMode;
   /** What the x axis measures in relative mode; clock mode is always 'Clock time'. */
   xAxisName?: string;
+  /** The hours count from an event the caller chose, which `xAxisName` names: no event at
+   * hour 0 renames the axis. */
+  alignedToEvent?: boolean;
   /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
   clockOriginMs: number | null;
   /** Clock axis labels are formatted in this zone; omitted, the viewer's own. */
@@ -528,9 +531,10 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
   const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
-  const axisOrigin = clockAxis
-    ? null
-    : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
+  const axisOrigin =
+    clockAxis || input.alignedToEvent
+      ? null
+      : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
   const annotation = panelAnnotationSeries(input, panelEventMarkers(input), axisOrigin);
   const yExtent = log
     ? null
