@@ -28,7 +28,8 @@ that it makes wrong.
   scientist completes the experiment", "fermPlot deletes the old generation".
 - In `contracts/` and `../SECURITY.md`, use "must" for an obligation and "can" for a
   possibility or permission, or state the fact directly. Avoid "should", "may",
-  "might" and "could". The check reports these lowercase words in prose and tables.
+  "might" and "could". The check reports these words in prose and tables. It
+  reports "may" in lowercase only, so the month May passes.
   It skips YAML front matter.
 - Write one instruction in each numbered step. The check reports a step if it has more
   than one sentence or exceeds 20 words.

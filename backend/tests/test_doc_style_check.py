@@ -144,6 +144,7 @@ def test_lowercase_modals_in_contract_tables_are_the_only_table_faults(tmp_path:
         "| --- | --- |\n"
         "| The pump may stop. | The reading could change. The check is skipped. |\n"
         "| May 2022 | The setting is `could`. |\n"
+        "| `name` | Could be empty. |\n"
     )
     _repository(tmp_path, {"docs/contracts/rules.md": table, "docs/guide.md": table})
 
@@ -153,6 +154,7 @@ def test_lowercase_modals_in_contract_tables_are_the_only_table_faults(tmp_path:
     assert result.stdout.splitlines()[:-1] == [
         'docs/contracts/rules.md:3: modal verb: "could"',
         'docs/contracts/rules.md:3: modal verb: "may"',
+        'docs/contracts/rules.md:5: modal verb: "Could"',
     ]
 
 
@@ -226,6 +228,9 @@ def test_numbered_steps_report_length_or_form(tmp_path: Path, step: str, fault: 
         "Open the file and read the result.",
         "Bring the sample.",
         "Feed the sample into the reader.",
+        "Each morning, check the alarm inbox.",
+        "Using the AWS console, open the bucket.",
+        "Reseed the plate.",
     ],
 )
 def test_steps_accept_commands_and_object_lists(tmp_path: Path, step: str) -> None:

@@ -49,7 +49,7 @@ VAGUE_PHRASES = (
     r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
 )
 FUTURE = r"will|shall|going to"
-MODALS = re.compile(r"\b(?:should|may|might|could)(?:n['’]t)?(?!\w)")
+MODALS = re.compile(r"\b(?:[Ss]hould|may|[Mm]ight|[Cc]ould)(?:n['’]t)?(?!\w)")
 
 LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>[0-9]{1,9})[.)])[ \t]+")
 FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
@@ -57,8 +57,8 @@ FRONT_MATTER = re.compile(
     r"\A---[ \t]*\n.*?^(?:---|\.\.\.)[ \t]*(?=\n|$)", re.DOTALL | re.MULTILINE
 )
 STEP_INTRO = re.compile(
-    r"^(?:after|at|before|during|for|from|given|if|in|once|on|to|under|unless|until|when|"
-    r"while|with|without)\s+[^,]+,\s*",
+    r"^(?:after|at|before|during|each|every|for|from|given|if|in|once|on|to|under|unless|until|"
+    r"using|when|while|with|without)\s+[^,]+,\s*",
     re.IGNORECASE,
 )
 STEP_SUBJECTS = set(
@@ -66,8 +66,8 @@ STEP_SUBJECTS = set(
 )
 STEP_SUFFIX_EXCEPTIONS = set(
     (
-        "bleed breed bring cling embed exceed feed fling heed need ping proceed ring seed "
-        "shed shred sing sled sling speed spring sting string swing wed wing wring"
+        "bleed breed bring cling embed exceed feed fling heed need ping proceed reseed ring seed "
+        "shed shred sing sled sling speed spring sting string succeed swing wed weed wing wring"
     ).split()
 )
 
