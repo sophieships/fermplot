@@ -12,6 +12,7 @@ fermPlot uses a system identity for response refresh. Least privilege limits its
 authority to one operation and the jobs that operation queues. Fail-safe defaults
 give it no API key or membership and require an active identity and workspace.
 Complete mediation checks that authority on admission, replay, and execution.
+
 A receipt and audit row account for each admission. A separate audit transaction
 records a refusal after the command rolls back. [Saltzer and Schroeder, The Protection
 of Information in Computer Systems (1975)](https://web.mit.edu/Saltzer/www/publications/protection/).
