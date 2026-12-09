@@ -14,7 +14,7 @@ from app.services.balance.retained.resolve import (
     balance_resolver_digest,
     preview_balance,
 )
-from app.services.balance.retained.run_channels import evaluate_retained_balance
+from app.services.balance.retained.run_channels import replay_balance
 
 __all__ = [
     "BALANCE_RESOLVER_VERSION",
@@ -27,8 +27,8 @@ __all__ = [
     "balance_projection",
     "balance_resolver_digest",
     "balance_response_metrics",
-    "evaluate_retained_balance",
     "prepare_retained_balance",
     "preview_balance",
+    "replay_balance",
     "retained_evidence",
 ]

@@ -37,7 +37,13 @@ from app.schemas.series import CollectionOrigin
 from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
-from app.services.balance.evaluator import BalanceResult, retain_balance_result
+from app.services.balance.evaluator import (
+    RUN_FACT_METRIC_UNAPPROVED,
+    BalanceResult,
+    effective_spec,
+    gas_source_conflict,
+    retain_balance_result,
+)
 from app.services.balance.retained.observations import (
     _collect,
     _repeats,
@@ -45,12 +51,9 @@ from app.services.balance.retained.observations import (
     balance_basis,
 )
 from app.services.balance.retained.run_channels import (
-    RUN_FACT_METRIC_UNAPPROVED,
     balance_identities,
-    effective_spec,
-    evaluate_retained_balance,
     freeze_run_facts,
-    gas_source_conflict,
+    replay_balance,
     run_fact_acquisition_refusal,
     run_fact_channels,
 )
@@ -352,7 +355,7 @@ def _stream(
             "run_fact_refusal": fact_refusal,
         }
     )
-    result = evaluate_retained_balance(context, observations)
+    result = replay_balance(context, observations)
     for key in context.run_fact_inputs.keys() & result.accounting.keys():
         accounting = RetainedBalanceAccounting.model_validate(
             result.accounting[key], from_attributes=True

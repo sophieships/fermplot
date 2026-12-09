@@ -14,9 +14,9 @@ from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput
+from app.services.balance.evaluator import effective_spec
 from app.services.balance.retained.run_channels import (
     balance_identities,
-    effective_spec,
     run_fact_channels,
 )
 from app.services.balance.run_facts import RunFacts, read_run_facts
