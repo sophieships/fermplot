@@ -130,6 +130,11 @@
       }
     }
   },
+  "cho_qp": {
+    "median": 0.045,
+    "p95": 0.135,
+    "reason": "Largest matched-truth calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/analysis-scoring.md."
+  },
   "ethanol_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12

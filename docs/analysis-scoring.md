@@ -14,7 +14,8 @@ or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
 
 The corpus is a directory of `*.csv` files, each with the `*.truth.json` that
 `scripts/synth_data/generate.py` writes beside it; a file without its pair is an error.
-Generate the corpus at `v4-mechanistic-11` or later to score the specific rates.
+Generate the corpus at `v4-mechanistic-11` or later to score the dry-cell-weight rates
+and at `v4-mechanistic-14` or later to score CHO qP.
 The command prints one row per quantity and organism model, then an `ALL` row per
 quantity, with the coverage rows in a second table, then every refused run with its
 reason. The script exits 0 when every row passes, 1 on a breach and 2 when it cannot read
@@ -41,6 +42,7 @@ run has it, `Glucose Delivered (kg)` as the consumed species' delivered grams, a
 | `net_formation` | `net_formation:v1` on dry cell weight over an `all` window, using Doran's unsteady-state material balance (`contracts/reactor-balance.md`) | `balance.species_ledger.biomass.formed_g − consumed_g` | runs whose biomass ledger is in grams |
 | `specific_rate` | `specific_rate:v1` on the window below | equal-weight least-squares slope with an intercept of cumulative net species formation against cumulative biomass exposure at the usable species assays on the shared span | runs with specific-rate truth on a dry-cell-weight basis |
 | `mean_specific_rate` | `mean_specific_rate:v1` on the same window | change in net species formation divided by change in biomass exposure between the shared endpoints | same runs as `specific_rate` |
+| `cho_qp` | `mean_specific_rate:v1` on product concentration and viable cell density over an `all` window, in pg/cell/day | `balance.cho_qp.mean_qp_pg_per_cell_day` over the shared assay span | CHO fed-batch runs |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | net-conversion closure from the carbon truth terms for the spec's columns | runs with enough carbon consumed and a nonzero reference ratio |
@@ -119,6 +121,15 @@ withdrawal. The evaluator estimates those same quantities from the exported assa
 online readings using its [balance rules](contracts/reactor-balance.md#specific-rates).
 The limits use the closure calibration rule and seed offsets, with the held-out offset
 of 41,890,000. [Specific-rate scores and limits](evidence/2026-12-07-specific-rate-scoring.md).
+
+CHO qP uses the clean product inventory change plus product withdrawn in samples,
+divided by the clean amount-based viable cell exposure over the shared assay span.
+The exposure uses the dense simulation clock, with each step ending before the sample
+draw at that time. The truth records both terms and the span used for the score.
+On the two 180-run calibration corpora, each with 51 CHO runs, the median and p95
+relative errors were 3.50% and 10.64% at `v4-mechanistic-2` and 3.47% and 10.55% at
+`v4-mechanistic-13`. The limits are 4.5% and 13.5%. The clean trajectories reproduce
+the original CHO CSVs in both corpora.
 
 The truth growth rate is fitted on concentrations, while growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is

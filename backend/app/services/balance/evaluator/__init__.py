@@ -6,6 +6,7 @@ from app.services.balance.evaluator.closure import (
     unused_closure_species,
 )
 from app.services.balance.evaluator.evaluate import (
+    REPORTED_IVCD_INPUT,
     RUN_FACT_ACQUISITION_AMBIGUOUS,
     RUN_FACT_ACQUISITION_NONE,
     RUN_FACT_METRIC_UNAPPROVED,
@@ -38,6 +39,7 @@ from app.services.balance.evaluator.results import (
 )
 
 __all__ = [
+    "REPORTED_IVCD_INPUT",
     "BALANCE_METHODS",
     "RUN_FACT_ACQUISITION_AMBIGUOUS",
     "RUN_FACT_ACQUISITION_NONE",

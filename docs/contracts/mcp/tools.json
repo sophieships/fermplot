@@ -5534,7 +5534,8 @@
                 "enum": [
                   "net_formation:v1",
                   "yield:v1",
-                  "growth_rate_on_amounts:v1"
+                  "growth_rate_on_amounts:v1",
+                  "viable_cell_integrals:v1"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -6755,6 +6756,7 @@
                     "mean_specific_rate:v1": "#/$defs/SpecificRateCalculation",
                     "net_formation:v1": "#/$defs/BalanceCalculation",
                     "specific_rate:v1": "#/$defs/SpecificRateCalculation",
+                    "viable_cell_integrals:v1": "#/$defs/BalanceCalculation",
                     "yield:v1": "#/$defs/BalanceCalculation"
                   },
                   "propertyName": "method"

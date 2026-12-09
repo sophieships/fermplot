@@ -7,6 +7,7 @@ from scripts.analysis_scoring.columns import (
     GLUCOSE,
     GLUCOSE_DELIVERED,
     SAMPLED_VOLUME,
+    VIABLE_CELL_DENSITY,
     VOLUME,
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
@@ -14,7 +15,8 @@ from scripts.analysis_scoring.quantities import QUANTITIES
 from scripts.analysis_scoring.results import Measured
 from scripts.analysis_scoring.specific_rates import score_specific_rate
 from scripts.synth_data.models import SamplePoint
-from scripts.synth_data.truth_writer import specific_rate_truth
+from scripts.synth_data.observations import PRODUCT
+from scripts.synth_data.truth_writer import cho_qp_truth, specific_rate_truth
 
 
 def test_clean_exposure_integrates_the_biomass_present_before_and_after_sampling():
@@ -46,6 +48,32 @@ def test_clean_exposure_integrates_the_biomass_present_before_and_after_sampling
         "biomass_exposure_g_h": [0, 8, 14],
     }
     assert truth["biomass"]["net_formation_g"] == [0, 0]
+
+
+def test_clean_cho_qp_counts_sampled_product_and_integrates_cells_before_each_draw():
+    rows = [
+        {
+            "Time (h)": time,
+            VOLUME: volume,
+            SAMPLED_VOLUME: sampled,
+            VIABLE_CELL_DENSITY: density,
+            PRODUCT: product,
+        }
+        for time, volume, sampled, density, product in (
+            (0, 2, 0, 1, 0.1),
+            (24, 2, 1, 2, 0.4),
+            (48, 4, 1, 3, 0.5),
+        )
+    ]
+    whole = cho_qp_truth(rows, 0, 48)
+    assert whole.net_formation_g == pytest.approx(2.2)
+    assert whole.ivcc_cell_days == pytest.approx(1.2e10)
+    assert whole.mean_qp_pg_per_cell_day == pytest.approx(183.333333333)
+
+    after_draw = cho_qp_truth(rows, 24, 48)
+    assert after_draw.net_formation_g == pytest.approx(1.2)
+    assert after_draw.ivcc_cell_days == pytest.approx(8.0e9)
+    assert after_draw.mean_qp_pg_per_cell_day == pytest.approx(150.0)
 
 
 @pytest.mark.core

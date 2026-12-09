@@ -60,9 +60,13 @@ MIN_GROWTH_OBSERVATIONS = 3
 
 
 class _Species:
-    def __init__(self, vessel: Vessel, record: ReactorRecord, species: str) -> None:
+    def __init__(
+        self, vessel: Vessel, record: ReactorRecord, species: str, *, biomass: bool = False
+    ) -> None:
         self.vessel, self.species, self.sort = vessel, species, record.sorts.get(species)
-        concentration = record.concentrations_g_per_l.get(species, Series((), ()))
+        concentration = record.cell_densities_per_l.get(species) if biomass else None
+        if concentration is None:
+            concentration = record.concentrations_g_per_l.get(species, Series((), ()))
         self.concentration = distinct(concentration, Channel.CONCENTRATION, species)
         fraction = record.liquid_fractions.get(species)
         self.fraction = distinct(fraction, Channel.LIQUID_FRACTION, species)
@@ -446,7 +450,7 @@ def corrected_log_amounts(
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     try:
         vessel = Vessel(record, max_bracket_gap_hours)
-        amounts = _Species(vessel, record, species)
+        amounts = _Species(vessel, record, species, biomass=True)
         if record.final_harvest_hours is not None:
             end_hours = min(end_hours, record.final_harvest_hours)
         window = observations(amounts.concentration.times_hours, start_hours, end_hours)

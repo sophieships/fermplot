@@ -72,7 +72,9 @@ class BalanceMethodsRead(ClosedStrict):
     entry_roles: list[EntryRoleOption]
 
 
-def _role_option(role: BalanceRole, required: frozenset[BalanceRole]) -> BalanceRoleOption:
+def _role_option(
+    method: BalanceMethod, role: BalanceRole, required: frozenset[BalanceRole]
+) -> BalanceRoleOption:
     substitute = OPTICAL_DENSITY_ROLES.get(role)
     paired = next(
         (concentration for concentration in required if SPECIES_ROLES.get(concentration) == role),
@@ -83,7 +85,11 @@ def _role_option(role: BalanceRole, required: frozenset[BalanceRole]) -> Balance
         quantity_kind=ROLE_QUANTITY_KINDS[role],
         required=role in required,
         same_species_as=paired or substitute,
-        species=next((species for gas, species in EXCHANGE_SPECIES.items() if role == gas), None),
+        species=(
+            "viable_cells"
+            if method == "viable_cell_integrals:v1" and role == "biomass"
+            else next((species for gas, species in EXCHANGE_SPECIES.items() if role == gas), None)
+        ),
         stands_in_for=substitute,
     )
 
@@ -101,7 +107,7 @@ def balance_method_options() -> BalanceMethodsRead:
                 basis=basis,
                 family=family,
                 roles=[
-                    _role_option(role, required)
+                    _role_option(method, role, required)
                     for role in sorted(required | OPTIONAL_ROLES[method])
                     if not run_supplies(role)
                 ],

@@ -182,6 +182,8 @@ class ResponseCatalogue:
         ).all()
         output_symbol, _ = balance_output_identity(method)
         symbols = {output_symbol}
+        if method in ("specific_rate:v1", "mean_specific_rate:v1"):
+            symbols.update(("pg/cell/day", "pmol/cell/day"))
         species = set(species)
         if facts.solutions:
             symbols.update(("g", "L"))

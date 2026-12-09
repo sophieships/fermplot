@@ -37,6 +37,7 @@ from app.models.domain import (
     Job,
     ResponseJob,
     TargetType,
+    Unit,
 )
 from app.schemas.auth import Principal
 from app.schemas.experiment_design import ConditionKindInput
@@ -175,9 +176,32 @@ def get_responses(
             inputs.setdefault(pin.spec_version_id, []).append(
                 ResponseSpecMetricRead(input_key=pin.input_key, metric_id=pin.metric_id)
             )
+    output_symbols = dict(
+        db.execute(
+            select(Unit.id, Unit.symbol).where(
+                Unit.id.in_(
+                    [
+                        version.output_unit_id
+                        for version in versions.values()
+                        if version.spec["schema_version"] == 2
+                        and version.output_unit_id is not None
+                    ]
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
     return ResponseListResponse(
         responses=[
-            response_read(row, versions[row.id], inputs.get(versions[row.id].id)) for row in rows
+            response_read(
+                row,
+                version,
+                inputs.get(version.id),
+                output_symbols.get(version.output_unit_id) if version.output_unit_id else None,
+            )
+            for row in rows
+            for version in (versions[row.id],)
         ],
         total=total,
         limit=limit,

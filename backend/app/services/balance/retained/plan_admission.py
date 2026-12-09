@@ -14,7 +14,7 @@ from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.experiment_responses import ResponseSpec
 from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput
-from app.services.balance.evaluator import effective_spec
+from app.services.balance.evaluator import REPORTED_IVCD_INPUT, effective_spec
 from app.services.balance.retained.run_channels import (
     balance_identities,
     run_fact_channels,
@@ -75,6 +75,7 @@ class ResponsePlanAdmission:
         if isinstance(spec, ScientificSpecV1):
             return None
         channels, _, _ = self.balance.inputs(workspace_id, run_id, spec)
+        channels.pop(REPORTED_IVCD_INPUT, None)
         return _missing_balance_approval(channels, self.approved)
 
 

@@ -2,7 +2,18 @@
 
 import math
 
+from app.core.composition import molar_mass
+from app.db.seeds.cell_units import (
+    CELL_DAYS,
+    CELL_HOURS,
+    GRAMS_PER_CELL_HOUR,
+    MOLES_PER_CELL_HOUR,
+    PICOGRAMS_PER_CELL_DAY,
+    PICOMOLES_PER_CELL_DAY,
+)
+from app.schemas.balance_roles import CellSpecificUnit, SpeciesIdentity
 from app.schemas.balance_specs import BalanceParameters, SpecificRateParameters
+from app.schemas.retained_balance_results import ViableCellIntegrals
 from app.services.balance.evaluator.results import BalanceReduction
 from app.services.balance.kernel import (
     MIN_GROWTH_OBSERVATIONS,
@@ -10,8 +21,46 @@ from app.services.balance.kernel import (
     Refusal,
     RefusalReason,
     specific_rate_terms,
+    viable_cell_exposure,
 )
 from app.services.scientific_methods import Outcome, RateFit, ReasonCode
+from app.services.unit_conversion import conversion_coefficients
+
+_CELL_DAYS_PER_HOUR, _ = conversion_coefficients(CELL_HOURS, CELL_DAYS)
+_PICOGRAMS_PER_CELL_DAY, _ = conversion_coefficients(GRAMS_PER_CELL_HOUR, PICOGRAMS_PER_CELL_DAY)
+_PICOMOLES_PER_CELL_DAY, _ = conversion_coefficients(MOLES_PER_CELL_HOUR, PICOMOLES_PER_CELL_DAY)
+
+
+def specific_rate_scale(unit: CellSpecificUnit | None, numerator: SpeciesIdentity | None) -> float:
+    """Convert an hourly rate in grams to its reporting basis."""
+    if unit is None:
+        return 1.0
+    if unit == "pg/cell/day":
+        return float(_PICOGRAMS_PER_CELL_DAY)
+    assert numerator is not None and numerator.formula is not None
+    return float(_PICOMOLES_PER_CELL_DAY) / molar_mass(numerator.formula)
+
+
+def reduce_viable_cell_integrals(
+    record: ReactorRecord, start: float, end: float, parameters: BalanceParameters
+) -> BalanceReduction | Refusal:
+    """Report both amount and density integrals on a day basis."""
+    exposure = viable_cell_exposure(
+        record, start, end, max_bracket_gap_hours=parameters.max_bracket_gap_hours
+    )
+    if isinstance(exposure, Refusal):
+        return exposure
+    result = ViableCellIntegrals(
+        ivcc_cell_days=exposure.cell_hours * float(_CELL_DAYS_PER_HOUR),
+        ivcd_cell_days_per_l=exposure.cell_hours_per_l * float(_CELL_DAYS_PER_HOUR),
+    )
+    return BalanceReduction(
+        Outcome.VALUE,
+        result.ivcc_cell_days,
+        exposure.start_hours,
+        exposure.end_hours,
+        viable_cell_integrals=result,
+    )
 
 
 def reduce_specific_rate(

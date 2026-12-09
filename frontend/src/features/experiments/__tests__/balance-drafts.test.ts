@@ -74,6 +74,14 @@ const storedSpecs: ScientificSpecV2Output[] = [
       },
     },
   },
+  {
+    ...storedBalanceSpec,
+    calculation: {
+      method: 'specific_rate:v1',
+      parameters: { max_bracket_gap_hours: 24, direction: 'consumption' },
+    },
+    inputs: { species: glucoseInput, biomass: { ...glucoseInput, metric_id: ids.reference } },
+  },
 ];
 
 it.each(storedSpecs)('round-trips the stored $calculation.method specification', (stored) => {

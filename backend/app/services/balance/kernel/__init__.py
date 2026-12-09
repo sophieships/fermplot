@@ -58,7 +58,7 @@ from app.services.balance.kernel.gas_record import (
     Sign,
 )
 from app.services.balance.kernel.mass import MassClosure, independent_mass_basis, mass_closure
-from app.services.balance.kernel.reading import knots, linear, trapezoid_step
+from app.services.balance.kernel.reading import knots, linear, trapezoid_step, window_change
 from app.services.balance.kernel.record import (
     ControllerVolume,
     Density,
@@ -83,7 +83,7 @@ from app.services.balance.kernel.record import (
     WorkingVolume,
 )
 from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.kernel.specific_rates import specific_rate_terms
+from app.services.balance.kernel.specific_rates import specific_rate_terms, viable_cell_exposure
 from app.services.balance.kernel.vessel import (
     BalanceRefused,
     cumulative_from_rate,
@@ -166,6 +166,7 @@ __all__ = [
     "integrate_feed_rate",
     "knots",
     "linear",
+    "window_change",
     "mass_closure",
     "online_value",
     "respiratory_quotient",
@@ -174,6 +175,7 @@ __all__ = [
     "species_yield",
     "species_yield_terms",
     "specific_rate_terms",
+    "viable_cell_exposure",
     "trapezoid_step",
     "uses_water",
 ]

@@ -4641,7 +4641,8 @@
             "enum": [
               "net_formation:v1",
               "yield:v1",
-              "growth_rate_on_amounts:v1"
+              "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1"
             ],
             "title": "Method",
             "type": "string"
@@ -4876,6 +4877,7 @@
               "net_formation:v1",
               "yield:v1",
               "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -4892,14 +4894,26 @@
             "type": "array"
           },
           "unit": {
-            "enum": [
-              "1",
-              "g",
-              "1/h",
-              "g/(g·h)"
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Unit",
-            "type": "string"
+            "title": "Unit"
           }
         },
         "required": [
@@ -22861,6 +22875,7 @@
                   "net_formation:v1",
                   "yield:v1",
                   "growth_rate_on_amounts:v1",
+                  "viable_cell_integrals:v1",
                   "specific_rate:v1",
                   "mean_specific_rate:v1",
                   "closure:v1",
@@ -26417,6 +26432,7 @@
                     "net_formation:v1",
                     "yield:v1",
                     "growth_rate_on_amounts:v1",
+                    "viable_cell_integrals:v1",
                     "specific_rate:v1",
                     "mean_specific_rate:v1",
                     "closure:v1",
@@ -27183,6 +27199,34 @@
           "acknowledgements"
         ],
         "title": "ReportPublishRequest",
+        "type": "object"
+      },
+      "ReportedIVCD": {
+        "additionalProperties": false,
+        "description": "The change in imported cumulative IVCD over the calculated window.",
+        "properties": {
+          "reading_times_hours": {
+            "default": [],
+            "items": {
+              "type": "number"
+            },
+            "title": "Reading Times Hours",
+            "type": "array"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "value_cell_days_per_l": {
+            "title": "Value Cell Days Per L",
+            "type": "number"
+          }
+        },
+        "required": [
+          "time_hours",
+          "value_cell_days_per_l"
+        ],
+        "title": "ReportedIVCD",
         "type": "object"
       },
       "ResolutionStatus": {
@@ -29195,7 +29239,15 @@
                   "1",
                   "g",
                   "1/h",
-                  "g/(g·h)"
+                  "g/(g·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
                 ],
                 "type": "string"
               },
@@ -30351,6 +30403,7 @@
               "net_formation:v1",
               "yield:v1",
               "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -30544,14 +30597,26 @@
             "title": "Time Hours"
           },
           "unit": {
-            "enum": [
-              "1",
-              "g",
-              "1/h",
-              "g/(g·h)"
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Unit",
-            "type": "string"
+            "title": "Unit"
           },
           "unread_inputs": {
             "default": [],
@@ -30571,6 +30636,16 @@
               }
             ],
             "title": "Value"
+          },
+          "viable_cell_integrals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViableCellIntegrals"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "volume_correction": {
             "anyOf": [
@@ -38253,6 +38328,7 @@
                 "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "viable_cell_integrals:v1": "#/components/schemas/BalanceCalculation",
                 "yield:v1": "#/components/schemas/BalanceCalculation"
               },
               "propertyName": "method"
@@ -38376,6 +38452,7 @@
                 "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
+                "viable_cell_integrals:v1": "#/components/schemas/BalanceCalculation",
                 "yield:v1": "#/components/schemas/BalanceCalculation"
               },
               "propertyName": "method"
@@ -42520,6 +42597,7 @@
               "net_formation:v1",
               "yield:v1",
               "growth_rate_on_amounts:v1",
+              "viable_cell_integrals:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -42564,14 +42642,26 @@
             "title": "Output Unit Id"
           },
           "output_unit_symbol": {
-            "enum": [
-              "1",
-              "g",
-              "1/h",
-              "g/(g·h)"
+            "anyOf": [
+              {
+                "enum": [
+                  "1",
+                  "g",
+                  "1/h",
+                  "g/(g·h)",
+                  "cells·day"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pg/cell/day",
+                  "pmol/cell/day"
+                ],
+                "type": "string"
+              }
             ],
-            "title": "Output Unit Symbol",
-            "type": "string"
+            "title": "Output Unit Symbol"
           },
           "spec": {
             "$ref": "#/components/schemas/ScientificSpecV2-Output"
@@ -47664,6 +47754,36 @@
           "reader"
         ],
         "title": "ViCellXrOptions",
+        "type": "object"
+      },
+      "ViableCellIntegrals": {
+        "additionalProperties": false,
+        "description": "Integrated viable cell count and density, with the reported density if available.",
+        "properties": {
+          "ivcc_cell_days": {
+            "title": "Ivcc Cell Days",
+            "type": "number"
+          },
+          "ivcd_cell_days_per_l": {
+            "title": "Ivcd Cell Days Per L",
+            "type": "number"
+          },
+          "reported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedIVCD"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "ivcc_cell_days",
+          "ivcd_cell_days_per_l"
+        ],
+        "title": "ViableCellIntegrals",
         "type": "object"
       },
       "WithdrawalKind": {

@@ -35,7 +35,7 @@ def response_options(
             )
         ):
             if method in get_args(BalanceMethod):
-                unit, basis = balance_output_identity(cast(BalanceMethod, method))
+                unit, basis = balance_output_identity(cast(BalanceMethod, method), symbol)
                 symbol = basis or unit
             units[response_id] = symbol
     return {

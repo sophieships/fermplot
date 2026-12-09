@@ -89,10 +89,11 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
     assert scored["growth_rate_chosen_window"] == len(holdout.runs)
     assert scored["mass_closure"] == len(holdout.runs)
     rates_count = sum(run.recipe != "cho_fed_batch" for run in holdout.runs)
+    assert scored["cho_qp"] == len(holdout.runs) - rates_count
     specific_rates = {"specific_rate", "mean_specific_rate"}
     for key in specific_rates:
         assert scored[key] == rates_count
-    assert all(row.refused == 0 for row in rows if row.quantity in specific_rates)
+    assert all(row.refused == 0 for row in rows if row.quantity in specific_rates | {"cho_qp"})
     judged = [
         row
         for row in rows

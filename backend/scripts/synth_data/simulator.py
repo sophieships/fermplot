@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 from app.core.csv_processor import CSVProcessor
@@ -33,7 +34,7 @@ from scripts.synth_data.organisms.parametric import CleanSimulation
 from scripts.synth_data.organisms.registry import get_simulator
 from scripts.synth_data.pathologies import apply_pathologies
 from scripts.synth_data.sensors import sample_offline, sample_online
-from scripts.synth_data.truth_writer import specific_rate_truth, write_truth
+from scripts.synth_data.truth_writer import sampled_cho_qp_truth, specific_rate_truth, write_truth
 
 
 def simulate_recipe(
@@ -61,6 +62,9 @@ def simulate_recipe(
     closure = expected_closure(
         clean.balance["element_closure"], (metric for group in groups for metric in group.metrics)
     )
+    balance = {**clean.balance, "element_closure": closure, "specific_rates": rate_truth}
+    if recipe.model_key == "cho_fed_batch" and (qp := sampled_cho_qp_truth(clean.rows, series)):
+        balance["cho_qp"] = asdict(qp)
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,
@@ -74,7 +78,7 @@ def simulate_recipe(
         "tags": recipe.tags,
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,
-        "balance": {**clean.balance, "element_closure": closure, "specific_rates": rate_truth},
+        "balance": balance,
         "planned_conditions": clean.planned_conditions,
         "recorded_conditions": clean.recorded_conditions,
         "signatures": clean.signatures,

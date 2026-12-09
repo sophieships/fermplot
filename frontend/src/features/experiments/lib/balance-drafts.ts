@@ -25,11 +25,13 @@ import {
 import { buildWindow, hours, type WindowDraft, windowDraft } from './response-window-drafts';
 
 type AmountMethod = components['schemas']['BalanceCalculation']['method'];
+type SpecificRateDirection = components['schemas']['SpecificRateParameters']['direction'];
 
 export type BalanceDraft = WindowDraft & {
   method: BalanceMethodOption['method'] | null;
   maxBracketGapHours: string;
   includeSuspect: boolean;
+  direction: SpecificRateDirection | null;
   inputs: Partial<Record<BalanceRole, ResponseInputDraft>>;
   closure: ClosureDraft | null;
   massClosure: MassClosureDraft | null;
@@ -39,10 +41,12 @@ export function balanceDraft(spec?: ScientificSpecV2Output): BalanceDraft {
   const inputs: BalanceDraft['inputs'] = {};
   for (const [role, input] of Object.entries(spec?.inputs ?? {}))
     if (isBalanceRole(role)) inputs[role] = responseInputDraft(input);
+  const parameters = spec?.calculation.parameters;
   return {
     method: spec?.calculation.method ?? null,
     maxBracketGapHours: spec ? String(spec.calculation.parameters.max_bracket_gap_hours) : '',
     includeSuspect: spec?.selection.quality.includes('suspect') ?? false,
+    direction: parameters && 'direction' in parameters ? parameters.direction : null,
     inputs,
     closure: spec?.calculation.method === 'closure:v1' ? closureDraft(spec) : null,
     massClosure: spec?.calculation.method === 'mass_closure:v1' ? massClosureDraft(spec) : null,
@@ -99,7 +103,14 @@ export function buildBalanceSpec(
   const closure = mass
     ? buildMassClosureSpec(mass, inputs, gap ?? 0, errors)
     : draft.closure && buildClosureSpec(draft.closure, gap ?? 0, errors, closureCatalog);
+  const method = option.method;
+  const specific = method === 'specific_rate:v1' || method === 'mean_specific_rate:v1';
+  if (specific && !draft.direction) errors.push('Choose formation or consumption.');
   if (errors.length || gap === null) return { ok: false, errors };
+  const calculation =
+    specific && draft.direction
+      ? { method, parameters: { max_bracket_gap_hours: gap, direction: draft.direction } }
+      : { method: method as AmountMethod, parameters: { max_bracket_gap_hours: gap } };
   return {
     ok: true,
     spec: {
@@ -110,12 +121,7 @@ export function buildBalanceSpec(
         quality: draft.includeSuspect ? ['good', 'suspect'] : ['good'],
         missing_policy: 'no_result_with_reason',
       },
-      ...(closure ?? {
-        calculation: {
-          method: option.method as AmountMethod,
-          parameters: { max_bracket_gap_hours: gap },
-        },
-      }),
+      ...(closure ?? { calculation }),
     },
   };
 }

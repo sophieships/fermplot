@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, attributes
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.measurement_category import MeasurementCategoryType
-from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     MeasurementChannel,
@@ -110,11 +110,12 @@ def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
 def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
     """Read a metric's role, species and canonical unit for balance input checks."""
     unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
+    root = conversion_root(unit).symbol if unit is not None else None
     return MetricIdentity(
         metric.quantity_kind,
         metric.species,
-        molar=unit is not None and conversion_root(unit).symbol in MOLAR_ROOTS,
-        canonical_symbol=None if unit is None else unit.symbol,
+        molar=root in MOLAR_ROOTS,
+        canonical_symbol=root if unit is None or root == CELL_DENSITY_ROOT else unit.symbol,
     )
 
 
