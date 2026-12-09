@@ -10,7 +10,10 @@ from app.core.response_objective import ResponseObjective
 from app.services.effects.fit.contrasts import ComparisonPlan
 from app.services.effects.fit.critical_values import ComparisonCriticals
 from app.services.effects.fit.design import CellBudgetExceeded
-from app.services.effects.fit.model import Scale, StudyEffects, fit_study_effects
+from app.services.effects.fit.model import (
+    fit_study_effects,
+)
+from app.services.effects.fit.result import Scale, StudyEffects
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
 

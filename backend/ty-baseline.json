@@ -635,68 +635,6 @@
         "lineCount": 1
       }
     ],
-    "tests/prepared_study_fixtures.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 13,
-        "lineCount": 13
-      }
-    ],
     "tests/preview_fixtures.py": [
       {
         "rule": "invalid-return-type",

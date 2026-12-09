@@ -82,7 +82,11 @@ def read_effects_suggestions(
             else None
         )
         codings = (
-            {item.factor_id: item.coding for item in revision.factor_codings}
+            {
+                item.factor_id: item.coding
+                for item in revision.factor_codings
+                if item.coding is not None
+            }
             if revision is not None
             else {}
         )

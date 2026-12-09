@@ -11,15 +11,14 @@ import pytest
 from app.schemas.analysis_plans import AnalysisPlanEquivalenceTarget
 from app.services.effects.fit import model as study_effects
 from app.services.effects.fit.contrasts import EquivalenceContrast
+from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.model import (
-    Scale,
-    StudyEffects,
     StudyEffectsDesign,
-    StudyUnit,
     fit_effects_design,
     fit_study_effects,
 )
+from app.services.effects.fit.result import Scale, StudyEffects
 
 FIXTURES = Path(__file__).with_name("fixtures") / "effects_reference"
 

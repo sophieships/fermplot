@@ -11,9 +11,10 @@ the [scientific workbench](scientific-workbench.md) accepts.
 ## Inputs
 
 - **Units.** A unit is what the fit counts one time: one `independent` design unit, or
-  one replicate group of `grouped` design units. The fit treats the units as independent
-  of each other. A unit has an id, a block label or none, one level per declared factor
-  (text) and its values. A unit from a replicate group has one value for each run of
+  one replicate group of `grouped` design units. A unit has an ID, optional block and
+  whole-plot labels, one level per declared factor (text) and its values. Units within
+  a labelled whole plot share its randomization. Group members share a whole-plot
+  label, just as they share a block label. A unit from a replicate group has one value for each run of
   the group; a missing value is `None`. Each unit says whether each of its design units
   has a declared replicate kind. The [experiment read](#the-experiment-read) groups runs into
   units.
@@ -812,8 +813,8 @@ for version 14.
 
 ## Not covered
 
-Mixed models or random blocks, optimization across responses, model selection, outlier
-removal, free-form regression, power-driven design, adjustment across factors,
-responses or terms, covariates, a joint supported region, and interactions of
-three factors. Each response is fitted alone. The read reports the number
+Unbalanced split plots fitted by REML, designs with more than two strata, prediction
+to new random blocks, optimization across responses, model selection, outlier removal,
+free-form regression, power-driven design, adjustment across factors, responses or terms,
+covariates, a joint supported region, and interactions of three factors. Each response is fitted alone. The read reports the number
 of active responses alongside the fits.

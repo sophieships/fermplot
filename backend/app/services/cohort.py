@@ -33,6 +33,7 @@ def resolve_cohort(
             str | None,
             str | None,
             str | None,
+            str | None,
         ]
     ],
     dict[UUID, Row[tuple[UUID, str, datetime | None]]],
@@ -75,6 +76,7 @@ def resolve_cohort(
             unit.sample_role,
             unit.design_role,
             unit.block_label,
+            unit.whole_plot_label,
             unit.replicate_group,
             unit.replicate_kind,
             unit.placement,

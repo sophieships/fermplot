@@ -63,6 +63,8 @@ def unavailable_prediction_reason(response: ResponseEffects) -> PredictionUnavai
     """Use the Effects refusal, withheld reason, or exploratory screening reason."""
     if response.refusal is not None:
         return response.refusal.reason
+    if isinstance(response.fit, EffectsFit) and response.fit.whole_plot_error is not None:
+        return "split_plot_prediction"
     return response.withheld or "exploratory_screening"
 
 

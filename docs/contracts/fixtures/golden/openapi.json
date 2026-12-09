@@ -1050,6 +1050,26 @@
         "title": "AnalysisPlanFactorCoding",
         "type": "object"
       },
+      "AnalysisPlanFactorStratum": {
+        "additionalProperties": false,
+        "description": "The randomization stratum authored for one factor identity.",
+        "properties": {
+          "factor_id": {
+            "format": "uuid",
+            "title": "Factor Id",
+            "type": "string"
+          },
+          "stratum": {
+            "$ref": "#/components/schemas/FactorStratum"
+          }
+        },
+        "required": [
+          "factor_id",
+          "stratum"
+        ],
+        "title": "AnalysisPlanFactorStratum",
+        "type": "object"
+      },
       "AnalysisPlanFieldChange": {
         "description": "A field's previous and new values at a JSON Pointer.",
         "properties": {
@@ -1499,6 +1519,13 @@
             "title": "Factor Codings",
             "type": "array"
           },
+          "factor_strata": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
+            },
+            "title": "Factor Strata",
+            "type": "array"
+          },
           "primary_question": {
             "anyOf": [
               {
@@ -1560,6 +1587,13 @@
               "$ref": "#/components/schemas/AnalysisPlanFactorCoding"
             },
             "title": "Factor Codings",
+            "type": "array"
+          },
+          "factor_strata": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
+            },
+            "title": "Factor Strata",
             "type": "array"
           },
           "primary_question": {
@@ -6866,6 +6900,18 @@
             ],
             "title": "Sample Role",
             "type": "string"
+          },
+          "whole_plot_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole Plot Label"
           }
         },
         "required": [
@@ -11365,7 +11411,8 @@
           "reason": {
             "enum": [
               "limited_response_not_fitted",
-              "no_feasible_setting"
+              "no_feasible_setting",
+              "split_plot_candidate_search"
             ],
             "title": "Reason",
             "type": "string"
@@ -11835,6 +11882,17 @@
           "unit_id": {
             "title": "Unit Id",
             "type": "string"
+          },
+          "whole_plot_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole Plot Label"
           }
         },
         "required": [
@@ -11974,6 +12032,17 @@
           "resolved": {
             "title": "Resolved",
             "type": "boolean"
+          },
+          "standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error"
           }
         },
         "required": [
@@ -12374,6 +12443,16 @@
             },
             "title": "Warnings",
             "type": "array"
+          },
+          "whole_plot_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsWholePlotError"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12454,7 +12533,8 @@
                   "zero_pure_error",
                   "no_lack_of_fit_df",
                   "curvature_not_applicable",
-                  "curvature_not_estimable"
+                  "curvature_not_estimable",
+                  "split_plot"
                 ],
                 "type": "string"
               },
@@ -13010,7 +13090,8 @@
               "insufficient_residual_df",
               "zero_residual_sum_of_squares",
               "exact_fit_without_one_unit",
-              "no_defined_residuals"
+              "no_defined_residuals",
+              "split_plot"
             ],
             "title": "Reason",
             "type": "string"
@@ -13151,7 +13232,15 @@
                   "no_residual_degrees_of_freedom",
                   "rank_deficient",
                   "interaction_not_estimable",
-                  "comparison_family_too_large"
+                  "comparison_family_too_large",
+                  "split_plot_whole_factor_varies",
+                  "split_plot_unequal_size",
+                  "split_plot_missing_unit",
+                  "split_plot_factor_strata",
+                  "split_plot_with_blocks",
+                  "split_plot_unbalanced_treatments",
+                  "split_plot_no_error_df",
+                  "split_plot_quadratic_not_estimable"
                 ],
                 "type": "string"
               },
@@ -13165,7 +13254,10 @@
                 "type": "string"
               },
               {
-                "const": "exploratory_screening",
+                "enum": [
+                  "exploratory_screening",
+                  "split_plot_prediction"
+                ],
                 "type": "string"
               },
               {
@@ -13280,7 +13372,15 @@
               "no_residual_degrees_of_freedom",
               "rank_deficient",
               "interaction_not_estimable",
-              "comparison_family_too_large"
+              "comparison_family_too_large",
+              "split_plot_whole_factor_varies",
+              "split_plot_unequal_size",
+              "split_plot_missing_unit",
+              "split_plot_factor_strata",
+              "split_plot_with_blocks",
+              "split_plot_unbalanced_treatments",
+              "split_plot_no_error_df",
+              "split_plot_quadratic_not_estimable"
             ],
             "title": "Reason",
             "type": "string"
@@ -13725,6 +13825,16 @@
             "title": "Denominator Df",
             "type": "integer"
           },
+          "error_stratum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactorStratum"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "f_statistic": {
             "anyOf": [
               {
@@ -13734,7 +13844,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null when the residual is exactly zero.",
+            "description": "Null when the error sum of squares is exactly zero.",
             "title": "F Statistic"
           },
           "factors": {
@@ -13822,6 +13932,26 @@
           "standardised_residual"
         ],
         "title": "EffectsUnit",
+        "type": "object"
+      },
+      "EffectsWholePlotError": {
+        "additionalProperties": false,
+        "description": "Between-plot error after adjustment for whole-plot treatment terms.",
+        "properties": {
+          "df": {
+            "title": "Df",
+            "type": "integer"
+          },
+          "sum_of_squares": {
+            "title": "Sum Of Squares",
+            "type": "number"
+          }
+        },
+        "required": [
+          "sum_of_squares",
+          "df"
+        ],
+        "title": "EffectsWholePlotError",
         "type": "object"
       },
       "EmphasisNode-Input": {
@@ -16097,6 +16227,13 @@
         ],
         "title": "FactorRead",
         "type": "object"
+      },
+      "FactorStratum": {
+        "enum": [
+          "whole_plot",
+          "sub_plot"
+        ],
+        "type": "string"
       },
       "FactorSummary": {
         "additionalProperties": false,
@@ -22782,6 +22919,17 @@
           "sample_role": {
             "title": "Sample Role",
             "type": "string"
+          },
+          "whole_plot_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole Plot Label"
           }
         },
         "required": [
@@ -24529,6 +24677,17 @@
             ],
             "title": "Sample Role",
             "type": "string"
+          },
+          "whole_plot_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole Plot Label"
           }
         },
         "required": [
@@ -47035,6 +47194,18 @@
             ],
             "title": "Sample Role",
             "type": "string"
+          },
+          "whole_plot_label": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whole Plot Label"
           }
         },
         "title": "UnitUpsert",
@@ -58697,6 +58868,7 @@
                                       "analysis_convention_version_not_current",
                                       "analysis_plan_correction_evidence_required",
                                       "analysis_plan_duplicate_factor_coding",
+                                      "analysis_plan_duplicate_factor_stratum",
                                       "analysis_plan_equivalence_target_invalid",
                                       "analysis_plan_number_coding_invalid",
                                       "analysis_plan_response_limit_invalid",
@@ -58736,6 +58908,30 @@
                           "properties": {
                             "code": {
                               "const": "analysis_plan_duplicate_factor_coding",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "analysis_plan_duplicate_factor_stratum",
                               "type": "string"
                             },
                             "message": {

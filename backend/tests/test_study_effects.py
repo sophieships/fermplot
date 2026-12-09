@@ -7,15 +7,12 @@ from statistics import fmean
 import pytest
 from scipy import optimize, stats
 
+from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
 from app.services.effects.fit.model import (
-    LeftOutReason,
-    LeftOutUnit,
-    Scale,
-    StudyEffects,
-    StudyUnit,
     fit_study_effects,
 )
+from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, StudyEffects
 
 EXACT = 1e-9
 R = RefusalReason

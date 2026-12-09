@@ -89,7 +89,9 @@ class EffectsCandidateRefusal(ClosedStrict):
     """Why a constrained search returned no confirmation candidate."""
 
     reason: Annotated[
-        Literal["limited_response_not_fitted", "no_feasible_setting"],
+        Literal[
+            "limited_response_not_fitted", "no_feasible_setting", "split_plot_candidate_search"
+        ],
         NotAChoice("Reports why the constrained search found no candidate."),
     ]
     response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]

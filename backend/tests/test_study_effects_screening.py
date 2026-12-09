@@ -8,8 +8,12 @@ import pytest
 
 from app.schemas.study_effects import EffectsFit
 from app.schemas.study_effects_screening import EffectsScreeningFit
+from app.services.effects.fit.design import StudyUnit
 from app.services.effects.fit.matrix import Refusal, RefusalReason
-from app.services.effects.fit.model import Scale, StudyUnit, fit_study_effects
+from app.services.effects.fit.model import (
+    fit_study_effects,
+)
+from app.services.effects.fit.result import Scale
 from app.services.effects.retained.prepared_design import ActiveFactor
 from app.services.effects.retained.read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN

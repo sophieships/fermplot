@@ -85,6 +85,7 @@ def planned_study_units(
                 sample_role=row.sample_role,
                 design_role=row.design_role,
                 block_label=row.block_label,
+                whole_plot_label=row.whole_plot_label,
                 replicate_group=row.replicate_group,
                 replicate_kind=row.replicate_kind,
                 placement=row.placement,
@@ -122,6 +123,7 @@ def planned_study_units(
             (),
             True,
             center=row.design_role == DesignRole.CENTER_POINT,
+            whole_plot_label=row.whole_plot_label,
         )
         for identity, row in coding.items()
     ], list(unexecuted.values())

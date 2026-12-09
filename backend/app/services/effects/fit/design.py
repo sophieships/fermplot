@@ -15,6 +15,47 @@ from app.schemas.study_effects import EffectsCategoricalCoding, EffectsNumericCo
 Level = str | None
 
 
+@dataclass(frozen=True, slots=True)
+class StudyUnit:
+    """One independent unit: its block, its level of each factor and its values.
+
+    ``responses`` holds one value per run the unit combines, or a single value; ``None``
+    marks a missing value. ``replicates_declared`` is false when the study does not say
+    whether the unit is independent. Non-finite values are accepted here and
+    refused by the fit.
+    """
+
+    unit_id: str
+    block: str | None
+    levels: Mapping[str, str]
+    responses: Sequence[float | None]
+    replicates_declared: bool
+    center: bool = False
+    whole_plot_label: str | None = None
+
+    def __post_init__(self) -> None:
+        """Store a tuple and a copy; reject a value that is not a number or a non-text level."""
+        responses = tuple(self.responses)
+        for value in responses:
+            if isinstance(value, bool) or not isinstance(value, int | float | None):
+                raise ValueError(f"unit {self.unit_id}: a response must be a number or None")
+        if not all(isinstance(level, str) for level in self.levels.values()):
+            raise ValueError(f"unit {self.unit_id}: a factor level must be text")
+        object.__setattr__(self, "responses", responses)
+        object.__setattr__(self, "levels", dict(self.levels))
+
+
+def check_study_units(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
+    """Require distinct factor and unit identities and a complete level mapping."""
+    if not factors or len(set(factors)) != len(factors):
+        raise ValueError("factors must be at least one name, each named once")
+    if len({unit.unit_id for unit in units}) != len(units):
+        raise ValueError("unit ids must be distinct")
+    for unit in units:
+        if set(unit.levels) != set(factors):
+            raise ValueError(f"unit {unit.unit_id} must have one level for each factor")
+
+
 class CellBudgetExceeded(Exception):
     """The fitted design needs more reported cells and contrasts than the caller can accept."""
 
