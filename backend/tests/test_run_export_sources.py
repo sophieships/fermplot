@@ -24,7 +24,7 @@ from tests.run_export_fixtures import (
     export_run,
 )
 from tests.run_export_fixtures import (
-    _catalog_fingerprint as _catalog_fingerprint,
+    stub_run_export_catalog as stub_run_export_catalog,
 )
 
 

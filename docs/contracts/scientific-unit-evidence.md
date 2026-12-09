@@ -31,9 +31,10 @@ stages required audit atomically. Current mapping edits or an enqueued repair ca
 approve an older generation. Replayed metadata from another normalized row does not
 carry approval into a replacement generation.
 
-The existing `scientific_catalog_fingerprint` remains unchanged: chart evidence pins
-metric and unit content; the pilot validator separately freezes aliases and the full
-reviewed catalogue. Changing a stored unit/metric definition invalidates creation and
+The unit-evidence fingerprint pins metric and unit content. The pilot validator freezes
+aliases and the full reviewed catalogue. The broader
+[Run Data cache fingerprint](run-data.md#revision-addressed-cache) also pins the active
+registration. Changing a stored unit or metric definition invalidates creation and
 safe-review evidence conservatively. These checks do not enable an unapproved pilot
 metric or replace retained input and publication fences.
 

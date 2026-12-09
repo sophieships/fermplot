@@ -14,18 +14,16 @@ from app.core.measurement_category import MeasurementCategoryType
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    ActivePilotCataloguePlan,
     MeasurementChannel,
     MeasurementType,
-    PilotCatalogueRegistration,
     ScientificCatalogEpoch,
     Species,
     Unit,
     Workspace,
 )
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
-from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.schemas.scientific_specs import TiterBasis
+from app.services.pilot_plan_selection import active_plan
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
     MOLAR_ROOTS,
@@ -186,20 +184,27 @@ def scientific_catalog_fingerprint(db: Session) -> str:
     return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
+def run_data_catalog_fingerprint(
+    db: Session, *, catalog_rows_fingerprint: str | None = None
+) -> str:
+    """Pin the catalog and active plan for Run Data and comparison requests."""
+    catalogue = catalog_rows_fingerprint or scientific_catalog_fingerprint(db)
+    plan = active_plan(db)
+    if plan is None:
+        return catalogue
+    return canonical_digest(
+        {"catalog": catalogue, "active_plan_registration_id": str(plan.registration.id)},
+        ASCII_COMPACT_STR,
+    )
+
+
 def _adopting_metrics(db: Session) -> dict[str, str]:
-    plan = db.execute(
-        select(PilotCatalogueRegistration.plan)
-        .join(
-            ActivePilotCataloguePlan,
-            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
-        )
-        .where(ActivePilotCataloguePlan.id == 1)
-    ).scalar_one_or_none()
-    if plan is None or plan.get("schema_version") != PLAN_SCHEMA_VERSION:
+    plan = active_plan(db)
+    if plan is None:
         return {}
     return {
         approval["metric_id"]: approval["canonical_unit_id"]
-        for approval in plan["metrics"]
+        for approval in plan.registration.plan["metrics"]
         if approval["absent_unit"] == "adopt_canonical"
     }
 

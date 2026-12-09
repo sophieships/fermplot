@@ -39,7 +39,7 @@ from app.schemas.response_history import (
 )
 from app.schemas.retained_inputs import ResponseValueChange
 from app.services.experiments import visible_experiment
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,

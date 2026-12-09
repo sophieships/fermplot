@@ -18,11 +18,8 @@ from app.models.domain import (
     Unit,
     UnitAlias,
 )
-from app.services.pilot_catalogue_plans import (
-    PlanRegistrationError,
-    active_plan,
-    register_pilot_plan,
-)
+from app.services.pilot_catalogue_plans import PlanRegistrationError, register_pilot_plan
+from app.services.pilot_plan_selection import active_plan
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,

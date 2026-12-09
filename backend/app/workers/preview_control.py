@@ -41,7 +41,7 @@ from app.schemas.response_preview import ResponsePreview, ResponsePreviewRequest
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.services.command_transactions import CommandBusyError
 from app.services.initiating_authority import initiating_actor
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_preview import request_digest, storage_refusal_code
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError

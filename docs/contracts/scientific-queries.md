@@ -10,13 +10,13 @@ One detached preparation service, `app/services/series_queries.py`, owns the ass
 that `POST /api/runs/compare` and `GET /api/runs/{run_id}/data` previously carried
 inside their handlers. It takes the caller's read-only scientific session and returns a
 closed result that survives the transaction: the ordered consumed run revisions, the
-catalogue fingerprint and epoch, per-series descriptors (acquisition, run, source kind,
+comparison catalog pin, the epoch, per-series descriptors (acquisition, run, source kind,
 native origin, metric identity and version, unit identity and symbol, method, basis, run
 origin, selected anchor and coordinate frame), sparse equal-length times, timestamps,
 values, qualities and gap markers, per-series original, retained and excluded counts, the
 missing-series reasons, the structured selection diagnostics, the quality and eligibility
 exclusions, the number of discovered native series and the actual point budget with its
-reduction algorithm and version.
+reduction algorithm and version. Descriptors carry the catalogue row fingerprint.
 
 Both legacy routes are adapters over that service. Their wire shapes, cache protocol,
 `comparison_revision_mismatch` and `run_data_revision_mismatch` semantics, warning sets

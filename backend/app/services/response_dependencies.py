@@ -37,12 +37,8 @@ from app.services.balance.retained import (
     ResponsePlanAdmission,
     balance_approvals,
 )
-from app.services.pilot_catalogue_plans import (
-    active_plan_registration,
-    changed_plan_rows,
-    current_schema,
-    registered_plan,
-)
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import (
     ResponseCatalogue,

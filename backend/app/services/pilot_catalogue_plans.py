@@ -7,7 +7,6 @@ absent or superseded. Admission also checks the catalogue rows the plan approves
 """
 
 import json
-from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -16,13 +15,14 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE_STR, canonical_digest, signed_lock_key
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
     PilotCatalogueRegistration,
     TargetType,
 )
-from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION, PilotCataloguePlan
+from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.catalogue_status import PilotPlanState
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
@@ -32,6 +32,7 @@ from app.services.catalogue_readiness import (
     load_bounded_catalogue,
     validate_pilot_catalogue,
 )
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_input_digests import ResponseCatalogue
 from app.services.scientific_catalog import fence_catalog_epoch, read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
@@ -43,14 +44,6 @@ class PlanRegistrationError(Exception):
     def __init__(self, report: dict[str, Any]) -> None:
         super().__init__("pilot catalog plan is not ready")
         self.report = report
-
-
-@dataclass(frozen=True)
-class ActivePlan:
-    """The registration that currently admits new scalar work and its control revision."""
-
-    registration: PilotCatalogueRegistration
-    control_revision: int
 
 
 def canonical_plan(plan: PilotCataloguePlan) -> tuple[dict[str, Any], str]:
@@ -181,38 +174,6 @@ def registered_plan(registration: PilotCatalogueRegistration) -> PilotCatalogueP
     return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
 
 
-def current_schema(plan: dict[str, object]) -> bool:
-    """Whether stored plan JSON has the schema this release admits under."""
-    return plan.get("schema_version") == PLAN_SCHEMA_VERSION
-
-
-def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
-    """Return the active current-schema registration, share-locking the control row if asked."""
-    statement = select(ActivePilotCataloguePlan).where(ActivePilotCataloguePlan.id == 1)
-    if lock:
-        statement = statement.with_for_update(read=True)
-    with db.no_autoflush:
-        active = db.execute(statement).scalar_one()
-        if active.registration_id is None:
-            return None
-        registration = db.get_one(PilotCatalogueRegistration, active.registration_id)
-    if not current_schema(registration.plan):
-        return None
-    return ActivePlan(registration=registration, control_revision=active.control_revision)
-
-
-def active_plan_registration(db: Session) -> PilotCatalogueRegistration | None:
-    """Read the selected registration, including one that no longer admits work."""
-    return db.scalar(
-        select(PilotCatalogueRegistration)
-        .join(
-            ActivePilotCataloguePlan,
-            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
-        )
-        .where(ActivePilotCataloguePlan.id == 1)
-    )
-
-
 def active_plan_state(db: Session) -> PilotPlanState:
     """Report whether the active registration still admits work under this catalogue."""
     registration = active_plan_registration(db)
@@ -252,6 +213,18 @@ def changed_plan_rows(
             if rows.get(key) != before.get(key)
         )
     return changed
+
+
+def require_current_plan_catalogue(
+    db: Session, registration: PilotCatalogueRegistration, epoch: int
+) -> None:
+    """Refuse scientific work when its approved catalogue rows no longer match."""
+    changed_rows = changed_plan_rows(db, registration, epoch)
+    if changed_rows is not None:
+        detail: dict[str, Any] = (
+            {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
+        )
+        raise Refusal(RefusalKind.CONFLICT, "pilot_plan_stale", **detail)
 
 
 def plan_admission_refusal(plan: dict[str, Any], *, spec: ScientificSpecV1) -> str | None:

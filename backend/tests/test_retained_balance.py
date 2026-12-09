@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import response_preview as preview_endpoint
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.models.analysis_conventions import AnalysisConventionVersion
-from app.models.domain import AssayResult, ScientificManifestAcquisition
+from app.models.domain import AssayResult, MeasurementType, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.balance_response_fixtures import (
@@ -320,6 +320,21 @@ def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
     with Session(lab.fixture.engine) as db, db.begin():
         finish_preparation(db, slots[0])
     assert _post_preview(lab, _yield_spec(lab)).status_code == 200
+
+
+def test_balance_preview_refuses_an_approved_catalogue_change(lab):
+    _activate(lab)
+    metric_id, _ = lab.metrics["glucose"]
+    with Session(lab.fixture.engine) as db, db.begin():
+        db.get_one(MeasurementType, metric_id).description = "Revised approved metric"
+
+    response = _post_preview(lab, _yield_spec(lab))
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
+    }
+    assert response.headers["Cache-Control"] == "private, no-store"
 
 
 @pytest.mark.parametrize(
