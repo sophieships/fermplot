@@ -161,4 +161,5 @@ def test_recovers_generator_kla_over_a_yeast_run(record_property):
     record_property("generator_kla_worst_relative_error", worst)
     record_property("generator_kla_worst_error_hour", hour)
     record_property("generator_kla_compared_points", len(errors))
-    assert worst <= 0.30, f"{worst:.2%} at {hour:g} h"
+    # The generator uses inlet oxygen for saturation while the estimate uses the well-mixed outlet.
+    assert worst <= 0.15, f"{worst:.2%} at {hour:g} h"
