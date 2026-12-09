@@ -18,24 +18,32 @@ export interface CohortRunEvents {
   originMs: number | null;
 }
 
-export function cohortEventBands(
-  runs: readonly CohortRunEvents[],
-  mode: CohortAxisMode
-): MetricPanelEventBand[] {
-  const spans = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
-  const marks = new Map<string, MetricPanelEventBand>();
-  // A type the catalogue knows in any run is drawn as that kind in every run, whichever run
-  // comes first.
+/** Rank first, then code: the order of the runs never decides how an event is drawn. */
+function outranks(kind: string, than: string): boolean {
+  return (labelRank({ kind }) - labelRank({ kind: than }) || kind.localeCompare(than)) < 0;
+}
+
+/** For each event type, the kind an unrecognised event of that type takes from the other runs. */
+function knownKinds(runs: readonly CohortRunEvents[]): Map<string, string> {
   const known = new Map<string, string>();
   for (const run of runs) {
     for (const { event_type, event_kind: kind } of run.events) {
       if (isUnrecognised({ kind })) continue;
       const key = eventTypeKey(event_type);
       const seen = known.get(key);
-      if (seen === undefined || labelRank({ kind }) < labelRank({ kind: seen }))
-        known.set(key, kind);
+      if (seen === undefined || outranks(kind, seen)) known.set(key, kind);
     }
   }
+  return known;
+}
+
+export function cohortEventBands(
+  runs: readonly CohortRunEvents[],
+  mode: CohortAxisMode
+): MetricPanelEventBand[] {
+  const spans = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
+  const marks = new Map<string, MetricPanelEventBand>();
+  const known = knownKinds(runs);
 
   for (const run of runs) {
     for (const event of run.events) {
@@ -53,7 +61,9 @@ export function cohortEventBands(
       const label = humanizeCode(event.event_type) || event.event_type;
       // The anchor matches types trimmed and lower-cased; bands group them the same way.
       const key = eventTypeKey(event.event_type);
-      const kind = known.get(key) ?? event.event_kind;
+      const kind = isUnrecognised({ kind: event.event_kind })
+        ? (known.get(key) ?? event.event_kind)
+        : event.event_kind;
       // An event drawn as a mark, or a contamination, is marked where it happened in each run:
       // a span would tint the plot between unrelated upsets.
       if (!drawsRule({ kind }) || isFault({ kind })) {
@@ -68,6 +78,8 @@ export function cohortEventBands(
         span.from = Math.min(span.from, hours);
         span.to = Math.max(span.to, hours);
         span.runIds.add(run.runId);
+        // A kind known in any run ranks the band, whichever run comes first.
+        if (labelRank({ kind }) < labelRank(span)) span.kind = kind;
       }
     }
   }

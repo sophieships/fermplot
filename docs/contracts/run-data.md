@@ -846,8 +846,8 @@ The incident kinds are `antifoam_addition`, `foam_out`, `utility_upset` and
 `probe_calibration`. A chart draws each incident as a filled mark at the top of the plot,
 with no rule or label. The hover card names it. The chart draws an event of kind
 `unassigned` the same way, as a ring. Compare marks these events and a contamination where
-they happened in each run. An event type the catalogue knows in any run of a cohort takes
-that kind in every run.
+they happened in each run. An event of kind `unassigned` takes the kind its type has in
+another run of the cohort.
 
 The global catalogs at `GET /api/event-kinds` and `GET /api/operation-modes`
 are available to authenticated readers in position order. Codes are stable

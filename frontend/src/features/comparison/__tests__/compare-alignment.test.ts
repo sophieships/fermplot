@@ -173,6 +173,32 @@ describe('cohortEventBands', () => {
     ]);
   });
 
+  it('draws a type the runs declare as different kinds the same way in either run order', () => {
+    const runs = [
+      {
+        runId: RUN_A,
+        originMs: ORIGIN,
+        events: events({ ' Checkpoint ': 8 }).map((event) => ({
+          ...event,
+          event_kind: 'foam_out',
+        })),
+      },
+      {
+        runId: RUN_B,
+        originMs: ORIGIN,
+        events: events({ checkpoint: 12 }).map((event) => ({ ...event, event_kind: 'transfer' })),
+      },
+    ];
+    const drawn = (order: typeof runs) =>
+      cohortEventBands(order, 'relative').map(({ from, kind }) => [from, kind]);
+
+    expect(drawn(runs)).toEqual([
+      [8, 'foam_out'],
+      [12, 'transfer'],
+    ]);
+    expect(drawn([...runs].reverse())).toEqual(drawn(runs));
+  });
+
   it('bands a type the catalogue knows in one run as that kind in every run', () => {
     const bands = cohortEventBands(
       [
