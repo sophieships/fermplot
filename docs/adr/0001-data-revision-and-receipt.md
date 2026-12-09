@@ -16,6 +16,7 @@ browser kept the two in separate stores, which could disagree.
 
 A client that gets no answer to a change sends the change again. The server must then
 see that it is the same change. A receipt is the stored answer to one accepted change.
+
 The commands on the workspace runner (ADR-0002) stored a receipt. Forty-eight other
 routes that change data stored only an audit entry. On alpha, the test deployment of the
 team, they had written 2,200 audit entries and no receipt. For those routes, the server

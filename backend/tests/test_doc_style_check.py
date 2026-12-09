@@ -111,6 +111,103 @@ def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, f
     assert fault in result.stdout
 
 
+@pytest.mark.parametrize("name", ["SECURITY.md", "docs/contracts/nested/rules.md"])
+def test_rules_report_modal_verbs(tmp_path: Path, name: str) -> None:
+    _repository(tmp_path, {name: "The reader should ask, may wait, might leave or could return.\n"})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.splitlines()[:-1] == [
+        f'{name}:1: modal verb: "{word}"' for word in ("could", "may", "might", "should")
+    ]
+
+
+def test_modals_are_allowed_in_other_docs_and_code_spans(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "docs/guide.md": "A reader may wait.\n",
+            "docs/contracts-draft/notes.md": "A reader might wait.\n",
+            "docs/contracts/rules.md": "A reader can wait. A reader must set `may_wait`.\n",
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("step", "fault"),
+    [
+        (
+            (
+                "1. Record the final pressure in the worksheet for each sample from the vessel\n"
+                "   after the last reading of the long trial.\n"
+            ),
+            "21 words, limit 20",
+        ),
+        (
+            (
+                "1. Record the final pressure in the worksheet for each sample from the vessel.\n\n"
+                "   Use the last reading of the long trial.\n"
+            ),
+            "21 words, limit 20",
+        ),
+        ("1. The sample stays cool.\n", "write one instruction in the imperative"),
+        ("1. Open the file. Read the result.\n", "write one instruction in the imperative"),
+        ("1. Open the file and read the result.\n", "write one instruction in the imperative"),
+    ],
+)
+def test_numbered_steps_report_length_or_form(tmp_path: Path, step: str, fault: str) -> None:
+    _repository(tmp_path, {"guide.md": f"# Procedure\n\n{step}"})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert f"guide.md:3: procedure step: {fault}" in result.stdout
+
+
+def test_short_imperative_steps_pass(tmp_path: Path) -> None:
+    _repository(
+        tmp_path,
+        {
+            "guide.md": (
+                "1) Open the file.\n"
+                "2) If the light is red, stop.\n"
+                "3) Give the operator these readings:\n"
+                "   - The volume and temperature.\n"
+                "   - The time of the reading.\n"
+                "4) Record the final pressure in the worksheet for each sample from the vessel\n"
+                "   after the last reading of this trial.\n"
+                "\n   ~~~text\n   1. The literal output starts here.\n   ~~~\n"
+            )
+        },
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_a_paragraph_with_seven_sentences_reports_its_line(tmp_path: Path) -> None:
+    _repository(tmp_path, {"guide.md": "# Notes\n\n" + "The pump runs.\n" * 7})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert "guide.md:3: paragraph length: 7 sentences, limit 6" in result.stdout
+
+
+def test_blank_lines_separate_short_paragraphs(tmp_path: Path) -> None:
+    _repository(tmp_path, {"guide.md": "The pump runs.\n" * 5 + "\n" + "The pump stops.\n" * 6})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
     text = ADR.replace(
         "Two vessels shared one run.",

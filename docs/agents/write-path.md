@@ -39,10 +39,11 @@ only shrinks.
   key after a lost response or a `5xx` so the next attempt can replay. It clears the key
   after a refusal the user can act on. `useDurableCommand`
   (`hooks/use-durable-command.ts`) keeps the key and request in the tab's session
-  storage, and the screen sends an unsettled command again when it mounts. A route uses
-  `require_idempotency_key` if a retry could store what the first request did not.
-  Other routes use `optional_idempotency_key`. The runner creates a key if the request
-  lacks one (`docs/contracts/conventions.md`, "Idempotency keys").
+  storage, and the screen sends an unsettled command again when it mounts.
+
+  A route uses `require_idempotency_key` if a retry could store what the first request
+  did not. Other routes use `optional_idempotency_key`. The runner creates a key if the
+  request lacks one (`docs/contracts/conventions.md`, "Idempotency keys").
 - **Lock.** The advisory lock serializes attempts with the same scoped key. After a
   committed attempt, the next matching attempt replays. After rollback it can run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
