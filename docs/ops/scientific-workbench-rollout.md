@@ -165,8 +165,10 @@ Before its first chunk, each response attempt reserves the bytes its snapshot
 calculates (`docs/contracts/retained-scientific-inputs.md`). The reservation has
 a ceiling of `RESPONSE_MAX_RETAINED_BYTES` (default 2 GiB). Two active attempts
 per workspace need at most 4 GiB of allowance at that default. A lower allowance
-fails jobs with `storage_refused`. To recover, start an explicit new recompute.
-The job does not retry automatically.
+fails jobs with `storage_refused`.
+
+To recover, correct the allowance first. Then start an explicit new recompute. The job
+does not retry automatically.
 
 Review both the per-workspace allowance and the shared volume floor. Jobs and
 previews run in the worker process under its memory limit. Measure the worker's

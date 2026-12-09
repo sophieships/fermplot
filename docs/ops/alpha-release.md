@@ -47,8 +47,8 @@ The script takes the archive from Git and excludes `.env.prod`.
 
 On the box, `deploy.sh` takes the deploy lock. It installs the staged files
 and sets `IMAGE_TAG` in `.env.prod`. It then compares the image's migration
-head with the database's revision. If the operator approved a `code-only`
-deploy and the revisions differ, the script refuses before stopping anything.
+head with the database's revision. If the box classified the deploy as
+`code-only` and the revisions differ, the script refuses before stopping anything.
 The new files and tag are then in place, and the old containers are still
 running. The deploy goes back as described in "After a failure".
 
@@ -104,8 +104,8 @@ digests and the database as it is at that moment.
 - If the kind is `code-only`, the script copies back the previous commit's
   deploy files. It sets the previous tag and points it at the digests from
   step 3. It deploys that tag without a pull and runs the smoke check again.
-  The rollback also requires `code-only` under the lock. The same build starts
-  again. The script exits with an error in all cases.
+  The rollback also requires `code-only` under the lock. The build that ran
+  before the deploy starts again. The script exits with an error in all cases.
 
   The last message says whether the previous tag is live and passes the smoke check.
 - If the release is `migration` and the previous tag is `behind`, the database
@@ -187,9 +187,9 @@ server block from `/etc/nginx` until you reinstall it and reload nginx.
 
 ## Migration release
 
-A workbench change also uses the
-[drained maintenance and storage procedure](scientific-workbench-rollout.md) before the
-ordinary flow below.
+A workbench change uses the
+[drained maintenance and storage procedure](scientific-workbench-rollout.md) together
+with the ordinary flow below.
 
 While old row versions remain, a whole-table `UPDATE` can use almost twice
 the affected table and index size, plus WAL and any new-column growth.
