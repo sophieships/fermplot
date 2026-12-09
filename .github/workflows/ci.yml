@@ -757,7 +757,7 @@ jobs:
       - name: Plain-string 422 refusals
         run: make lint-string-refusals
 
-      - name: Code forms review kept correcting
+      - name: Constant assertions and history comments
         run: make lint-review-rules
 
       - name: Scientific versions
