@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import canonical_json, parse_profile
 from app.db.database import engine
+from app.kernel.refusals import Refusal
 from app.kernel.wire import REPLAYED_HEADER
 from app.models.domain import AuditLog, Species
+from app.services.source_profiles import require_session_credential
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, document, value
@@ -386,6 +388,19 @@ def test_a_viewer_reads_profiles_but_cannot_change_them(profiling, client):
         (403, "workspace_permission_denied")
     ] * 4
     assert _profile(client, viewer, profile_id)["revisions"][0]["state"] == "proposed"
+
+
+def test_profile_approval_requires_a_human_session(principal_factory):
+    human = principal_factory("scientist", principal_type="user", credential_type="session")
+    actor = human.model_copy(update={"credential_type": "delegated"})
+
+    with pytest.raises(Refusal) as refused:
+        require_session_credential(actor)
+
+    assert (refused.value.status, refused.value.detail) == (
+        403,
+        {"code": "session_credential_required"},
+    )
 
 
 def test_a_delegated_credential_reaches_no_source_profile_route(delegated):
