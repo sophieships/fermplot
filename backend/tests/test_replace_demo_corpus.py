@@ -37,20 +37,22 @@ REPLACED_ON = date(2026, 10, 14)
 
 
 @pytest.fixture()
-def session(monkeypatch):
+def session():
     """Open one session on the guarded integration database."""
     engine = create_engine(os.environ["DATABASE_URL"])
     db = sessionmaker(bind=engine)()
     try:
-        _seed_demo_author(db, monkeypatch)
         yield db
     finally:
         db.close()
         engine.dispose()
 
 
-def _loaded_workspace(db, tmp_path):
+@pytest.fixture()
+def loaded_workspace(session, tmp_path, monkeypatch):
+    db = session
     workspace = _seed_workspace(db, "example-studies")
+    _seed_demo_author(db, monkeypatch, workspace)
     workspace.name = "Example experiments"
     viewer = User(id=uuid4(), email="tester@example.com", display_name="Tester", is_active=True)
     db.add(viewer)
@@ -89,8 +91,10 @@ def _replace(db, tmp_path, selector="example-studies", revision=1, **options):
 
 
 @pytest.mark.integration
-def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(session, tmp_path):
-    old_id, viewer_id, old_run_id = _loaded_workspace(session, tmp_path)
+def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
+    session, tmp_path, loaded_workspace
+):
+    old_id, viewer_id, old_run_id = loaded_workspace
     user_run = Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0)
     session.add(user_run)
     session.commit()
@@ -131,8 +135,10 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
 
 
 @pytest.mark.integration
-def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(session, tmp_path):
-    first_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(
+    session, tmp_path, loaded_workspace
+):
+    first_id, viewer_id, _ = loaded_workspace
     _replace(session, tmp_path, revision=1)
     second_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
 
@@ -174,8 +180,8 @@ def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(sess
 
 
 @pytest.mark.integration
-def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path, loaded_workspace):
+    old_id, _, _ = loaded_workspace
 
     summary = _replace(session, tmp_path, selector=str(old_id))
 
@@ -187,8 +193,10 @@ def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, _ = loaded_workspace
     manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
     csv_path = next((tmp_path / "new").glob("*.csv"))
     csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
@@ -209,8 +217,10 @@ def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session
 
 
 @pytest.mark.integration
-def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(session, tmp_path):
-    old_id, _, old_run_id = _loaded_workspace(session, tmp_path)
+def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, old_run_id = loaded_workspace
     session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
     session.commit()
 
@@ -225,9 +235,10 @@ def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(s
 
 
 @pytest.mark.integration
-def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
+def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path, monkeypatch):
     slug = "s" * 90
     workspace = _seed_workspace(session, slug)
+    _seed_demo_author(session, monkeypatch, workspace)
     load_demo_corpus(
         session,
         manifest_path=_one_entry_manifest(tmp_path / "old"),
@@ -244,8 +255,10 @@ def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, _ = loaded_workspace
     out = io.StringIO()
 
     load_demo_corpus(
@@ -259,15 +272,16 @@ def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, 
     )
 
     assert "retired as:    example-studies-retired-20261014" in out.getvalue()
-    assert "members moved: 1" in out.getvalue()
+    assert "members moved: 2" in out.getvalue()
     session.expire_all()
     assert session.get(Workspace, old_id).status == "active"
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
 @pytest.mark.integration
-def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
+def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path, monkeypatch):
     workspace = _seed_workspace(session, "example-studies")
+    _seed_demo_author(session, monkeypatch, workspace)
     manifest = _one_entry_manifest(tmp_path / "same")
     load_corpus(
         session,
@@ -294,9 +308,9 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
 
 @pytest.mark.integration
 def test_replace_audits_workspace_retirement_as_system_and_content_as_author(
-    session, tmp_path, monkeypatch
+    session, tmp_path, monkeypatch, loaded_workspace
 ):
-    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+    old_id, viewer_id, _ = loaded_workspace
     digest = sha256_hex(b"fp_retired-workspace-credential")
     credential_id = uuid4()
     credential = DelegatedCredential(

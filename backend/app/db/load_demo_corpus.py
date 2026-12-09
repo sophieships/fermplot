@@ -275,7 +275,7 @@ def load_demo_corpus(
     out = sys.stdout if stream is None else stream
     workspace = _require_active_workspace(db, workspace_selector)
     try:
-        author = resolve_demo_author(db)
+        author = resolve_demo_author(db, workspace)
     except DemoAuthorError as exc:
         raise DemoCorpusLoadError(str(exc)) from None
     audit = AuditContext(actor_name=author.display_name, source="system", principal_id=author.id)

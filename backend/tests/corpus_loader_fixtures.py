@@ -20,7 +20,7 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.development_database import CANONICAL_UNIT_PLANS
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import DataSource, Workspace
-from app.services.users import create_user
+from app.services.users import assign_membership, create_user
 from tests.factories.catalogue_units import read_canonical_unit_plan
 from tests.unit_resolution_support import adopt_default_units
 
@@ -28,7 +28,7 @@ PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "comp
 DEMO_AUTHOR_EMAIL = "demo-data@example.com"
 
 
-def _seed_demo_author(db, monkeypatch):
+def _seed_demo_author(db, monkeypatch, workspace):
     monkeypatch.setenv("DEMO_AUTHOR_EMAIL", DEMO_AUTHOR_EMAIL)
     user = create_user(
         db,
@@ -37,6 +37,7 @@ def _seed_demo_author(db, monkeypatch):
         password="corpus-fixture-password",
         platform_roles=[],
     )
+    assign_membership(db, user, workspace_id=workspace.id, role_name="scientist")
     db.commit()
     return user
 

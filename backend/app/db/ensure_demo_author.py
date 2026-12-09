@@ -17,7 +17,7 @@ from app.core.emails import normalize_email
 from app.core.passwords import verify_password
 from app.db._files import write_private_text
 from app.db.corpus.workspace import resolve_workspace
-from app.models.domain import User, UserRole
+from app.models.domain import Role, User, UserRole, Workspace, WorkspaceMembership
 from app.services.audit_context import AuditContext
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
 from app.services.identity_audit import record_user_created
@@ -51,13 +51,24 @@ def _check_account(user: User) -> None:
         )
 
 
-def resolve_demo_author(db: Session) -> User:
-    """Resolve the configured author, refusing a missing or unusable account."""
-    user = db.scalar(select(User).where(User.email == _configured_email()))
+def resolve_demo_author(db: Session, workspace: Workspace) -> User:
+    """Resolve the configured author with an active scientist membership in the workspace."""
+    user = db.scalar(
+        select(User)
+        .join(WorkspaceMembership, WorkspaceMembership.user_id == User.id)
+        .join(Role, Role.id == WorkspaceMembership.role_id)
+        .where(
+            User.email == _configured_email(),
+            WorkspaceMembership.workspace_id == workspace.id,
+            WorkspaceMembership.is_active.is_(True),
+            Role.name == DEMO_AUTHOR_ROLE,
+        )
+    )
     if user is None:
         raise DemoAuthorError(
-            f"No account matches {DEMO_AUTHOR_EMAIL_ENV}. "
-            "Run `python -m app.db.ensure_demo_author`."
+            f"No active scientist membership for {DEMO_AUTHOR_EMAIL_ENV} in workspace "
+            f"{workspace.slug!r}. Run `python -m app.db.ensure_demo_author "
+            f"--workspace {workspace.slug} --credentials <path>`."
         )
     _check_account(user)
     return user

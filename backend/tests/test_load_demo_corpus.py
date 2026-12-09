@@ -76,8 +76,13 @@ def _workspace(db, *, slug="demo-lab", status="active"):
 
 
 @pytest.fixture()
-def author(session, monkeypatch):
-    return _seed_demo_author(session, monkeypatch)
+def demo_workspace(session):
+    return _workspace(session)
+
+
+@pytest.fixture()
+def author(session, monkeypatch, demo_workspace):
+    return _seed_demo_author(session, monkeypatch, demo_workspace)
 
 
 @pytest.mark.integration
@@ -254,9 +259,31 @@ def test_a_missing_demo_author_is_refused_before_the_corpus_is_written(session, 
 
 
 @pytest.mark.integration
-def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch, author):
-    _workspace(session)
+@pytest.mark.parametrize("membership_role", [None, "viewer", "scientist"])
+def test_load_refuses_a_demo_author_without_an_active_scientist_membership(
+    session, author, membership_role
+):
+    workspace = _workspace(session, slug="other-lab")
+    if membership_role is not None:
+        session.add(
+            WorkspaceMembership(
+                workspace_id=workspace.id,
+                user_id=author.id,
+                role_id=session.scalar(select(Role.id).where(Role.name == membership_role)),
+                is_active=membership_role == "viewer",
+            )
+        )
+        session.commit()
 
+    with pytest.raises(
+        DemoCorpusLoadError, match=r"ensure_demo_author --workspace other-lab --credentials"
+    ):
+        load_demo_corpus(session, manifest_path=PREVIEW_MANIFEST, workspace_selector=workspace.slug)
+    assert session.query(CorpusLoad).count() == 0
+
+
+@pytest.mark.integration
+def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch, author):
     def _refuse(*args, **kwargs):
         raise MetricCatalogNotReadyError({"od_600", "glucose_conc"})
 
@@ -279,8 +306,6 @@ def test_an_unseeded_metric_catalog_names_the_seed_command(session, monkeypatch,
 def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(
     session, monkeypatch, author
 ):
-    _workspace(session)
-
     def _refuse(*args, **kwargs):
         raise RuntimeError("existing corpus ledger has a different expected run count")
 
@@ -296,7 +321,6 @@ def test_a_loader_runtime_failure_is_an_operator_error_not_a_traceback(
 
 @pytest.mark.integration
 def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys, author):
-    _workspace(session)
     for path in CANONICAL_UNIT_PLANS:
         adopt_canonical_units(
             session, read_canonical_unit_plan(path), actor="bootstrap plan test", apply=True
@@ -316,9 +340,7 @@ def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys
 
 
 @pytest.mark.integration
-def test_missing_gas_unit_refuses_before_replacing_workspace(session, monkeypatch):
-    workspace = _workspace(session)
-    _seed_demo_author(session, monkeypatch)
+def test_missing_gas_unit_refuses_before_replacing_workspace(session, demo_workspace, author):
     adopt_corpus_gas_units()
     metric = session.query(MeasurementType).filter_by(code="inlet_o2_percent").one()
     metric.default_unit_id = None
@@ -331,11 +353,11 @@ def test_missing_gas_unit_refuses_before_replacing_workspace(session, monkeypatc
         load_demo_corpus(
             session,
             manifest_path=PREVIEW_MANIFEST,
-            workspace_selector=workspace.slug,
+            workspace_selector=demo_workspace.slug,
             replace=True,
         )
 
-    assert workspace.status == "active"
+    assert demo_workspace.status == "active"
     assert session.query(Workspace).count() == workspace_count
     assert session.query(CorpusLoad).count() == 0
     assert session.query(Run).count() == 0
@@ -364,8 +386,9 @@ def _patch_session(monkeypatch, db):
 
 
 @pytest.mark.integration
-def test_the_corpus_credits_the_configured_author(session, tmp_path, author):
+def test_the_corpus_credits_the_configured_author(session, tmp_path, monkeypatch):
     workspace = _seed_workspace(session, "demo-lab")
+    author = _seed_demo_author(session, monkeypatch, workspace)
     summary = load_demo_corpus(
         session, manifest_path=_one_entry_manifest(tmp_path), workspace_selector=workspace.slug
     )
@@ -439,7 +462,6 @@ def test_main_exits_two_when_the_workspace_is_missing(session, monkeypatch, caps
 
 @pytest.mark.integration
 def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys, author):
-    _workspace(session)
     adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
     code = main(
@@ -459,8 +481,6 @@ def test_main_exits_zero_on_a_clean_dry_run(session, monkeypatch, capsys, author
 def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
     session, monkeypatch, capsys, author
 ):
-    _workspace(session)
-
     class _Summary:
         corpus_name = "company_history_preview"
         corpus_fingerprint = "b" * 64
@@ -495,7 +515,6 @@ def test_main_exits_one_and_says_the_ledger_resumes_when_entries_fail(
 def test_main_reports_a_rejected_source_marker(
     session, monkeypatch, capsys, tmp_path, limit, exit_code, author
 ):
-    _workspace(session)
     adopt_corpus_gas_units()
     _patch_session(monkeypatch, session)
     directory = tmp_path / str(uuid4())
