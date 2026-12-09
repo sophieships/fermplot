@@ -62,8 +62,10 @@ The worker refuses to start otherwise and names both values. The defaults (120 s
 
 A running response job holds one of its workspace's two execution slots. It keeps the
 slot while it has a registered science backend. A watch thread beside each running job
-body renews the lease. A cancellation or an expired lease or deadline makes the database
-refuse the heartbeat. The watch thread sets the body's stop event at that refusal or
+body renews the lease.
+
+The heartbeat refuses on a cancellation or an expired lease or deadline. It reads the
+time from the database. The watch thread sets the body's stop event at that refusal or
 when the worker starts to stop. The body's guard then refuses at its next checkpoint.
 
 A preview is short enough to finish while the worker stops. When the body returns, the

@@ -9,8 +9,8 @@ and writes nothing. It prints one JSON report with a count per machine and one r
 stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent`.
 
 - `storage_reservation`, `past_deadline`: a reservation active beyond the owner's
-  cleanup age plus one interval (25 hours by default). Either the cleanup pass left it
-  active or the worker is not running cleanup. The worker log names the reason.
+  cleanup age plus one interval (25 hours by default). Either the reservation cleanup
+  (the `reservation-sweep` thread) left it active or the worker is not running it. The worker log names the reason.
 - `corpus_load`, `owner_absent`: a corpus load record still `running` while no session
   holds its workspace's corpus lock. No loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stops at its `--limit` leaves its
@@ -29,10 +29,12 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   Each carries its subject row's ID.
 - `job`, `past_deadline`: a `running` job more than one reaper pass past its lease or
   wall deadline. The report also lists a job that ended more than one reaper pass ago
-  and still has a registered backend. Once the reaper confirms the backend is gone,
-  it requeues or fails the running job, or frees the ended job's slot. With the worker
-  running, a job stays on the list only if the reaper cannot confirm its backend is gone.
-  The `backend_registered` field shows this.
+  and still has a registered backend.
+
+  The reaper requeues or fails the running job. It requeues only after it confirms that
+  the backend is gone. It frees the ended job's slot after the same confirmation. With
+  the worker running, a job stays on the list only if the reaper cannot confirm its
+  backend is gone. The `backend_registered` field shows this.
 
   A listed job holds its slot. A listed materialization holds its preparation slot.
   Do not edit the rows by hand.

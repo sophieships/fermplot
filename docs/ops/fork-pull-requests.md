@@ -131,7 +131,7 @@ needs `size-ok` or a split. Only Sophie applies the label.
 
 ## Push and open the carrier pull request
 
-Never use a `train/` name. Leave `main` for the train to merge into the branch.
+Never use a `train/` name. Do not merge `main` into the branch. The train merges it.
 
 1. Push the head commit unchanged to a new branch:
 

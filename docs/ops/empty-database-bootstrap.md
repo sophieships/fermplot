@@ -298,7 +298,7 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 The smoke check exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo
-readiness treats an active recompute pass or a blocked recompute as a failed check. It
+readiness treats a recompute with status `sweeping` or `blocked` as a failed check. It
 also reports when the latest edition comes from a different revision of the lead board.
 Publish a new edition after editing the board, then rerun the check.
 

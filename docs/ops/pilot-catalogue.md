@@ -25,8 +25,8 @@ It names the approval and the value. Do not
 infer molecular mass, dissolved-oxygen basis, wet/dry corrections or dilution from
 compatible dimensions.
 
-fermPlot keeps each registration under schema version `1` and its audit entry. It
-treats the registration as inactive. Response work refuses with `pilot_plan_inactive`
+A registration under schema version `1` stays stored with its audit entry, but
+fermPlot treats it as inactive. Response work refuses with `pilot_plan_inactive`
 until an operator registers and activates a schema-2 plan.
 
 Validate with `make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json'`.
@@ -86,7 +86,7 @@ Then approve the two metrics with the IDs from the snapshot:
 ```
 
 The reviewer approves every other metric with `absent_unit: withhold`. Its rationale
-explains why the reviewer cannot assume a unit when the source omits it:
+explains why nobody can assume a unit when the source omits it:
 
 | Metrics | Why a missing unit stays withheld |
 | --- | --- |

@@ -73,8 +73,9 @@ terminates the registered science backend. The next heartbeat detects a cancella
 The reaper fails a job past its wall deadline only once its backend is gone
 ([job contract](../contracts/jobs.md)). The ingestion kind uses none of them yet.
 
-Neither worker session timeout sets a suitable elapsed-time budget by itself. With
-backend registration, the watch thread and reaper can end that session alone.
+Neither worker session timeout sets a suitable elapsed-time budget by itself. Backend
+registration lets the watch thread and the reaper end that session and no other
+session. Step 2 needs it.
 
 1. Choose `sql_deadline_seconds` and `wall_deadline_seconds` for ingestion from measured source sizes and parser and curation costs.
 2. Register the claim's scientific backend before its first scientific write.
@@ -126,7 +127,7 @@ logs the thread name and traceback at critical level. It ends the process with e
 code 70. Compose's `restart: unless-stopped` starts a fresh process. Lease reaping
 recovers the interrupted work.
 
-The hook covers the session purge and reservation cleanup threads, each job kind's
+The hook covers the session purge and reservation cleanup (`reservation-sweep`) threads, each job kind's
 loop and watch threads (including ingestion), and the job reaper. A loop that can
 recover from one failed pass logs the error and continues. The session purge and
 reservation cleanup retry database and storage errors at their next interval. A job
