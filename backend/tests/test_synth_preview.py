@@ -30,11 +30,9 @@ from scripts.synth_data.campaign_factory import PROGRAMS, build_campaign, genera
 from scripts.synth_data.models import Artifact, RunRecipe
 from scripts.synth_data.simulator import simulate_campaign
 from scripts.synth_data.visual_qa import _load_corpus, _parse_csv, _qa_report, _read_manifest
-from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+from tests.corpus_loader_fixtures import PREVIEW_DIR, _one_entry_manifest, _seed_workspace
 
 pytestmark = pytest.mark.synth
-
-PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
 
 def test_committed_preview_phases_cover_real_time():
@@ -260,7 +258,7 @@ def test_every_committed_preview_run_has_a_typed_anchor():
 
 # One run per case: a whole-corpus load took about 176 s on CI and held a whole shard.
 @pytest.mark.integration
-@pytest.mark.parametrize(("index", "seed"), enumerate(PREVIEW_SEEDS), ids=PREVIEW_SEEDS)
+@pytest.mark.parametrize(("index", "seed"), list(enumerate(PREVIEW_SEEDS)), ids=PREVIEW_SEEDS)
 def test_committed_preview_loads_gas_working_volume_and_typed_anchors(
     requires_postgres, tmp_path, index, seed
 ):
