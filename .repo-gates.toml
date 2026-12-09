@@ -238,7 +238,6 @@ include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
 "Backend (unit, security, docs)" = 240
-"Backend (unit, integration, security, docs)" = 1686
 "Backend integration (1)" = 450
 "Backend integration (2)" = 450
 "Backend integration (3)" = 450
@@ -249,12 +248,12 @@ include_hosted = true
 "Backend integration (8)" = 450
 "Backend scale tests" = 315
 "Browser journey (production build)" = 340
-"CI success" = 5
-"CI success (branch run)" = 5
-"CI success (draft)" = 5
-"Detect changed areas" = 13
+"CI success" = 12
+"CI success (branch run)" = 12
+"CI success (draft)" = 13
+"Detect changed areas" = 19
 "Frontend (lint, typecheck, unit tests, build)" = 475
-"Metrics ratchet" = 42
+"Metrics ratchet" = 55
 "Pull-request gate (static, selected tests, core set)" = 380
 "Pull-request gate integration (core and selected)" = 450
 "Synthetic-data generator tests" = 380
