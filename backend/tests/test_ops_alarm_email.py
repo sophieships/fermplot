@@ -69,6 +69,21 @@ def test_a_recovery_states_how_long_the_check_was_down(alarm_email):
     ) in body
 
 
+def test_an_error_alarm_gives_the_command_that_shows_the_error_lines(alarm_email):
+    subject, body = alarm_email.render(
+        _event(
+            "fermplot-app-errors",
+            "ALARM",
+            "2026-12-09T06:10:00.000+0000",
+            "2026-12-09T05:50:00.000+0000",
+        ),
+    )
+
+    assert subject == "fermPlot alpha: the backend or the worker logged an error"
+    assert "aws logs tail fermplot-alpha --region us-east-1 --since 30m" in body
+    assert "Runbook: docs/ops/logs.md." in body
+
+
 def test_an_unknown_alarm_or_zone_still_renders(alarm_email):
     subject, body = alarm_email.render(
         _event(

@@ -137,9 +137,16 @@ aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-alarm-e
   --statistic Sum --period 300 --evaluation-periods 1 \
   --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data notBreaching \
   --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-app-errors \
+  --alarm-description "Alpha's backend or worker logged an error (docs/ops/logs.md)" \
+  --namespace fermplot/logs --metric-name app_errors \
+  --statistic Sum --period 300 --evaluation-periods 1 \
+  --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
 aws cloudwatch describe-alarms --region us-east-1 \
   --alarm-names fermplot-stuck-states fermplot-stuck-states-missed fermplot-root-disk-low \
-  fermplot-backup-missed fermplot-alarm-email-errors \
+  fermplot-backup-missed fermplot-alarm-email-errors fermplot-app-errors \
   --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
 ```
 

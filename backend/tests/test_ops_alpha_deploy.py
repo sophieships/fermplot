@@ -73,7 +73,7 @@ def test_alpha_undo_starts_with_previous_compose_installs_its_files_and_smokes(
     state = releases.host / "state"
     compose_calls = (state / "compose-calls").read_text().splitlines()
     up = [call.split("|") for call in compose_calls if "|up -d --wait --remove-orphans|" in call]
-    assert len(up) == 1 and up[0][3:] == ["name: new", "name: live"]
+    assert len(up) == 1 and up[0][3:5] == ["name: new", "name: live"]
     assert up[0][1].startswith(".alpha-deploy/run.")
     assert calls(releases.host)[-1] == "smoke"
     assert (state / "compose-at-smoke").read_text().startswith("name: live\n")

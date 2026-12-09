@@ -70,8 +70,12 @@ SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 cd "$DEPLOY_DIR"
 
 compose() {
-    docker compose --project-directory "$PWD" --env-file "$FERMPLOT_ENV_FILE" \
-        -f "$COMPOSE_DIR/docker-compose.base.yml" -f "$COMPOSE_DIR/docker-compose.prod.yml" "$@"
+    local files=(-f "$COMPOSE_DIR/docker-compose.base.yml" -f "$COMPOSE_DIR/docker-compose.prod.yml")
+    # A release from before the file existed keeps Docker's local log.
+    if [ -n "$(env_value FERMPLOT_LOG_GROUP)" ] && [ -f "$COMPOSE_DIR/docker-compose.cloudwatch.yml" ]; then
+        files+=(-f "$COMPOSE_DIR/docker-compose.cloudwatch.yml")
+    fi
+    docker compose --project-directory "$PWD" --env-file "$FERMPLOT_ENV_FILE" "${files[@]}" "$@"
 }
 
 # The image entrypoint would migrate and seed. Compose can also recreate db during a probe.
