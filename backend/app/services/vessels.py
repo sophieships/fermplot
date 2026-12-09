@@ -116,7 +116,7 @@ def delete_vessel(
     """Delete unassigned equipment at the supplied revision."""
     row = visible_vessel(db, ctx.workspace_id, vessel_id, lock=True)
     assert_record_revision("vessel", row.id, row.record_revision, ctx.request.precondition)
-    if db.scalar(select(_assigned_runs(row).exists())):
+    if db.scalar(select(_assigned_runs(row).exists())) is True:
         raise Refusal(RefusalKind.CONFLICT, VESSEL_IN_USE)
     stage_required_audit(
         db,
