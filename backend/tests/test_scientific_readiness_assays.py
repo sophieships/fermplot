@@ -47,7 +47,7 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(
     value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
     assay_id = _assay(client, ingest_auth, run_id, "mg/L", **value)
     with SessionLocal() as db:
-        assay = db.get(AssayResult, assay_id)
+        assay = db.get_one(AssayResult, assay_id)
         assay.result_metadata = {}
         db.commit()
         batch = _batch(db, historical)
@@ -55,7 +55,7 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(
         assert (reviewed.status, reviewed.action) == ("safe", "admit")
         _apply(db, batch, plan)
         db.commit()
-        assay = db.get(AssayResult, assay.id)
+        assay = db.get_one(AssayResult, assay.id)
         assert assay.canonical_value_numeric == (None if text_result else 1)
         reason = db.scalar(
             select(
@@ -77,7 +77,7 @@ def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
 ):
     assay_id = _assay(client, ingest_auth, historical[0], unit, value_numeric=1000)
     with SessionLocal() as db:
-        assay = db.get(AssayResult, assay_id)
+        assay = db.get_one(AssayResult, assay_id)
         assay.result_metadata, assay.canonical_value_numeric = {}, canonical
         db.commit()
         reviewed = next(row for row in _batch(db, historical).observations if row.kind == "assay")

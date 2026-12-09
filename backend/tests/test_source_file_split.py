@@ -82,7 +82,7 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     experiment_id, _, units = _design_seed(client)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     with Session(engine) as db:
-        revision = db.get(Experiment, UUID(experiment_id)).record_revision
+        revision = db.get_one(Experiment, UUID(experiment_id)).record_revision
     rows = [
         {"series": "A01", "run_id": existing},
         {
@@ -104,7 +104,7 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
     assert split.json()["operation"] == "source_files.split"
     with Session(engine) as db:
         assert db.get(StagedSourceFile, UUID(staged_id)) is None
-        uploaded = db.get(UploadedFile, UUID(staged_id))
+        uploaded = db.get_one(UploadedFile, UUID(staged_id))
         sources = db.scalars(
             select(DataSource).where(DataSource.uploaded_file_id == uploaded.id)
         ).all()
@@ -139,10 +139,10 @@ def test_a_split_reads_each_chosen_series_into_a_run_a_planned_unit_or_a_new_run
             )
         for entry, unit in zip(outcome["series"][1:3], units, strict=True):
             assert (
-                str(db.get(ExperimentDesignUnit, UUID(unit["id"])).current_run_id)
+                str(db.get_one(ExperimentDesignUnit, UUID(unit["id"])).current_run_id)
                 == entry["run"]["id"]
             )
-        assert db.get(Experiment, UUID(experiment_id)).record_revision == revision + 2
+        assert db.get_one(Experiment, UUID(experiment_id)).record_revision == revision + 2
         assert db.scalar(select(func.count()).select_from(Run).where(Run.name.like("%A05%"))) == 0
     before = _counts(engine)
     replay = _split(client, staged_id, rows, key="split-once", etags={experiment_id: etag})
@@ -397,14 +397,14 @@ def test_the_database_keeps_a_split_series_immutable_and_tied_to_its_split_recei
                 SourceFileSplitSeries.receipt_id == UUID(split.json()["receipt_id"])
             )
         ).one()
-        job = db.get(IngestionJob, UUID(plain.json()["job_id"]))
+        job = db.get_one(IngestionJob, UUID(plain.json()["job_id"]))
         upload_receipt = db.scalar(
             select(CommandReceipt.id).where(CommandReceipt.operation == "uploads.create")
         )
         unsplit = {
             "workspace": row.workspace_id,
             "series": "A02",
-            "run": db.get(DataSource, job.data_source_id).run_id,
+            "run": db.get_one(DataSource, job.data_source_id).run_id,
             "source": job.data_source_id,
             "job": job.id,
         }

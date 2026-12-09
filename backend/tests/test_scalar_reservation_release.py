@@ -31,7 +31,7 @@ def _ledger(fixture):
     with Session(fixture.engine) as db:
         budget = db.scalar(select(ScientificStorageBudget))
         return (
-            db.get(RetainedStorageCapacity, 1).reserved_bytes,
+            db.get_one(RetainedStorageCapacity, 1).reserved_bytes,
             budget.reserved_bytes,
             budget.accounted_bytes,
         )

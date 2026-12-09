@@ -408,10 +408,10 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     == 0
                 )
                 assert db.query(CurationAction).count() == counts_before["actions"] + 1
-                probed_run = db.get(Run, UUID(company_run_id))
+                probed_run = db.get_one(Run, UUID(company_run_id))
                 assert probed_run.name == company_run_name
                 assert probed_run.status == company_run_status
-                company_action = db.get(CurationAction, UUID(company_action_id))
+                company_action = db.get_one(CurationAction, UUID(company_action_id))
                 assert company_action.workspace_id == COMPANY_HISTORY_ID
                 assert company_action.reversed_by_action_id is None
         finally:
@@ -591,7 +591,7 @@ def test_curation_write_below_scientist_is_refused(
         try:
             with Session(engine) as db:
                 point = _bundle(db, uploaded.json())["points"][0]
-                membership = db.get(
+                membership = db.get_one(
                     WorkspaceMembership,
                     membership_id(COMPANY_SCIENTIST_USER_ID, COMPANY_HISTORY_ID),
                 )
@@ -765,7 +765,7 @@ def test_owned_upload_reprocesses_from_its_durable_path(
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
-            uploaded_file = db.get(UploadedFile, UUID(payload["file_id"]))
+            uploaded_file = db.get_one(UploadedFile, UUID(payload["file_id"]))
             assert uploaded_file.workspace_id == DEVELOPMENT_SANDBOX_ID
             assert uploaded_file.file_path.endswith("/durable-reprocess.csv")
             measurements = (

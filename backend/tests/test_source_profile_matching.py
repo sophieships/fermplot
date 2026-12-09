@@ -66,7 +66,7 @@ def _upload(client, headers, staged_id, revision_id):
 
 def _fingerprints(revision_id: str, job_id: str) -> tuple[str | None, str | None]:
     with Session(engine) as db:
-        source = db.get(DataSource, db.get_one(IngestionJob, UUID(job_id)).data_source_id)
+        source = db.get_one(DataSource, db.get_one(IngestionJob, UUID(job_id)).data_source_id)
         revision = db.scalar(
             select(SourceProfileRevision.layout_fingerprint).where(
                 SourceProfileRevision.id == UUID(revision_id)

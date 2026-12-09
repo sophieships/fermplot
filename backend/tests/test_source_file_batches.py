@@ -132,7 +132,7 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
     experiment_id, _, units = _design_seed(client)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     with Session(engine) as db:
-        revision = db.get(Experiment, UUID(experiment_id)).record_revision
+        revision = db.get_one(Experiment, UUID(experiment_id)).record_revision
 
     listed = _listed(client, revision_id)
     assert set(listed) == {"example.csv", *names, "V1_copy.csv"}
@@ -191,9 +191,9 @@ def test_a_batch_ingests_each_file_to_a_run_a_new_run_or_a_planned_unit(batching
         {"status": "skipped", "code": "duplicate_staged", "count": 1},
     ]
     with Session(engine) as db:
-        bound = db.get(ExperimentDesignUnit, UUID(units[0]["id"])).current_run_id
+        bound = db.get_one(ExperimentDesignUnit, UUID(units[0]["id"])).current_run_id
         assert str(bound) == outcome["files"][2]["run"]["id"]
-        assert db.get(Experiment, UUID(experiment_id)).record_revision == revision + 1
+        assert db.get_one(Experiment, UUID(experiment_id)).record_revision == revision + 1
         channels = db.scalars(
             select(MeasurementChannel.value).where(MeasurementChannel.run_id == UUID(existing))
         ).all()

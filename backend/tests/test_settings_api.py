@@ -85,7 +85,7 @@ def test_update_setting_round_trips_each_json_type(admin_client, value):
 
 def _updated_at():
     with SessionLocal() as db:
-        return db.get(SystemSetting, "default_timezone").updated_at
+        return db.get_one(SystemSetting, "default_timezone").updated_at
 
 
 def test_repeated_identical_update_writes_nothing(admin_client):

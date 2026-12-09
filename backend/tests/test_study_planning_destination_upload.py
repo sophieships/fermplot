@@ -136,7 +136,7 @@ def test_destination_upload_publishes_binding_with_science(
         planning, monkeypatch, tmp_path
     )
     with Session(engine) as db:
-        membership = db.get(
+        membership = db.get_one(
             WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
         )
         membership.role_id = db.query(Role.id).filter_by(name="technician").scalar()
@@ -161,28 +161,28 @@ def test_destination_upload_publishes_binding_with_science(
     job_id = queued.json()["job_id"]
     before = _counts(engine)
     with Session(engine) as db:
-        experiment = db.get(Experiment, experiment_id)
+        experiment = db.get_one(Experiment, experiment_id)
         intent = db.query(IngestionUploadDestination).filter_by(job_id=job_id).one()
         run_id = intent.run_id
         assert experiment.status == "planned" and experiment.record_revision == 3
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
+        assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id is None
+        assert db.get_one(Run, run_id).experiment_id is None
         assert db.query(ExperimentUnitBinding).count() == 0
         assert db.query(Measurement).count() == 0
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     with Session(engine) as db:
-        experiment = db.get(Experiment, experiment_id)
+        experiment = db.get_one(Experiment, experiment_id)
         assert experiment.status == "active"
         assert (experiment.record_revision, experiment.context_revision) == (4, 4)
-        assert db.get(Run, run_id).experiment_id == experiment.id
-        assert db.get(Run, run_id).data_revision == 1
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id == run_id
+        assert db.get_one(Run, run_id).experiment_id == experiment.id
+        assert db.get_one(Run, run_id).data_revision == 1
+        assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id == run_id
         assert db.query(ExperimentUnitBinding).count() == 1
         if file_kind == "timeseries":
             assert db.query(Measurement).filter_by(run_id=run_id).count() == 2
         else:
             assert db.query(AssayResult).join(Sample).filter(Sample.run_id == run_id).count() == 2
-        assert db.get(IngestionJob, job_id).status == "completed"
+        assert db.get_one(IngestionJob, job_id).status == "completed"
         assert db.query(DataSource).filter_by(run_id=run_id).count() == 1
     detail = client.get(f"/api/ingestions/{job_id}")
     assert detail.status_code == 200, detail.text
@@ -261,20 +261,20 @@ def test_destination_upload_failures_leave_no_binding(
         )
     elif failure == "revoked":
         with Session(engine) as db:
-            db.get(
+            db.get_one(
                 WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
             ).is_active = False
             db.commit()
     elif failure == "demoted":
         with Session(engine) as db:
-            membership = db.get(
+            membership = db.get_one(
                 WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
             )
             membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
             db.commit()
     elif failure == "archived":
         with Session(engine) as db:
-            db.get(Experiment, experiment_id).status = "archived"
+            db.get_one(Experiment, experiment_id).status = "archived"
             db.commit()
     elif failure == "capacity":
         with Session(engine) as db:
@@ -311,15 +311,15 @@ def test_destination_upload_failures_leave_no_binding(
     elif isinstance(refused.value, UploadDestinationError):
         assert refused.value.code == "upload_destination_unavailable"
     with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
-        assert db.get(Run, run_id).data_revision == 0
+        assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id is None
+        assert db.get_one(Run, run_id).experiment_id is None
+        assert db.get_one(Run, run_id).data_revision == 0
         assert db.query(ExperimentUnitBinding).count() == 0
         assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
-        assert db.get(Experiment, experiment_id).status == (
+        assert db.get_one(Experiment, experiment_id).status == (
             "archived" if failure == "archived" else "planned"
         )
-        failed_job = db.get(IngestionJob, job_id)
+        failed_job = db.get_one(IngestionJob, job_id)
         assert failed_job.status != "completed"
         if failure == "empty":
             assert failed_job.error_detail["code"] == "no_columns_matched_metric_catalog"
@@ -334,7 +334,7 @@ def test_destination_upload_is_new_run_only_and_private(planning, monkeypatch, t
     for data in ({"run_id": str(uuid4())}, {"force_reprocess": "true"}):
         assert _destination_upload(client, experiment_id, unit_id, **data).status_code == 422
     with Session(engine) as db:
-        membership = db.get(
+        membership = db.get_one(
             WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
         )
         membership.role_id = db.query(Role.id).filter_by(name="viewer").scalar()
@@ -376,9 +376,9 @@ def test_destination_upload_rechecks_original_credential(
         with pytest.raises(UploadDestinationError):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id is None
-        assert db.get(Run, run_id).experiment_id is None
-        assert db.get(Run, run_id).data_revision == 0
+        assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id is None
+        assert db.get_one(Run, run_id).experiment_id is None
+        assert db.get_one(Run, run_id).data_revision == 0
         assert db.query(Measurement).filter_by(run_id=run_id).count() == 0
 
 
@@ -440,8 +440,8 @@ def test_destination_upload_competing_queue_keeps_one_binding(planning, monkeypa
         with pytest.raises(UploadDestinationError):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     with Session(engine) as db:
-        assert db.get(ExperimentDesignUnit, unit_id).current_run_id == first_run
-        assert db.get(Run, second_run).experiment_id is None
+        assert db.get_one(ExperimentDesignUnit, unit_id).current_run_id == first_run
+        assert db.get_one(Run, second_run).experiment_id is None
         assert db.query(ExperimentUnitBinding).count() == 1
         assert db.query(Measurement).filter_by(run_id=first_run).count() == 2
         assert db.query(Measurement).filter_by(run_id=second_run).count() == 0
@@ -459,7 +459,7 @@ def test_destination_upload_receipt_identity_guard(planning, monkeypatch, tmp_pa
         original = (
             db.query(IngestionUploadDestination).filter_by(job_id=queued.json()["job_id"]).one()
         )
-        receipt = db.get(CommandReceipt, original.receipt_id)
+        receipt = db.get_one(CommandReceipt, original.receipt_id)
         intent_values = {
             column.name: getattr(original, column.name) for column in original.__table__.columns
         }
@@ -474,7 +474,7 @@ def test_destination_upload_receipt_identity_guard(planning, monkeypatch, tmp_pa
                 IngestionUploadDestination.id == original.id
             )
         )
-        parent = db.get(
+        parent = db.get_one(
             CommandReceiptExperiment,
             (original.receipt_id, original.experiment_id, original.workspace_id),
         )
@@ -535,12 +535,12 @@ def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_
         )
         if outcome == "published":
             assert [row.state for row in reservations] == ["published"]
-            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == 0
+            assert db.get_one(RetainedStorageCapacity, 1).reserved_bytes == 0
         elif outcome == "exhausted":
             assert reservations == []
         else:
             assert [row.state for row in reservations] == ["active"]
-            assert db.get(RetainedStorageCapacity, 1).reserved_bytes == len(
+            assert db.get_one(RetainedStorageCapacity, 1).reserved_bytes == len(
                 b"Time (h),OD 600\n0,0.1\n1,0.2\n"
             )
 
@@ -609,7 +609,7 @@ def _reservation_ledger(engine):
         reservations = [
             (row.state, row.remaining_bytes) for row in db.query(ScientificStorageReservation)
         ]
-        return reservations, db.get(RetainedStorageCapacity, 1).reserved_bytes
+        return reservations, db.get_one(RetainedStorageCapacity, 1).reserved_bytes
 
 
 def _reconcile(engine, tmp_path):

@@ -70,7 +70,7 @@ def test_a_staged_file_is_kept_unparsed_and_charged_until_it_is_read(
         media_type,
     )
     with Session(engine) as db:
-        stamps = db.get(StagedSourceFile, UUID(staged_id))
+        stamps = db.get_one(StagedSourceFile, UUID(staged_id))
         assert stamps.expires_at - stamps.created_at == timedelta(days=7)
     assert _stored_files(tmp_path) == [f"{staged_id}_staged"]
     assert (tmp_path / f"{staged_id}_staged").read_bytes() == content

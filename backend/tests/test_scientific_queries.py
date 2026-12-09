@@ -72,7 +72,7 @@ def _compare_body(fixture, codes, **overrides):
 
 def _metric_codes(fixture):
     with Session(fixture.engine) as db:
-        return [db.get(MeasurementType, metric_id).code for metric_id in fixture.metric_ids]
+        return [db.get_one(MeasurementType, metric_id).code for metric_id in fixture.metric_ids]
 
 
 def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
@@ -426,7 +426,7 @@ def test_prepared_queries_never_scan_observations_and_cost_the_same_as_density_g
 
         with Session(queries.engine) as db:
             metric_id = queries.metric_ids[0]
-            unit_id = db.get(MeasurementType, metric_id).default_unit_id
+            unit_id = db.get_one(MeasurementType, metric_id).default_unit_id
             for point in range(200):
                 db.add(
                     Measurement(
@@ -569,14 +569,14 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
                             run_id=run_id,
                             measurement_type_id=metric_id,
                             measurement_type_version=1,
-                            unit_id=writer.get(MeasurementType, metric_id).default_unit_id,
+                            unit_id=writer.get_one(MeasurementType, metric_id).default_unit_id,
                             time_hours=99.0,
                             value_numeric=99.0,
                             quality="good",
                         ),
                     ]
                 )
-                writer.get(MeasurementType, metric_id).name = "Renamed after the snapshot"
+                writer.get_one(MeasurementType, metric_id).name = "Renamed after the snapshot"
                 bump_run_data_revisions(
                     writer, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[run_id]
                 )
@@ -616,7 +616,7 @@ def test_prepared_queries_report_uncomputed_state_and_a_recompute_command(querie
         etag = queries.client.get(f"/api/experiments/{queries.experiment_id}").headers["ETag"]
         metric_id, unit_id = (
             queries.metric_ids[0],
-            db.get(MeasurementType, queries.metric_ids[0]).default_unit_id,
+            db.get_one(MeasurementType, queries.metric_ids[0]).default_unit_id,
         )
     authored = queries.client.put(
         f"/api/experiments/{queries.experiment_id}/responses",

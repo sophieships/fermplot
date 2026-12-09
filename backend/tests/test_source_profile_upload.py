@@ -67,8 +67,8 @@ def _profile_etag(client, headers, profile_id) -> str:
 
 def _ingested(job_id: str) -> tuple[dict, UUID | None]:
     with Session(engine) as db:
-        job = db.get(IngestionJob, UUID(job_id))
-        source = db.get(DataSource, job.data_source_id)
+        job = db.get_one(IngestionJob, UUID(job_id))
+        source = db.get_one(DataSource, job.data_source_id)
         records = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id)
         return {
             "job": (job.status, job.error_message),

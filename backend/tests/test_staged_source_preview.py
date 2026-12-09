@@ -224,7 +224,7 @@ def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(
     _ingest(refusal="is not a number")
 
     with Session(engine) as db:
-        detail = dict(db.get(IngestionJob, UUID(job_id)).error_detail)
+        detail = dict(db.get_one(IngestionJob, UUID(job_id)).error_detail)
     job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
     code = detail.pop("code")
     del detail["step"], detail["message"], detail["worker_failure"]

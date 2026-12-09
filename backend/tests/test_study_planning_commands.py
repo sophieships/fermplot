@@ -126,7 +126,7 @@ def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
     assert change["after"] == {"name": "pH screen B"}
     with Session(engine) as db:
         links = [
-            (str(row.id), db.get(AuditLog, row.audit_log_id).after_json["change_id"])
+            (str(row.id), db.get_one(AuditLog, row.audit_log_id).after_json["change_id"])
             for row in db.query(ExperimentChange)
         ]
     assert len(links) == 2
@@ -159,7 +159,7 @@ def test_hidden_references_are_generic_404_even_for_viewer(planning, field, fore
         elif foreign:
             experiment = Experiment(id=identifier, workspace_id=COMPANY_HISTORY_ID, name="Hidden")
             db.add(experiment)
-        membership = db.get(
+        membership = db.get_one(
             WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
         )
         membership.role_id = db.query(Role.id).filter(Role.name == "viewer").scalar()
@@ -188,7 +188,7 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning, api_client)
     first = _create(client, owner_membership_id=str(owner_id))
     assert first.status_code == 201, first.text
     with Session(engine) as db:
-        owner = db.get(WorkspaceMembership, owner_id)
+        owner = db.get_one(WorkspaceMembership, owner_id)
         owner.is_active = False
         db.commit()
     # Another live reader is needed after revoking the authoring membership.
@@ -595,7 +595,7 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         db.rollback()
         db.execute(text("DELETE FROM experiments WHERE id=:id"), {"id": experiment_id})
         db.commit()
-        retained = db.get(CommandReceipt, group_id)
+        retained = db.get_one(CommandReceipt, group_id)
         assert len(retained.result_experiment_ids) == 2
         assert (
             db.query(CommandReceiptExperiment)
@@ -607,7 +607,7 @@ def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(plann
         with pytest.raises(IntegrityError):
             db.commit()
         db.rollback()
-        workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
+        workspace = db.get_one(Workspace, DEVELOPMENT_SANDBOX_ID)
         reset_workspace(
             db, workspace=workspace, confirmation=f"RESET {workspace.slug}", storage_root=tmp_path
         )
@@ -663,7 +663,7 @@ def test_owner_discovery_is_bounded_workspace_local_and_active_scientists_only(p
                     role_id=db.query(Role.id).filter(Role.name == role).scalar(),
                 )
             )
-        db.get(User, DEVELOPER_USER_ID).display_name = "Devel%oper"
+        db.get_one(User, DEVELOPER_USER_ID).display_name = "Devel%oper"
         db.commit()
     response = client.get("/api/experiments/owners")
     assert response.status_code == 200, response.text
@@ -975,11 +975,11 @@ def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_pl
     )
     assert rebound.status_code == 200, rebound.text
     with Session(engine) as db:
-        execution = db.get(Run, runs[0])
+        execution = db.get_one(Run, runs[0])
         assert execution.experiment_id is None
         assert execution.data_revision == 7
         assert db.query(RunEvent).filter(RunEvent.run_id == execution.id).count() == 1
-        unit = db.get(ExperimentDesignUnit, units[0]["id"])
+        unit = db.get_one(ExperimentDesignUnit, units[0]["id"])
         assert str(unit.current_run_id) == runs[2]
         assert (unit.sample_role, unit.label, unit.placement) == ("control", "Control", "A1")
         assert (
@@ -991,7 +991,7 @@ def test_binding_activation_replay_unassign_and_rebind_preserve_execution_and_pl
         closed = next(row for row in intervals if str(row.run_id) == runs[0])
         assert closed.bound_change_id is not None and closed.unbound_change_id is not None
         assert closed.unbound_at >= closed.bound_at
-        change = db.get(ExperimentChange, closed.unbound_change_id)
+        change = db.get_one(ExperimentChange, closed.unbound_change_id)
         assert change.reason == "Culture belongs elsewhere"
         assert db.query(Run).filter(Run.data_revision != 7).count() == 0
 
@@ -1018,8 +1018,8 @@ def test_binding_batch_conflicts_roll_back_and_hide_wrong_parent_units(planning)
     assert refused.json()["detail"]["code"] == "run_home_conflict"
     assert _counts(engine) == counts
     with Session(engine) as db:
-        assert db.get(Run, free_run).experiment_id is None
-        assert str(db.get(Run, owned_run).experiment_id) == other
+        assert db.get_one(Run, free_run).experiment_id is None
+        assert str(db.get_one(Run, owned_run).experiment_id) == other
     hidden = _binding_command(
         client, other, {"bindings": [{"run_id": free_run, "unit_id": units[0]["id"]}]}
     )
@@ -1042,7 +1042,7 @@ def test_binding_running_and_archived_execution_rules_preserve_historical_noops(
     assert bound.status_code == 200, bound.text
     assert _unassign_command(client, experiment_id, running).status_code == 409
     with Session(engine) as db:
-        db.get(Run, running).status = "archived"
+        db.get_one(Run, running).status = "archived"
         db.commit()
     noop = _binding_command(client, experiment_id, body)
     assert noop.status_code == 200
@@ -1061,7 +1061,7 @@ def test_binding_replay_rechecks_live_role_and_foreign_run_visibility(planning):
         == 200
     )
     with Session(engine) as db:
-        db.get(
+        db.get_one(
             WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID)
         ).role_id = db.query(Role.id).filter(Role.name == "viewer").scalar()
         db.commit()
@@ -1118,10 +1118,10 @@ def test_move_atomic_swap_retains_source_plan_history_and_grouped_replay(plannin
     assert _counts(engine) == tuple(a + b for a, b in zip(before_counts, (0, 2, 1, 2), strict=True))
     with Session(engine) as db:
         for index, run_id in enumerate(runs):
-            run = db.get(Run, run_id)
+            run = db.get_one(Run, run_id)
             assert str(run.experiment_id) == parents[1 - index]
             assert run.data_revision == 7
-            unit = db.get(ExperimentDesignUnit, units[index])
+            unit = db.get_one(ExperimentDesignUnit, units[index])
             assert str(unit.current_run_id) == runs[1 - index]
             assert unit.label == f"Slot {index}"
             assert unit.sample_role == "control"
@@ -1235,7 +1235,7 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
     assert rejected.status_code == 409, rejected.text
     assert _counts(engine) == counts
     with Session(engine) as db:
-        assert all(str(db.get(Run, run_id).experiment_id) == source for run_id in runs)
+        assert all(str(db.get_one(Run, run_id).experiment_id) == source for run_id in runs)
     moved, body = _move_request(client, moves[:1], key="move-live-replay")
     assert moved.status_code == 200, moved.text
     wrong_home = [{**moves[0], "expected_home_experiment_id": source}]
@@ -1288,8 +1288,8 @@ def test_move_reference_removal_requires_acknowledgment_and_retains_evidence(pla
         retained = db.query(ExperimentReferenceRun).one()
         assert retained.removed_at is not None and retained.removed_change_id is not None
         assert retained.label == "Comparator"
-        assert str(db.get(Run, run).experiment_id) == destination
-        assert db.get(Run, run).data_revision == 7
+        assert str(db.get_one(Run, run).experiment_id) == destination
+        assert db.get_one(Run, run).data_revision == 7
     detail = client.get(f"/api/experiments/{destination}").json()
     assert detail["status"] == "active" and detail["started_at"] is not None
 
@@ -1355,7 +1355,7 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
         )
         assert len(conditions) == 1 and conditions[0].kind == "planned"
         assert str(conditions[0].value_numeric) == "7.20"
-        pinned = db.get(FactorDefinitionVersion, conditions[0].factor_version_id)
+        pinned = db.get_one(FactorDefinitionVersion, conditions[0].factor_version_id)
         assert pinned.name == "pH"
         latest = (
             db.query(FactorDefinitionVersion)
@@ -1365,8 +1365,8 @@ def test_duplicate_selected_planned_values_pin_fresh_versions_without_execution_
         )
         assert latest.name == "Current pH name" and latest.id != pinned.id
         assert str(pinned.factor_id) not in {row["id"] for row in factors}
-        assert str(db.get(Run, run_id).experiment_id) == source
-        assert db.get(Run, run_id).data_revision == 7
+        assert str(db.get_one(Run, run_id).experiment_id) == source
+        assert db.get_one(Run, run_id).data_revision == 7
     replay = _duplicate_command(client, source, body, key="duplicate-selected", etag=etag)
     assert replay.json() == created.json() and replay.headers["Command-Replayed"] == "true"
     assert client.get(f"/api/experiments/{destination}/completion-snapshots").json()["total"] == 0
@@ -1415,7 +1415,7 @@ def test_duplicate_legacy_selection_requires_explicit_type_and_sample_roles(plan
     source = _create(client).json()["result"]["id"]
     identifiers = [uuid4() for _ in range(501)]
     with Session(engine) as db:
-        db.get(Experiment, source).experiment_type = "unknown"
+        db.get_one(Experiment, source).experiment_type = "unknown"
         db.add_all(
             [
                 ExperimentDesignUnit(
