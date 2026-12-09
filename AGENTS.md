@@ -111,10 +111,12 @@ needs fixing.
 ## Public text
 
 - Commit messages, pull request and issue titles and bodies, comments and files are
-  public. They carry no local file paths, links into private notes, session IDs or
+  public. They carry no local file paths, links into private notes, local session IDs or
   transcript paths, host or machine names, user names or cloud account IDs. Write a
   placeholder (`<build-host>`, `<aws-account-id>`) or describe the evidence in words;
-  evidence that needs the details stays outside the repository.
+  evidence that needs the details stays outside the repository. The `Claude-Session:`
+  trailer and session link that Claude Code on the web adds to commits and pull request
+  bodies may stay.
 - `repo-gates public-text` checks this: the pre-commit hook the staged lines, the
   `commit-msg` hook the message, `make public-text` (part of `make gates`) the commits
   since `BASE_REF`, and the `Public text` workflow a pull request's commits, title and
