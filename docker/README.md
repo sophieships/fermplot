@@ -20,21 +20,23 @@ docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --buil
 # Backend API: http://localhost:8100
 ```
 
-The development backend migrates the database, reconciles identities and the
-metric catalog, fills in the canonical units that alpha's plans
-(`DEV_CANONICAL_UNIT_PLANS`) give and a metric lacks, and defaults to
-`DEV_DATA_PROFILE=demo`, also when the variable is empty: the eight-run Development
-Sandbox and the 12-run Fictional Company History preview. Set `DEV_DATA_PROFILE=minimal`
-for the sandbox only, `scale` to generate/load the 1,000-run history, or `none` to load
-no corpus. Existing matching loads are preserved and skipped. The stack needs no `.env`
-file; the `Clean clone` workflow starts it from the tracked files alone.
+The development backend migrates the database and reconciles identities and the metric
+catalog. If a metric lacks a canonical unit, the backend uses the unit from alpha's plans
+(`DEV_CANONICAL_UNIT_PLANS`) when one exists. The backend defaults to
+`DEV_DATA_PROFILE=demo`, including when the variable is empty. This profile loads the
+eight-run Development Sandbox and the 12-run Fictional Company History preview.
+
+Set `DEV_DATA_PROFILE=minimal` for the sandbox only, `scale` to generate and load the
+1,000-run history, or `none` to load no corpus. The backend keeps existing matching loads
+and skips loading them again. The stack needs no `.env` file. The `Clean clone` workflow
+starts it from the tracked files alone.
 
 ### Database access (pgAdmin)
 
 The dev `db` service publishes host port `5532` (the container still listens on
 `5432`). Host `localhost`, port `5532`, user/password/database all `fermplot`. The
-backend keeps talking to `db:5432` over the compose network. If `5532` is taken,
-change the mapping in `docker-compose.dev.yml`.
+backend uses `db:5432` over the Compose network. If another process uses `5532`, change
+the mapping in `docker-compose.dev.yml`.
 
 ### Status, logs, teardown
 
@@ -78,18 +80,19 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 This mode needs three things:
 
 - `--build` forces a build of your working tree. The prod overlay names the
-  published GHCR images, so without it compose reuses whatever is tagged locally
-  or pulls the published image.
+  published GHCR images. Without the flag, Compose reuses a local image with the tag or
+  pulls the published image.
 - `--env-file .env.prod` is what feeds the `${...}` values in the overlay.
-  `env_file:` populates containers and is never read for interpolation. Without
-  the flag compose interpolates from `.env`, so `DATABASE_URL` and the
-  `POSTGRES_*` values become the development ones or empty strings, and either
-  way they override what `.env.prod` sets.
-- One *exported* `IMAGE_TAG` for both commands: a command-prefix assignment would
-  not survive to the second, and `up` would then run `:latest` from the registry
-  instead of what was just built. On the deploy host never export it: an exported
-  value overrides `--env-file` and would replace a pinned rollback tag
-  (`docs/ops/deploy-production.md`).
+  `env_file:` populates containers. Compose never uses it for interpolation. Without the
+  flag, Compose interpolates from `.env`. This sets `DATABASE_URL` and
+  `POSTGRES_*` to development values or empty strings. Either value overrides
+  what `.env.prod` sets.
+- Export one `IMAGE_TAG` for both commands. A command-prefix assignment would apply only to
+  the first command. In that case, `up` runs `:latest` from the registry and skips the
+  image you just built.
+
+  Never export the tag on the deploy host. An exported value overrides `--env-file`.
+  It would replace a pinned rollback tag (`docs/ops/deploy-production.md`).
 
 ### Preview the merged configuration
 
@@ -112,13 +115,15 @@ docker exec fermplot-backend python -c \
 
 ## Nginx
 
-`docker/nginx/nginx.conf.template` is the container's config: gzip for text types
-on the frontend (never `text/event-stream` — it would buffer SSE; never `/api/`,
-where the gzip filter would weaken the backend's ETags and break `If-Match`), a
-51m body cap, `/` to the frontend and `/api/` to the backend with a 300s read
-timeout for the streaming export. `docker/nginx/entrypoint.sh` copies it into place and runs `nginx -t`
-before starting, so a broken config fails with the parse error in the log rather
-than restarting repeatedly.
+`docker/nginx/nginx.conf.template` configures the container. Nginx uses gzip for frontend
+text types except `text/event-stream`, where compression would buffer SSE. It also skips gzip
+for `/api/` because the filter would weaken the backend's ETags and break `If-Match`. It
+limits request bodies to 51m. It sends `/` to the frontend and `/api/` to the backend.
+The backend route has a 300s read timeout for the streaming export.
+
+`docker/nginx/entrypoint.sh` copies the configuration into place and runs `nginx -t`
+before starting Nginx. An invalid configuration stops startup and logs the parse error.
+This check prevents repeated restarts.
 
 The frontend image is a second nginx (`docker/frontend/nginx.conf`) that serves the
 built app on port 3000 and sets the security headers; it does not proxy `/api/`.

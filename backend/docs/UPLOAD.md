@@ -1,128 +1,164 @@
 # Upload and file data
 
-`POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`,
-`file_kind`, `ambr_options`, `layout_profile`, `assay_reader`) checks the file type, stores the source file under
-`UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
-sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
-an ingestion job, as one scoped command with a receipt (`uploads.create`). It requires
-`Idempotency-Key`; a repeat answers `Command-Replayed: true` with the same body, rebuilt
-from the rows its receipt names, and the same key with another file or field is
-`409 idempotency_key_mismatch`. A checksum
-already attached to the target run short-circuits with `is_duplicate: true` and the
-existing ids unless `force_reprocess=true`. An upload that cannot lock its run in time
-answers `409 command_busy` with `Retry-After: 1`. Response model
-`FileUploadResponse` (`backend/app/schemas/bioprocess.py`). `file_kind` (`timeseries`, the
-default, `assay` or `ambr250_station`) picks the parser. A `timeseries` or `assay` upload
-is a `.csv` file whose MIME type libmagic reports as CSV or plain text
-(`validate_mime_type`); any other type is `415`.
+`POST /api/upload` takes multipart `file` and optional `run_id`, `force_reprocess`, `timezone`,
+`file_kind`, `ambr_options`, `layout_profile`, and `assay_reader`. The route checks the file
+type and stores the source file under `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`).
+It uses one directory per data source and keeps the sanitized original filename inside it.
+It attaches the file to `run_id` or creates a run, then queues an ingestion job. It does all
+of this in one scoped command with a receipt (`uploads.create`).
 
-`file_kind=ambr250_station` imports one ambr250 station from a `.zip` built by
-`scripts/pack_ambr_station.py`: `VariableIdentifiers.txt`, `ambr250 Experiment.txt` and the
-station's `*.all.csv` history members. The route checks the ZIP structure (the local-header
-signature and a readable central directory, `validate_zip_upload`) instead of libmagic and
-answers `415` when it is not a ZIP. `timezone` is required and names the IANA zone of the
-station's naive clock; without it the upload is `422 ambr_timezone_required`, and a name
-that is not an IANA zone is `422 upload_timezone_invalid`, as for any upload. The optional
-`ambr_options` form field is a JSON object of at most 64 KiB, the `AmbrUploadOptions`
-schema in the OpenAPI document:
+The route requires `Idempotency-Key`. A repeat returns `Command-Replayed: true` and rebuilds
+the same body from the rows its receipt names. The same key with another file or field
+returns `409 idempotency_key_mismatch`. If the target run already has a matching checksum,
+the route returns `is_duplicate: true` and the existing IDs unless `force_reprocess=true`.
+An upload that cannot lock its run in time returns `409 command_busy` with `Retry-After: 1`.
+The response model is `FileUploadResponse` (`backend/app/schemas/bioprocess.py`).
+
+`file_kind` selects the parser. Its values are `timeseries` (the default), `assay`, and
+`ambr250_station`. A `timeseries` or `assay` upload takes a `.csv` file whose MIME type
+libmagic reports as CSV or plain text (`validate_mime_type`). Any other type returns `415`.
+
+`file_kind=ambr250_station` imports one ambr250 station from a `.zip` that
+`scripts/pack_ambr_station.py` builds. The ZIP contains `VariableIdentifiers.txt`,
+`ambr250 Experiment.txt`, and the station's `*.all.csv` history members. The route uses
+`validate_zip_upload` to check the local-header signature and the readability of the
+central directory. It skips libmagic. The route returns `415` if the file is not a ZIP.
+
+The route requires `timezone` to name the IANA zone of the station's naive clock. A missing
+zone returns `422 ambr_timezone_required`. A name outside the IANA zones returns
+`422 upload_timezone_invalid`, as for any upload. The optional `ambr_options` form field
+takes a JSON object of at most 64 KiB. The OpenAPI document defines it in `AmbrUploadOptions`.
 
 ```json
 {"channels": ["pH (pH)", "Temperature (°C)"],
  "interval": {"start": "2020-10-05T21:09:05.6340361", "end": "2020-10-05T21:12:09.5919100"}}
 ```
 
-`channels` lists the VariableKeys to import; without it the import takes the channels of
+`channels` lists the VariableKeys to import. Without it, the import takes the channels in
 `CORE_CHANNELS` (`backend/app/core/ambr/options.py`) that are present and importable.
-`interval` is half-open, `[start, end)`: a row is kept when `start <= time < end`, with
-both bounds naive ISO-8601 times in the declared clock (up to seven fractional digits) and
-`start` before `end`. An unknown key at either level, a wrong type or invalid JSON is
-`422 ambr_options_invalid`, and so is `ambr_options` sent with another `file_kind`.
+`interval` is half-open, `[start, end)`. The import keeps a row when `start <= time < end`.
+Both bounds use naive ISO-8601 times in the declared clock with up to seven fractional
+digits. Place `start` before `end`.
 
-The route opens the ZIP and plans the import before it creates a data source, so a refused
-package or option set creates none and answers `422` with a `detail` object holding `code`
-(an `ambr_*` code), `message` and context fields that name what was refused, for example
-`member` or `basename` for a ZIP member, `refused_channels` (`[{"variable_key", "code"}]`,
-such as `ambr_channel_setpoint`) for requested channels, `duplicates` for a repeated
-channel, and `start` and `end` for an interval. The codes are raised in `backend/app/core/ambr/`,
-and the OpenAPI document declares each with its context fields among the route's `422`
-bodies. A refusal found while reading rows, such as `ambr_value_invalid`, fails the ingestion job
-permanently with that code as its `error_code`. The same ZIP with the same options on the
-same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
+The route returns `422 ambr_options_invalid` for an unknown key at either level, a wrong
+type, or invalid JSON. It also returns that error for `ambr_options` with another `file_kind`.
+
+The route opens the ZIP and plans the import before it creates a data source. If it
+refuses a package or option set, it creates no data source and returns `422`. The
+`detail` object contains `code` (an `ambr_*` code), `message`, and context fields that
+identify the cause. The context fields include the following examples.
+
+- `member` or `basename` identifies a ZIP member.
+- `refused_channels` (`[{"variable_key", "code"}]`) identifies requested channels and their
+  refusal codes, such as `ambr_channel_setpoint`.
+- `duplicates` identifies a repeated channel.
+- `start` and `end` identify an interval.
+
+The code in `backend/app/core/ambr/` raises these errors. The OpenAPI document declares each
+code and its context fields among the route's `422` bodies. A refusal while reading rows
+fails the ingestion job permanently with that code as its `error_code`, for example
+`ambr_value_invalid`. The same ZIP with the same options on the same run is a duplicate
+(`is_duplicate: true`). The same ZIP with different options returns
 `409 source_interpretation_conflict`.
 
 `GET /api/source-files/{source_file_id}/ambr-channels` reads a staged station ZIP
-(`POST /api/source-files`) the way the upload plans it and writes nothing. It answers the
-`station` and one row per channel: each `CORE_CHANNELS` key in that order, present or not,
-then each other VariableKey a history member names. A row holds `variable_key`, the
-catalog's `name`, `units`, `role`, `mode` and `datatype` (null when the catalog has no
-single definition), `code`, the `ambr_channel_*` code an upload naming the channel is
-refused with (null when it imports), and `default`, true for the channels an upload
-without `channels` takes. A file that is not a station ZIP is refused `422` with the
-package and catalog codes the upload gives it, and a staged file the caller's workspace
-does not hold is the generic `404`. It needs the technician role.
+(`POST /api/source-files`) the way the upload plans it and writes nothing. It returns
+the `station` and one row per channel. It lists each `CORE_CHANNELS` key in that order,
+even when absent. It then lists each other VariableKey a history member names.
 
-A `timeseries` upload with a `layout_profile` form field, a grammar 1 profile of at most
-512 KiB (`docs/contracts/layout-profiles.md`) whose `target` is `timeseries`, is read under
-that profile instead of the plain CSV parser; an `assay` upload with a `samples` profile
-is read into samples and assay results instead of the plain assay CSV parser. A
-`delimited` profile takes `.csv`, `.tsv` and `.txt` files whose MIME type is CSV, plain
-text or `text/tab-separated-values`; a `workbook` profile takes an `.xlsx` file that opens
-as a ZIP archive (`415` otherwise). A profile that does not validate, or one whose
-`target` does not match the `file_kind`, is `422 layout_profile_invalid`; a name the
-profile's container does not take is `422 layout_container_mismatch`; an `.xlsx` without
-a profile is `422 layout_workbook_profile_required`; and an `.xls`, `.xlsm` or `.xlsb`
-is `422 layout_workbook_format_unsupported`. None creates a data source. A file
-that does not match its profile fails the ingestion job permanently with a `layout_*` or
-plain CSV code naming the cell. The same bytes under another profile on the same run are
-`409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
-"Profiled table adapter"). `GET /api/upload/limits` reports the profiled extensions,
-media types and field bound beside the plain ones, the station extensions
-(`station_extensions`), and each analyser reader's name and extensions (`assay_readers`,
-`[{"reader", "extensions"}]`).
+Each row holds `variable_key` and the catalog's `name`, `units`, `role`, `mode`, and
+`datatype` (null when the catalog has no single definition).
+The row's `code` gives the `ambr_channel_*` refusal code for an upload that names the
+channel, or null if it imports. The row's `default` is true if an upload without
+`channels` takes that channel.
 
-An `assay` upload with an `assay_reader` form field (one of the `CedexBioHtOptions`,
-`ViCellXrOptions` and `NucleoViewOptions` schemas),
-`{"reader": "cedex_bio_ht", "analytes": {"GLN2B": "glutamine_conc", "LDH2B": null}}`, reads
-a `.txt` Roche Cedex Bio HT export (software 5.0.0.1206, 6.0.0.1905 or 7.0.0.2410) into
-samples and assay results. Each test code in the file must be a key of `analytes`; a
-metric code reads that test's results as that metric and `null` sets them aside. The
-export states no draw time, so the reader sets no sample time: an existing sample keeps
-its own, a new one is created untimed, and each result's `metadata.measured_at` holds
-its measurement time in UTC. The field sent with another `file_kind`, with a
-`layout_profile`, or not validating is `422 assay_reader_invalid` and creates no data
-source. A file the reader refuses fails the ingestion job permanently with a `bio_ht_*`,
-`layout_*` or plain CSV code naming the row and field; the same bytes under another map
-on the same run are
+The route needs the technician role. For a file outside the station ZIP format, the
+route returns `422` with the same package and catalog codes as the upload. The route
+returns a generic `404` for a staged file outside the caller's workspace.
+
+For a `timeseries` upload with a `layout_profile` form field, the reader uses that profile
+in place of the plain CSV parser. The field takes a grammar 1 profile of at most 512 KiB
+(`docs/contracts/layout-profiles.md`) with `target` of `timeseries`. For an `assay`
+upload with a `samples` profile, the reader uses the profile in place of the plain
+assay CSV parser. It reads the file into samples and assay results.
+
+A `delimited` profile accepts `.csv`, `.tsv`, and `.txt` files with a MIME type of
+CSV, plain text, or `text/tab-separated-values`. A `workbook` profile accepts an `.xlsx`
+file that opens as a ZIP archive. If it does not open as a ZIP archive, the route
+returns `415`.
+
+The following errors create no data source.
+
+- The route returns `422 layout_profile_invalid` if the profile fails validation or its
+  `target` does not match the `file_kind`.
+- It returns `422 layout_container_mismatch` if the profile's container does not accept
+  the file name.
+- It returns `422 layout_workbook_profile_required` for an `.xlsx` without a profile.
+- It returns `422 layout_workbook_format_unsupported` for `.xls`, `.xlsm`, or `.xlsb`.
+
+A file that does not match its profile fails the ingestion job permanently with a
+`layout_*` or plain CSV code naming the cell. The same bytes under another profile on
+the same run return `409 source_interpretation_conflict`
+(`docs/contracts/source-interpretation.md`, "Profiled table adapter").
+
+`GET /api/upload/limits` reports the profiled extensions, media types, and field bound
+beside the plain ones. It also reports the station extensions (`station_extensions`)
+and each analyzer reader's name and extensions (`assay_readers`, `[{"reader", "extensions"}]`).
+
+An `assay` upload accepts an `assay_reader` form field. The field takes one of the
+`CedexBioHtOptions`, `ViCellXrOptions`, and `NucleoViewOptions` schemas. For example,
+`{"reader": "cedex_bio_ht", "analytes": {"GLN2B": "glutamine_conc", "LDH2B": null}}` reads
+a `.txt` Roche Cedex Bio HT export into samples and assay results. This reader accepts
+software versions 5.0.0.1206, 6.0.0.1905, and 7.0.0.2410.
+
+Each test code in the file must be a key of `analytes`. For a metric code, the reader
+uses that metric for the test's results. For `null`, the reader sets them aside. The
+export gives no draw time, so the reader sets no sample time. An existing sample keeps
+its own time and the reader creates a new sample without a time. Each result's
+`metadata.measured_at` holds its measurement time in UTC.
+
+The route returns `422 assay_reader_invalid` if the field accompanies another
+`file_kind` or a `layout_profile`, or if it fails validation. The route creates no data
+source in these cases. A file the reader refuses fails the ingestion job permanently.
+The job gives a `bio_ht_*`, `layout_*`, or plain CSV code naming the row and field.
+The same bytes under another map on the same run return
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
 "Cedex Bio HT reader").
 
-`{"reader": "vi_cell_xr", ...}` reads a `.txt` Beckman Vi-CELL XR 2.06.3 report and
-`{"reader": "nucleoview", ...}` a `.csv` ChemoMetec NucleoView NC-200 report, each into one
-sample's assay results. `analytes` maps each result line's key, such as
-`"Total viable cells / ml (x 10^6)"` or `"Live (cells/ml)"`, to a metric code or `null`, and
-must name every result the report holds. The unit is the one the key states; no value is
-scaled. A file the reader refuses fails the ingestion job permanently with a `report_*`,
-`value_not_numeric`, `timestamp_*` or plain CSV code naming the line
+`{"reader": "vi_cell_xr", ...}` reads a `.txt` Beckman Vi-CELL XR 2.06.3 report.
+`{"reader": "nucleoview", ...}` reads a `.csv` ChemoMetec NucleoView NC-200 report.
+Each reader produces assay results for one sample. `analytes` maps each result line's
+key, such as `"Total viable cells / ml (x 10^6)"` or `"Live (cells/ml)"`, to a metric code
+or `null`. It must name every result in the report. The reader uses the unit that the
+key states and keeps the value at its original scale.
+
+A file the reader refuses fails the ingestion job permanently. The job gives a
+`report_*`, `value_not_numeric`, `timestamp_*`, or plain CSV code naming the line
 (`docs/contracts/source-interpretation.md`, "Analyser report readers").
 
 `GET /api/source-files/{source_file_id}/assay-reader-keys?reader=cedex_bio_ht|vi_cell_xr|nucleoview`
 lists the keys a staged file holds that an upload with that reader must name in
-`analytes`, so a form can map them all before the job runs. It answers
-`{"schema_version": 1, "id", "reader", "keys": [{"key", "unit"}]}` in file order: for a
-Cedex Bio HT export, each distinct test code with the unit of its first row; for a Vi-CELL
-XR or NucleoView report, each result line with the unit the reader states for it, or `null`.
-It is a technician read of the active workspace with no write; a staged file the caller
-cannot see is the generic `404`, and a file over the preview's byte bound is
-`413 preview_bound_exceeded`. A file not in the reader's format is `422` with the
-reader's refusal and the row it names: `bio_ht_title_invalid`, `bio_ht_version_unsupported`
-or `bio_ht_field_count`, `report_format_unknown` or `report_line_invalid`, or
-`csv_parse_invalid` for text that is not UTF-8 or holds NUL.
+`analytes`. The form can use the list to map all keys before the job runs. The route
+returns `{"schema_version": 1, "id", "reader", "keys": [{"key", "unit"}]}` in file order.
+For a Cedex Bio HT export, it lists each distinct test code with the unit of its first
+row. For a Vi-CELL XR or NucleoView report, it lists each result line with the reader's
+unit or `null`.
 
-`POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
-`{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
-`null` when it fits both or neither. The upload form uses it to preselect the kind.
+This technician route reads the active workspace and writes nothing. A staged file the caller cannot see returns the generic `404`. A file over the preview's byte
+bound returns `413 preview_bound_exceeded`. A file outside the reader's format returns
+`422` with the reader's refusal and the row it names.
 
-`GET /api/data/normalized` lists one run's stored points with source cell, validation flags
-and curated value and quality, narrowed by `quality`, `measurement_type_id` and the
-inclusive `start_hours` and `end_hours` when given; the Quality tab reads one metric's
-points from it.
+- Cedex Bio HT format refusals are `bio_ht_title_invalid`, `bio_ht_version_unsupported`, or
+  `bio_ht_field_count`.
+- Report format refusals are `report_format_unknown` or `report_line_invalid`.
+- Text that is not UTF-8 or contains NUL returns `csv_parse_invalid`.
+
+`POST /api/upload/file-kind` takes multipart `file`. The first 64 KiB of a CSV file is
+enough. The route answers `{"file_kind": "timeseries" | "assay" | null}` with the kind
+whose parser the header fits. It returns `null` when the header fits both or neither.
+The upload form uses the result to preselect the kind.
+
+`GET /api/data/normalized` lists one run's stored readings. Each reading includes its
+source cell, validation flags, curated value, and quality. The route filters the list
+by `quality`, `measurement_type_id`, and the inclusive `start_hours` and `end_hours`
+when the caller supplies them. The Quality tab reads one metric's readings from this route.

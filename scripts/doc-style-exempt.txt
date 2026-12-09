@@ -1,20 +1,6 @@
 # Files that do not pass the plain-language check yet. The check skips them.
 # Remove a file once it passes (`make doc-style-prune`); adding one needs `ratchet-loosen`.
-.claude/skills/code-comments/SKILL.md
-.claude/skills/run-fermplot/SKILL.md
 AGENTS.md
-CONTRIBUTING.md
-README.md
-backend/README.md
-backend/app/profile_library/README.md
-backend/docs/API.md
-backend/docs/DATABASE.md
-backend/docs/UPLOAD.md
-backend/scripts/effects_reference/README.md
-backend/tests/fixtures/pilot_fedbatch/README.md
-docker/README.md
-docs/agents/issue-tracker.md
-docs/agents/triage-labels.md
 docs/analysis-scoring.md
 docs/company-scale-synthetic-data.md
 docs/contracts/analysis-choices.md
@@ -95,4 +81,3 @@ docs/test-audit.md
 docs/testing-speed-lessons.md
 docs/verification-commands.md
 docs/workspace-demo-runbook.md
-infra/account-audit/README.md

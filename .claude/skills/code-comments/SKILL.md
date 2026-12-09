@@ -5,7 +5,7 @@ description: fermPlot rule for code comments and docstrings. Use when adding or 
 
 # Code comments
 
-A comment exists for one of two reasons. Anything else is deleted.
+Keep a comment only if it serves one of these two purposes. Delete any other comment.
 
 ## 1. Docstrings that say what a thing does
 
@@ -28,9 +28,9 @@ constant and prop.
 ## 2. Comments that stop someone from breaking something
 
 Keep a comment only when the code does something a competent reader would otherwise
-"fix", and the comment says what breaks. Examples of reasons that qualify: a Postgres
-planner behaviour, a Next.js or ECharts quirk, a bug an issue number records, a
-production incident, a contract in `docs/contracts/`, a CI constraint.
+"fix", and the comment says what breaks. Examples include Postgres planner behavior,
+a Next.js or ECharts quirk, or a bug that an issue number identifies. A production incident,
+a contract in `docs/contracts/`, or a CI constraint also qualifies.
 
 Form: one to three lines, literal language, present tense, the reason first.
 
@@ -46,8 +46,9 @@ Form: one to three lines, literal language, present tense, the reason first.
 ## Delete
 
 - Comments that restate the code or the name (`// the first page`, `# increment counter`).
-- Section banners, narrative paragraphs, design rationale about how a screen "reads",
-  history ("used to", "previously", "landed"), and anything written to be read as prose.
+- Section banners, narrative paragraphs, and design rationale about how a screen "reads".
+- History such as "used to", "previously", or when a change merged.
+- Any comment that the author intends as prose.
 - JSDoc on fields, constants, props and locals whose name already says it.
 - Test docstrings that repeat the test name.
 
