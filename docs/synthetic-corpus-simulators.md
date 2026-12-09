@@ -33,7 +33,7 @@ what samples withdrew. `Yxs_observed_g_per_g` excludes the sampled amounts.
 `balance.species_ledger` also holds the nitrogen pool of each model that exports one. CHO
 and Penicillium record `ammonia` in grams of NH3 (`Ammonia (mM)`). Yeast and Bacillus
 record `nitrogen` in grams of N (`Total Nitrogen (g/L)`). Each family integrates its own
-pool in its model. Two of the pools do not close as amount balances.
+pool. The core does not integrate these pools. Two of the pools do not close as amount balances.
 
 Feed does not dilute
 the CHO ammonia concentration. The inventory gain exceeds the amount that the rates give
@@ -79,7 +79,7 @@ sensor faults.
 whole run, in moles of the element, with the NH3/H2O/CO2 reference for electrons:
 
 - `pools.<pool>`: `start_mol`, `delivered_mol` (feeds and boluses), `withdrawn_mol` (samples)
-  and `end_mol` (harvest) for each pool that holds the element. The simulator weights
+  and `end_mol` (harvest) for each `balance.species_ledger` pool that holds the element. The simulator weights
   each amount by the pool's composition in `organisms/chemistry.py`.
   `carbon_dioxide.removed_mol` is the integrated CER. `oxygen.removed_mol` is four times
   the integrated OUR. The electron `out` side includes the electrons that oxygen took up.
@@ -102,7 +102,8 @@ Hidden pools and dead cells have no column, so every model's expected carbon clo
 below 1. Glutamine (CHO), the nitrogen in the Bacillus glucose feed, and the Penicillium
 ammonium feed have no delivery column. The closure uses the clean simulation and excludes
 sensor noise, assay rounding, and pathologies. `nitrogen` is null for E. coli and Pichia,
-which hold no nitrogen pool. Each model uses its proton balance to dose ammonia base.
+which hold no nitrogen pool. Their proton balance doses their ammonia base, so no nitrogen
+balance applies to it.
 
 `gas_reference` gives the reference for gas rates as 0 °C, 1 atm, and 22.4 L/mol. Airflow
 in vvm measures dry gas at that reference. `O2 (%)` and `CO2 (%)` are fractions of dry
@@ -114,7 +115,7 @@ records that row's formula, ash fraction, molar mass on a total dry-mass basis, 
 of reduction. It also records the dry mass of one biomass unit (0.35 g per 10^9 CHO cells).
 
 The core derives CER and OUR from the carbon and electron balance of the rates.
-The resulting carbon and electron closures are 1 to within 1e-9 for every model.
+The simulated carbon and electron closures are 1 to within 1e-9 for every model.
 The table gives nitrogen residuals from measurements with ash-free biomass. It shows
 `simulated.unaccounted_mol` over `in_mol` for seeds 11 to 15 of the `PROGRAMS` recipes.
 

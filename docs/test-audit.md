@@ -70,9 +70,9 @@ as neither). Each test also gets a `baseline` row from an unchanged run. The run
 drops a test whose baseline fails.
 
 The runner selects variants from the return annotation. It uses `pass` for a function
-that returns nothing. It uses `return True` and `return False` for `bool`. It uses
-`return None` and an empty value (`[]`, `{}`, `''`, `0`) for other return annotations,
-with an empty generator for a generator.
+that returns nothing. It uses `return True` and `return False` for `bool`. It uses an
+empty generator alone for a generator. It uses `return None` and an empty value (`[]`,
+`{}`, `''`, `0`) for every other return annotation.
 
 Plan round one, from `backend/` in the audit worktree. Each function runs against its
 first N covering tests, fastest first:

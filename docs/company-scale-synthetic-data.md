@@ -239,9 +239,8 @@ workspace has none.
 
 ## Production Load
 
-The backend image ships the loader. `backend/.dockerignore` excludes `backend/scripts/`.
-`app/db/corpus/`
-holds the loader, manifest models, fingerprint helpers, workspace resolver, and workspace
+The backend image ships the loader but not the generator. `backend/.dockerignore` excludes
+`backend/scripts/`, so `app/db/corpus/` holds the loader, manifest models, fingerprint helpers, workspace resolver, and workspace
 corpus lock. `scripts.synth_data.*` re-exports them for local development tools.
 Generation, simulation, campaign recipes, and visual QA stay under `backend/scripts/`.
 

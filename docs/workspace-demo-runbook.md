@@ -155,7 +155,7 @@ Use `--profile company-full` in the final two commands to generate/load the
 the policy for ignored output and reports that generation is required. It cannot
 preflight files that do not exist.
 
-The following bootstrap generates files under the
+The second `company-full` command, without `--dry-run`, generates files under the
 ignored `backend/generated-data/company_history_1k/` root. It then runs the loader's
 preflight before any database or durable retained-source writes. Once the artifacts exist, rerun
 `company-full --dry-run` for a fully read-only artifact and metric preflight.

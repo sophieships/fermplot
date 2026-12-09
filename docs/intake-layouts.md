@@ -23,7 +23,7 @@ identifies the columns that hold readings and the columns that hold setpoints.
 
 `make intake-public-set` downloads the public third-party files that
 `scripts/intake_public_set.jsonl` lists into `backend/generated-data/intake-public-set/`.
-It rejects any file whose size or SHA-256 differs from the manifest. For each file it
+It rejects any file whose size or SHA-256 differs from its entry in `scripts/intake_public_set.jsonl`. For each file it
 reports what the plain CSV parser and the layout proposer do.
 
 For each workbook sheet in the manifest, the command reports how the workbook reader
