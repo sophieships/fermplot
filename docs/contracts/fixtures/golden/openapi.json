@@ -34696,9 +34696,6 @@
       "RunFacets": {
         "description": "Fixed run-discovery facet dimensions.",
         "properties": {
-          "anomaly_profile": {
-            "$ref": "#/components/schemas/RunFacetField"
-          },
           "campaign": {
             "$ref": "#/components/schemas/RunFacetField"
           },
@@ -34738,7 +34735,6 @@
           "product",
           "model_key",
           "operation_mode",
-          "anomaly_profile",
           "campaign",
           "seed",
           "tags"
@@ -34963,18 +34959,6 @@
       "RunListItem": {
         "description": "A run-list row, which also names the run's experiment.",
         "properties": {
-          "anomaly_profile": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anomaly Profile"
-          },
           "campaign": {
             "anyOf": [
               {
@@ -35241,7 +35225,6 @@
           "product",
           "model_key",
           "operation_mode",
-          "anomaly_profile",
           "campaign",
           "seed",
           "tags",
@@ -35896,18 +35879,6 @@
       "RunSummary": {
         "description": "Summary information for a run in list views.",
         "properties": {
-          "anomaly_profile": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Anomaly Profile"
-          },
           "campaign": {
             "anyOf": [
               {
@@ -36163,7 +36134,6 @@
           "product",
           "model_key",
           "operation_mode",
-          "anomaly_profile",
           "campaign",
           "seed",
           "tags",
@@ -70390,23 +70360,6 @@
           },
           {
             "in": "query",
-            "name": "anomaly_profile",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Anomaly Profile"
-            }
-          },
-          {
-            "in": "query",
             "name": "campaign",
             "required": false,
             "schema": {
@@ -70976,23 +70929,6 @@
                 }
               ],
               "title": "Operation Mode"
-            }
-          },
-          {
-            "in": "query",
-            "name": "anomaly_profile",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Anomaly Profile"
             }
           },
           {

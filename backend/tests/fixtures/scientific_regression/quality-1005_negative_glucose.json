@@ -8,7 +8,7 @@
     },
     {
       "path": "sample-data/v2/qa/run_1005_negative_glucose.truth.json",
-      "sha256": "8e603f23759c716a5313d23ea437db4984b595166a9d67484673c122ae46e2e6"
+      "sha256": "a602689940edebe0f8c88fb0258c9f032126963b09ec6e0df9d2c290046d5b68"
     }
   ],
   "ingestion": {

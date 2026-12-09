@@ -153,7 +153,6 @@ export const emptyRunFacets: RunFacets = {
   product: emptyFacet,
   model_key: emptyFacet,
   operation_mode: emptyFacet,
-  anomaly_profile: emptyFacet,
   campaign: emptyFacet,
   seed: emptyFacet,
   tags: emptyFacet,

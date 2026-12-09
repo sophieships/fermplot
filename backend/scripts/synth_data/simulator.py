@@ -71,7 +71,6 @@ def simulate_recipe(
         "program": recipe.program,
         "site": recipe.site,
         "scale_l": recipe.scale_l,
-        "anomaly_profile": recipe.anomaly_profile,
         "tags": recipe.tags,
         "parameters": clean.parameters,
         "truth_metrics": clean.truth_metrics,

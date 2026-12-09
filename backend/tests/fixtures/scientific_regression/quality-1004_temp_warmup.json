@@ -8,7 +8,7 @@
     },
     {
       "path": "sample-data/v2/qa/run_1004_temp_warmup.truth.json",
-      "sha256": "0ef51ee2d2ea98533ee17463f0c8b3c5690fdf6557faf9228d8869750e948354"
+      "sha256": "3c572c074e5000ca38919209f22370dcb254bd5ecfaff499dc5a4cc15b85807e"
     }
   ],
   "ingestion": {

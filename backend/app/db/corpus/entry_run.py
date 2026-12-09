@@ -80,7 +80,6 @@ def _run_metadata(entry: dict[str, Any]) -> dict[str, Any]:
         "product": entry.get("product"),
         "model_key": entry.get("model_key"),
         "operation_mode": entry.get("operation_mode"),
-        "anomaly_profile": entry.get("anomaly_profile"),
         "seed": entry.get("seed"),
         "tags": entry.get("tags", []),
         "expected_demo_tags": entry.get("expected_demo_tags", []),

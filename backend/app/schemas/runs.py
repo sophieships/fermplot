@@ -124,7 +124,6 @@ class RunSummary(ResponseModel):
     product: Optional[DiscoveryText] = None
     model_key: Optional[DiscoveryText] = None
     operation_mode: Optional[DiscoveryText] = None
-    anomaly_profile: Optional[DiscoveryText] = None
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
@@ -277,7 +276,6 @@ class RunFacets(BaseModel):
     product: RunFacetField
     model_key: RunFacetField
     operation_mode: RunFacetField
-    anomaly_profile: RunFacetField
     campaign: RunFacetField
     seed: RunFacetField
     tags: RunFacetField

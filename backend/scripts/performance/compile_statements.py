@@ -180,7 +180,6 @@ def run_list_statement(
         product=None,
         model_key=None,
         operation_mode=None,
-        anomaly_profile=None,
         campaign=None,
         seed=None,
         scale_l_min=None,
