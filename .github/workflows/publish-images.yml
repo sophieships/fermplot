@@ -56,7 +56,7 @@ jobs:
 
           green="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
             --commit "$SHA" --status success --json event \
-            --jq '[.[] | select(.event == "push")] | length')" \
+            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" \
             || die "cannot read the CI runs for $SHA; refusing."
           if [ "$green" = 0 ]; then
             green="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses" \
@@ -219,8 +219,15 @@ jobs:
             note="already published, kept"
             # A re-run of this job keeps the check job's outputs: read the registry again
             # so a tag another run published since is never overwritten.
-            if [ -z "$digest" ] && current="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGES/$image:$TAG" 2>/dev/null)"; then
-              digest="$current"
+            if [ -z "$digest" ]; then
+              if current="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGES/$image:$TAG" 2>&1)"; then
+                [[ "$current" =~ ^sha256:[0-9a-f]{64}$ ]] \
+                  || { echo "::error::the registry answered '$current' for $IMAGES/$image:$TAG; refusing."; exit 1; }
+                digest="$current"
+              elif [[ "$current" != *": not found"* ]]; then
+                echo "::error::cannot read $IMAGES/$image:$TAG from the registry; refusing: $current"
+                exit 1
+              fi
             fi
             if [ -z "$digest" ]; then
               refs=()

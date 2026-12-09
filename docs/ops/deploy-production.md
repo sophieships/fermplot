@@ -223,12 +223,17 @@ The frontend image holds no settings, so one image serves every deployment. The 
 asks the backend for the auth mode. Production uses `jwt`, the default when
 `AUTH_MODE` is unset.
 
-Verify that the attestation and both architectures are present:
+Verify that both architectures are present:
+
+```bash
+docker manifest inspect ghcr.io/sophieships/fermplot/backend:latest | grep architecture
+docker manifest inspect ghcr.io/sophieships/fermplot/frontend:latest | grep architecture
+```
+
+The workflow attests an image that it builds for main's head. It does not attest an image that it builds for an older commit (`PUBLISH_SHA`), because the attestation names the commit that started the run. For an image of main's head, verify the attestation:
 
 ```bash
 gh attestation verify oci://ghcr.io/sophieships/fermplot/backend:sha-<short> -R sophieships/fermplot
-docker manifest inspect ghcr.io/sophieships/fermplot/backend:latest | grep architecture
-docker manifest inspect ghcr.io/sophieships/fermplot/frontend:latest | grep architecture
 ```
 
 ---
