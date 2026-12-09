@@ -162,12 +162,13 @@ def _reading(given: BalanceObservation) -> RetainedRepeatReading:
     )
 
 
-def _repeats(
+def snapshot_repeats(
     context: BalanceSnapshotContext,
     key: str,
     observations: list[Observation],
     opening_hours: float | None,
 ) -> BalanceInputSnapshot:
+    """Attach the pooled assay groups and disagreements to a snapshot input."""
     info = context.inputs[key]
     if info.reason is not None or not observations:
         return info
@@ -214,12 +215,13 @@ def _repeats(
     )
 
 
-def _collect(
+def collect_observations(
     info: BalanceInputSnapshot,
     records: Iterable[RetainedObservation],
     writer: _ChunkWriter | None,
     quality: frozenset[str],
 ) -> tuple[BalanceInputSnapshot, list[Observation], set[UUID]]:
+    """Keep selected observations and record their exclusions and source generations."""
     counts: Counter[ResolverReason] = Counter()
     observations: list[Observation] = []
     generations: set[UUID] = set()

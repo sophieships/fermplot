@@ -18,7 +18,7 @@ from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import Run
 from app.schemas.analysis_conventions import AnalysisConventionsV1
-from app.schemas.balance_specs import ScientificSpecV2, SpecificRateCalculation, spec_inputs
+from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
@@ -38,6 +38,7 @@ from app.services import retained_records
 from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
 from app.services.balance.evaluator import (
+    BALANCE_METHODS,
     RUN_FACT_METRIC_UNAPPROVED,
     BalanceResult,
     effective_spec,
@@ -45,10 +46,10 @@ from app.services.balance.evaluator import (
     retain_balance_result,
 )
 from app.services.balance.retained.observations import (
-    _collect,
-    _repeats,
     balance_advisory,
     balance_basis,
+    collect_observations,
+    snapshot_repeats,
 )
 from app.services.balance.retained.run_channels import (
     balance_identities,
@@ -96,7 +97,7 @@ def balance_resolver_digest() -> str:
     return version_digest("balance_resolver", BALANCE_RESOLVER_VERSION)
 
 
-def _stream(
+def stream_balance(
     db: Session,
     workspace_id: UUID,
     run_id: UUID,
@@ -116,6 +117,7 @@ def _stream(
     tuple[RetainedFile, ...],
     ResponseInputDigests | None,
 ]:
+    """Resolve and evaluate a balance while streaming its retained evidence."""
     run_query = select(
         Run.id, Run.data_revision, Run.origin_ts_utc, Run.origin_kind, Run.operation_mode
     ).where(Run.id == run_id, Run.workspace_id == workspace_id)
@@ -165,7 +167,8 @@ def _stream(
         resolver_implementation_digest=balance_resolver_digest(),
     )
     balance_advisory(context)
-    opening = facts.opening if spec.calculation.method == "net_formation:v1" else None
+    definition = BALANCE_METHODS[spec.calculation.method]
+    opening_hours = facts.opening.inoculation_hours if definition.opens_at_inoculation else None
     limit = CHUNKED_OBSERVATIONS if writer else PREVIEW_ROW_LIMIT
     pending = {}
     all_sources = set()
@@ -184,17 +187,8 @@ def _stream(
         metric = metrics[given.metric_id]
         basis, factor = balance_basis(db, metric, approval, units)
         allow_censored = (
-            (spec.calculation.method == "yield:v1" and key == "consumed_concentration")
-            or (
-                opening is not None
-                and key == "concentration"
-                and metric.species in opening.substrates
-            )
-            or (
-                isinstance(spec.calculation, SpecificRateCalculation)
-                and key == "species"
-                and spec.calculation.parameters.direction == "consumption"
-            )
+            definition.censored_role is not None
+            and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
         )
         view = RetainedInputView(key, given, spec.selection, basis, factor, allow_censored)
         reader = (
@@ -337,12 +331,10 @@ def _stream(
         records = reader.records(
             RecordContext(acquisition, reason is not None, view, units, run, checkpoint)
         )
-        info, observations[key], generations = _collect(info, records, writer, quality)
+        info, observations[key], generations = collect_observations(info, records, writer, quality)
         context.inputs[key] = info
         if isinstance(reader, AssayInputs):
-            context.inputs[key] = _repeats(
-                context, key, observations[key], opening.inoculation_hours if opening else None
-            )
+            context.inputs[key] = snapshot_repeats(context, key, observations[key], opening_hours)
         elif key == "run.volume":
             order, profiles = volume_sample_order(db, generations)
             facts = replace(facts, sample_order=order, sample_order_profiles=profiles)
@@ -392,7 +384,7 @@ def preview_balance(
     checkpoint: Callable[[], None],
 ) -> BalanceResponsePreview:
     """Resolve and evaluate an unsaved spec without publishing evidence."""
-    context, result, evidence, _, _, _ = _stream(
+    context, result, evidence, _, _, _ = stream_balance(
         db,
         workspace_id,
         run_id,
