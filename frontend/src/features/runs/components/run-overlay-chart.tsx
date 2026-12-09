@@ -186,7 +186,7 @@ export function RunOverlayChart({
                 Overlay · {group.label}
               </span>
               <span className="flex-1" />
-              {axes.map((axis, index) => (
+              {axes.map((_, index) => (
                 <div key={index} className="flex items-center gap-1.5 text-xs">
                   {labelOf(axisInfo[index].id)} · {index === 0 ? 'left' : 'right'}
                   {onMetricScaleChange && (

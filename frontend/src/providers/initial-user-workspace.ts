@@ -7,5 +7,5 @@ export function initialUserWorkspace(principal: Principal): WorkspaceAccess | un
     (workspace) => workspace.id !== principal.example_workspace_id
   );
   const [workspace] = ownWorkspaces;
-  if (ownWorkspaces.length === 1 && workspace?.role === 'admin') return workspace;
+  return ownWorkspaces.length === 1 && workspace?.role === 'admin' ? workspace : undefined;
 }

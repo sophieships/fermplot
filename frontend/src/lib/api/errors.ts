@@ -33,7 +33,7 @@ export class UnsentRequestError extends Error {
 export class NetworkError extends Error {
   constructor(
     message: string,
-    public cause?: unknown
+    public override cause?: unknown
   ) {
     super(message);
     this.name = 'NetworkError';
