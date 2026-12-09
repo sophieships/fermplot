@@ -449,12 +449,18 @@ number with no default: the widest online segment, two consecutive readings of o
 input, that a value or an integral may interpolate across. See the
 [balance clock rules](reactor-balance-clocks.md#reading-times).
 
-`evaluate_balance` (`services/balance/evaluator/methods.py`) evaluates one run from the spec and
-one `RunEvaluationInput` per role, the metric identities, the run facts and their channels.
-`read_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
-facts and the admitted channels. The run supplies the working volume, withdrawals, deliveries,
-initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
-withdrawals when present. The vessel step is shared by all balance methods.
+`evaluate_balance_spec` in `app.services.balance.evaluator` evaluates all seven methods.
+It takes one `RunEvaluationInput` per key from `spec_inputs`, the metric and species
+identities, the run facts and their admitted channels. `BALANCE_METHODS` selects the
+evaluator and supplies the result's implementation version and digest. Retained
+preparation and replay use `evaluate_balance_run` to admit the run channels and resolve
+run gas evidence before calling the spec evaluator.
+
+`read_run_facts` reads declarations and `apply_run_facts` builds the reactor record from
+those facts and the admitted channels. The run supplies the working volume, withdrawals,
+deliveries, initial charges, sample order and calibrations. A `sampled_volume` role
+supplies analytical withdrawals when present. The vessel step is shared by all balance
+methods.
 
 `response_implementation_digests` uses the method digest from `BALANCE_METHODS`
 and the balance resolver digest for balance freshness. An earlier method digest reports
@@ -641,14 +647,11 @@ An entry's problem is keyed `species.<index>`, counting from 0, and an input's p
 No input holds a liquid fraction yet. So every concentration is read per litre of broth,
 and the evidence says so for each species.
 
-`evaluate_closure` (`services/balance/evaluator/closure.py`) evaluates one run. It takes the spec,
-one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
-them), the catalog facts of the role check, and the run facts and their channels. A spec whose
-metrics do not fit is a caller defect.
-The inputs are bucketed as above. An entry's concentration and optical density keep the
-requested window. Its delivered and removed inputs are online. An unassayed entry's
-delivered counter also includes pre-window observations so the balance can check the
-history that establishes opening inventory.
+`evaluate_balance_spec` checks the closure's catalog facts before admitting its inputs.
+A spec whose metrics do not fit is a caller defect. An entry's concentration and optical
+density keep the requested window. Its delivered and removed inputs are online. An
+unassayed entry's delivered counter also includes pre-window observations so the balance
+can check the history that establishes opening inventory.
 
 A zero-weight species supplies observation buckets for each resolved acquisition. Its
 unresolved context or non-finite readings do not refuse the closure, except for a gas

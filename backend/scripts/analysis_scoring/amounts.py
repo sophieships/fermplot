@@ -16,7 +16,7 @@ from app.schemas.balance_specs import (
     ScientificSpecV2,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput
-from app.services.balance.evaluator import BalanceResult, evaluate_balance
+from app.services.balance.evaluator import BalanceResult, evaluate_balance_spec
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 from scripts.analysis_scoring.columns import (
     DRY_CELL_WEIGHT,
@@ -73,7 +73,7 @@ def evaluate_run_balance(
             inoculation_event_count=len(inoculations),
         )
         facts = replace(facts, opening=opening)
-    return evaluate_balance(spec, inputs, identities, facts=facts, channels=channels)
+    return evaluate_balance_spec(spec, inputs, identities, {}, facts=facts, channels=channels)
 
 
 def withdrawal_input(run: CorpusRun) -> dict[BalanceRole, RunEvaluationInput]:

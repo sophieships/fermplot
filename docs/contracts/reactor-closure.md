@@ -205,9 +205,9 @@ resolved acquisition, and its unresolved context or invalid readings do not refu
 `out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
 refusal of the gas form names `gas`.
 
-`evaluate_mass_closure` (`services/balance/evaluator/mass.py`) builds the reactor record
-from the run's admitted channels and declarations using the vessel step shared by
-the other balance methods. A complete closure publishes the ratio. A partial
-closure returns `missing` with `partial_coverage` and keeps the ledger under
+`evaluate_balance_spec` builds the reactor record for mass closure from the run's
+admitted channels and declarations using the shared vessel step. A complete closure
+publishes the ratio. A partial closure returns `missing` with `partial_coverage` and
+keeps the ledger under
 `mass_closure`, including signed unaccounted grams. A missing measured broth
 density returns `missing` with role `run.volume`.

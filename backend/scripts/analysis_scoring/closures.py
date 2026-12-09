@@ -21,7 +21,7 @@ from app.schemas.balance_specs import (
 )
 from app.schemas.gas_specs import RatesGas
 from app.schemas.scientific_specs import SpecInput
-from app.services.balance.evaluator import BalanceResult, evaluate_closure
+from app.services.balance.evaluator import BalanceResult, evaluate_balance_spec
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,
@@ -156,7 +156,7 @@ class ClosureSpec:
 
     def evaluate(self) -> BalanceResult:
         """Return ``closure:v1`` on the run's readings."""
-        return evaluate_closure(
+        return evaluate_balance_spec(
             self.spec,
             self.metrics.inputs(self.spec),
             self.metrics.identities,

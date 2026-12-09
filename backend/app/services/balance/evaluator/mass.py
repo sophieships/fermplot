@@ -10,10 +10,11 @@ from uuid import UUID
 
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
-from app.schemas.balance_specs import MassClosureCalculation, ScientificSpecV2
+from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.gas_specs import CompositionGas
 from app.schemas.run_solutions import SolutionNotBuilt
-from app.services.balance.evaluator.admission import admit_inputs, one_run
+from app.services.balance.evaluator.admission import admit_inputs
+from app.services.balance.evaluator.evaluation import BalanceEvaluation, BalanceMethodDefinition
 from app.services.balance.evaluator.gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.balance.evaluator.results import BalanceReason, BalanceResult, refused
 from app.services.balance.kernel import (
@@ -47,8 +48,6 @@ from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
     ReasonCode,
-    ResolvedInterval,
-    RunEvaluationInput,
 )
 from app.services.solution_strengths import SOLUTION_DENSITY_MISSING, SOLUTION_UNIT_NOT_AMOUNT
 
@@ -213,37 +212,23 @@ def _refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
     return None
 
 
-def evaluate_mass_closure(
-    spec: ScientificSpecV2,
-    inputs: Mapping[str, RunEvaluationInput],
-    identities: Mapping[UUID, MetricIdentity],
-    *,
-    facts: RunFacts,
-    channels: Mapping[UUID, Series],
-    run_window: ResolvedInterval | None = None,
+def evaluate_mass(
+    evaluation: BalanceEvaluation, definition: BalanceMethodDefinition
 ) -> BalanceResult:
-    """Evaluate one run's broth mass closure and retain its ledger and input evidence."""
-    calculation = spec.calculation
-    if not isinstance(calculation, MassClosureCalculation):
-        raise ValueError(f"{calculation.method} is not evaluated by evaluate_mass_closure")
+    """Evaluate the run's broth mass closure and retain its ledger and input evidence."""
+    spec, facts, channels = evaluation.spec, evaluation.facts, evaluation.channels
+    identities = evaluation.identities
     if problems := balance_role_problems(spec, identities):
         raise ValueError(f"the metrics do not fit the spec: {problems}")
-    empty = BalanceResult(
-        one_run(spec, inputs, run_id=facts.opening.run_id),
-        calculation.method,
-        Outcome.MISSING,
-        {},
-        interval_withheld="not_propagated_through_balance",
-        operation_mode=facts.operation_mode,
-    )
+    empty = evaluation.empty_result(definition, run_id=facts.opening.run_id)
     if facts.volume is None or facts.volume.metric_id not in channels:
         return refused(empty, Refusal(RefusalReason.NO_VOLUME_CHANNEL), "run.volume")
     admitted = admit_inputs(
         empty,
         spec,
-        inputs,
+        evaluation.inputs,
         offline=(),
-        run_window=run_window,
+        run_window=evaluation.run_window,
         unused=unused_gas_inputs(spec.gas) if isinstance(spec.gas, CompositionGas) else (),
         dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
     )

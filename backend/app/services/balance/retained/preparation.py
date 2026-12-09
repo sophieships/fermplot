@@ -22,7 +22,7 @@ from app.schemas.auth import Principal
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import BalanceManifestContext
-from app.services.balance.retained.resolve import _stream
+from app.services.balance.retained.resolve import stream_balance
 from app.services.response_result_choices import balance_result_choices
 from app.services.retained_catalogue import MAX_CONTEXT_BYTES
 from app.services.retained_execution import RETAINED_BUDGET, _scientific_snapshot
@@ -83,7 +83,7 @@ def prepare_retained_balance(
     writer = _ChunkWriter(bind, actor, reservation, storage_root, checkpoint)
     with _scientific_snapshot(bind, guard, RETAINED_BUDGET) as db:
         spec, version = _pinned_spec(db, workspace_id, spec_version_id)
-        snapshot, result, _, sources, proofs, digests = _stream(
+        snapshot, result, _, sources, proofs, digests = stream_balance(
             db,
             workspace_id,
             run_id,

@@ -41,7 +41,7 @@ from app.services.balance.retained import (
     balance_input,
     balance_observation,
     balance_resolver_digest,
-    evaluate_retained_balance,
+    replay_balance,
 )
 from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.retained_input_files import (
@@ -313,5 +313,5 @@ def replay_retained_balance(
     return (
         context,
         {key: balance_input(context, key, records) for key, records in observations.items()},
-        evaluate_retained_balance(context, observations),
+        replay_balance(context, observations),
     )

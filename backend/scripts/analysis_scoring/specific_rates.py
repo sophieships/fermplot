@@ -11,7 +11,7 @@ from app.schemas.balance_specs import (
     SpecificRateParameters,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput
-from app.services.balance.evaluator import evaluate_balance
+from app.services.balance.evaluator import evaluate_balance_spec
 from scripts.analysis_scoring.columns import (
     DRY_CELL_WEIGHT,
     ETHANOL,
@@ -83,10 +83,11 @@ def score_specific_rate(run: CorpusRun, *, method: SpecificRateMethodName) -> Ru
         ),
     )
     facts, channels = vessel_facts(run)
-    result = evaluate_balance(
+    result = evaluate_balance_spec(
         spec,
         {role: metrics.readings[given.metric_id] for role, given in inputs.items()},
         metrics.identities,
+        {},
         facts=facts,
         channels=channels,
     )

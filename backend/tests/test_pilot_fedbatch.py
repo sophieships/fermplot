@@ -18,7 +18,7 @@ from app.models.domain import Acquisition, MeasurementType, Run, Sample, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import BalanceRole, ScientificSpecV2
 from app.schemas.series import AcquisitionRead
-from app.services.balance.evaluator import evaluate_balance
+from app.services.balance.evaluator import evaluate_balance_spec
 from app.services.balance.kernel import (
     DensitySeries,
     ReactorRecord,
@@ -486,8 +486,8 @@ def test_pilot_balance_responses_against_files_and_truth(recorded_pilot):
                 inputs[role] = RunEvaluationInput(
                     run_uuid, acq, unit, observations, resolved_window_instance(window)
                 )
-            results[name] = evaluate_balance(
-                spec, inputs, identities, facts=facts, channels=volume_channels
+            results[name] = evaluate_balance_spec(
+                spec, inputs, identities, {}, facts=facts, channels=volume_channels
             )
 
     assert results["mu"].value == pytest.approx(TRUTH["mu"], rel=TOLERANCES["mu"]["truth_relative"])
