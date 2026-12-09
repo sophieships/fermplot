@@ -6,6 +6,7 @@ import {
   type ChartTheme,
   LIGHT_CHART_CLASS,
   lightChartTheme,
+  readableOn,
   readChartTheme,
   useChartTheme,
   withAlpha,
@@ -139,6 +140,39 @@ describe('useChartTheme', () => {
     await waitFor(() => {
       expect(screen.getByTestId('axis')).toHaveTextContent('rgb(143, 160, 173)');
     });
+  });
+});
+
+describe('readableOn', () => {
+  const channels = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const luminance = (hex: string) => {
+    const [r, g, b] = channels(hex).map((c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string) => {
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light + 0.05) / (dark + 0.05);
+  };
+
+  it('darkens the light theme event orange until 11px text reads on white', () => {
+    const ink = readableOn('#db7028', '#ffffff');
+    const [r, g, b] = channels(ink);
+
+    expect(ratio('#db7028', '#ffffff')).toBeLessThan(4.5);
+    expect(ratio(ink, '#ffffff')).toBeGreaterThanOrEqual(4.5);
+    expect(r).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(b);
+  });
+
+  it('keeps a colour that already reads on its background', () => {
+    expect(readableOn('#dd7733', '#16212c')).toBe('#dd7733');
+  });
+
+  it('keeps a colour it cannot take apart', () => {
+    expect(readableOn('darkorange', 'white')).toBe('darkorange');
   });
 });
 

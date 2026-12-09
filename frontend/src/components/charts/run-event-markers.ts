@@ -7,7 +7,7 @@ import type { CustomSeriesOption } from 'echarts/charts';
 import type { MarkAreaComponentOption } from 'echarts/components';
 import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
-import type { ChartTheme } from '@/lib/chart-theme';
+import { type ChartTheme, readableOn } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
@@ -162,7 +162,7 @@ function renderEventLabels(
             y: textBottom,
             align: 'left',
             verticalAlign: 'bottom',
-            fill: theme.event,
+            fill: readableOn(theme.event, theme.card),
             fontFamily: theme.sans,
             fontSize: EVENT_LABEL_SIZE_PX,
           },
