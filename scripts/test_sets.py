@@ -86,20 +86,28 @@ def scientific_regression_tests(paths: list[str], graph: dict[str, set[str]]) ->
     return []
 
 
+def _with_submodules(graph: dict[str, set[str]], modules: set[str]) -> set[str]:
+    """Return ``modules`` with every submodule of the packages among them."""
+    return modules | {
+        member for member in graph for package in modules if member.startswith(f"{package}.")
+    }
+
+
 def analysis_scoring_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
     """Return the analysis scoring tests for a change that can move a scored number.
 
-    That is the harness, an app module it imports, or a service one of those imports.
+    That is the harness, an app module it imports, or a service one of those imports. A
+    package counts with its submodules, because its public module stands for them.
     """
-    scored = {
+    scored = _with_submodules(graph, {
         imported for name, imports in graph.items()
         if name.split(".")[:2] == ["scripts", "analysis_scoring"]
         for imported in imports if imported.startswith("app.") and imported in graph
-    }
-    scored |= {
+    })
+    scored |= _with_submodules(graph, {
         service for name in scored
         for service in graph[name] if service.startswith("app.services.") and service in graph
-    }
+    })
     for path in paths:
         if path.startswith(ANALYSIS_SCORING) or module_name(REPO_ROOT / path) in scored:
             return list(ANALYSIS_SCORING_TESTS)

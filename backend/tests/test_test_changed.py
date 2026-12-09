@@ -470,7 +470,9 @@ SCORING_TESTS = [
 @pytest.mark.parametrize(
     "path",
     [
+        "backend/app/services/balance/evaluator/bounds.py",
         "backend/app/services/balance/evaluator/methods.py",
+        "backend/app/services/balance/evaluator/specific_rates.py",
         "backend/app/services/balance/kernel/balance.py",
         "backend/app/services/growth_window.py",
         "backend/app/services/scientific_methods.py",
