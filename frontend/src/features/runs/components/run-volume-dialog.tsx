@@ -271,6 +271,7 @@ function RunVolumeForm({
             label={weighed ? 'Broth mass' : 'Volume'}
             value={metricId}
             metrics={byKind(weighed ? 'vessel_mass' : 'volume')}
+            savedMetric={metrics.isSuccess ? declared?.metric : undefined}
             onChange={setMetricId}
           />
         )}
@@ -384,6 +385,7 @@ function RunVolumeForm({
                 label="Density metric"
                 value={densityMetricId}
                 metrics={byKind('density')}
+                savedMetric={metrics.isSuccess ? declared?.density_metric : undefined}
                 onChange={setDensityMetricId}
               />
             ) : form !== NO_SOURCE ? (

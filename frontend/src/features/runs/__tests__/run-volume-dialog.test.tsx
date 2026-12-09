@@ -78,6 +78,29 @@ describe('RunVolumeDialog', () => {
     vi.mocked(runVolumesAPI.remove).mockResolvedValue(RECEIPT);
   });
 
+  it('shows the saved volume and density options when their metrics are inactive', async () => {
+    const user = userEvent.setup();
+    await open({
+      ...CONTROLLER,
+      source: 'measured',
+      reading: 'ungassed_volume',
+      metric: { id: 'legacy-volume', code: 'legacy_volume', name: 'Legacy volume' },
+      density: { form: 'series', metric_id: 'legacy-density' },
+      density_metric: { id: 'legacy-density', code: 'legacy_density', name: 'Legacy density' },
+    });
+
+    for (const [field, label] of [
+      ['Volume', 'Legacy volume · Inactive'],
+      ['Density metric', 'Legacy density · Inactive'],
+    ]) {
+      const trigger = screen.getByLabelText(field);
+      await waitFor(() => expect(trigger).toHaveTextContent(label));
+      await user.click(trigger);
+      expect(await screen.findByRole('option', { name: label })).toBeVisible();
+      await user.keyboard('{Escape}');
+    }
+  });
+
   it('reports a failed volume source read and reads again on retry', async () => {
     vi.mocked(runVolumesAPI.get)
       .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Volumes are offline.' }))
