@@ -11,9 +11,9 @@ import re
 import signal
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import IO
+from typing import IO, TypedDict
 
 import pytest
 
@@ -30,6 +30,11 @@ class MutantTimeout(BaseException):
     """Raised by the per-run alarm; a ``BaseException`` so ``except Exception`` cannot hide it."""
 
 
+class _RunState(TypedDict):
+    phases: dict[str | None, str]
+    flags: set[object]
+
+
 def split_nodeid(nodeid: str) -> tuple[str, str] | None:
     """Return the planned test id and the run (``baseline`` or ``m<n>``) of a node id."""
     match = _SUFFIX.search(nodeid)
@@ -42,7 +47,7 @@ def split_nodeid(nodeid: str) -> tuple[str, str] | None:
 def mutants_path(results: Path) -> Path:
     """Return where the controller writes ``mutants.jsonl`` for these results."""
     configured = os.environ.get("TEST_AUDIT_MUTANTS")
-    if configured:
+    if configured is not None and configured != "":
         return Path(configured)
     if results.name.endswith("results.jsonl"):
         return results.with_name(results.name.removesuffix("results.jsonl") + "mutants.jsonl")
@@ -52,7 +57,7 @@ def mutants_path(results: Path) -> Path:
 def pytest_configure(config: pytest.Config) -> None:
     """Register the runner when ``TEST_AUDIT_PLAN`` names a plan."""
     plan = os.environ.get("TEST_AUDIT_PLAN")
-    if plan:
+    if plan is not None and plan != "":
         config.pluginmanager.register(MutationRunner(config, Path(plan)), "test_audit_mutation")
 
 
@@ -79,7 +84,7 @@ class MutationRunner:
         self.in_phase = False
         self.restore_alarm: Callable[[], None] | None = None
         self.counts: Counter[str] = Counter()
-        self.pending: dict[str, dict] = {}
+        self.pending: dict[str, _RunState] = {}
         self.output: IO[str] | None = None
         config.args = _unbracketed(config.args)
         if not hasattr(config, "workerinput"):
@@ -103,7 +108,9 @@ class MutationRunner:
         metafunc.fixturenames.append(PARAM)
         metafunc.parametrize(PARAM, values, ids=values)
 
-    def pytest_collection_modifyitems(self, config: pytest.Config, items: list) -> None:
+    def pytest_collection_modifyitems(
+        self, config: pytest.Config, items: list[pytest.Item]
+    ) -> None:
         """Deselect every run the plan does not ask for."""
         kept, dropped = [], []
         for item in items:
@@ -269,7 +276,7 @@ class MutationRunner:
         raise MutantTimeout("mutant ran past its deadline")
 
 
-def _mutant_outcome(phases: dict[str, str], flags: set[str]) -> str:
+def _mutant_outcome(phases: Mapping[str | None, str], flags: set[object]) -> str:
     """Judge a mutant run by its call phase alone, and only if the mutant was live in it.
 
     A failure before the call (a session fixture on another worker, a broken setup) says
@@ -297,6 +304,6 @@ def _unbracketed(args: list[str]) -> list[str]:
     return list(seen)
 
 
-def _write_row(handle: IO[str], row: dict) -> None:
+def _write_row(handle: IO[str], row: Mapping[str, object]) -> None:
     json.dump(row, handle, separators=(",", ":"))
     handle.write("\n")

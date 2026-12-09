@@ -31,6 +31,7 @@ from app.core.assay_rows import Censoring
 from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
 from app.core.quantity_kinds import PAIRED_TITER_SOURCE_UNITS, TITER_MASS_CONCENTRATION_UNIT
+from app.core.record_producers import OriginKind
 from app.models.domain import (
     Acquisition,
     MeasurementType,
@@ -83,6 +84,7 @@ class RetainedInputView:
 
 
 type InputView = ScientificSpecV1 | RetainedInputView
+type _RunRow = Row[tuple[UUID, int, datetime | None, OriginKind | None, str | None]]
 
 
 def bounded_json(
@@ -165,7 +167,7 @@ def select_acquisition(
 
 def resolve_window(
     db: Session,
-    run: Row,
+    run: _RunRow,
     acquisition: AcquisitionRead | None,
     window: Window,
 ) -> RetainedWindow:
@@ -189,7 +191,7 @@ def resolve_window(
     row, reason = window_row(
         db, ProcessPhase if label == "phase" else RunEvent, getattr(window, label), run.id, label
     )
-    if reason:
+    if reason is not None:
         return RetainedWindow(kind="unresolved", reason=reason)
     row = type_cast(Row[tuple[object, ...]], row)
     if (
@@ -291,7 +293,7 @@ def resolve_window(
 
 
 def _resolve_event_span(
-    db: Session, run: Row, acquisition: AcquisitionRead | None, window: EventSpanWindow
+    db: Session, run: _RunRow, acquisition: AcquisitionRead | None, window: EventSpanWindow
 ) -> RetainedWindow:
     start = resolve_window(db, run, acquisition, EventWindow(kind="event", event=window.start))
     if start.kind == "unresolved":
@@ -329,7 +331,7 @@ def output_reason(
         if rate is None or rate_relation is None:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
         try:
-            if rate_approval_error(rate, approval, rate_relation, units):
+            if rate_approval_error(rate, approval, rate_relation, units) is not None:
                 return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
         except ValueError:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
@@ -377,8 +379,8 @@ class RecordContext:
     acquisition: AcquisitionRead | None
     context_unresolved: bool
     spec: InputView
-    units: dict
-    run: Any
+    units: dict[UUID, Unit]
+    run: _RunRow
     checkpoint: Callable[[], None]
 
     def record(
@@ -420,7 +422,7 @@ class RecordContext:
             (exclusion is None or scalar_censoring)
             and value is not None
             and math.isfinite(value)
-            and not basis.dimensionless
+            and basis.unit_id is not None
         ):
             if (
                 not balance

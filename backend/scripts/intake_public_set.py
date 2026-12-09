@@ -234,7 +234,7 @@ def workbook_reader(data: bytes, plan: SheetPlan) -> str:
     if result["success"]:
         records = result["raw_records"]
         columns = {record["column_position"] for record in records}
-        stated = {record["column_position"] for record in records if record["unit_raw"]}
+        stated = {record["column_position"] for record in records if record["unit_raw"] is not None}
         return f"read: {len(records)} records; {len(stated)} of {len(columns)} columns state a unit"
     context = result.get("error_context") or {}
     rule = context.get("rule") or result.get("error") or ""

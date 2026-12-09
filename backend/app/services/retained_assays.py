@@ -191,7 +191,7 @@ class AssayInputs:
         if isinstance(spec, ScientificSpecV1) and spec.input.density_kg_per_l is None:
             self._partner_symbol = PAIRED_TITER_PARTNER_UNITS.get(spec.input.titer_basis)
         self._partner = None
-        if self._partner_symbol and partner is not None:
+        if self._partner_symbol is not None and partner is not None:
             metric, approval = partner
             partner_input = spec.input.model_copy(
                 update={"metric_id": metric.id, "assay_method": None}
@@ -282,7 +282,9 @@ class AssayInputs:
         sole = self._db.scalar(select(candidates.c.acquisition_id)) if count == 1 else None
         return count, sole
 
-    def _partner_statement(self, statement: Select, context: RecordContext) -> Select:
+    def _partner_statement(
+        self, statement: Select[tuple[object, ...]], context: RecordContext
+    ) -> Select[tuple[object, ...]]:
         if self._partner is None or self._partner_symbol is None:
             return statement
         partner, approval = self._partner
@@ -314,7 +316,9 @@ class AssayInputs:
         ).lateral()
         return statement.join(evidence, literal(True)).add_columns(*evidence.c)
 
-    def _partner_evidence(self, row: Row, context: RecordContext) -> TiterPartner | None:
+    def _partner_evidence(
+        self, row: Row[tuple[object, ...]], context: RecordContext
+    ) -> TiterPartner | None:
         if self._partner_symbol is None:
             return None
         facts = TiterPartner(sample_id=row.sample_id, sample_code=row.sample_code)

@@ -179,7 +179,7 @@ def rebuild_development_database(
 
     _run([sys.executable, "-m", "app.db.workspace_readiness"], environment)
     plans = environment.get("DEV_CANONICAL_UNIT_PLANS")
-    for plan in plans.split() if plans else CANONICAL_UNIT_PLANS:
+    for plan in plans.split() if plans is not None and plans != "" else CANONICAL_UNIT_PLANS:
         _run(
             [
                 sys.executable,

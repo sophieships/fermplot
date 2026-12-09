@@ -126,7 +126,10 @@ def build_sandbox_manifest(
     parser = CSVProcessor()
     for index, fixture in enumerate(fixtures, start=1):
         csv_path = sample_data_dir / fixture.csv_path
-        truth_path = sample_data_dir / fixture.truth_path if fixture.truth_path else None
+        truth_name = fixture.truth_path
+        truth_path = (
+            sample_data_dir / truth_name if truth_name is not None and truth_name != "" else None
+        )
         parsed = parser.parse_to_raw(str(csv_path))
         if not parsed.get("success"):
             raise RuntimeError(f"could not inventory {fixture.csv_path}: {parsed.get('error')}")
@@ -152,7 +155,7 @@ def build_sandbox_manifest(
             csv_path=fixture.csv_path,
             truth_path=fixture.truth_path,
             csv_sha256=sha256_hex(csv_path.read_bytes()),
-            truth_sha256=sha256_hex(truth_path.read_bytes()) if truth_path else None,
+            truth_sha256=sha256_hex(truth_path.read_bytes()) if truth_path is not None else None,
             expected_measurement_count=len(parsed["raw_records"]),
             tags=list(fixture.tags),
             phases=_PHASES,

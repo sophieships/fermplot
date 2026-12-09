@@ -58,6 +58,12 @@ def test_a_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
     assert "holds 4 type errors for backend.type_errors" in capsys.readouterr().err
 
 
+def test_a_script_or_migration_error_counts_against_the_app_metric(tmp_path, capsys):
+    errors = {"scripts/a.py": 1, "alembic/env.py": 1}
+    assert _check(tmp_path, errors=errors, recorded=0, recorded_tests=0) == 1
+    assert "holds 2 type errors for backend.type_errors" in capsys.readouterr().err
+
+
 def test_a_test_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
     assert _check(tmp_path, errors={"tests/a.py": 4}, recorded=2, recorded_tests=3) == 1
     assert "holds 4 type errors for backend.test_type_errors" in capsys.readouterr().err

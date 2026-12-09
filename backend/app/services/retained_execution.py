@@ -155,8 +155,9 @@ def _stream_scalar_snapshot(
     metric, approval, units, report, fingerprint, catalogue_plan, epoch = catalogue(
         db, catalogue_plan, spec.input.metric_id
     )
-    if spec.calculation.method == "rate:v1" and plan_admission_refusal(
-        catalogue_plan.model_dump(mode="json"), spec=spec
+    if (
+        spec.calculation.method == "rate:v1"
+        and plan_admission_refusal(catalogue_plan.model_dump(mode="json"), spec=spec) is not None
     ):
         raise RetainedStorageError("retained_metric_unapproved")
     rate_relation = next(

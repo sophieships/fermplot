@@ -5,9 +5,10 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypedDict
 
 from scripts.test_audit.mutation.analyze import Results
-from scripts.test_audit.mutation.extreme import Mutant, function_variants
+from scripts.test_audit.mutation.extreme import Mutant, MutantRecord, function_variants
 
 DEFAULT_TIMEOUT = {"factor": 10.0, "floor": 10.0}
 # A mutant here can make a test prune every disposable database on the server, so it
@@ -28,6 +29,20 @@ class LineTests:
         by_line = self.lines.get(file, {})
         found = {self.ids[index] for line in lines for index in by_line.get(line, ())}
         return sorted(found, key=lambda test: (self.durations[test], test))
+
+
+class _PlanRun(TypedDict):
+    test: str
+    duration: float
+    mutants: list[str]
+
+
+class PlanDocument(TypedDict):
+    """A mutation plan as stored on disk."""
+
+    timeout: dict[str, float]
+    mutants: list[MutantRecord]
+    runs: list[_PlanRun]
 
 
 @dataclass
@@ -53,7 +68,7 @@ class Plan:
         """Return the summed test duration of every run, baselines included."""
         return sum(_weight(self.durations[test], len(ids)) for test, ids in self.runs.items())
 
-    def to_json(self) -> dict:
+    def to_json(self) -> PlanDocument:
         """Return the plan as the plugin reads it."""
         return {
             "timeout": self.timeout,

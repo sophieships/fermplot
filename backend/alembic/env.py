@@ -32,7 +32,7 @@ if config.config_file_name is not None:
 # Migration credentials first, so an application-role restriction is not read as
 # a migration failure.
 db_url = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
-if db_url:
+if db_url is not None and db_url != "":
     config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata
@@ -90,7 +90,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations in online mode using a live database connection."""
     url = config.get_main_option("sqlalchemy.url")
-    if not url:
+    if url is None or url == "":
         raise RuntimeError(
             "Alembic requires sqlalchemy.url, MIGRATION_DATABASE_URL or DATABASE_URL"
         )

@@ -1843,8 +1843,9 @@ class IngestionPipeline:
         """Resolve the durable source-file path for reprocessing."""
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if uploaded_file is not None and uploaded_file.file_path:
-                return str(resolve_upload_path(uploaded_file.file_path))
+            path = uploaded_file.file_path if uploaded_file is not None else None
+            if path is not None and path != "":
+                return str(resolve_upload_path(path))
         raise ValueError(f"Cannot determine file path for DataSource {data_source.id}")
 
     def reprocess(

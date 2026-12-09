@@ -4,6 +4,7 @@ import argparse
 import json
 import shutil
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
@@ -12,18 +13,19 @@ from app.db.corpus.loader import read_manifest
 from app.db.corpus.manifest import SyntheticRunManifest
 
 
-def select_entries(entries: list[dict]) -> list[dict]:
+def select_entries(entries: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     """Select six runs per program, greedily covering sites, scales and simulation profiles."""
     programs = defaultdict(list)
     for entry in entries:
-        if not entry["program"]:
-            raise ValueError("Company history entries require a program")
-        programs[entry["program"]].append(entry)
+        program = entry["program"]
+        if not isinstance(program, str) or program == "":
+            raise ValueError(f"Company history entries require a program name, got {program!r}")
+        programs[program].append(entry)
     selected = []
     for program, candidates in sorted(programs.items()):
         if len(candidates) < 6:
             raise ValueError(f"{program} has fewer than six source runs")
-        candidates = sorted(candidates, key=lambda item: item["corpus_run_key"])
+        candidates = sorted(candidates, key=lambda item: str(item["corpus_run_key"]))
         seen = set()
         for _ in range(6):
 
@@ -36,10 +38,10 @@ def select_entries(entries: list[dict]) -> list[dict]:
             selected.append(dict(choice))
             seen.update(coverage(choice))
             candidates.remove(choice)
-    return sorted(selected, key=lambda item: item["corpus_run_key"])
+    return sorted(selected, key=lambda item: str(item["corpus_run_key"]))
 
 
-def write_subset(source: Path, destination: Path) -> list[dict]:
+def write_subset(source: Path, destination: Path) -> list[dict[str, object]]:
     """Copy verified original artifacts and write an independently fingerprinted subset manifest."""
     selected = select_entries(read_manifest(source))
     if len(selected) != 72:
@@ -51,6 +53,8 @@ def write_subset(source: Path, destination: Path) -> list[dict]:
             relative = entry[field]
             if relative is None:
                 continue
+            if not isinstance(relative, str):
+                raise ValueError(f"{field} must be a path string, got {relative!r}")
             artifact = (source.parent / relative).resolve()
             artifact.relative_to(source.parent.resolve())
             if sha256_hex(artifact.read_bytes()) != entry[checksum]:
@@ -84,7 +88,7 @@ def main() -> None:
             {
                 "manifest": str(args.out / "manifest.jsonl"),
                 "runs": len(entries),
-                "programs": sorted({entry["program"] for entry in entries}),
+                "programs": sorted({str(entry["program"]) for entry in entries}),
                 "corpus_fingerprint": entries[0]["corpus_fingerprint"],
             },
             indent=2,
