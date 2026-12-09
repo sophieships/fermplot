@@ -8,12 +8,12 @@ from datetime import datetime
 from typing import Literal, Sequence
 from uuid import UUID
 
-from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import ProcessPhase, Run
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
@@ -45,6 +45,7 @@ from app.services.event_anchors import (
 )
 from app.services.scientific_catalog import (
     read_catalog_epoch,
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
 )
 from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
@@ -83,10 +84,11 @@ class SeriesSelection:
 
 @dataclass(frozen=True)
 class SeriesScope:
-    """Visible runs of one snapshot with the catalogue identity they were read under."""
+    """Visible runs and the catalogue fingerprints for request pins and series descriptors."""
 
     runs: tuple[Run, ...]
     catalog_fingerprint: str
+    catalog_rows_fingerprint: str
     catalogue_epoch: int
 
     @property
@@ -175,6 +177,7 @@ class PreparedSeriesRead:
 
     selection: SeriesSelection
     catalog_fingerprint: str
+    catalog_rows_fingerprint: str
     catalogue_epoch: int
     input_revisions: tuple[RunDataRevision, ...]
     event_alignment: EventAlignment | None
@@ -229,10 +232,14 @@ def resolve_series_scope(
     found = {str(run.id): run for run in runs}
     missing_run_ids = [run_id for run_id in run_ids if run_id not in found]
     if missing_run_ids:
-        raise HTTPException(status_code=404, detail={"code": missing_code})
+        raise Refusal(RefusalKind.NOT_FOUND, missing_code)
+    catalog_rows_fingerprint = scientific_catalog_fingerprint(db)
     return SeriesScope(
         runs=tuple(found[run_id] for run_id in run_ids),
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
+        catalog_fingerprint=run_data_catalog_fingerprint(
+            db, catalog_rows_fingerprint=catalog_rows_fingerprint
+        ),
+        catalog_rows_fingerprint=catalog_rows_fingerprint,
         catalogue_epoch=read_catalog_epoch(db),
     )
 
@@ -615,7 +622,7 @@ def prepare_series(
         )
         series.append(
             PreparedSeries(
-                descriptor=identity.descriptor(scope.catalog_fingerprint, views[run_id]),
+                descriptor=identity.descriptor(scope.catalog_rows_fingerprint, views[run_id]),
                 run_id=run_id,
                 variable_name=variable_name,
                 variable_display_name=item.variable_display_name,
@@ -673,7 +680,7 @@ def prepare_series(
         PreparedMissingSeries(
             run_id=identity.run_id,
             variable_name=identity.variable_name,
-            descriptor=identity.descriptor(scope.catalog_fingerprint, views[identity.run_id]),
+            descriptor=identity.descriptor(scope.catalog_rows_fingerprint, views[identity.run_id]),
             reason=excluded_series.get(
                 key,
                 "ineligible_observations" if key in ineligible_keys else "no_numeric_measurements",
@@ -714,6 +721,7 @@ def prepare_series(
     return PreparedSeriesRead(
         selection=selection,
         catalog_fingerprint=scope.catalog_fingerprint,
+        catalog_rows_fingerprint=scope.catalog_rows_fingerprint,
         catalogue_epoch=scope.catalogue_epoch,
         input_revisions=scope.input_revisions,
         event_alignment=event_alignment if anchored else None,
@@ -745,7 +753,9 @@ def prepare_series(
         ),
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(
-            _quality_exclusion_payload(item, scope.catalog_fingerprint, views[item.identity.run_id])
+            _quality_exclusion_payload(
+                item, scope.catalog_rows_fingerprint, views[item.identity.run_id]
+            )
             for item in result.quality_exclusions
         ),
         eligibility_exclusions=tuple(result.eligibility_exclusions),

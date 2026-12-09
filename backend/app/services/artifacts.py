@@ -82,7 +82,7 @@ from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.command_transactions import InputsChanged
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,

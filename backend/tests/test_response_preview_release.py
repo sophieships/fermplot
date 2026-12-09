@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints import response_preview as endpoint
 from app.core.clock import utc_now
+from app.models.domain import MeasurementType
 from app.schemas.response_preview import ResponsePreview
 from app.services import response_preview as service
 from tests.preview_fixtures import (
@@ -87,6 +88,26 @@ def test_release_serializes_with_plan_activation(previewable, monkeypatch, tmp_p
             ).scalar_one()
             == 0
         )
+
+
+def test_release_withholds_a_payload_when_its_plan_becomes_stale(
+    previewable, monkeypatch, tmp_path
+):
+    metric_id = previewable.catalogue["metric_id"]
+
+    def change_approved_row():
+        assert _only_preview(previewable.engine).payload is not None
+        with Session(previewable.engine) as db, db.begin():
+            db.get_one(MeasurementType, metric_id).description = "Revised after calculation"
+
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=change_approved_row)
+    response = _post(previewable)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
+    }
+    assert _only_preview(previewable.engine).payload is None
 
 
 def test_release_cannot_deliver_after_the_original_deadline(

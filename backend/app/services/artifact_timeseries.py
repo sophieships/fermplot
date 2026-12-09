@@ -243,7 +243,7 @@ def prepare_timeseries(
         kind="timeseries:v1",
         sources=[SourceEvidence(**source) for source in sources],
         series_representation=result.series_representation,
-        catalog_fingerprint=result.catalog_fingerprint,
+        catalog_fingerprint=prepared.catalog_rows_fingerprint,
         catalogue_epoch=result.catalogue_epoch,
         input_revisions=result.input_revisions,
         runs=result.runs,
@@ -283,7 +283,7 @@ def prepare_timeseries(
                 for run_id in sorted(plotted_runs)
             },
         },
-        "catalog_fingerprint": result.catalog_fingerprint,
+        "catalog_fingerprint": prepared.catalog_rows_fingerprint,
         "catalogue_epoch": int(result.catalogue_epoch),
         "discovered_series_count": result.discovered_series,
         "original_point_count": result.original_point_count,

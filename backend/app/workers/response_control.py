@@ -52,7 +52,7 @@ from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.balance.retained import prepare_retained_balance
 from app.services.initiating_authority import initiating_actor
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_spec_versions import latest_spec_version
 from app.services.retained_execution import prepare_retained_scalar

@@ -52,7 +52,8 @@ from app.schemas.response_input_discovery import (
     SelectedMetricsRead,
 )
 from app.services.event_anchors import event_type_matches
-from app.services.pilot_catalogue_plans import active_plan, changed_plan_rows, registered_plan
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.scientific_catalog import read_catalog_epoch
 from app.services.scientific_rate_units import load_rate_units
 

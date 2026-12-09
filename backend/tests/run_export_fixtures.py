@@ -20,6 +20,21 @@ from app.services.run_export import iter_run_bundle
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def stub_run_export_catalog(monkeypatch, request):
+    """Keep bundle tests focused on exported component contents."""
+    for module in (
+        "app.services.run_export",
+        "app.services.series_queries",
+    ):
+        monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr("app.services.run_detail.run_data_catalog_fingerprint", lambda db: "a" * 64)
+    if request.node.get_closest_marker("integration") is None:
+        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
+    if request.node.get_closest_marker("integration") is None:
+        use_channel_doubles(monkeypatch)
+
+
 def export_run(**overrides):
     values = {
         "id": uuid4(),
@@ -181,21 +196,6 @@ def _channel(times, values=None, *, code="od600", display=None, reason=None, qua
         quality=np.full(times.size, CHANNEL_QUALITY_CODES.index(quality), dtype=np.int16),
         reason=reason,
     )
-
-
-@pytest.fixture(autouse=True)
-def _catalog_fingerprint(monkeypatch, request):
-    """Keep bundle tests focused on exported component contents."""
-    for module in (
-        "app.services.run_export",
-        "app.services.run_detail",
-        "app.services.series_queries",
-    ):
-        monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
-    if request.node.get_closest_marker("integration") is None:
-        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
-    if request.node.get_closest_marker("integration") is None:
-        use_channel_doubles(monkeypatch)
 
 
 def _bundle(principal_factory, db, run, include, actor=None):

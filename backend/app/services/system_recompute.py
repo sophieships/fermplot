@@ -16,6 +16,7 @@ from app.core.clock import database_now
 from app.core.digests import signed_lock_key
 from app.core.job_status import JOB_LIVE
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.kernel.refusals import Refusal
 from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID, SYSTEM_REFRESH_OPERATION
 from app.models.domain import (
     Experiment,
@@ -38,13 +39,9 @@ from app.services import retained_execution, scientific_methods
 from app.services.balance.evaluator import BALANCE_METHODS
 from app.services.balance.retained import BALANCE_RESOLVER_VERSION, ResponsePlanAdmission
 from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
-from app.services.command_transactions import CommandBusyError, execute_bounded_command
-from app.services.pilot_catalogue_plans import (
-    active_plan_registration,
-    changed_plan_rows,
-    current_schema,
-    registered_plan,
-)
+from app.services.command_transactions import execute_bounded_command
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -63,7 +60,7 @@ from app.services.response_jobs import (
 )
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
-from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
+from app.services.scientific_catalog import read_catalog_epoch
 
 WAKE_KIND = "system_recompute"
 _LOCK_KEY = signed_lock_key(b"system-recompute")
@@ -366,10 +363,9 @@ def _admit(db: Session, requests: dict[Scope, RunsBySpec], stopping: Callable[[]
                 execute_system_command(
                     db, workspace_id=workspace_id, experiment_id=experiment_id, refresh=refresh
                 )
-            except (CommandBusyError, CatalogueEpochChanged):
-                continue
-            except HTTPException as exc:
-                if exc.status_code not in (401, 404, 409):
+            except (HTTPException, Refusal) as exc:
+                status = exc.status if isinstance(exc, Refusal) else exc.status_code
+                if status not in (401, 404, 409):
                     raise
 
 

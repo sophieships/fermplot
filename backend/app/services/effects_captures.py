@@ -36,7 +36,7 @@ from app.services.experiments import (
     assert_experiment_editable,
     visible_experiment,
 )
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.scientific_catalog import fence_catalog_epoch
 from app.services.study_effects_inputs import EffectsInputs, fit_effects, load_effects_inputs
 
