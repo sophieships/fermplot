@@ -215,6 +215,8 @@ class Declarations:
             imported = owner.imports[name].split(".")
             return self._imported_kind((*imported, *attributes), seen)
 
+        if owner.package.partition(".")[0] != "app":
+            return None
         if (
             len(symbol.get_namespaces()) == 1
             and name in owner.classes
@@ -236,7 +238,7 @@ class Declarations:
                 if kind in {Kind.ENUM, Kind.MODEL} and not attributes:
                     return kind
 
-        if owner.parent is not None or owner.package.split(".")[0] != "app" or attributes:
+        if owner.parent is not None or attributes:
             return None
         if symbol.is_assigned() and not symbol.is_namespace():
             annotation = owner.annotations.get(name)

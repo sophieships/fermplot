@@ -111,6 +111,31 @@ def test_a_test_of_behaviour_passes(tmp_path, assertion):
     assert _check(tmp_path, f"{IMPORTS}\ndef test_x():\n    {assertion}\n") == 0
 
 
+def test_classes_defined_in_tests_are_ignored(tmp_path):
+    source = """\
+from enum import Enum
+from pydantic import BaseModel
+
+class LocalColor(Enum):
+    RED = "red"
+
+class LocalModel(BaseModel):
+    name: str
+
+def test_module_classes():
+    assert LocalColor.RED.value == "red"
+    assert {color.value for color in LocalColor} == {"red"}
+    assert LocalModel.model_fields.keys() == {"name"}
+
+def test_function_class():
+    class Status(Enum):
+        READY = "ready"
+
+    assert Status.READY.value == "ready"
+"""
+    assert _check(tmp_path, source) == 0
+
+
 def test_names_assigned_in_test_code_and_parameters_shadow_imports(tmp_path):
     source = f"""{IMPORTS}
 from app.limits import BOUND as MODULE_VALUE
