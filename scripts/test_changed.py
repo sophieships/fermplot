@@ -24,6 +24,7 @@ from ci_changed import (  # noqa: E402
     DEPENDENCY_FILES,
     FRONTEND_SOURCE_SUFFIXES,
     GATE_DEFINITION,
+    GOLDEN_OPENAPI,
     classify_paths,
     github_paths,
     sensitive_reasons,
@@ -223,6 +224,8 @@ def gate_plan(
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):
         lanes.append("ci-security")
+    if GOLDEN_OPENAPI in paths:
+        lanes.append("check-changed-api")
     changed_backend, changed_frontend = changed_test_files(paths)
     backend_paths = [p for p in paths if p.startswith("backend/")]
     selected, fail_open = select_backend_tests(backend_paths, backend) if backend_paths else ([], False)
@@ -294,17 +297,23 @@ def gate(
     *,
     sensitive_runs_full_lanes: bool = True,
     lane_filter: str = "all",
+    diff_args: str | None = None,
 ) -> int:
     """Run the bounded gate, or the full lanes for a sensitive diff when asked to."""
     label = "ci-pr" if sensitive_runs_full_lanes else "test-changed"
     reasons = sensitive_reasons(paths) if sensitive_runs_full_lanes else []
+    env = dict(os.environ)
+    if diff_args is not None:
+        env["CI_PR_DIFF"] = diff_args
     if reasons:
         lanes, _ = classify_paths(paths)
         lanes.enable("docs_prose")
         targets = lanes.make_targets().split()
+        if GOLDEN_OPENAPI in paths:
+            targets.append("check-changed-api")
         print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
         command = [sys.executable, "scripts/ci_gate.py", *targets]
-        return 0 if dry_run else run(command, cwd=REPO_ROOT)
+        return 0 if dry_run else run(command, cwd=REPO_ROOT, env=env)
 
     core = core_backend_tests()
     if not core:
@@ -313,7 +322,6 @@ def gate(
     backend = backend_graph() if any(p.startswith("backend/") for p in paths) else {}
     frontend = frontend_graph() if any(p.startswith(("frontend/", GOLDEN)) for p in paths) else {}
     lanes, selected, frontend_tests, notes, unit_fallback = gate_plan(paths, backend, frontend)
-    env = dict(os.environ)
     env["CI_UNIT_FALLBACK"] = "1" if unit_fallback else "0"
     # Without frontend lanes, the shared runner can use their CPU budget for integration.
     if (
@@ -389,7 +397,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("test-changed: diff unresolvable; running the full gate.", file=sys.stderr)
         return run([sys.executable, "scripts/ci_gate.py", "ci"], cwd=REPO_ROOT)
-    return gate(paths, args.dry_run, sensitive_runs_full_lanes=args.gate, lane_filter=args.lanes)
+    return gate(
+        paths, args.dry_run, sensitive_runs_full_lanes=args.gate, lane_filter=args.lanes,
+        diff_args="--github" if args.github else shlex.join(["--base-ref", args.base_ref]),
+    )
 
 
 if __name__ == "__main__":

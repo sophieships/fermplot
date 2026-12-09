@@ -1,8 +1,11 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
+import importlib.util
+import json
 import os
 import subprocess
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -132,8 +135,10 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
         "make/gates.mk",
         "make/test-db.mk",
         "make/scientific.mk",
+        ".github/actions/check-changed-api/action.yml",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
+        "scripts/check_changed_api.py",
         "scripts/test_changed.py",
         "scripts/test_sets.py",
         "scripts/ci_gate.py",
@@ -283,6 +288,110 @@ def test_uncommitted_and_untracked_changes_join_the_committed_diff(tmp_path, git
     ]
 
 
+def test_operation_selection_follows_transitive_refs_and_keeps_methods_separate(tmp_path, git_repo):
+    golden = tmp_path / ci_changed.GOLDEN_OPENAPI
+    golden.parent.mkdir(parents=True)
+    responses = {"200": {"description": "OK"}}
+    document = {
+        "openapi": "3.1.0",
+        "info": {"title": "Example", "version": "1"},
+        "components": {
+            "schemas": {
+                "Batch": {"$ref": "#/components/schemas/Item"},
+                "Item": {"type": "string"},
+                "Unused": {"type": "boolean"},
+            },
+        },
+        "paths": {
+            "/items": {
+                "get": {"responses": responses},
+                "put": {
+                    "responses": responses,
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {"schema": {"$ref": "#/components/schemas/Batch"}}
+                        },
+                    },
+                },
+            },
+            "/obsolete": {"delete": {"responses": responses}},
+        },
+    }
+    golden.write_text(json.dumps(document))
+    git_repo("add", str(golden))
+    git_repo("commit", "-qm", "base schema")
+    base = git_repo("rev-parse", "HEAD")
+    document["components"]["schemas"]["Item"]["pattern"] = "^item-"
+    document["components"]["schemas"]["Unused"]["description"] = "Unused"
+    post = {
+        "responses": responses,
+        "parameters": [{"name": "count", "in": "query", "schema": {"type": "integer"}}],
+    }
+    updated = {**document, "paths": {"/items": {**document["paths"]["/items"], "post": post}}}
+    golden.write_text(json.dumps(updated))
+    git_repo("add", str(golden))
+    git_repo("commit", "-qm", "change schema")
+    head = git_repo("rev-parse", "HEAD")
+    golden.write_text("Uncommitted changes do not count in a GitHub event diff")
+
+    env = dict(os.environ, EVENT_NAME="pull_request", PR_BASE_SHA=base, PR_HEAD_SHA=head)
+    command = [sys.executable, str(SCRIPT_PATH), "--github", "--format"]
+    operations = subprocess.check_output([*command, "operations"], cwd=tmp_path, env=env, text=True)
+    outputs = subprocess.check_output([*command, "outputs"], cwd=tmp_path, env=env, text=True)
+
+    assert operations.splitlines() == ["POST /items", "PUT /items"]
+    assert "golden_openapi=true" in outputs.splitlines()
+    result = subprocess.check_output(
+        [sys.executable, str(SCRIPT_PATH.with_name("check_changed_api.py")), "--github"],
+        cwd=tmp_path,
+        env=env,
+        text=True,
+    )
+    assert result.splitlines() == [
+        "Building a valid case for POST /items",
+        "Building an invalid case for POST /items",
+        "Building a valid case for PUT /items",
+        "Building an invalid case for PUT /items",
+        "Built valid and invalid cases for 2 changed OpenAPI operations.",
+    ]
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["fixed", "before-686"])
+def test_the_case_builder_detects_the_response_batch_regression(tmp_path, git_repo, legacy):
+    path = ci_changed.GOLDEN_OPENAPI
+    golden = tmp_path / path
+    golden.parent.mkdir(parents=True)
+    fixed = json.loads((SCRIPT_PATH.parents[1] / path).read_text())
+    previous = deepcopy(fixed)
+    batch = previous["components"]["schemas"]["ResponseBatch"]
+    del batch["maxProperties"]
+    batch["additionalProperties"] = False
+    golden.write_text(json.dumps(fixed if legacy else previous))
+    git_repo("add", str(golden))
+    git_repo("commit", "-qm", "base schema")
+    golden.write_text(json.dumps(previous if legacy else fixed))
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH.with_name("check_changed_api.py")), "--base-ref", "main"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.stdout.splitlines()[:2] == [
+        "Building a valid case for PUT /api/experiments/{experiment_id}/responses",
+        "Building an invalid case for PUT /api/experiments/{experiment_id}/responses",
+    ]
+    if legacy:
+        assert result.returncode != 0
+        assert "does not support this schema" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert "Built valid and invalid cases for 1 changed OpenAPI operations." in result.stdout
+
+
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
@@ -311,7 +420,7 @@ def test_train_dispatch_selects_lanes_from_the_batch_diff(
     monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
 
     assert ci_changed.main() == 0
-    assert capsys.readouterr().out.strip() == expected
+    assert capsys.readouterr().out.strip() == expected + "\ngolden_openapi=false"
 
 
 def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
@@ -372,7 +481,8 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
 
     assert (
         result.stdout.strip()
-        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true"
+        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
+        "golden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"
 

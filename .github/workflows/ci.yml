@@ -59,6 +59,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       synth: ${{ steps.changes.outputs.synth }}
+      golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
       integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
       # Set only on a merge-train probe (test_files not empty).
@@ -287,12 +288,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ needs.detect-changes.outputs.golden_openapi == 'true' && '0' || '1' }}
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test --group lint
+
+      - name: Build conformance cases for changed API operations
+        if: needs.detect-changes.outputs.golden_openapi == 'true'
+        uses: ./.github/actions/check-changed-api
 
       - name: Docstring style (ruff)
         if: needs.detect-changes.outputs.docstyle == 'true'
