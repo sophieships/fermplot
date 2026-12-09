@@ -286,6 +286,7 @@ rsync -av --relative \
   ./scripts/ops/stuck_states_metrics.py \
   ./scripts/ops/deploy.sh \
   ./scripts/ops/deploy-lock.sh \
+  ./scripts/ops/stale-images.sh \
   ./scripts/ops/detached.sh \
   ./scripts/ops/undo-migration.sh \
   ./scripts/ops/alpha-slot.sh \
@@ -940,10 +941,10 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
   [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
   retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
-- **Prune after a few deploys.** Superseded image layers accumulate on the 20 GB root
-  volume: `docker image prune -f` (never `-a` while a rollback may need the previous images:
-  a rollback starts only images that are on the box; and never
-  `docker system prune --volumes`).
+- **Image space.** Before pulling, `deploy.sh` checks free space on Docker's data
+  volume against an estimate from local release images. After the stack is healthy,
+  it removes unused fermPlot image tags and keeps the two newest releases and images
+  referenced by containers or rollback slots. Never run `docker system prune --volumes`.
 
 ---
 

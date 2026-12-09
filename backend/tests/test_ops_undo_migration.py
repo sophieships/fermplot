@@ -83,7 +83,7 @@ def test_undo_and_its_deploy_use_the_staged_compose_files(host: Path):
     assert completed.returncode == 0, completed.stdout + completed.stderr
     compose_calls = (host / "state" / "compose-calls").read_text().splitlines()
     assert any("|stop backend worker|" in call for call in compose_calls)
-    assert any("|up -d --remove-orphans|" in call for call in compose_calls)
+    assert any("|up -d --wait --remove-orphans|" in call for call in compose_calls)
     assert {tuple(call.split("|")[:2]) for call in compose_calls} == {
         (str(staged / "docker-compose.base.yml"), str(staged / "docker-compose.prod.yml"))
     }
@@ -134,7 +134,7 @@ def test_undo_puts_the_copy_and_its_tag_back_and_keeps_the_migrated_database(hos
     assert current(host) == "rev_01"
     assert image_tag(host) == PREVIOUS
     assert UPGRADE not in calls(host)
-    assert calls(host)[-2:] == ["up -d --remove-orphans", "sleep 30"]
+    assert calls(host)[-2:] == ["up -d --wait --remove-orphans", "sleep 30"]
     assert running(host) == STACK
     assert f"Put fermplot back as it was before the migration, on {PREVIOUS}" in completed.stdout
 
@@ -196,7 +196,7 @@ def test_undo_starts_nothing_when_the_old_tag_does_not_match_the_copy(host: Path
     assert "Read the newest box log and ask Sophie before doing anything else." in output
     assert "FERMPLOT_COMPOSE_DIR=" not in output
     assert UPGRADE not in calls(host)
-    assert "up -d --remove-orphans" not in calls(host)
+    assert "up -d --wait --remove-orphans" not in calls(host)
     assert running(host) == ["db", "frontend", "nginx"]
 
 

@@ -49,6 +49,7 @@ DEPLOY_FILES=(
     scripts/ops/stuck_states_metrics.py
     scripts/ops/deploy.sh
     scripts/ops/deploy-lock.sh
+    scripts/ops/stale-images.sh
     scripts/ops/detached.sh
     scripts/ops/undo-migration.sh
     scripts/ops/alpha-slot.sh
@@ -77,7 +78,7 @@ commit_of() {
 # plain deploy, and one from before FERMPLOT_SKIP_PULL would pull on the way back.
 push_tools() {
     local tool
-    for tool in deploy.sh deploy-lock.sh detached.sh "$@"; do
+    for tool in deploy.sh deploy-lock.sh stale-images.sh detached.sh "$@"; do
         remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool" || return 1
     done
 }
@@ -348,7 +349,7 @@ fi
 echo "$tag is a $kind release."
 
 status=0
-release "$previous_commit" "$commit" "$tag" forward "$forward_env" || status=$?
+release "$previous_commit" "$commit" "$tag" forward "$forward_env FERMPLOT_ROLLBACK_IMAGE_DIGESTS=$previous_images" || status=$?
 to_images=none
 if [ "$status" -eq "$LOCK_REFUSED" ]; then
     refuse "Could not take the deploy lock on $HOST. Wait for it to be free and run this command again."
