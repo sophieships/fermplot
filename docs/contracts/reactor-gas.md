@@ -209,11 +209,13 @@ The steady-state oxygen balance equates volumetric OUR to
 `kLa (C* − C_L)`. Use the existing composition-based OUR in mmol/(L·h), dry
 outlet oxygen fraction `y_out`, absolute run head pressure `P`, and calibrated
 DO in percent. If the outlet fraction is wet, use the measured outlet water
-fraction to convert it to dry.
+fraction to convert it to dry. For both gases, multiply the dry oxygen fraction
+by the absolute pressure minus the water vapor pressure `u` at the calibration
+temperature from equation (11).
 [Garcia-Ochoa and Gomez (2009), equations (4)–(5) and (22)–(24)](https://doi.org/10.1016/j.biotechadv.2008.10.006)
 
 ```text
-d = y_out P / (y_cal P_cal) − DO/100
+d = y_out (P − u) / [y_cal (P_cal − u)] − DO/100
 oxygen_transfer_capacity = OUR / d = kLa C*cal                     [mmol/(L·h)]
 kla = oxygen_transfer_capacity / C*cal                                    [1/h]
 ```

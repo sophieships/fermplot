@@ -31,6 +31,12 @@ class OxygenTransfer:
     kla: float
 
 
+def water_vapor_pressure_atm(temperature_c: float) -> float:
+    """Return the saturation vapor pressure of water in atm using USGS equation (11)."""
+    kelvin = temperature_c + 273.15
+    return exp(11.8571 - 3840.70 / kelvin - 216961 / kelvin**2)
+
+
 def freshwater_saturation_mg_per_l(
     temperature_c: float, pressure_atm: float, oxygen_fraction: float = AIR_OXYGEN_FRACTION
 ) -> float | None:
@@ -49,7 +55,7 @@ def freshwater_saturation_mg_per_l(
         + 1.243800e10 / kelvin**3
         - 8.621949e11 / kelvin**4
     )
-    vapor = exp(11.8571 - 3840.70 / kelvin - 216961 / kelvin**2)
+    vapor = water_vapor_pressure_atm(temperature_c)
     theta = 0.000975 - 1.426e-5 * temperature_c + 6.436e-8 * temperature_c**2
     pressure_factor = (
         (pressure_atm - vapor) * (1 - theta * pressure_atm) / ((1 - vapor) * (1 - theta))

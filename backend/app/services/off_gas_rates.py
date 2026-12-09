@@ -11,6 +11,7 @@ from app.core.oxygen_transfer import (
     OxygenTransferRefusal,
     freshwater_saturation_mg_per_l,
     oxygen_transfer,
+    water_vapor_pressure_atm,
 )
 from app.schemas.do_calibration import DOCalibrationDeclare
 from app.schemas.run_gas import GasPoint, GasSeries
@@ -137,7 +138,9 @@ def oxygen_transfer_series(
         head_pressure = calibration.head_pressure_atm or calibration.pressure_atm
         if mg_per_l is not None and MIN_PRESSURE_ATM <= head_pressure <= MAX_PRESSURE_ATM:
             saturation = mg_per_l / OXYGEN_MOLAR_MASS
-            pressure_ratio = head_pressure / calibration.pressure_atm / calibration.oxygen_fraction
+            vapor = water_vapor_pressure_atm(calibration.temperature_c)
+            pressure_ratio = (head_pressure - vapor) / (calibration.pressure_atm - vapor)
+            pressure_ratio /= calibration.oxygen_fraction
 
     capacity, kla = [], []
     for index, (hour, outlet) in enumerate(zip(hours, dry_outlet, strict=True)):

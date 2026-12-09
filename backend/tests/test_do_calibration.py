@@ -18,9 +18,16 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.core
-@pytest.mark.parametrize("wet", [False, True])
+@pytest.mark.parametrize(
+    ("wet", "calibration_pressure", "head_pressure", "capacity", "kla"),
+    [
+        pytest.param(False, 1, 1.1, 39.3013, 186.9428, id="dry"),
+        pytest.param(True, 1, 1.1, 39.3013, 186.9428, id="wet"),
+        pytest.param(False, 1.5, 2.0, 30.1047, 93.4343, id="process-pressure"),
+    ],
+)
 def test_do_calibration_enables_transfer_and_preserves_point_refusals(
-    client, gas_flow_ingest_env, wet
+    client, gas_flow_ingest_env, wet, calibration_pressure, head_pressure, capacity, kla
 ):
     run = create_run("Oxygen transfer")
     url = f"/api/runs/{run}"
@@ -90,14 +97,22 @@ def test_do_calibration_enables_transfer_and_preserves_point_refusals(
             ],
         )
 
-    pressurized = client.put(
-        calibration, headers=keyed(headers), json={**declaration, "head_pressure_atm": 1.1}
-    )
+    pressurized_calibration = {
+        **declaration,
+        "pressure_atm": calibration_pressure,
+        "head_pressure_atm": head_pressure,
+    }
+    pressurized = client.put(calibration, headers=keyed(headers), json=pressurized_calibration)
     assert pressurized.status_code == 200, pressurized.text
     assert int(pressurized.json()["result"]["data_revision"]) == (
         int(first.json()["result"]["data_revision"]) + 1
     )
-    assert points()["oxygen_transfer_capacity"][1][1] == (pytest.approx(39.6329, rel=0.0002), None)
+    pressurized_points = points()
+    assert pressurized_points["oxygen_transfer_capacity"][1][1] == (
+        pytest.approx(capacity, abs=0.0001),
+        None,
+    )
+    assert pressurized_points["kla"][1][1] == (pytest.approx(kla, abs=0.001), None)
     with SessionLocal() as db:
         updates = db.scalars(
             select(AuditLog)
@@ -108,7 +123,7 @@ def test_do_calibration_enables_transfer_and_preserves_point_refusals(
         assert len(calibrations) == 2
         assert calibrations[1].before_json == {"do_calibration": default_calibration}
         assert calibrations[1].after_json == {
-            "do_calibration": {**default_calibration, "head_pressure_atm": 1.1}
+            "do_calibration": {**pressurized_calibration, "oxygen_fraction": 0.2095}
         }
         assert str(calibrations[1].receipt_id) == pressurized.json()["receipt_id"]
     for invalid_pressure in (
