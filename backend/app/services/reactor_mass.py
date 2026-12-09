@@ -12,7 +12,14 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_reading import check_call, event_pairs, knots, simpson, within
+from app.services.reactor_reading import (
+    check_call,
+    event_in_window,
+    event_pairs,
+    knots,
+    simpson,
+    within,
+)
 from app.services.reactor_record import (
     Density,
     DensitySeries,
@@ -149,7 +156,7 @@ def _sampled(
         check_step(time, litres, Channel.SAMPLED_VOLUME)
         listed.append(litres * _read(density_at(density, time)))
     uncounted = False
-    for time, litres in within(record.harvested, start, end):
+    for time, litres in event_pairs(record.harvested, start, end, record.sample_order):
         try:
             check_step(time, litres, Channel.SAMPLED_VOLUME)
             listed.append(litres * _read(density_at(density, time)))
@@ -193,6 +200,7 @@ def mass_closure(
     absent: Collection[str],
     evaporation: Series | float = 0.0,
     unmeasured_partial_harvests: tuple[float | None, ...] = (),
+    withdrawal_source: WithdrawalSource | None = None,
     density: Density | None = None,
     max_bracket_gap_hours: float,
 ) -> MassClosure | Refusal:
@@ -236,7 +244,8 @@ def mass_closure(
         return refused.refusal
     missing = record.missing_outflow_terms
     if uncounted or any(
-        time is None or start_hours <= time < end_hours for time in unmeasured_partial_harvests
+        time is None or event_in_window(time, start_hours, end_hours, record.sample_order)
+        for time in unmeasured_partial_harvests
     ):
         missing += ("partial_harvest",)
     return MassClosure(
@@ -249,7 +258,7 @@ def mass_closure(
         sampled_g=sampled,
         removed_g=removed,
         measured_end_mass_g=measured_end_mass,
-        withdrawal_source=record.withdrawal_source,
+        withdrawal_source=withdrawal_source or record.withdrawal_source,
         volume_source=volume.source,
         missing_outflow_terms=missing,
     )

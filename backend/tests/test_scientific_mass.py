@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.core.sample_order import SampleOrder
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
@@ -34,6 +35,7 @@ def _evaluate(
     volume=VOLUME,
     channels=CHANNELS,
     samples=(),
+    sample_order=None,
     solutions=(),
     sampled=None,
     absent=("oxygen", "carbon_dioxide"),
@@ -65,7 +67,13 @@ def _evaluate(
             )
         }
     )
-    facts = RunFacts(OpeningContext(RUN), volume=volume, samples=samples, solutions=solutions)
+    facts = RunFacts(
+        OpeningContext(RUN),
+        volume=volume,
+        samples=samples,
+        sample_order=sample_order,
+        solutions=solutions,
+    )
     return evaluate_mass_closure(
         spec,
         inputs,
@@ -102,6 +110,19 @@ def test_the_first_timed_final_harvest_ends_the_window():
     assert result.value == pytest.approx(1)
 
 
+def test_partial_harvests_follow_reading_after_sample_at_both_endpoints():
+    result = _evaluate(
+        sample_order=SampleOrder.AFTER,
+        samples=(
+            _sample("S0", 0, 50),
+            _sample("H0", 0, 50, WithdrawalKind.PARTIAL_HARVEST),
+            _sample("H10", 10, 20, WithdrawalKind.PARTIAL_HARVEST),
+        ),
+    )
+    assert result.mass_closure.sampled_g == pytest.approx(20)
+    assert result.mass_closure.calculated_end_mass_g == pytest.approx(980)
+
+
 @pytest.mark.parametrize(("time", "ml"), [(None, 25), (5, None)])
 def test_an_uncounted_partial_harvest_keeps_the_other_withdrawals(time, ml):
     result = _evaluate(
@@ -120,6 +141,18 @@ def test_an_uncounted_partial_harvest_keeps_the_other_withdrawals(time, ml):
 def test_an_incomplete_analytical_list_is_not_supplied(sample):
     result = _evaluate(samples=(sample, _sample("S2", 2, 80)))
     assert result.value == pytest.approx(1.052632, abs=5e-7)
+    assert result.mass_closure.withdrawal_source == "not_supplied"
+
+
+def test_a_counted_harvest_keeps_an_incomplete_analytical_list_not_supplied():
+    result = _evaluate(
+        samples=(
+            _sample("S1", 1, None),
+            _sample("S2", 2, 30),
+            _sample("H5", 5, 20, WithdrawalKind.PARTIAL_HARVEST),
+        )
+    )
+    assert result.mass_closure.sampled_g == pytest.approx(20)
     assert result.mass_closure.withdrawal_source == "not_supplied"
 
 

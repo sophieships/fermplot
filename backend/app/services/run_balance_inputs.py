@@ -384,16 +384,13 @@ def apply_vessel_facts(
     record: ReactorRecord,
     facts: RunFacts,
     channels: Mapping[UUID, Series],
+    withdrawals: Withdrawals,
     *,
     gas_totals: GasTotals | None = None,
-    require_complete_harvests: bool = True,
 ) -> ReactorRecord:
     """Apply the working volume, sampling basis, and harvest window shared by balances."""
     declaration, order = facts.volume, facts.sample_order
     density_id = facts.broth_density_metric_id
-    withdrawals = facts.withdrawals_for(
-        record.sampled_volume_l, require_complete_harvests=require_complete_harvests
-    )
     note = None
     if (
         order is None
@@ -479,7 +476,8 @@ def apply_run_facts(
         if initial:
             charges[key] = (*charges.get(key, ()), *initial)
     opening = facts.opening
-    record = apply_vessel_facts(record, facts, channels, gas_totals=gas_totals)
+    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
+    record = apply_vessel_facts(record, facts, channels, withdrawals, gas_totals=gas_totals)
     record = replace(
         record,
         opening=replace(

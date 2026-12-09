@@ -151,10 +151,15 @@ def within(pairs: Pairs, start: float, end: float) -> list[tuple[float, float]]:
     return [(time, amount) for time, amount in pairs if start <= time < end]
 
 
+def event_in_window(time: float, start: float, end: float, order: SampleOrder) -> bool:
+    """Return whether the readings bound the event in the declared sample order."""
+    if order is SampleOrder.AFTER:
+        return start < time <= end
+    return start <= time < end
+
+
 def event_pairs(
     pairs: Pairs, start: float, end: float, order: SampleOrder
 ) -> list[tuple[float, float]]:
     """Return listed events in the interval bounded by readings in the given order."""
-    if order is SampleOrder.AFTER:
-        return [(time, amount) for time, amount in pairs if start < time <= end]
-    return within(pairs, start, end)
+    return [(time, amount) for time, amount in pairs if event_in_window(time, start, end, order)]
