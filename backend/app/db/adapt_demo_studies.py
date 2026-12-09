@@ -4,8 +4,8 @@ import argparse
 import json
 import time
 import uuid
-from collections import Counter, defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -13,7 +13,6 @@ from typing import Any
 from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.db.corpus.loader import read_manifest
 from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
 from app.db.demo_study_inputs import (
     load_catalog,
@@ -29,13 +28,6 @@ from app.schemas.experiment_references import ReferenceRunAdd
 from app.schemas.experiment_responses import ResponseBatch
 from app.schemas.experiments import ExperimentCreate
 
-QA_NAMES = (
-    "run_1004_temp_warmup",
-    "run_1005_negative_glucose",
-    "run_1006_range_excursion",
-    "run_1007_dropout",
-)
-COMPARISON_NAMES = tuple(f"run_{2000 + i}_comparison_run_{i:02}" for i in range(1, 4))
 # The server's default RATE_LIMIT_WRITE is 30 per minute per principal.
 WRITE_INTERVAL_S = 60 / 30
 
@@ -53,295 +45,6 @@ def _authored_start(runs: Iterable[Mapping[str, object]]) -> dict[str, JsonValue
     body: dict[str, JsonValue] = {"action": "start", "started_at": started_at.isoformat()}
     StartExperiment.model_validate(body)
     return body
-
-
-def build_plan(
-    entries: list[dict[str, Any]],
-    runs: list[dict[str, Any]],
-    responses: Mapping[str, Sequence[Mapping[str, object]]],
-) -> list[dict[str, Any]]:
-    """Match retained fixture identities and describe retrospective synthetic study authoring."""
-    by_name = defaultdict(list)
-    for run in runs:
-        by_name[run["name"]].append(run)
-
-    def selected(name: str) -> dict[str, JsonValue]:
-        matches = by_name[name]
-        if len(matches) != 1 or matches[0]["status"] != "completed":
-            raise ValueError(f"Expected one completed source run: {name}")
-        return matches[0]
-
-    studies: list[dict[str, Any]] = []
-    for name, names, objective in (
-        (
-            "Sensor and range challenge fixtures",
-            QA_NAMES,
-            (
-                "Inspect temperature warmup, invalid glucose, range excursions "
-                "and dropout in synthetic data."
-            ),
-        ),
-        (
-            "Three-run process comparison",
-            COMPARISON_NAMES,
-            "Compare three synthetic process trajectories using identical response definitions.",
-        ),
-    ):
-        studies.append(
-            {
-                "metadata": {
-                    "name": name,
-                    "experiment_type": "characterization",
-                    "program": "Synthetic QA",
-                    "objective": objective,
-                    "description": "Retrospective grouping of the existing v2 synthetic fixtures. "
-                    "Scenario labels come from retained source filenames. These are software "
-                    "demonstrations, not biological replicates or experimental validation.",
-                },
-                "runs": [
-                    {
-                        "id": selected(n)["id"],
-                        "name": n,
-                        "conditions": {"Source scenario": n.removeprefix("run_")},
-                    }
-                    for n in names
-                ],
-                "responses": responses["default"],
-            }
-        )
-    programs = defaultdict(list)
-    for entry in entries:
-        run = selected(entry["run_name"])
-        for field in ("seed", "model_key", "program", "site", "scale_l"):
-            if run.get(field) != entry[field]:
-                raise ValueError(f"Source metadata differs: {entry['run_name']} {field}")
-        programs[entry["program"]].append((entry, run))
-    for program, items in sorted(programs.items()):
-        first = items[0][0]
-        studies.append(
-            {
-                "metadata": {
-                    "name": f"{program} — {first['product']} history",
-                    "experiment_type": "characterization",
-                    "program": program,
-                    "objective": f"Explore synthetic {first['organism']} process variation "
-                    "across sites, vessel scales and simulation profiles.",
-                    "description": f"Six retained simulations for {first['product']}. "
-                    "This retrospective demonstration deliberately spans source metadata; "
-                    "it is not a randomized design or a replicated biological experiment. "
-                    "Recorded conditions describe the generator scenario, not independently "
-                    "measured operating conditions. Responses use retained observations only.",
-                },
-                "runs": [
-                    {
-                        "id": run["id"],
-                        "name": run["name"],
-                        "conditions": {
-                            "Site": entry["site"],
-                            "Vessel scale": f"{entry['scale_l']:g} L",
-                            "Simulation profile": entry["anomaly_profile"],
-                        },
-                        "source_key": entry["corpus_run_key"],
-                    }
-                    for entry, run in items
-                ],
-                "responses": responses.get(first["model_key"], responses["default"]),
-            }
-        )
-    for study in studies:
-        if start := _authored_start(selected(run["name"]) for run in study["runs"]):
-            study["start"] = start
-        ExperimentCreate.model_validate(study["metadata"])
-        ResponseBatch.model_validate({"responses": study["responses"]})
-    return studies
-
-
-def apply_plan(
-    api: StudyApi, plan: list[dict[str, Any]], journal: Journal
-) -> list[dict[str, object]]:
-    """Create studies, bind existing executions and queue bounded reviewed response selections."""
-    results = []
-    existing = api.page("/api/experiments", "experiments")
-    runs = {run["id"]: run for run in api.page("/api/runs", "runs")}
-    for study in plan:
-        create_step = canonical_digest(study["metadata"]["name"], ASCII_COMPACT)[:16] + ":create"
-        saved = journal.data["steps"].get(create_step, {})
-        expected_home = saved.get("receipt", {}).get("result", {}).get("id")
-        for run in study["runs"]:
-            if runs[run["id"]]["experiment_id"] not in (None, expected_home):
-                raise ValueError(f"Run already belongs to another study: {run['name']}")
-    for study in plan:
-        name = study["metadata"]["name"]
-        prefix = canonical_digest(name, ASCII_COMPACT)[:16]
-        create_step = prefix + ":create"
-        if create_step not in journal.data["steps"] and any(e["name"] == name for e in existing):
-            raise ValueError(f"Study already exists without this journal: {name}")
-        receipt = journal.command(api, create_step, "POST", "/api/experiments", study["metadata"])
-        experiment_id = receipt["result"]["id"]
-        path = f"/api/experiments/{experiment_id}"
-        for run in study["runs"]:
-            if runs[run["id"]]["experiment_id"] not in (None, experiment_id):
-                raise ValueError(f"Run already belongs to another study: {run['name']}")
-        if start := study.get("start"):
-            journal.command(
-                api, prefix + ":start", "POST", path + "/transitions", start, experiment_id
-            )
-        bindings: list[JsonValue] = [
-            {
-                "run_id": run["id"],
-                "unit": {
-                    "label": run["name"],
-                    "position": index,
-                    "sample_role": "treatment",
-                    "design_role": "unspecified",
-                    "replicate_kind": "unspecified",
-                    "note": "Retrospectively authored synthetic scenario; treatment denotes the "
-                    "simulated process execution, with no inferred control or replication.",
-                },
-            }
-            for index, run in enumerate(study["runs"], 1)
-        ]
-        journal.command(
-            api, prefix + ":bind", "POST", path + "/runs", {"bindings": bindings}, experiment_id
-        )
-        values = defaultdict(set)
-        for run in study["runs"]:
-            for field, value in run["conditions"].items():
-                values[field].add(value)
-        factors: list[JsonValue] = [
-            {"name": field, "kind": "categorical", "position": index, "levels": sorted(levels)}
-            for index, (field, levels) in enumerate(values.items(), 1)
-        ]
-        journal.command(
-            api, prefix + ":factors", "PUT", path + "/factors", {"factors": factors}, experiment_id
-        )
-        factor_ids = {f["name"]: f["id"] for f in api.page(path + "/factors", "factors")}
-        units = {u["current_run_id"]: u["id"] for u in api.page(path + "/design-units", "units")}
-        assignments: list[JsonValue] = [
-            {
-                "unit_id": units[run["id"]],
-                "factor_id": factor_ids[field],
-                "kind": "recorded",
-                "value_categorical": value,
-                "provenance": "Retained synthetic source metadata: "
-                + run.get("source_key", run["name"]),
-            }
-            for run in study["runs"]
-            for field, value in run["conditions"].items()
-        ]
-        journal.command(
-            api,
-            prefix + ":conditions",
-            "PUT",
-            path + "/conditions",
-            {"assignments": assignments},
-            experiment_id,
-        )
-        previews = journal.data.setdefault("previews", {})
-        recorded = previews.setdefault(prefix, [])
-        for response in study["responses"][len(recorded) :]:
-            preview = api.request(
-                "POST",
-                path + "/responses/preview",
-                body={"run_id": study["runs"][0]["id"], "spec": response["spec"]},
-            )
-            recorded.append({"label": response["label"], "preview": preview})
-            journal.save()
-        for preview in previews[prefix]:
-            outcome = preview["preview"]["snapshot"]["result"]
-            if outcome["value"] is None or outcome["accounting"]["included"] == 0:
-                raise ValueError(f"Representative preview has no value: {json.dumps(outcome)}")
-        journal.command(
-            api,
-            prefix + ":responses",
-            "PUT",
-            path + "/responses",
-            {"responses": study["responses"]},
-            experiment_id,
-        )
-        definitions = active_scalar_responses(api, path)
-        api.request("POST", "/api/auth/refresh")
-        api.pending_jobs = True
-        queued = journal.command(
-            api,
-            prefix + ":recompute",
-            "POST",
-            path + "/responses/recompute",
-            {
-                "run_ids": [run["id"] for run in study["runs"]],
-                "spec_version_ids": [row["active_spec"]["id"] for row in definitions],
-            },
-            experiment_id,
-        )
-        jobs = api.wait_batch(
-            experiment_id, queued["result"]["id"], len(study["runs"]) * len(definitions)
-        )
-        failures = [
-            {"id": job["id"], "state": job["state"], "failure_code": job["failure_code"]}
-            for job in jobs
-            if job["state"] != "succeeded"
-        ]
-        result = {
-            "name": name,
-            "experiment_id": experiment_id,
-            "runs": len(study["runs"]),
-            "batch_id": queued["result"]["id"],
-            "succeeded_jobs": len(jobs) - len(failures),
-            "failures": failures,
-        }
-        results.append(result)
-        print(json.dumps(result), flush=True)
-        if failures:
-            raise RuntimeError(f"Response batch failed: {json.dumps(failures)}")
-    return results
-
-
-def refresh_existing_study(api: StudyApi, journal: Journal) -> dict[str, object]:
-    """Recompute retained M1 definitions after pilot-plan activation without changing its design."""
-    matches = [
-        row
-        for row in api.page("/api/experiments", "experiments")
-        if row["name"] == "M1 prototype glucose study"
-    ]
-    if len(matches) != 1:
-        raise ValueError("Expected the existing M1 prototype glucose study")
-    experiment_id = matches[0]["id"]
-    runs = sorted(
-        run["id"] for run in api.page("/api/runs", "runs") if run["experiment_id"] == experiment_id
-    )
-    definitions = active_scalar_responses(api, f"/api/experiments/{experiment_id}")
-    versions = [row["active_spec"]["id"] for row in definitions]
-    if len(runs) != 4 or len(versions) != 3:
-        raise ValueError(
-            "Existing M1 selection differs from the reviewed four-run/three-response study"
-        )
-    api.request("POST", "/api/auth/refresh")
-    api.pending_jobs = True
-    receipt = journal.command(
-        api,
-        "existing-m1:recompute",
-        "POST",
-        f"/api/experiments/{experiment_id}/responses/recompute",
-        {"run_ids": runs, "spec_version_ids": versions},
-        experiment_id,
-    )
-    jobs = api.wait_batch(experiment_id, receipt["result"]["id"], len(runs) * len(versions))
-    failures = [job for job in jobs if job["state"] != "succeeded"]
-    result = {
-        "name": matches[0]["name"],
-        "experiment_id": experiment_id,
-        "succeeded_jobs": len(jobs) - len(failures),
-        "failures": [{"id": job["id"], "failure_code": job["failure_code"]} for job in failures],
-    }
-    print(json.dumps(result), flush=True)
-    if failures:
-        raise RuntimeError("Existing M1 recompute has failed jobs")
-    return result
-
-
-# ---------------------------------------------------------------------------------------
-# Designed studies from a ``studies.json`` sidecar
-# ---------------------------------------------------------------------------------------
 
 
 def elapsed_time_sources(
@@ -863,17 +566,16 @@ def verify_studies(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, int]:
 
 
 def main() -> None:
-    """Print a dry-run manifest, or apply it with a required restart journal."""
+    """Print a study plan, apply it with a journal, or verify the workspace."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--credentials", type=Path, required=True)
     parser.add_argument("--workspace", required=True)
-    parser.add_argument("--manifest", type=Path, help="Retrospective mode: subset manifest.")
-    parser.add_argument("--responses", type=Path, help="Retrospective mode: response file.")
     parser.add_argument(
         "--studies",
         type=Path,
-        help="Designed mode: generated studies.json beside its manifest.jsonl.",
+        required=True,
+        help="Path to the generated studies.json beside its manifest.jsonl.",
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--journal", type=Path)
@@ -881,70 +583,46 @@ def main() -> None:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Designed mode: check the workspace's studies against the sidecar and author nothing.",
+        help="Check the workspace's studies and clock alignments against the sidecar.",
     )
     args = parser.parse_args()
-    if args.verify and (args.studies is None or args.apply):
-        parser.error("--verify takes --studies and no --apply (--apply already verifies)")
+    if args.verify and args.apply:
+        parser.error("--verify cannot be combined with --apply (--apply already verifies)")
     if args.output is None and not args.verify:
         parser.error("--output is required unless --verify")
     if args.apply and args.journal is None:
         parser.error("--apply requires --journal (retain it for every restart)")
-    if args.studies is None and (args.manifest is None or args.responses is None):
-        parser.error("give --studies, or both --manifest and --responses")
-    if args.studies is not None and (args.manifest is not None or args.responses is not None):
-        parser.error("--studies replaces --manifest/--responses")
     credentials = json.loads(args.credentials.read_text())
     api = StudyApi(
         args.base_url, {key: credentials[key] for key in ("email", "password")}, args.workspace
     )
     try:
-        studies_path: Path | None = args.studies
-        if studies_path is not None:
-            sidecar = load_sidecar(studies_path)
-            if args.verify:
-                print(json.dumps(verify_studies(api, sidecar)))
-            corpus_runs = resolve_corpus_runs(
-                api, sidecar, manifest_run_keys(studies_path, sidecar)
-            )
-            if args.verify:
-                aligned = verify_clock_alignments(api, corpus_runs)
-                print(json.dumps({"clock_alignments": aligned}))
-                return
-            plan = build_study_plan(sidecar, corpus_runs, load_catalog(api))
-            declarations = plan_clock_alignments(api, corpus_runs)
-        else:
-            sidecar = None
-            declarations = []
-            corpus_runs = {}
-            entries = read_manifest(args.manifest)
-            plan = build_plan(
-                entries, api.page("/api/runs", "runs"), json.loads(args.responses.read_text())
-            )
+        sidecar = load_sidecar(args.studies)
+        if args.verify:
+            print(json.dumps(verify_studies(api, sidecar)))
+        corpus_runs = resolve_corpus_runs(api, sidecar, manifest_run_keys(args.studies, sidecar))
+        if args.verify:
+            aligned = verify_clock_alignments(api, corpus_runs)
+            print(json.dumps({"clock_alignments": aligned}))
+            return
+        plan = build_study_plan(sidecar, corpus_runs, load_catalog(api))
+        declarations = plan_clock_alignments(api, corpus_runs)
         identity = {
             "base_url": api.base_url,
             "workspace_id": api.workspace_id,
             "principal_id": api.principal_id,
             "plan_digest": canonical_digest(plan, ASCII_COMPACT),
+            "mode": "studies",
         }
-        if sidecar is not None:
-            # Retrospective journals predate this key; leave their identity unchanged.
-            identity["mode"] = "studies"
-        output = {**identity, "studies": plan}
-        if sidecar is not None:
-            output["clock_alignments"] = declarations
+        output = {**identity, "studies": plan, "clock_alignments": declarations}
         args.output.write_text(json.dumps(output, indent=2) + "\n")
         if args.apply:
             journal = Journal(args.journal, identity)
-            if sidecar is not None:
-                apply_clock_alignments(api, declarations, journal)
-                apply_study_plan(api, plan, journal)
-                print(json.dumps(verify_studies(api, sidecar)))
-                aligned = verify_clock_alignments(api, corpus_runs)
-                print(json.dumps({"clock_alignments": aligned}))
-            else:
-                apply_plan(api, plan, journal)
-                refresh_existing_study(api, journal)
+            apply_clock_alignments(api, declarations, journal)
+            apply_study_plan(api, plan, journal)
+            print(json.dumps(verify_studies(api, sidecar)))
+            aligned = verify_clock_alignments(api, corpus_runs)
+            print(json.dumps({"clock_alignments": aligned}))
         else:
             print(
                 json.dumps(
