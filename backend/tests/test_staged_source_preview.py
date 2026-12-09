@@ -172,6 +172,45 @@ def test_a_preview_reads_the_german_export_on_its_own_axis_as_written(previewing
     )
 
 
+@pytest.mark.core
+def test_a_preview_requires_an_exact_header_match_for_a_cumulative_metric(previewing, client):
+    per_sample = "Sample volume (ml)"
+    cumulative_alias = "Sampled Volume (L)"
+    fuzzy_glucose = "Glucosee (mg/L)"
+    unknown = "Qzx widget (ml)"
+    headers = ["Time (h)", per_sample, cumulative_alias, fuzzy_glucose, unknown]
+    data = one_sheet([headers, [0, 4.3, 0.0043, 10, 1], [1, 4.2, 0.0085, 12, 2]])
+    layout = sheet_profile(headers, [HOURS, value(), value(), value(), value()])
+    staged_id = _staged(client, previewing, "Samples.xlsx", data)
+
+    preview = _previewed(client, previewing, staged_id, layout, "UTC")
+
+    assert preview["refusal"] is None
+    series = {row["channel"]: row for row in preview["series"]}
+    unbound = series[per_sample]["binding"]
+    assert unbound == series[unknown]["binding"]
+    assert (unbound["method"], unbound["metric"], unbound["candidates"]) == (
+        "unresolved",
+        None,
+        None,
+    )
+    exact = series[cumulative_alias]["binding"]
+    assert (exact["method"], exact["metric"]["code"]) == ("exact", "sampled_volume")
+    fuzzy = series[fuzzy_glucose]["binding"]
+    assert (fuzzy["method"], fuzzy["metric"]["code"]) == ("fuzzy", "glucose")
+    assert series[fuzzy_glucose]["withheld"] == "mapping_unconfirmed"
+
+    inspection = client.get(f"/api/source-files/{staged_id}/inspection", headers=previewing)
+    assert inspection.status_code == 200, inspection.text
+    suggested = {
+        row["channel"]: [candidate["metric"]["code"] for candidate in row["candidates"]]
+        for row in inspection.json()["channels"]
+    }
+    assert "sampled_volume" not in suggested[per_sample]
+    assert suggested[cumulative_alias][0] == "sampled_volume"
+    assert suggested[fuzzy_glucose][0] == "glucose"
+
+
 @pytest.mark.parametrize("case", sorted(REFUSED))
 def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(
     previewing, client, case

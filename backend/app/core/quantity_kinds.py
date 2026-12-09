@@ -43,6 +43,16 @@ QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]
 SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
 GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))
+CUMULATIVE_KINDS: frozenset[str] = frozenset(
+    {
+        "cumulative_amount_delivered",
+        "cumulative_amount_removed",
+        "cumulative_mass_delivered",
+        "cumulative_net_gas_exchange",
+        "cumulative_volume_delivered",
+        "cumulative_volume_withdrawn",
+    }
+)
 
 TITER_MASS_CONCENTRATION_UNIT = "g/L"
 PAIRED_TITER_SOURCE_UNITS = {"cell_content": "g/g", "mass_fraction": "wt%"}
