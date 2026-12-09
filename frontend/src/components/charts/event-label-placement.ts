@@ -23,6 +23,9 @@ const EVENT_LABEL_MOVED_PX = 0.5;
 // What putting a label on the far side of its rule counts as, in px slid, when two
 // arrangements are compared.
 const EVENT_LABEL_FLIP_COST_PX = 4;
+// A leader may pass under the end of the label beside it, about one short word, and no
+// farther: past that it reads as that label's underline, so the label is left out instead.
+const EVENT_LEADER_MAX_UNDER_PX = 24;
 
 export interface RunEventMarker {
   hours: number;
@@ -142,9 +145,24 @@ function besideRule({ rulePx, side, width }: Candidate): number {
   return side === 'right' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
 }
 
+/** Whether every leader runs under other labels no farther than the allowance. */
+function leadersClear(labels: readonly Candidate[], lefts: readonly number[]): boolean {
+  return labels.every((label, i) => {
+    const near = label.side === 'right' ? lefts[i] : lefts[i] + label.width;
+    const from = Math.min(label.rulePx, near);
+    const to = Math.max(label.rulePx, near);
+    return labels.every(
+      (other, j) =>
+        j === i ||
+        Math.min(to, lefts[j] + other.width) - Math.max(from, lefts[j]) <= EVENT_LEADER_MAX_UNDER_PX
+    );
+  });
+}
+
 /**
  * Lefts for labels in rule order, each slid only away from its rule and never past the next
- * rule, so no leader crosses a rule; null when they cannot all fit on the line.
+ * rule, so no leader crosses a rule or runs far under another label; null when they cannot
+ * all fit on the line.
  */
 function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null {
   const bounds = labels.map((label) => {
@@ -178,7 +196,8 @@ function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null 
     highest[i] = Math.min(bounds[i].high, before - EVENT_LABEL_GAP_PX - labels[i].width);
   }
   if (labels.some((_, i) => lowest[i] > highest[i])) return null;
-  return labels.map((label, i) => (label.side === 'right' ? lowest[i] : highest[i]));
+  const lefts = labels.map((label, i) => (label.side === 'right' ? lowest[i] : highest[i]));
+  return leadersClear(labels, lefts) ? lefts : null;
 }
 
 function displacement(labels: readonly Candidate[], lefts: readonly number[]): number {

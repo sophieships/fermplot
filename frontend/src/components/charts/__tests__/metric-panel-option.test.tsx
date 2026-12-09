@@ -595,7 +595,7 @@ describe('buildMetricPanelOption', () => {
             productionBand: null,
             events: [
               { hours: 2, label: 'Feed start' },
-              { hours: 4, label: 'Induction' },
+              { hours: 9, label: 'Induction' },
             ],
           })
         )
@@ -609,6 +609,27 @@ describe('buildMetricPanelOption', () => {
     expect(leaders).toHaveLength(1);
     expect(leaders[0].from).toBeCloseTo(rules[1].x, 0);
     expect(leaders[0].to).toBeCloseTo(labels[1].left, 0);
+  });
+
+  it('leaves a label out rather than run its leader far under the label before it', () => {
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 48],
+            productionBand: null,
+            events: [
+              { hours: 2, label: 'Feed start' },
+              { hours: 4, label: 'Induction' },
+            ],
+          })
+        )
+      )
+    );
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start']);
+    expect(geometry.rules).toHaveLength(2);
+    expect(geometry.leaders).toEqual([]);
   });
 
   it('places the labels again beside their rules when the panel is zoomed', () => {
@@ -659,10 +680,10 @@ describe('buildMetricPanelOption', () => {
       );
     const start = render([
       { hours: 1, label: 'Transfer' },
-      { hours: 2.5, label: 'Feed' },
+      { hours: 12, label: 'Feed' },
     ]);
     const end = render([
-      { hours: 94.5, label: 'Feed' },
+      { hours: 84, label: 'Feed' },
       { hours: 96, label: 'Harvest' },
     ]);
 

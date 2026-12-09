@@ -90,6 +90,19 @@ describe('layoutEventLabels', () => {
     expect(placed.map(({ text }) => text)).toEqual(['Feed start']);
   });
 
+  it('lets a leader pass under the end of the label before it', () => {
+    const placed = place([
+      { rulePx: 64.5, text: 'Feed start' },
+      { rulePx: 101, text: 'Induction' },
+    ]);
+
+    expect(placed.map(({ text, leader }) => [text, leader])).toEqual([
+      ['Feed start', false],
+      ['Induction', true],
+    ]);
+    expectApart(placed);
+  });
+
   it('leaves a label out when no arrangement fits it', () => {
     const placed = place(
       ['Feed start', 'Base addition', 'Temperature shift', 'Antifoam', 'Sample'].map((text, i) => ({
