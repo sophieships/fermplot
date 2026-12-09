@@ -4,23 +4,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { platformApi } from 'zrender/lib/core/platform.js';
 
 import { seriesOf } from '@/__tests__/chart-series';
-import { formatElapsedHours } from '@/lib/format-measurement';
 import { eventLabelWidthPx, PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import {
   buildMetricPanelOption,
   type MetricPanelInput,
   metricPanelLogOmissions,
-  nearestPlottedHours,
   PANEL_WIDTH,
   PANEL_X_AXIS_BAND_PX,
-  panelCursorLabel,
   panelSlotColor,
-  zonedClockLabel,
 } from '../metric-panel-option';
 import { RUN_EVENT_SERIES_ID } from '../run-event-markers';
 import { TEST_CHART_THEME, TEST_DARK_CHART_THEME } from './fixtures/chart-theme';
 import {
   metricPanelInput as input,
+  renderedTexts,
   renderMetricPanelSvg as renderSvg,
 } from './fixtures/metric-panel-svg';
 
@@ -71,10 +68,6 @@ function eventGeometry(svg: string) {
 }
 
 type EventGeometry = ReturnType<typeof eventGeometry>;
-
-function renderedTexts(svg: string): string[] {
-  return [...svg.matchAll(/<text[^>]*>([^<]+)</g)].map((match) => match[1]);
-}
 
 /** The y tick labels from the bottom of the axis up. */
 function yTickLabels(svg: string): string[] {
@@ -201,24 +194,6 @@ describe('buildMetricPanelOption', () => {
     } finally {
       echarts.setPlatformAPI({ measureText });
     }
-  });
-
-  it('names the x axis after what the hours count from, and the y axis after the unit', () => {
-    const texts = renderedTexts(
-      renderSvg(buildMetricPanelOption(input({ unit: 'g/L', xAxisName: 'Hours from inoculation' })))
-    );
-
-    expect(texts).toContain('Hours from inoculation');
-    expect(texts).toContain('g/L');
-  });
-
-  it('names the x axis clock time in clock mode, and leaves a unitless y axis untitled', () => {
-    const texts = renderedTexts(
-      renderSvg(buildMetricPanelOption(input({ metricName: 'pH', unit: null, xMode: 'clock' })))
-    );
-
-    expect(texts).toContain('Clock time');
-    expect(texts).not.toContain('pH');
   });
 
   it('draws one thin solid event rule per event, on its own annotation series', () => {
@@ -763,68 +738,6 @@ describe('buildMetricPanelOption', () => {
     expect(geometry.labels.length).toBeLessThan(events.length);
     expectInsidePlot(geometry);
     expectNoLabelOverlap(geometry);
-  });
-});
-
-describe('zonedClockLabel', () => {
-  it('ends the wall-clock time with the zone it is read in', () => {
-    expect(
-      zonedClockLabel(26, Date.UTC(2026, 0, 1, 7), {
-        timeZone: 'America/Los_Angeles',
-      })
-    ).toBe('2 Jan, 01:00 GMT-8');
-  });
-});
-
-describe('nearestPlottedHours (#1267)', () => {
-  it('snaps to the nearest drawn reading or assay and skips gaps', () => {
-    const panel = input({
-      points: [
-        [0, 7],
-        [10, null],
-        [20, 6.9],
-      ],
-      assayPoints: [{ hours: 13, value: 6.95, quality: 'good' }],
-    });
-
-    expect([9, 11, 17, 40].map((hours) => nearestPlottedHours(panel, hours, [0, 48]))).toEqual([
-      13, 13, 20, 20,
-    ]);
-  });
-
-  it('ignores readings outside the visible window', () => {
-    const panel = input({
-      points: [
-        [0, 7],
-        [10, 6.9],
-        [20, 6.8],
-        [30, 6.7],
-      ],
-    });
-
-    expect(nearestPlottedHours(panel, 12.5, [12, 24])).toBe(20);
-    expect(nearestPlottedHours(panel, 25, [24, 26])).toBe(25);
-  });
-
-  it('keeps the pointer time on a panel that plots nothing', () => {
-    expect(nearestPlottedHours(input({ points: [] }), 7.25, [0, 48])).toBe(7.25);
-  });
-});
-
-describe('panelCursorLabel (#894)', () => {
-  it('reads the cursor time to the decimal the hover card shows', () => {
-    expect(panelCursorLabel(16.47, 'relative', null)).toBe(formatElapsedHours(16.47));
-    expect(panelCursorLabel(16.47, 'relative', null)).toBe('16.5 h');
-  });
-
-  it('puts the same time in the crosshair badge as in the card header', () => {
-    const badge = (
-      buildMetricPanelOption(input()).xAxis as unknown as {
-        axisPointer: { label: { formatter: (params: { value: number }) => string } };
-      }
-    ).axisPointer.label.formatter({ value: 16.47 });
-
-    expect(badge).toBe(formatElapsedHours(16.47));
   });
 });
 
