@@ -546,6 +546,9 @@ the demo address. The worker deletes revoked, expired and over-cap session rows 
 `SESSION_PURGE_INTERVAL_SECONDS` (3600 seconds by default). If the interval changes,
 update the [privacy notice](https://fermplot.com/privacy).
 
+The [audit writer](../../backend/app/services/audit.py) stores the request IP address
+and browser name only on workspace audit rows.
+
 To close the demo, deactivate the account first, which also revokes every open demo
 session:
 
