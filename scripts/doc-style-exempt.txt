@@ -90,6 +90,5 @@ docs/ops/scientific-readiness.md
 docs/ops/scientific-workbench-rollout.md
 docs/ops/stuck-states.md
 docs/ops/workbench-capabilities.md
-docs/testing-speed-lessons.md
 docs/verification-commands.md
 infra/account-audit/README.md
