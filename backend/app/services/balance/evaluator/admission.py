@@ -52,6 +52,7 @@ def classify_balance_observations(
     online: bool,
     logged: bool,
     allow_left_censored: bool,
+    bracket_start: bool = False,
 ) -> tuple[BalanceInputAccounting, list[AdmittedReading], tuple[CensoredAssay, ...]]:
     """Bucket one input's observations and keep the provenance of admitted readings.
 
@@ -83,8 +84,9 @@ def classify_balance_observations(
         else:
             timed.append((time, value, observation))
     low, high = bounds
-    if online:
+    if online or bracket_start:
         low = max((time for time, _, _ in timed if time <= low), default=low)
+    if online:
         high = min((time for time, _, _ in timed if time >= high), default=high)
     readings: list[AdmittedReading] = []
     censored = []
@@ -216,6 +218,7 @@ def admit_inputs(
     calibrations: Mapping[UUID, RunCalibrationRead] = NO_CALIBRATIONS,
     logged: str | None = None,
     opening_hours: float | None = None,
+    closing_hours: float | None = None,
     censored_role: str | None = None,
     run_window: ResolvedInterval | None = None,
 ) -> BalanceResult | Admitted:
@@ -279,7 +282,10 @@ def admit_inputs(
             )
 
     bounds = _bounds(spec, [inputs[key] for key in active], run_window)
-    if opening_hours is not None:
+    production_phase = closing_hours is not None and spec.selection.window.kind == "event_span"
+    if closing_hours is not None:
+        bounds = (bounds[0], closing_hours)
+    if opening_hours is not None and not production_phase:
         bounds = (min(opening_hours, bounds[1]), bounds[1])
     quality = frozenset(spec.selection.quality)
     accounting = dict(result.accounting)
@@ -299,11 +305,14 @@ def admit_inputs(
         if key in unused and isinstance(run_input.acquisition, Unresolved):
             continue
         observation_bounds = (-math.inf, bounds[1]) if key in unassayed_delivery else bounds
+        if production_phase and key == "sampled_volume" and opening_hours is not None:
+            observation_bounds = (opening_hours, bounds[1])
         accounting[key], readings, censored = classify_balance_observations(
             run_input,
             quality,
             observation_bounds,
             online=key not in offline,
+            bracket_start=production_phase and key == "concentration",
             logged=key == logged,
             allow_left_censored=key == censored_role and active[key].source_kind == "assay_results",
         )

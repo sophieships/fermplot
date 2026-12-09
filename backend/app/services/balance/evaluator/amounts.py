@@ -20,11 +20,13 @@ from app.schemas.balance_specs import (
     SPECIES_ROLES,
     BalanceCalculation,
     BalanceParameters,
+    ProductivityCalculation,
     SpecificRateCalculation,
 )
 from app.services.balance.evaluator.admission import admit_inputs
 from app.services.balance.evaluator.bounds import reduce_bounded
 from app.services.balance.evaluator.evaluation import BalanceEvaluation, BalanceMethodDefinition
+from app.services.balance.evaluator.productivity import productivity_refusal, reduce_productivity
 from app.services.balance.evaluator.results import (
     BalanceReduction,
     BalanceResult,
@@ -43,7 +45,7 @@ from app.services.balance.kernel import (
     species_yield,
 )
 from app.services.balance.run_facts import apply_run_facts
-from app.services.scientific_methods import Outcome, RateFit
+from app.services.scientific_methods import Outcome, RateFit, ResolvedEventInstant
 from app.services.unit_conversion import ConversionOverflowError, normalize_value
 
 
@@ -147,7 +149,12 @@ def _refusal_role(refusal: Refusal, result: BalanceResult) -> str | None:
         return "volume"
     if refusal.channel is Channel.SAMPLED_VOLUME:
         return "sampled_volume"
-    if result.method == "net_formation:v1" and refusal.species is not None:
+    if refusal.reason is RefusalReason.FINAL_HARVEST_WITHDRAWAL_MISSING:
+        return "final_harvest"
+    if (
+        result.method in {"net_formation:v1", "volumetric_productivity:v1"}
+        and refusal.species is not None
+    ):
         return "delivered" if refusal.channel is Channel.DELIVERED else "concentration"
     species = next((role for role in CONCENTRATION_ROLES if role == refusal.species), None)
     if species is not None and refusal.channel is Channel.DELIVERED:
@@ -163,15 +170,25 @@ def evaluate_amount(
     """Evaluate formation, yield, growth, or a specific rate from the reactor record."""
     spec, facts = evaluation.spec, evaluation.facts
     calculation = spec.calculation
-    assert isinstance(calculation, (BalanceCalculation, SpecificRateCalculation))
-    reducer = definition.reduce
-    assert reducer is not None
+    assert isinstance(
+        calculation, (BalanceCalculation, ProductivityCalculation, SpecificRateCalculation)
+    )
+    productivity = isinstance(calculation, ProductivityCalculation)
     unit = cell_rate_unit(spec, evaluation.identities, evaluation.species)
     empty = replace(
         evaluation.empty_result(definition),
-        unit="cells·day" if calculation.method == "viable_cell_integrals:v1" else unit,
+        unit="g/(L·h)"
+        if productivity
+        else ("cells·day" if calculation.method == "viable_cell_integrals:v1" else unit),
     )
     facts.check_run(empty.run_id)
+    if productivity and (failure := productivity_refusal(empty, facts, evaluation.harvest)):
+        return failure
+    closing = (
+        evaluation.harvest.time_hours
+        if isinstance(evaluation.harvest, ResolvedEventInstant)
+        else None
+    )
     role_species: dict[str, str] = {
         role: code
         for role, given in spec.inputs.items()
@@ -211,6 +228,7 @@ def evaluate_amount(
         calibrations=facts.calibrations,
         logged=definition.logged_role,
         opening_hours=opening.inoculation_hours if definition.opens_at_inoculation else None,
+        closing_hours=closing if productivity else None,
         censored_role=censored_role,
     )
     if isinstance(admitted, BalanceResult):
@@ -248,6 +266,10 @@ def evaluate_amount(
     )
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
+        if isinstance(calculation, ProductivityCalculation):
+            return reduce_productivity(evaluation, given, *admitted.bounds, calculation)
+        reducer = definition.reduce
+        assert reducer is not None
         reduced = reducer(given, *admitted.bounds, parameters)
         if isinstance(reduced, BalanceReduction) and reduced.value is not None and unit is not None:
             value = reduced.value * scale
@@ -284,5 +306,6 @@ def evaluate_amount(
         sample_share_warnings=reduced.sample_share_warnings,
         bounds=reduced.bounds,
         display_value=reduced.bounds.display_value if reduced.bounds is not None else None,
+        productivity=reduced.productivity,
         viable_cell_integrals=reduced.viable_cell_integrals,
     )

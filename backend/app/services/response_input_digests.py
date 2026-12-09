@@ -26,7 +26,7 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
-from app.schemas.retained_balance_results import balance_output_identity
+from app.schemas.retained_balance_results import balance_catalog_symbol, balance_output_identity
 from app.schemas.run_solutions import SpeciesLineDeclaration
 from app.schemas.scientific_specs import BalanceMethod, ScientificSpecV1
 from app.services.scientific_catalog import read_catalog_epoch
@@ -181,7 +181,7 @@ class ResponseCatalogue:
             .execution_options(populate_existing=True)
         ).all()
         output_symbol, _ = balance_output_identity(method)
-        symbols = {output_symbol}
+        symbols = {balance_catalog_symbol(output_symbol)}
         if method in ("specific_rate:v1", "mean_specific_rate:v1"):
             symbols.update(("pg/cell/day", "pmol/cell/day"))
         species = set(species)

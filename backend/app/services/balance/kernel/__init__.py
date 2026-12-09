@@ -58,6 +58,7 @@ from app.services.balance.kernel.gas_record import (
     Sign,
 )
 from app.services.balance.kernel.mass import MassClosure, independent_mass_basis, mass_closure
+from app.services.balance.kernel.productivity import productivity_balance
 from app.services.balance.kernel.reading import knots, linear, trapezoid_step, window_change
 from app.services.balance.kernel.record import (
     ControllerVolume,
@@ -169,6 +170,7 @@ __all__ = [
     "window_change",
     "mass_closure",
     "online_value",
+    "productivity_balance",
     "respiratory_quotient",
     "species_balance",
     "species_balances",

@@ -8,7 +8,11 @@ from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
 
-from app.schemas.retained_balance_results import BalanceUnit, ViableCellIntegrals
+from app.schemas.retained_balance_results import (
+    BalanceUnit,
+    ProductivityEvidence,
+    ViableCellIntegrals,
+)
 from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.scientific_specs import BalanceMethod
@@ -105,6 +109,9 @@ _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NO_SHARED_INTERVAL: Outcome.MISSING,
     RefusalReason.INOCULATION_EVENT_MISSING: Outcome.MISSING,
     RefusalReason.OPENING_AMOUNT_MISSING: Outcome.MISSING,
+    RefusalReason.PRODUCTIVITY_OUTFLOW_MISSING: Outcome.INCOMPATIBLE,
+    RefusalReason.FINAL_HARVEST_WITHDRAWAL_MISSING: Outcome.MISSING,
+    RefusalReason.LIQUID_FRACTION_MISSING: Outcome.MISSING,
     RefusalReason.NON_POSITIVE_AMOUNT: Outcome.MISSING,
     RefusalReason.NO_OFFLINE_BRACKET: Outcome.MISSING,
     RefusalReason.GAS_BASIS_UNRESOLVED: Outcome.MISSING,
@@ -138,6 +145,7 @@ class BalanceReduction:
     volume_warning: str | None = None
     bounds: CensoredBounds | None = None
     sample_share_warnings: tuple[SampleShareWarning, ...] = ()
+    productivity: ProductivityEvidence | None = None
     viable_cell_integrals: ViableCellIntegrals | None = None
 
 
@@ -178,6 +186,7 @@ class BalanceResult:
     closure: ElementClosure | None = None
     mass_closure: MassClosure | None = None
     gas: GasTotals | None = None
+    productivity: ProductivityEvidence | None = None
     unit: BalanceUnit | None = None
     viable_cell_integrals: ViableCellIntegrals | None = None
     interval_covers: IntervalCovers | None = None

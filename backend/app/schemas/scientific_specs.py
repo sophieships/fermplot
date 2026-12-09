@@ -18,11 +18,16 @@ ScalarMethodName = Literal[
 AmountMethodName = Literal[
     "net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1", "viable_cell_integrals:v1"
 ]
+ProductivityMethodName = Literal["volumetric_productivity:v1"]
 SpecificRateMethodName = Literal["specific_rate:v1", "mean_specific_rate:v1"]
 ClosureMethodName = Literal["closure:v1"]
 MassClosureMethodName = Literal["mass_closure:v1"]
 BalanceMethod = Literal[
-    AmountMethodName, SpecificRateMethodName, ClosureMethodName, MassClosureMethodName
+    AmountMethodName,
+    ProductivityMethodName,
+    SpecificRateMethodName,
+    ClosureMethodName,
+    MassClosureMethodName,
 ]
 MethodName = Literal[ScalarMethodName, BalanceMethod]
 SourceKind = Literal["measurements", "assay_results"]

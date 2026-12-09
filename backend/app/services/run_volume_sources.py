@@ -153,6 +153,7 @@ def _columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[str, obje
         "source": declaration.source,
         "reading": declaration.reading,
         "metric_id": declaration.metric_id,
+        "liquid_fraction": declaration.liquid_fraction,
         **_density_columns(db, declaration),
         **_evaporation_columns(db, declaration),
     }
@@ -179,6 +180,7 @@ def _evidence(row: RunVolumeSource | None) -> dict[str, JsonValue] | None:
         ),
         "evaporation_g_per_h": row.evaporation_g_per_h,
         "evaporation_source": row.evaporation_source,
+        "liquid_fraction": row.liquid_fraction,
         "actor_name": row.actor_name,
         "declared_at": row.declared_at.isoformat(),
     }
@@ -327,6 +329,7 @@ def volume_declaration(row: RunVolumeSource) -> RunVolumeSourceDeclare:
             "density": None if row.density_form is None else densities[row.density_form],
             "gas_and_evaporation": row.gas_and_evaporation,
             "evaporation": evaporation,
+            "liquid_fraction": row.liquid_fraction,
         }
     )
 
@@ -370,6 +373,7 @@ def read_volume_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunVolu
                 if isinstance(declared.evaporation, EvaporationFromSeries)
                 else None
             ),
+            liquid_fraction=declared.liquid_fraction,
             actor_name=row.actor_name,
             declared_at=row.declared_at,
         ),

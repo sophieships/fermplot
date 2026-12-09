@@ -2,6 +2,7 @@ import type { components } from '@/lib/api/generated/openapi';
 import { balanceRoleLabel } from '@/lib/balance-role-labels';
 import { formatMeasurement, formatMeasurementBounds, NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type {
   Freshness,
@@ -14,9 +15,22 @@ import type {
 type BalanceResult = components['schemas']['RetainedBalanceResult'];
 type DisplayedBalance = Pick<
   BalanceResult,
-  'outcome' | 'value' | 'unit' | 'basis' | 'reason' | 'missing_terms' | 'role' | 'time_hours'
+  | 'outcome'
+  | 'value'
+  | 'unit'
+  | 'basis'
+  | 'reason'
+  | 'missing_terms'
+  | 'role'
+  | 'time_hours'
+  | 'productivity'
 > & { bounds: Pick<NonNullable<BalanceResult['bounds']>, 'lower' | 'upper'> | null };
-type ReasonCode = components['schemas']['ReasonCode'] | 'balance_role_invalid';
+type ReasonCode =
+  | components['schemas']['ReasonCode']
+  | 'balance_role_invalid'
+  | 'final_harvest_withdrawal_missing'
+  | 'liquid_fraction_missing'
+  | 'productivity_outflow_missing';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
   current: 'Current',
@@ -53,6 +67,11 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   phase_binding_missing: 'this run has no bound phase',
   event_missing: 'the named event was not recorded for this run',
   harvest_continuous_run: 'continuous runs have no final harvest',
+  final_harvest_withdrawal_missing:
+    'the final harvest withdrawal has no recorded volume at the event',
+  liquid_fraction_missing: 'the supernatant assay needs a declared liquid fraction',
+  productivity_outflow_missing:
+    'productivity requires liquid outflow accounting for continuous and perfusion runs',
   titer_partner_missing: 'the same-sample assay needed to calculate titer is missing',
   titer_partner_ambiguous: 'multiple same-sample assays can be used to calculate titer',
   event_repeated: 'the named event was recorded more than once',
@@ -204,7 +223,19 @@ export function balanceDisplay(
   const { outcome, value, unit, basis, bounds, reason, missing_terms, role, time_hours } = result;
   const symbol = basis ?? unit;
   if (outcome === 'value') {
-    return { outcome, text: formatMeasurement(value, symbol), detail: null };
+    const productivity = result.productivity;
+    const detail = productivity
+      ? [
+          `Sample share ${formatMeasurement(productivity.sample_share * 100, '%')}`,
+          productivity.turnaround_label,
+          productivity.start_event_kind
+            ? `Start event ${humanizeCode(productivity.start_event_kind)}`
+            : productivity.start_event_id && `Start event ${productivity.start_event_id}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : null;
+    return { outcome, text: formatMeasurement(value, symbol), detail };
   }
   const channel = role ? ` for ${roleLabel(role)}` : '';
   const time = time_hours == null ? '' : ` at ${formatMeasurement(time_hours, 'h')}`;

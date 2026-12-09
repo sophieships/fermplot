@@ -49,6 +49,7 @@ class RunVolumeSource(Base):
         evaporation_metric_id: Metric holding cumulative evaporated mass in grams.
         evaporation_g_per_h: A constant evaporation rate when no metric is declared.
         evaporation_source: The source of a constant evaporation rate.
+        liquid_fraction: The fraction of working volume occupied by liquid.
         principal_id: Principal who declared it.
         actor_name: That principal's audit name at the declaration.
         declared_at: Instant of the declaration.
@@ -57,6 +58,10 @@ class RunVolumeSource(Base):
     __tablename__ = "run_volume_sources"
     __table_args__ = (
         UniqueConstraint("run_id", name="uq_run_volume_sources_run"),
+        CheckConstraint(
+            "liquid_fraction > 0 AND liquid_fraction <= 1",
+            name="chk_run_volume_sources_liquid_fraction",
+        ),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
@@ -146,6 +151,7 @@ class RunVolumeSource(Base):
     )
     evaporation_g_per_h: Mapped[float | None] = mapped_column(Float, nullable=True)
     evaporation_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    liquid_fraction: Mapped[float | None] = mapped_column(Float, nullable=True)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
     declared_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

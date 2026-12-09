@@ -129,6 +129,9 @@ function RunVolumeForm({ initial, onClose }: { initial: VolumeSourceRead; onClos
   const [source, setSource] = useState<Source | typeof NO_SOURCE>(declared?.source ?? NO_SOURCE);
   const [metricId, setMetricId] = useState(declared?.metric.id ?? '');
   const [reading, setReading] = useState<Reading>(declared?.reading ?? 'ungassed_volume');
+  const [liquidFraction, setLiquidFraction] = useState(
+    text(declared?.liquid_fraction ?? undefined)
+  );
   const [tared, setTared] = useState(declared?.broth_mass_tared ?? false);
   const [form, setForm] = useState<DensityForm | typeof NO_SOURCE>(density?.form ?? NO_SOURCE);
   const [densityMetricId, setDensityMetricId] = useState(
@@ -207,6 +210,11 @@ function RunVolumeForm({ initial, onClose }: { initial: VolumeSourceRead; onClos
     }
     if (!metricId) return 'Choose a metric.';
     const body: VolumeDeclaration = { source, metric_id: metricId };
+    if (liquidFraction.trim()) {
+      const fraction = Number(liquidFraction);
+      if (!(fraction > 0 && fraction <= 1)) return 'Enter a liquid fraction above 0 and at most 1.';
+      body.liquid_fraction = fraction;
+    }
     if (source === 'measured') body.reading = reading;
     if (weighed) body.broth_mass_tared = tared;
     if (rebuilt) {
@@ -275,6 +283,14 @@ function RunVolumeForm({ initial, onClose }: { initial: VolumeSourceRead; onClos
             metrics={byKind(weighed ? 'vessel_mass' : 'volume')}
             savedMetric={metrics.isSuccess ? declared?.metric : undefined}
             onChange={setMetricId}
+          />
+        )}
+        {source !== NO_SOURCE && (
+          <NumberField
+            id="run-volume-liquid-fraction"
+            label="Liquid fraction (optional)"
+            value={liquidFraction}
+            onChange={setLiquidFraction}
           />
         )}
         {source === 'measured' && (

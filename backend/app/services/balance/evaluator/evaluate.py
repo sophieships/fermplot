@@ -21,6 +21,7 @@ from app.services.balance.evaluator.admission import classify_balance_observatio
 from app.services.balance.evaluator.evaluation import BalanceEvaluation
 from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
 from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
+from app.services.balance.evaluator.productivity import productivity_refusal
 from app.services.balance.evaluator.results import (
     BalanceInputAccounting,
     BalanceResult,
@@ -32,8 +33,10 @@ from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
     ReasonCode,
+    ResolvedEventInstant,
     ResolvedInterval,
     RunEvaluationInput,
+    Unresolved,
 )
 from app.services.unit_conversion import ConversionOverflowError, normalize_value
 
@@ -54,6 +57,7 @@ class RunChannels:
     gas_source: RunGasSourceDeclare | None
     refusal: RunFactRefusal | None
     read: Callable[[str], RunEvaluationInput]
+    harvest: ResolvedEventInstant | Unresolved | None = None
 
 
 def _closure_reads_gas(spec: ScientificSpecV2) -> bool:
@@ -153,6 +157,9 @@ def evaluate_balance_run(
         evaluator_version=BALANCE_METHODS[method].version,
         implementation_digest=method_implementation_digest(method),
     )
+    if method == "volumetric_productivity:v1":
+        if failure := productivity_refusal(base, facts, run.harvest):
+            return failure
     if refusal := run.refusal:
         if (
             method == "mass_closure:v1"
@@ -233,6 +240,7 @@ def evaluate_balance_run(
         channels=channels,
         gas_totals=gas,
         run_window=run.volume_window() if method == "mass_closure:v1" else None,
+        harvest=run.harvest,
     )
     integrals = result.viable_cell_integrals
     if (
@@ -266,6 +274,7 @@ def evaluate_balance_spec[InputKey: str](
     channels: Mapping[UUID, Series],
     gas_totals: GasTotals | None = None,
     run_window: ResolvedInterval | None = None,
+    harvest: ResolvedEventInstant | Unresolved | None = None,
 ) -> BalanceResult:
     """Evaluate one run's spec and attach the method's implementation identity.
 
@@ -279,7 +288,7 @@ def evaluate_balance_spec[InputKey: str](
     keyed: dict[str, RunEvaluationInput] = dict(inputs.items())
     result = definition.evaluate(
         BalanceEvaluation(
-            spec, keyed, identities, species, facts, channels, gas_totals, run_window
+            spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
         ),
         definition,
     )

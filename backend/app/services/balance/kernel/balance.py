@@ -122,13 +122,25 @@ class _Species:
             check_steps(taken, Channel.DELIVERED, species)
         return math.fsum(grams for _, grams in opening), math.fsum(grams for _, grams in taken)
 
-    def withdrawn(self, start: float, end: float) -> float:
+    def withdrawn(
+        self, start: float, end: float, *, include_samples: bool = True, pre_harvest: bool = False
+    ) -> float:
         """Simpson's rule, because between the merged knots each piece is a quadratic."""
         sampled = self.vessel.sampled
-        taken = self.vessel.withdrawn_events(start, end)
+        taken = self.vessel.withdrawn_events(
+            start, end, include_samples=include_samples, pre_harvest=pre_harvest
+        )
+        if taken and (first := min(time for time, _ in taken)) < self.concentration.times_hours[0]:
+            raise refuse(
+                RefusalReason.NO_OFFLINE_BRACKET, Channel.CONCENTRATION, self.species, first
+            )
         listed = math.fsum(self.in_broth(time) * litres for time, litres in taken)
-        if sampled is None:
+        if not include_samples or sampled is None:
             return listed
+        if start < self.concentration.times_hours[0]:
+            raise refuse(
+                RefusalReason.NO_OFFLINE_BRACKET, Channel.CONCENTRATION, self.species, start
+            )
         check_span(sampled, Channel.SAMPLED_VOLUME, None, start, end, self.vessel.gap)
         check_counter(sampled, Channel.SAMPLED_VOLUME, None, start, end)
         fraction = () if self.fraction is None else self.fraction.times_hours
@@ -150,23 +162,40 @@ class _Species:
         end: float,
         warnings: tuple[SampleShareWarning, ...],
         opening: OpeningAmountEvidence | None = None,
+        *,
+        harvest_volume: float | None = None,
+        include_samples: bool = True,
     ) -> SpeciesBalance:
         assayed = self.sort is None
+        amount_start = opening.time_hours if opening is not None else start
         start_amount = (
-            self.amount(start)
+            self.amount(amount_start)
             if assayed and (opening is None or opening.source == "measured")
             else 0.0
         )
-        end_amount = self.amount(end) if assayed else 0.0
-        before, delivered = self.delivered(start, end)
+        end_amount = 0.0
+        if assayed:
+            end_amount = (
+                self.amount(end) if harvest_volume is None else harvest_volume * self.in_broth(end)
+            )
+        before, delivered = self.delivered(amount_start, end)
         record = self.vessel.record
         charges = record.charges_g.get(self.species, ())
         check_steps(charges, Channel.DELIVERED, self.species)
         unknown = self.sort is SpeciesSort.UNASSAYED
         if unknown:
             start_amount = before + math.fsum(grams for _, grams in charges)
-        withdrawn = self.withdrawn(start, end) if assayed else 0.0
-        removed = self.removed_between(start, end)
+        withdrawn = (
+            self.withdrawn(
+                amount_start,
+                end,
+                include_samples=include_samples,
+                pre_harvest=harvest_volume is not None,
+            )
+            if assayed
+            else 0.0
+        )
+        removed = self.removed_between(amount_start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed
         correction = self.vessel.volume_correction(end)
         return SpeciesBalance(
@@ -265,7 +294,12 @@ def _first_supply(reader: _Species, inoculation: float) -> float | None:
 
 
 def _opening(
-    reader: _Species, context: OpeningContext, inoculation: float, end: float
+    reader: _Species,
+    context: OpeningContext,
+    inoculation: float,
+    end: float,
+    *,
+    allow_supplied_later: bool = True,
 ) -> OpeningAmountEvidence | None:
     species = reader.species
     declaration = context.declarations.get(species)
@@ -289,7 +323,7 @@ def _opening(
         return OpeningAmountEvidence(
             source="declared_zero", time_hours=inoculation, declaration=declaration
         )
-    if species in context.substrates:
+    if allow_supplied_later and species in context.substrates:
         supply = _first_supply(reader, inoculation)
         if supply is not None and supply > inoculation:
             return OpeningAmountEvidence(

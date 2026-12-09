@@ -280,6 +280,13 @@ def replay_balance(
         window = resolved_window_instance(volume.window) if volume is not None else None
         return window if isinstance(window, ResolvedInterval) else None
 
+    concentration = context.inputs.get("concentration")
+    harvest = (
+        resolved_window_instance(concentration.harvest)
+        if concentration is not None and concentration.harvest is not None
+        else None
+    )
+    assert not isinstance(harvest, ResolvedInterval)
     return evaluate_balance_run(
         context.spec,
         context.run_id,
@@ -301,5 +308,6 @@ def replay_balance(
             gas_source=context.run_gas_source,
             refusal=context.run_fact_refusal,
             read=lambda key: balance_input(context, key, observations[key]),
+            harvest=harvest,
         ),
     )
