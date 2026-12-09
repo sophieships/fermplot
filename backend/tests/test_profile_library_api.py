@@ -189,6 +189,24 @@ def test_dasgip_split_binds_each_vessels_channels(profiling, client, series):
     assert mapping_for(source["run_id"], airflow).unit_resolution == "explicit_unresolved"
 
 
+@pytest.mark.parametrize("entry_id", [CHIBIO, VI_CELL_BLU])
+def test_a_series_selection_requires_a_samples_entry_with_a_series_key(profiling, client, entry_id):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "skeleton.csv", _skeleton(entry_id))
+
+    refused = import_library_profile(
+        client, headers, staged_id, entry_id, series={"select": "anything"}
+    )
+
+    assert _refusal(refused) == (
+        422,
+        {
+            "code": "layout_profile_invalid",
+            "message": "Only samples entries with a series key select a series",
+        },
+    )
+
+
 def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
     profiling, client, monkeypatch, tmp_path
 ):

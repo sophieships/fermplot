@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints.source_file_preview import RULE_REFUSED
 from app.api.endpoints.source_profiles import (
@@ -148,10 +149,12 @@ def import_profile_library_entry(
         layout = found.profile.layout
         if body.series is not None:
             if layout.target != "samples" or not layout.positions("series_key"):
-                raise LayoutRefusal(
-                    LAYOUT_PROFILE_INVALID,
-                    "Only samples entries with a series key select a series",
-                    {},
+                raise upload_options.coded_refusal(
+                    LayoutRefusal(
+                        LAYOUT_PROFILE_INVALID,
+                        "Only samples entries with a series key select a series",
+                        {},
+                    )
                 )
             layout = select_series(layout, body.series.select)
         rules = library.resolve_rules(db, found)
