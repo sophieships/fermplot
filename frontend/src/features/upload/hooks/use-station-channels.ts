@@ -14,10 +14,7 @@ export function useStationChannels(file: File) {
   const { scopeKey } = useCurrentUser();
   const stage = useReceiptCommand<StagedSourceFileReceipt>({
     invalidate: [],
-    refusal: (failure) => {
-      const refusal = plainUploadRefusal(failure);
-      return refusal && { ...refusal, retain: true };
-    },
+    refusal: plainUploadRefusal,
     independentAttempts: true,
   });
   const stagedId = stage.receipt?.result.id ?? null;
@@ -50,9 +47,9 @@ export function useStationChannels(file: File) {
     stagedId,
     channels: channels.data?.channels ?? null,
     reading: stage.busy || channels.isFetching,
-    stageError: stage.error,
+    stageError: stage.uncertain ? stage.error : null,
     retryStage: stageFile,
-    error: refusal,
+    error: (stage.uncertain ? null : stage.error) ?? refusal,
     loadError: refusal ? null : channels.error,
     reload: () => void channels.refetch(),
   };

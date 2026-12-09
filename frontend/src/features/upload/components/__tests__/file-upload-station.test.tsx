@@ -260,6 +260,21 @@ it.each([
   }
 );
 
+it('shows a final staging refusal without a retry', async () => {
+  stage.mockRejectedValueOnce(
+    new APIError(422, 'Unprocessable Entity', {
+      detail: { code: 'ambr_zip_invalid', message: 'The ZIP cannot be read' },
+    })
+  );
+  await choose('station.zip');
+  confirmClock();
+
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  expect(stage).toHaveBeenCalledTimes(1);
+});
+
 it('shows why the channel read failed and reads again on retry', async () => {
   ambrChannels.mockRejectedValueOnce(new Error('Channel read unavailable'));
   await choose('station.zip');
