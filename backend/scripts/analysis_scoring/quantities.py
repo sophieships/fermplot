@@ -30,7 +30,7 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
-from app.services.balance.evaluator import evaluate_mass_closure
+from app.services.balance.evaluator import evaluate_balance_spec
 from app.services.balance.kernel import Series
 from app.services.balance.run_facts import SolutionFacts
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
@@ -303,8 +303,8 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
         ),
         solutions=tuple(solutions),
     )
-    result = evaluate_mass_closure(
-        spec, metrics.inputs(spec), metrics.identities, facts=facts, channels=channels
+    result = evaluate_balance_spec(
+        spec, metrics.inputs(spec), metrics.identities, {}, facts=facts, channels=channels
     )
     if result.value is None:
         return Refused(str(result.reason))

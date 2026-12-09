@@ -6,7 +6,8 @@ from uuid import UUID
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2, entry_key
-from app.services.balance.evaluator import evaluate_closure
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import GasForm, GasTotals, Series
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from scripts.analysis_scoring import columns
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
@@ -52,6 +53,16 @@ IDENTITIES = (
     }
 )
 LITRE = [(0, 1.0), (5, 1.0), (10, 1.0)]
+RUN_GAS_TOTALS = GasTotals(
+    form=GasForm.TOTALS,
+    outlet_flow_method=None,
+    inert_gas=None,
+    setpoint_lines=(),
+    net_oxygen_uptake_g=Series((0, 10), (0, 20)),
+    net_carbon_dioxide_release_g=Series((0, 10), (0, 30)),
+    oxygen_given_back=(),
+    carbon_dioxide_taken_up=(),
+)
 
 
 def grams(code, moles):
@@ -185,7 +196,7 @@ def run_inputs(run, gas_series=None):
 
 def evaluate_fixture(spec, inputs, identities, species, *, volume=LITRE, calibrations=None):
     facts, channels = vessel_facts(RUN, VOLUME, volume, calibrations=calibrations or {})
-    return evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
+    return evaluate_balance_spec(spec, inputs, identities, species, facts=facts, channels=channels)
 
 
 def close(element, run, absent=(), gas=(None, None)):

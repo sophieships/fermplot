@@ -15,7 +15,8 @@ from uuid import UUID
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
 from app.schemas.balance_specs import ClosureCalculation, EntryRole, ScientificSpecV2, entry_key
 from app.schemas.gas_specs import CompositionGas, TotalsGas, gas_inputs
-from app.services.balance.evaluator.admission import admit_inputs, one_run
+from app.services.balance.evaluator.admission import admit_inputs
+from app.services.balance.evaluator.evaluation import BalanceEvaluation, BalanceMethodDefinition
 from app.services.balance.evaluator.gas import fraction_inputs, gas_totals, unused_gas_inputs
 from app.services.balance.evaluator.results import (
     BalanceReason,
@@ -44,8 +45,8 @@ from app.services.balance.kernel import (
     element_closure,
     element_weight,
 )
-from app.services.balance.run_facts import RunFacts, apply_run_facts
-from app.services.scientific_methods import Outcome, RunEvaluationInput
+from app.services.balance.run_facts import apply_run_facts
+from app.services.scientific_methods import Outcome
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
     Channel.DELIVERED: "delivered",
@@ -121,49 +122,20 @@ def _refusal_input(
     return entry_key(index, role)
 
 
-def evaluate_closure(
-    spec: ScientificSpecV2,
-    inputs: Mapping[str, RunEvaluationInput],
-    identities: Mapping[UUID, MetricIdentity],
-    species: Mapping[str, SpeciesIdentity],
-    *,
-    facts: RunFacts,
-    channels: Mapping[UUID, Series],
+def evaluate_element_closure(
+    evaluation: BalanceEvaluation, definition: BalanceMethodDefinition
 ) -> BalanceResult:
-    """Evaluate one run's closure of one element from the spec's roles and species entries.
-
-    ``identities`` and ``species`` are the catalogue facts ``balance_role_problems`` reads,
-    and each entry is the species its metrics name. The inputs are keyed as ``spec_inputs``
-    keys them, on one clock and in their basis (g/L, g or L), as for ``evaluate_balance``;
-    a concentration is read per liter of broth. Optical density is in the metric's
-    canonical unit. A gas form gives oxygen's delivered and
-    carbon dioxide's removed series, except to a nitrogen closure, which reads no gas. A
-    closure that lacks a term its element requires is ``partial_coverage`` and keeps its
-    terms. A refusal gives the reason and role of the input that decided it. A gas
-    fraction range refusal gives the fraction or inlet line role, and other gas ledger
-    refusals give ``gas``.
-
-    Raises:
-        ValueError: the spec is not a closure, a metric does not fit its input, or the
-            inputs contradict the spec or each other as for ``evaluate_balance``.
-        KeyError: the catalogue facts lack a metric or a species the spec reads.
-    """
+    """Evaluate the run's element closure over its admitted assay interval."""
+    spec, facts = evaluation.spec, evaluation.facts
+    identities, species = evaluation.identities, evaluation.species
     calculation = spec.calculation
-    if not isinstance(calculation, ClosureCalculation):
-        raise ValueError(f"{calculation.method} is not evaluated by evaluate_closure")
+    assert isinstance(calculation, ClosureCalculation)
     problems = balance_role_problems(spec, identities, species)
     if problems:
         raise ValueError(f"the metrics do not fit the spec: {problems}")
     entries = closure_entries(spec, identities, species)
     codes = list(entries)
-    empty = BalanceResult(
-        run_id=one_run(spec, inputs),
-        method=calculation.method,
-        outcome=Outcome.MISSING,
-        accounting={},
-        interval_withheld="not_propagated_through_balance",
-        operation_mode=facts.operation_mode,
-    )
+    empty = evaluation.empty_result(definition)
     facts.check_run(empty.run_id)
     element = Element(calculation.parameters.element)
     gap = calculation.parameters.max_bracket_gap_hours
@@ -186,7 +158,7 @@ def evaluate_closure(
     admitted = admit_inputs(
         empty,
         spec,
-        inputs,
+        evaluation.inputs,
         offline=offline,
         unused=unused,
         dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
@@ -239,7 +211,7 @@ def evaluate_closure(
     record = apply_run_facts(
         record,
         facts,
-        channels,
+        evaluation.channels,
         max_bracket_gap_hours=gap,
         species_by_role={code: code for code in codes},
         delivery_roles={code: entry_key(index, "delivered") for index, code in enumerate(codes)},

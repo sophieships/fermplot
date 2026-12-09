@@ -11,17 +11,15 @@ from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas
 from app.schemas.retained_balance import RunFactRefusal
 from app.schemas.run_gas import RunGasSourceDeclare
 from app.services.balance.evaluator.admission import classify_balance_observations
-from app.services.balance.evaluator.amounts import evaluate_balance
-from app.services.balance.evaluator.closure import evaluate_closure
+from app.services.balance.evaluator.evaluation import BalanceEvaluation
 from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
-from app.services.balance.evaluator.mass import evaluate_mass_closure
 from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
 from app.services.balance.evaluator.results import (
     BalanceInputAccounting,
     BalanceResult,
     refused,
 )
-from app.services.balance.kernel import Refusal, RefusalReason, Series
+from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series
 from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import (
     REASON_OUTCOME,
@@ -193,29 +191,48 @@ def evaluate_balance_run(
         )
         if isinstance(gas, Refusal):
             return refused(base, gas, "run.gas_source")
-    if spec.calculation.method == "closure:v1":
-        result = evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
-    elif spec.calculation.method == "mass_closure:v1":
-        result = evaluate_mass_closure(
-            spec,
-            inputs,
-            identities,
-            facts=facts,
-            channels=channels,
-            run_window=run.volume_window(),
-        )
-    else:
-        result = evaluate_balance(
-            spec,
-            {key: inputs[key] for key in spec.inputs},
-            identities,
-            facts=facts,
-            channels=channels,
-            gas_totals=gas,
-        )
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        identities,
+        species,
+        facts=facts,
+        channels=channels,
+        gas_totals=gas,
+        run_window=run.volume_window() if method == "mass_closure:v1" else None,
+    )
+    return replace(result, accounting={**result.accounting, **run_accounting})
+
+
+def evaluate_balance_spec[InputKey: str](
+    spec: ScientificSpecV2,
+    inputs: Mapping[InputKey, RunEvaluationInput],
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+    *,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
+    gas_totals: GasTotals | None = None,
+    run_window: ResolvedInterval | None = None,
+) -> BalanceResult:
+    """Evaluate one run's spec and attach the method's implementation identity.
+
+    Inputs use the keys from ``spec_inputs``, one clock, and each role's calculation
+    basis. Optical density values are in the metric's canonical unit. Closures use
+    their declared gas inputs. Run gas totals supply volume corrections for amount
+    methods, and a resolved volume window supplies phase bounds for mass closure.
+    """
+    method = spec.calculation.method
+    definition = BALANCE_METHODS[method]
+    keyed: dict[str, RunEvaluationInput] = dict(inputs.items())
+    result = definition.evaluate(
+        BalanceEvaluation(
+            spec, keyed, identities, species, facts, channels, gas_totals, run_window
+        ),
+        definition,
+    )
     return replace(
         result,
-        accounting={**result.accounting, **run_accounting},
-        evaluator_version=base.evaluator_version,
-        implementation_digest=base.implementation_digest,
+        evaluator_version=definition.version,
+        implementation_digest=method_implementation_digest(method),
     )

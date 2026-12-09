@@ -9,20 +9,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from uuid import UUID
 
-from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
+    BalanceCalculation,
     BalanceParameters,
-    BalanceRole,
-    ScientificSpecV2,
     SpecificRateCalculation,
 )
-from app.services.balance.evaluator.admission import admit_inputs, one_run
+from app.services.balance.evaluator.admission import admit_inputs
 from app.services.balance.evaluator.bounds import reduce_bounded
+from app.services.balance.evaluator.evaluation import BalanceEvaluation, BalanceMethodDefinition
 from app.services.balance.evaluator.results import (
     BalanceReduction,
     BalanceResult,
@@ -31,7 +29,6 @@ from app.services.balance.evaluator.results import (
 )
 from app.services.balance.kernel import (
     Channel,
-    GasTotals,
     ReactorRecord,
     Refusal,
     RefusalReason,
@@ -40,8 +37,8 @@ from app.services.balance.kernel import (
     species_balance,
     species_yield,
 )
-from app.services.balance.run_facts import RunFacts, apply_run_facts
-from app.services.scientific_methods import Outcome, RateFit, RunEvaluationInput
+from app.services.balance.run_facts import apply_run_facts
+from app.services.scientific_methods import Outcome, RateFit
 
 
 def _net_formation(
@@ -140,90 +137,47 @@ def _refusal_role(refusal: Refusal, result: BalanceResult) -> str | None:
     return species
 
 
-def evaluate_balance(
-    spec: ScientificSpecV2,
-    inputs: Mapping[BalanceRole, RunEvaluationInput],
-    identities: Mapping[UUID, MetricIdentity],
-    *,
-    facts: RunFacts,
-    channels: Mapping[UUID, Series],
-    gas_totals: GasTotals | None = None,
+def evaluate_amount(
+    evaluation: BalanceEvaluation, definition: BalanceMethodDefinition
 ) -> BalanceResult:
-    """Evaluate one run's balance quantity from one resolved input per role.
-
-    The inputs must already be on one clock: the balance places online readings at
-    observation times, and nothing here checks a source or an origin. Each input's values
-    are in its role's basis (g/L, g or L), which the caller converted to. Optical density
-    values are in the metric's canonical unit. Every input's
-    observations land in the evaluator's buckets in their order; an online reading outside
-    the readings that bracket the window is ``outside_window``. A balance refusal is a
-    no-result reason of the same name, with the role and the time or segment that decided it.
-    The run facts and their channels supply the working volume, withdrawals, solution
-    deliveries, opening context and calibrations. The metric identities name the species.
-    Use ``evaluate_closure`` for an element closure and ``evaluate_mass_closure`` for a
-    mass closure.
-
-    Raises:
-        ValueError: the spec is a closure or a mass closure, or the inputs contradict the
-            spec or each other: roles other than the spec's, inputs of different runs or
-            phase instances, dimensionless values, an observation from another
-            acquisition, or a reason in the wrong slot.
-    """
-    from app.services.balance.evaluator.methods import BALANCE_METHODS
-
-    method = spec.calculation.method
-    if method == "closure:v1":
-        raise ValueError("a closure is evaluated by evaluate_closure")
-    if method == "mass_closure:v1":
-        raise ValueError("a mass closure is evaluated by evaluate_mass_closure")
-    definition = BALANCE_METHODS[method]
+    """Evaluate formation, yield, growth, or a specific rate from the reactor record."""
+    spec, facts = evaluation.spec, evaluation.facts
+    calculation = spec.calculation
+    assert isinstance(calculation, (BalanceCalculation, SpecificRateCalculation))
     reducer = definition.reduce
     assert reducer is not None
-    keyed: dict[str, RunEvaluationInput] = {role: given for role, given in inputs.items()}
-    empty = BalanceResult(
-        run_id=one_run(spec, keyed),
-        method=method,
-        outcome=Outcome.MISSING,
-        accounting={},
-        interval_covers=definition.interval_covers,
-        interval_withheld=definition.interval_withheld,
-        operation_mode=facts.operation_mode,
-    )
+    empty = evaluation.empty_result(definition)
     facts.check_run(empty.run_id)
-    role_species = {
+    role_species: dict[str, str] = {
         role: code
         for role, given in spec.inputs.items()
         if role in CONCENTRATION_ROLES | OPTICAL_DENSITY_ROLES.keys()
-        and (code := identities[given.metric_id].species) is not None
+        and (code := evaluation.identities[given.metric_id].species) is not None
     }
     if "formed_optical_density" in role_species:
         role_species.setdefault("formed_concentration", role_species["formed_optical_density"])
     opening = facts.opening
-    opening_role = None
-    censored_role = None
-    names = {}
-    if method == "net_formation:v1":
-        formation_species = role_species.get("concentration")
+    opening_role = definition.opening_role
+    names: dict[str, str] = {}
+    if definition.species_keyed:
+        assert opening_role is not None
+        formation_species = role_species.get(opening_role)
         if formation_species is None or formation_species == "":
             raise ValueError("net formation requires the concentration metric's species code")
-        opening_role = "concentration"
         names[opening_role] = formation_species
-        if formation_species in opening.substrates:
-            censored_role = opening_role
-    elif isinstance(spec.calculation, SpecificRateCalculation):
-        opening_role = "species"
-        if spec.calculation.parameters.direction == "consumption":
-            censored_role = opening_role
-    elif method == "yield:v1":
-        censored_role = "consumed_concentration"
+    censored_role = (
+        definition.censored_role(spec, opening, role_species)
+        if definition.censored_role is not None
+        else None
+    )
     admitted = admit_inputs(
         empty,
         spec,
-        keyed,
+        evaluation.inputs,
         offline=CONCENTRATION_ROLES | OPTICAL_DENSITY_ROLES.keys(),
         calibrations=facts.calibrations,
         logged=definition.logged_role,
-        opening_hours=opening.inoculation_hours if method == "net_formation:v1" else None,
+        opening_hours=opening.inoculation_hours if definition.opens_at_inoculation else None,
         censored_role=censored_role,
     )
     if isinstance(admitted, BalanceResult):
@@ -233,11 +187,11 @@ def evaluate_balance(
         assay_origins = {
             names.get(opening_role, opening_role): admitted.assay_origins[opening_role]
         }
-    parameters = spec.calculation.parameters
+    parameters = calculation.parameters
     record = apply_run_facts(
         _record(admitted.series, names),
         facts,
-        channels,
+        evaluation.channels,
         max_bracket_gap_hours=parameters.max_bracket_gap_hours,
         assay_origins=assay_origins,
         species_by_role={
@@ -246,7 +200,7 @@ def evaluate_balance(
             if role in CONCENTRATION_ROLES
         },
         delivery_roles={names.get(role, role): given for role, given in SPECIES_ROLES.items()},
-        gas_totals=gas_totals,
+        gas_totals=evaluation.gas_totals,
     )
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))
@@ -258,7 +212,7 @@ def evaluate_balance(
     if admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
             record,
-            method,
+            calculation.method,
             parameters,
             admitted.bounds,
             names.get(censored_role, censored_role),

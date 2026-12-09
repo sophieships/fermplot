@@ -10,7 +10,7 @@ from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, RunSolution, Species, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.balance.evaluator import evaluate_balance, evaluate_closure, evaluate_mass_closure
+from app.services.balance.evaluator import evaluate_balance_spec
 from app.services.balance.kernel import Series
 from app.services.balance.run_facts import read_run_facts
 from tests import scientific_closure_fixtures as closure
@@ -115,10 +115,11 @@ def _evaluate(case, method, channels, roles, *, gap=10, **parameters):
             },
         }
     )
-    return evaluate_balance(
+    return evaluate_balance_spec(
         spec,
         {role: run_input(points, run=run) for role, (_, points) in roles.items()},
         dict(metrics.values()),
+        {},
         facts=_facts(run),
         channels=channels,
     )
@@ -467,7 +468,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         assert response.status_code == 200, response.text
     facts = _facts(run)
     species = closure.ANAEROBIC | closure.CARBON_DIOXIDE
-    carbon = evaluate_closure(
+    carbon = evaluate_balance_spec(
         closure.closure_spec("carbon", species),
         {role: replace(given, run_id=run) for role, given in closure.run_inputs(species).items()},
         closure.IDENTITIES,
@@ -486,7 +487,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
         broth_mass_tared=True,
         density=DENSITY,
     )
-    mass = evaluate_mass_closure(
+    mass = evaluate_balance_spec(
         ScientificSpecV2.model_validate(
             {
                 "schema_version": 2,
@@ -498,6 +499,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
                 },
             }
         ),
+        {},
         {},
         {},
         facts=_facts(run),
