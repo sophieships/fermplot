@@ -9,9 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.kernel.refusals import BatchRefusal
 from app.models.domain import MeasurementType, Unit
-from app.schemas.balance_roles import SpeciesIdentity, balance_role_problems
+from app.schemas.balance_roles import SpeciesIdentity, balance_role_problems, cell_rate_unit
 from app.schemas.balance_specs import (
     ScientificSpecV2,
+    SpecificRateCalculation,
     spec_inputs,
 )
 from app.schemas.gas_specs import EXCHANGE_SPECIES
@@ -78,11 +79,21 @@ def balance_species_identities(db: Session, codes: Set[str]) -> dict[str, Specie
 
 
 def balance_output(db: Session, spec: ScientificSpecV2, pointer: str) -> tuple[UUID | None, bool]:
-    """Resolve the catalog identity fixed by the balance method."""
-    symbol, basis = balance_output_identity(spec.calculation.method)
+    """Resolve the catalog identity of the balance's reporting unit."""
+    cell_unit = None
+    if isinstance(spec.calculation, SpecificRateCalculation):
+        identities = {
+            given.metric_id: metric_identity(db, db.get_one(MeasurementType, given.metric_id))
+            for role, given in spec.inputs.items()
+            if role in ("species", "biomass")
+        }
+        code = identities[spec.inputs["species"].metric_id].species
+        species = balance_species_identities(db, {code}) if code is not None else {}
+        cell_unit = cell_rate_unit(spec, identities, species)
+    symbol, basis = balance_output_identity(spec.calculation.method, cell_unit)
     if basis is not None:
         return None, True
     unit_id = db.scalar(select(Unit.id).where(Unit.symbol == symbol))
-    if unit_id is None and symbol == "g":
+    if unit_id is None and (symbol in ("g", "cells·day") or cell_unit is not None):
         _batch_error(f"{pointer}/calculation/method", ReasonCode.OUTPUT_UNIT_MISSING)
     return unit_id, False

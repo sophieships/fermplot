@@ -16,7 +16,10 @@ from app.services.balance.evaluator.amounts import (
 from app.services.balance.evaluator.closure import evaluate_element_closure
 from app.services.balance.evaluator.evaluation import BalanceMethodDefinition
 from app.services.balance.evaluator.mass import evaluate_mass
-from app.services.balance.evaluator.specific_rates import reduce_specific_rate
+from app.services.balance.evaluator.specific_rates import (
+    reduce_specific_rate,
+    reduce_viable_cell_integrals,
+)
 from app.services.balance.kernel import OpeningContext
 from app.services.scientific_methods import version_digest
 
@@ -60,14 +63,14 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "growth_rate_on_amounts:v1": BalanceMethodDefinition(
-        1,
+        2,
         evaluate_amount,
         _growth,
         logged_role="concentration",
         interval_covers="scatter_about_fit",
     ),
     "specific_rate:v1": BalanceMethodDefinition(
-        1,
+        2,
         evaluate_amount,
         partial(reduce_specific_rate, fitted=True),
         opening_role="species",
@@ -75,12 +78,15 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         interval_withheld="not_propagated_through_balance",
     ),
     "mean_specific_rate:v1": BalanceMethodDefinition(
-        1,
+        2,
         evaluate_amount,
         partial(reduce_specific_rate, fitted=False),
         opening_role="species",
         censored_role=_specific_rate_censored_role,
         interval_withheld="not_propagated_through_balance",
+    ),
+    "viable_cell_integrals:v1": BalanceMethodDefinition(
+        1, evaluate_amount, reduce_viable_cell_integrals
     ),
     "closure:v1": BalanceMethodDefinition(
         2, evaluate_element_closure, interval_withheld="not_propagated_through_balance"

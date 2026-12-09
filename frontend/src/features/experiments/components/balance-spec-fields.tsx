@@ -7,6 +7,7 @@ import type { BalanceMethodOption, BalanceRoleOption } from '@/lib/api/endpoints
 import type { BalanceRole } from '@/lib/balance-role-labels';
 import type { BalanceDraft } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
+import { designSelectClass } from '../lib/design-utils';
 import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
 import { ClosureSpecFields } from './closure-spec-fields';
@@ -82,6 +83,30 @@ export function BalanceSpecFields({
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {methodField}
+        {option.family === 'specific_rate' && (
+          <div>
+            <Label htmlFor={`${id}-direction`}>Direction</Label>
+            <select
+              id={`${id}-direction`}
+              className={designSelectClass}
+              value={draft.direction ?? ''}
+              disabled={disabled}
+              required
+              onChange={(event) => {
+                const direction = event.currentTarget.value;
+                onChange({
+                  ...draft,
+                  direction:
+                    direction === 'formation' || direction === 'consumption' ? direction : null,
+                });
+              }}
+            >
+              <option value="">Choose direction</option>
+              <option value="formation">Formation</option>
+              <option value="consumption">Consumption</option>
+            </select>
+          </div>
+        )}
         <div>
           <Label htmlFor={`${id}-gap`}>Maximum bracket gap (hours)</Label>
           <Input

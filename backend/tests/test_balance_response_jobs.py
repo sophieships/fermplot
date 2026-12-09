@@ -245,6 +245,57 @@ def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_l
         )
 
 
+def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
+    lab = jobs_lab
+    with Session(lab.fixture.engine) as db, db.begin():
+        for code, unit in (
+            ("viable_cell_density", "cells/mL"),
+            ("ivcd", "10^6 cell day/mL"),
+            ("product_concentration", "g/L"),
+        ):
+            metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
+            metric.default_unit_id = lab.units[unit]
+            metric.is_reviewed = True
+            lab.metrics[code] = (metric.id, lab.units[unit])
+    _online(
+        lab,
+        "viable-cells.csv",
+        "0,1,500000,0,0\n24,1,1000000,0.05,0.8\n48,1.05,2000000,0.15,2.3\n72,1.1,3000000,0.3,4.8\n",
+        {
+            "Volume": ("vessel_volume", "L"),
+            "Viable cells": ("viable_cell_density", "cells/mL"),
+            "Product": ("product_concentration", "g/L"),
+            "Imported IVCD": ("ivcd", "10^6 cell day/mL"),
+        },
+    )
+    _declare_probe(lab)
+    biomass = lab.metrics["viable_cell_density"][0]
+    integrals = balance_spec("viable_cell_integrals:v1", biomass=biomass)
+    rate = balance_spec(
+        "specific_rate:v1", biomass=biomass, species=lab.metrics["product_concentration"][0]
+    )
+    rate["calculation"]["parameters"]["direction"] = "formation"
+    for spec in (integrals, rate):
+        spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 24
+        for given in spec["inputs"].values():
+            given["source_kind"] = "measurements"
+    definitions = _define(lab, Integrals=integrals, Productivity=rate)
+    assert definitions["Productivity"]["active_spec"]["output_unit_symbol"] == "pg/cell/day"
+    _activate(lab)
+    _compute(lab, definitions)
+
+    cells = _cells(lab, definitions)
+    result = cells["Integrals"]["scalar"]
+    assert result["value"] == pytest.approx(5.0e9)
+    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(4.75e9)
+    assert result["viable_cell_integrals"]["reported"] == {
+        "time_hours": 72,
+        "value_cell_days_per_l": 4.8e9,
+    }
+    assert cells["Productivity"]["scalar"]["value"] == pytest.approx(66.0688, abs=0.00005)
+    assert cells["Productivity"]["scalar"]["unit"] == "pg/cell/day"
+
+
 @pytest.mark.core
 def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs_lab):
     lab = jobs_lab

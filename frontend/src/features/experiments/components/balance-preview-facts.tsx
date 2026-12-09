@@ -16,6 +16,7 @@ export function BalancePreviewFacts({
 }) {
   const start = result.actual_start_hours;
   const end = result.actual_end_hours;
+  const integrals = result.viable_cell_integrals;
   const hasSpan = start !== null && end !== null;
   const standardError =
     result.method === 'growth_rate_on_amounts:v1' && result.interval_withheld === null
@@ -32,6 +33,7 @@ export function BalancePreviewFacts({
       <h3 className="text-sm font-medium">Preview, not saved</h3>
       {display && (
         <p className="text-lg font-medium">
+          {integrals && 'IVCC '}
           {display.text}
           {display.detail && (
             <span className="text-muted-foreground ml-2 text-sm font-normal">{display.detail}</span>
@@ -39,6 +41,20 @@ export function BalancePreviewFacts({
         </p>
       )}
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        {integrals && (
+          <>
+            <dt>Computed IVCD</dt>
+            <dd>{formatMeasurement(integrals.ivcd_cell_days_per_l, 'cells·day/L')}</dd>
+            {integrals.reported && (
+              <>
+                <dt>Reported IVCD</dt>
+                <dd>
+                  {formatMeasurement(integrals.reported.value_cell_days_per_l, 'cells·day/L')}
+                </dd>
+              </>
+            )}
+          </>
+        )}
         {hasSpan && (
           <>
             <dt>Observations used</dt>

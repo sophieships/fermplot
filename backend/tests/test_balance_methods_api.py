@@ -24,6 +24,7 @@ def _seed_metrics(engine, roles):
     ids = {}
     with Session(engine) as db, db.begin():
         grams = db.scalar(select(Unit.id).where(Unit.symbol == "g"))
+        cell_density = db.scalar(select(Unit.id).where(Unit.symbol == "10^6 cells/mL"))
         for name, role in by_role.items():
             kind = role["quantity_kind"]
             paired = role.get("same_species_as") or name
@@ -34,7 +35,13 @@ def _seed_metrics(engine, roles):
                     id=ids[name],
                     code=f"options_{ids[name].hex}",
                     name=f"Options {name}",
-                    default_unit_id=grams if kind == "cumulative_net_gas_exchange" else None,
+                    default_unit_id=(
+                        cell_density
+                        if species == "viable_cells"
+                        else grams
+                        if kind == "cumulative_net_gas_exchange"
+                        else None
+                    ),
                     quantity_kind=kind,
                     species=species if kind in SPECIES_KINDS else None,
                 )

@@ -396,7 +396,7 @@ compare with the stored spec.
 The version is the integer `2` and has no default. `inputs` is a closed map from role to
 the `SpecInput` above: metric, source kind, acquisition selection and assay method. A
 method reads its own roles; a missing required role, or a role the method does not
-read, fails validation. The method fixes the result unit, so the spec has no `output`.
+read, fails validation. The calculation determines the result unit, so the spec has no `output`.
 Only `closure:v1` also reads a species list ("Closures" below).
 
 Stored balance definitions take volume from the run and refuse `inputs.volume` with `422` and item code `volume_from_run`.
@@ -414,8 +414,9 @@ no catalog unit.
 | `net_formation:v1` | `concentration` | `sampled_volume`, `delivered` | g |
 | `yield:v1` | `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
 | `growth_rate_on_amounts:v1` | `concentration` | `sampled_volume` | 1/h |
-| `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
-| `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
+| `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h), pg/cell/day, or pmol/cell/day |
+| `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h), pg/cell/day, or pmol/cell/day |
+| `viable_cell_integrals:v1` | `biomass` | None | cells·day (IVCC) and cells·day/L (IVCD) |
 | `closure:v1` | None | `sampled_volume` | mol/mol |
 | `mass_closure:v1` | None | `sampled_volume`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
 
@@ -587,8 +588,11 @@ is a later step of #2066.
 
 The two specific rate methods require `direction`, either `formation` or `consumption`.
 They use concentration metrics for `species` and `biomass` and the numerator species'
-delivered mass for `delivered`. See the [specific rates balance](reactor-balance.md#specific-rates)
-for the shared observation span, exposure and fit.
+delivered mass for `delivered`. A biomass concentration in a cells-per-volume unit
+gives pg/cell/day or pmol/cell/day, according to the numerator species.
+The same count concentration can supply growth on amounts or both viable-cell integrals.
+See the [specific rates balance](reactor-balance.md#specific-rates) for the shared
+observation span, exposure and fit.
 
 ### Biomass from optical density (2026-12-02)
 

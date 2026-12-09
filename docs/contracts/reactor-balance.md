@@ -263,7 +263,11 @@ mass and sampling with the usual balance brackets.
 The exposure clock includes the covered window's endpoints and every working-volume and
 biomass observation time in it. At each time the biomass amount is the interpolated
 concentration multiplied by the working volume read from its declared source. The
-cumulative trapezoid sum gives exposure in g biomass·h from the start of the window.
+cumulative trapezoid sum gives exposure in g biomass·h or cells·h from the start of the window.
+The biomass input's unit dimension determines the basis. A concentration of the
+`viable_cells` species in any cells-per-volume unit supplies the count basis.
+Growth on amounts uses that same count times working volume before taking the logarithm.
+Both bases require a declared working-volume source.
 An observation between clock times uses the partial trapezoid of the linearly interpolated
 amount. Cumulative species formation counts inventory change minus delivery plus
 withdrawals and removals.
@@ -272,12 +276,25 @@ The `consumption` direction reverses the sign and refuses non-positive consumpti
 `specific_rate:v1` fits cumulative species change against cumulative exposure at the
 species observation times. It uses equal-weight least squares with an intercept and
 requires at least three species observations. `mean_specific_rate:v1` divides the net
-change over the window by exposure at its end. Both return g species/(g biomass·h),
-equivalent to 1/h on a common mass basis.
+change over the window by exposure at its end. Both use g species/(g biomass·h) on a
+mass basis, equivalent to 1/h. On a count basis they calculate g species/(cell·h) and
+report pg/cell/day for a mass-based product or pmol/cell/day for a species with a molar mass.
 A substrate with too few usable observations gives `insufficient_observations`.
 
+Over an interval with one doubling, the trapezoid overstates the exact exponential
+integral `(X₂ − X₁)Δt / ln(X₂/X₁)` by 4.0%. From 5 × 10⁸ to 1 × 10⁹ cells
+over 24 h, the trapezoid gives 1.8000 × 10¹⁰ cells·h and the exponential integral
+gives 1.7312 × 10¹⁰ cells·h.
+
+`viable_cell_integrals:v1` returns IVCC in cells·day and IVCD in cells·day/L
+between the first and last usable density observations in the window. IVCC uses
+the in-vessel exposure above. IVCD integrates the measured concentration without
+volume weighting. The scalar value is IVCC. If the run's imported `ivcd` channel
+has an eligible reading in the covered span, the result includes the latest one
+as `reported` in cells·day/L, with its observation time.
+
 These are amount-balance versions of the published integrated-biomass methods for
-specific productivity. The fit follows the trend-line slope in MacDonald et al. The mean
+specific productivity. The fit follows the per-cell trend-line slope in MacDonald et al. The mean
 follows the interval quotient in Metiner et al. Both use net species mass and in-vessel
 biomass exposure on the same window.
 [MacDonald et al., 2022](https://doi.org/10.1080/19420862.2022.2083465).

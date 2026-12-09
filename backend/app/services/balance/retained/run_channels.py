@@ -13,8 +13,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, ASCII_COMPACT_FINITE, canonical_bytes
-from app.models.domain import Acquisition, MeasurementChannel, MeasurementType, SourceClockAlignment
-from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
+from app.core.quantity_kinds import REPORTED_IVCD_ROOT
+from app.models.domain import (
+    Acquisition,
+    MeasurementChannel,
+    MeasurementType,
+    SourceClockAlignment,
+    Unit,
+)
+from app.schemas.balance_roles import (
+    MetricIdentity,
+    SpeciesIdentity,
+    balance_role_problems,
+    cell_biomass_role,
+)
 from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import EXCHANGE_SPECIES, gas_inputs
 from app.schemas.retained_balance import BalanceSnapshotContext, RunFactRefusal
@@ -24,6 +36,7 @@ from app.schemas.run_volumes import DensityFromSeries, EvaporationFromSeries
 from app.schemas.scientific_specs import SpecInput
 from app.schemas.series import AcquisitionRead, NativeOrigin
 from app.services.balance.evaluator import (
+    REPORTED_IVCD_INPUT,
     RUN_FACT_ACQUISITION_AMBIGUOUS,
     RUN_FACT_ACQUISITION_NONE,
     BalanceResult,
@@ -48,6 +61,7 @@ from app.services.scientific_methods import (
     ReasonCode,
     ResolvedInterval,
 )
+from app.services.unit_conversion import conversion_root
 
 _FACTS = TypeAdapter(RunFacts)
 _ORIGIN = TypeAdapter(NativeOrigin)
@@ -101,6 +115,16 @@ def run_fact_channels(
 ) -> dict[str, SpecInput]:
     """Name the declared run channels read alongside the authored inputs."""
     given: dict[str, SpecInput] = {}
+    if spec.calculation.method == "viable_cell_integrals:v1":
+        reported = db.scalar(select(MeasurementType).where(MeasurementType.code == "ivcd"))
+        if (
+            reported is not None
+            and reported.default_unit_id is not None
+            and conversion_root(db.get_one(Unit, reported.default_unit_id)).symbol
+            == REPORTED_IVCD_ROOT
+            and _has_channel(db, facts.opening.run_id, reported.id)
+        ):
+            given[REPORTED_IVCD_INPUT] = _measurement(reported.id)
     volume = facts.volume
     mass = spec.calculation.method == "mass_closure:v1"
     if volume is not None:
@@ -127,10 +151,12 @@ def run_fact_channels(
             if (metric_id := solution.declaration.channel_metric_id) is not None:
                 given[f"solutions.{solution.declaration.name}"] = _measurement(metric_id)
     else:
+        count_role = cell_biomass_role(spec)
         codes = {
             identities[item.metric_id].species
-            for item in spec_inputs(spec).values()
+            for key, item in spec_inputs(spec).items()
             if item.metric_id in identities
+            and (key != count_role or not identities[item.metric_id].cell_density)
         }
         if (
             isinstance(spec.calculation, ClosureCalculation)
@@ -261,7 +287,11 @@ def replay_balance(
         context.species_identities,
         facts=facts,
         run=RunChannels(
-            metric_ids=context.run_fact_inputs,
+            metric_ids={
+                key: metric_id
+                for key, metric_id in context.run_fact_inputs.items()
+                if key != REPORTED_IVCD_INPUT or key in context.inputs
+            },
             reasons={
                 key: (info.reason, info.repeated_time_hours)
                 for key, info in context.inputs.items()

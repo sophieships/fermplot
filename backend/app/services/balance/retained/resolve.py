@@ -18,6 +18,7 @@ from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import Run
 from app.schemas.analysis_conventions import AnalysisConventionsV1
+from app.schemas.balance_roles import cell_biomass_role
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_balance import (
@@ -39,6 +40,7 @@ from app.services.analysis_conventions import current_analysis_convention
 from app.services.analysis_plans import current_analysis_plan
 from app.services.balance.evaluator import (
     BALANCE_METHODS,
+    REPORTED_IVCD_INPUT,
     RUN_FACT_METRIC_UNAPPROVED,
     BalanceResult,
     effective_spec,
@@ -89,7 +91,7 @@ from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_outcomes import ReasonCode
 
-BALANCE_RESOLVER_VERSION = 3
+BALANCE_RESOLVER_VERSION = 4
 
 
 def balance_resolver_digest() -> str:
@@ -174,10 +176,13 @@ def stream_balance(
     all_sources = set()
     varying = 0
     selected_count = 0
+    count_role = cell_biomass_role(spec)
     for key, given in (spec_inputs(spec) | fact_inputs).items():
         checkpoint()
         approval = approvals.get(given.metric_id)
         if approval is None:
+            if key == REPORTED_IVCD_INPUT:
+                continue
             if key in fact_inputs:
                 fact_refusal = fact_refusal or RunFactRefusal(
                     reason=RUN_FACT_METRIC_UNAPPROVED, role=key
@@ -185,7 +190,9 @@ def stream_balance(
                 continue
             raise RetainedStorageError("retained_metric_unapproved")
         metric = metrics[given.metric_id]
-        basis, factor = balance_basis(db, metric, approval, units)
+        basis, factor = balance_basis(
+            db, metric, approval, units, cell_basis=key in (count_role, REPORTED_IVCD_INPUT)
+        )
         allow_censored = (
             definition.censored_role is not None
             and definition.censored_role(spec, facts.opening, {key: metric.species}) == key
@@ -260,7 +267,7 @@ def stream_balance(
         acquisitions[key] = select_acquisition(
             db, workspace_id, run_id, view, *reader.eligible_acquisitions()
         )
-        if key in fact_inputs and fact_refusal is None:
+        if key in fact_inputs and key != REPORTED_IVCD_INPUT and fact_refusal is None:
             assert isinstance(reader, ChannelInputs)
             fact_refusal = run_fact_acquisition_refusal(
                 db, run_id, key, reader, acquisitions[key], run.origin_ts_utc, run.origin_kind

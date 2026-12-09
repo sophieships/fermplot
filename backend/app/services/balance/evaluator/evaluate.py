@@ -5,10 +5,17 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from uuid import UUID
 
-from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity, balance_role_problems
+from app.db.seeds.cell_units import CELL_DAYS_PER_LITER, MILLION_CELL_DAYS_PER_MILLILITER
+from app.schemas.balance_roles import (
+    MetricIdentity,
+    SpeciesIdentity,
+    balance_role_problems,
+    cell_rate_unit,
+)
 from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas
 from app.schemas.retained_balance import RunFactRefusal
+from app.schemas.retained_balance_results import ReportedIVCD
 from app.schemas.run_gas import RunGasSourceDeclare
 from app.services.balance.evaluator.admission import classify_balance_observations
 from app.services.balance.evaluator.evaluation import BalanceEvaluation
@@ -28,11 +35,13 @@ from app.services.scientific_methods import (
     ResolvedInterval,
     RunEvaluationInput,
 )
+from app.services.unit_conversion import ConversionOverflowError, normalize_value
 
 RUN_FACT_METRIC_UNAPPROVED = "run_fact_metric_unapproved"
 RUN_FACT_ACQUISITION_NONE = "run_fact_acquisition_none"
 RUN_FACT_ACQUISITION_AMBIGUOUS = "run_fact_acquisition_ambiguous"
 RUN_FACT_GAS_CONFLICT = "run_fact_gas_conflict"
+REPORTED_IVCD_INPUT = "run.reported_ivcd"
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,11 +153,14 @@ def evaluate_balance_run(
         )
     if problems := balance_role_problems(spec, identities, species):
         return refused(base, Refusal("balance_role_invalid"), next(iter(problems)))
+    base = replace(base, unit=cell_rate_unit(spec, identities, species))
     quality = frozenset(spec.selection.quality)
     channels: dict[UUID, Series] = {}
     gas_series: dict[str, Series] = {}
     needed = spec_inputs(spec)
     for key, metric_id in sorted(run.metric_ids.items()):
+        if key == REPORTED_IVCD_INPUT:
+            continue
         reason = run.reasons.get(key)
         if key.startswith("gas.") and key in needed and reason is None:
             continue
@@ -201,7 +213,41 @@ def evaluate_balance_run(
         gas_totals=gas,
         run_window=run.volume_window() if method == "mass_closure:v1" else None,
     )
-    return replace(result, accounting={**result.accounting, **run_accounting})
+    integrals = result.viable_cell_integrals
+    if (
+        integrals is not None
+        and REPORTED_IVCD_INPUT in run.metric_ids
+        and REPORTED_IVCD_INPUT not in run.reasons
+    ):
+        assert result.actual_start_hours is not None and result.actual_end_hours is not None
+        accounting, readings, _ = classify_balance_observations(
+            run.read(REPORTED_IVCD_INPUT),
+            quality,
+            (result.actual_start_hours, result.actual_end_hours),
+            online=False,
+            logged=False,
+            allow_left_censored=False,
+        )
+        run_accounting[REPORTED_IVCD_INPUT] = accounting
+        if readings:
+            time, value, _ = max(readings, key=lambda item: item[0])
+            try:
+                reported = normalize_value(
+                    value, MILLION_CELL_DAYS_PER_MILLILITER, CELL_DAYS_PER_LITER
+                )
+            except ConversionOverflowError:
+                reported = None
+            if reported is not None:
+                integrals = integrals.model_copy(
+                    update={
+                        "reported": ReportedIVCD(time_hours=time, value_cell_days_per_l=reported)
+                    }
+                )
+    return replace(
+        result,
+        accounting={**result.accounting, **run_accounting},
+        viable_cell_integrals=integrals,
+    )
 
 
 def evaluate_balance_spec[InputKey: str](

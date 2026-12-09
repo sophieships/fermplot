@@ -12,6 +12,7 @@ export const METHOD_LABELS: Record<ResponseDefinition['active_spec']['method'], 
   'growth_rate_on_amounts:v1': 'Growth rate on amounts',
   'specific_rate:v1': 'Specific rate',
   'mean_specific_rate:v1': 'Mean specific rate',
+  'viable_cell_integrals:v1': 'Viable cell integrals',
   'closure:v1': 'Element closure',
   'mass_closure:v1': 'Mass closure',
 };

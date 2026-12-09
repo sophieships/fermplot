@@ -1,4 +1,4 @@
-"""The inputs of a reactor balance: time series in canonical units (g, L, h) and one run's record.
+"""The inputs of a reactor balance: canonical time series (g, cells, L, h) and one run's record.
 
 The working volume arrives in one of four forms, and the form is its declared source; a
 density arrives in one of three. The balance kernel reads them
@@ -260,6 +260,7 @@ class ReactorRecord:
     without one received or lost nothing. ``liquid_fractions`` puts a species'
     concentration per litre of liquid, and ``sorts`` declares a species with no
     concentration flow-only or unassayed.
+    ``cell_densities_per_l`` holds count concentrations for viable-cell biomass.
     """
 
     volume: WorkingVolume | None
@@ -282,6 +283,7 @@ class ReactorRecord:
     solution_deliveries: Mapping[str, SolutionDelivery] = field(default_factory=dict)
     ignored_delivered_species: tuple[str, ...] = ()
     operation_mode: str | None = None
+    cell_densities_per_l: Mapping[str, Series] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Store pairs in time order, normalize enum values and reject contradictions.

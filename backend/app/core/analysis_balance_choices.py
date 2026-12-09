@@ -102,6 +102,7 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
                         "growth_rate_on_amounts",
                         "specific_rate",
                         "mean_specific_rate",
+                        "viable_cell_integrals",
                         "closure",
                         "mass_closure",
                     )

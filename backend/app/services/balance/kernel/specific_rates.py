@@ -38,8 +38,9 @@ class SpecificRateTerms:
     closing_balance: SpeciesBalance
 
 
-def _biomass_exposure(cells: _Species, times: Sequence[float]) -> tuple[float, ...]:
-    start, end = times[0], times[-1]
+def _biomass_exposure(
+    cells: _Species, start: float, end: float, *, allow_zero: bool = False
+) -> tuple[Series, Sequence[float]]:
     vessel = cells.vessel
     check_span(vessel.series, Channel.VOLUME, None, start, end, vessel.gap)
     clock = knots(start, end, vessel.clock, cells.concentration.times_hours)
@@ -48,23 +49,64 @@ def _biomass_exposure(cells: _Species, times: Sequence[float]) -> tuple[float, .
         amount = cells.amount(time)
         if not math.isfinite(amount):
             raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species, time=time)
-        if amount <= 0:
+        if amount < 0 or (amount == 0 and not allow_zero):
             raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species, time=time)
         amounts.append(amount)
     series = Series(clock, amounts)
     cumulative = trapezoid(series)
     if not math.isfinite(cumulative[-1]):
         raise refuse(RefusalReason.OUT_OF_RANGE, species=cells.species)
-    if cumulative[-1] <= 0:
+    if cumulative[-1] <= 0 and not allow_zero:
         raise refuse(RefusalReason.NON_POSITIVE_AMOUNT, species=cells.species)
+    return series, cumulative
+
+
+def _exposure_at(
+    times: Sequence[float], amounts: Series, cumulative: Sequence[float]
+) -> tuple[float, ...]:
     exposure = []
+    clock = amounts.times_hours
     for time in times:
         left = bisect_right(clock, time) - 1
         exposure.append(
             cumulative[left]
-            + trapezoid_step(time - clock[left], amounts[left], linear(series, time))
+            + trapezoid_step(time - clock[left], amounts.values[left], linear(amounts, time))
         )
     return tuple(exposure)
+
+
+@dataclass(frozen=True, slots=True)
+class ViableCellExposure:
+    """Integrated viable cell amounts and densities over their observation span."""
+
+    start_hours: float
+    end_hours: float
+    cell_hours: float
+    cell_hours_per_l: float
+
+
+def viable_cell_exposure(
+    record: ReactorRecord, start: float, end: float, *, max_bracket_gap_hours: float
+) -> ViableCellExposure | Refusal:
+    """Integrate viable cell amounts and concentrations over the same window."""
+    check_call(start, end, max_bracket_gap_hours)
+    try:
+        vessel = Vessel(record, max_bracket_gap_hours)
+        cells = _Species(vessel, record, "biomass", biomass=True)
+        if record.final_harvest_hours is not None:
+            end = min(end, record.final_harvest_hours)
+        times = observations(cells.concentration.times_hours, start, end)
+        if len(times) < MIN_BALANCE_OBSERVATIONS:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="biomass")
+        start, end = times[0], times[-1]
+        _, cumulative = _biomass_exposure(cells, start, end, allow_zero=True)
+        density = Series(times, [cells.in_broth(time) for time in times])
+        integrated_density = trapezoid(density)[-1]
+        if not math.isfinite(integrated_density):
+            return Refusal(RefusalReason.OUT_OF_RANGE, species="biomass")
+        return ViableCellExposure(start, end, cumulative[-1], integrated_density)
+    except BalanceRefused as refused:
+        return refused.refusal
 
 
 def specific_rate_terms(
@@ -81,7 +123,8 @@ def specific_rate_terms(
     check_call(start, end, max_bracket_gap_hours)
     try:
         vessel = Vessel(record, max_bracket_gap_hours)
-        numerator, cells = (_Species(vessel, record, role) for role in (species, biomass))
+        numerator = _Species(vessel, record, species)
+        cells = _Species(vessel, record, biomass, biomass=True)
         if record.final_harvest_hours is not None:
             end = min(end, record.final_harvest_hours)
         context = record.opening
@@ -113,7 +156,7 @@ def specific_rate_terms(
         times = knots(start, end, species_times, biomass_times)
         if opening is not None and opening.time_hours != start:
             opening = None
-        exposure = _biomass_exposure(cells, times)
+        exposure = _exposure_at(times, *_biomass_exposure(cells, start, end))
         steps = []
         balance = None
         for left, right in pairwise(times):

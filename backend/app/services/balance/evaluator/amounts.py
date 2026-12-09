@@ -7,9 +7,13 @@ reduces admitted observations and turns balance refusals into no-result reasons 
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import cast
 
+from app.db.seeds.cell_units import CELLS_PER_LITER, MILLION_CELLS_PER_MILLILITER
+from app.schemas.balance_roles import cell_biomass_role, cell_rate_unit
 from app.schemas.balance_specs import (
     CONCENTRATION_ROLES,
     OPTICAL_DENSITY_ROLES,
@@ -27,6 +31,7 @@ from app.services.balance.evaluator.results import (
     account_for_record,
     refused,
 )
+from app.services.balance.evaluator.specific_rates import specific_rate_scale
 from app.services.balance.kernel import (
     Channel,
     ReactorRecord,
@@ -39,6 +44,7 @@ from app.services.balance.kernel import (
 )
 from app.services.balance.run_facts import apply_run_facts
 from app.services.scientific_methods import Outcome, RateFit
+from app.services.unit_conversion import ConversionOverflowError, normalize_value
 
 
 def _net_formation(
@@ -107,11 +113,24 @@ def _growth(
 def _record(
     series: Mapping[str, Series],
     names: Mapping[str, str],
+    count_role: str | None,
 ) -> ReactorRecord:
+    densities: dict[str, Series] = {}
+    if count_role is not None:
+        density = series[count_role]
+        densities[count_role] = Series(
+            density.times_hours,
+            [
+                cast(float, normalize_value(value, MILLION_CELLS_PER_MILLILITER, CELLS_PER_LITER))
+                for value in density.values
+            ],
+        )
     return ReactorRecord(
         volume=None,
         concentrations_g_per_l={
-            names.get(role, role): series[role] for role in series if role in CONCENTRATION_ROLES
+            names.get(role, role): series[role]
+            for role in series
+            if role in CONCENTRATION_ROLES and role != count_role
         },
         sampled_volume_l=series.get("sampled_volume"),
         delivered_g={
@@ -119,6 +138,7 @@ def _record(
             for role, delivered in SPECIES_ROLES.items()
             if role in series and delivered in series
         },
+        cell_densities_per_l=densities,
     )
 
 
@@ -146,7 +166,11 @@ def evaluate_amount(
     assert isinstance(calculation, (BalanceCalculation, SpecificRateCalculation))
     reducer = definition.reduce
     assert reducer is not None
-    empty = evaluation.empty_result(definition)
+    unit = cell_rate_unit(spec, evaluation.identities, evaluation.species)
+    empty = replace(
+        evaluation.empty_result(definition),
+        unit="cells·day" if calculation.method == "viable_cell_integrals:v1" else unit,
+    )
     facts.check_run(empty.run_id)
     role_species: dict[str, str] = {
         role: code
@@ -156,6 +180,15 @@ def evaluate_amount(
     }
     if "formed_optical_density" in role_species:
         role_species.setdefault("formed_concentration", role_species["formed_optical_density"])
+    count_role = cell_biomass_role(spec)
+    if count_role is not None:
+        identity = evaluation.identities[spec.inputs[count_role].metric_id]
+        if not identity.cell_density:
+            count_role = None
+        elif identity.species != "viable_cells":
+            return refused(empty, Refusal("balance_role_invalid"), count_role)
+    if count_role is None and calculation.method == "viable_cell_integrals:v1":
+        return refused(empty, Refusal("balance_role_invalid"), "biomass")
     opening = facts.opening
     opening_role = definition.opening_role
     names: dict[str, str] = {}
@@ -188,8 +221,12 @@ def evaluate_amount(
             names.get(opening_role, opening_role): admitted.assay_origins[opening_role]
         }
     parameters = calculation.parameters
+    try:
+        base_record = _record(admitted.series, names, count_role)
+    except ConversionOverflowError:
+        return refused(admitted.result, Refusal(RefusalReason.OUT_OF_RANGE), count_role)
     record = apply_run_facts(
-        _record(admitted.series, names),
+        base_record,
         facts,
         evaluation.channels,
         max_bracket_gap_hours=parameters.max_bracket_gap_hours,
@@ -197,7 +234,7 @@ def evaluate_amount(
         species_by_role={
             names.get(role, role): code
             for role, code in role_species.items()
-            if role in CONCENTRATION_ROLES
+            if role in CONCENTRATION_ROLES and role != count_role
         },
         delivery_roles={names.get(role, role): given for role, given in SPECIES_ROLES.items()},
         gas_totals=evaluation.gas_totals,
@@ -205,9 +242,19 @@ def evaluate_amount(
     if isinstance(record, Refusal):
         return refused(admitted.result, record, _refusal_role(record, admitted.result))
     result = account_for_record(admitted.result, record)
+    species = role_species.get("species")
+    scale = specific_rate_scale(
+        unit, evaluation.species.get(species) if species is not None else None
+    )
 
     def reduce(given: ReactorRecord) -> BalanceReduction | Refusal:
-        return reducer(given, *admitted.bounds, parameters)
+        reduced = reducer(given, *admitted.bounds, parameters)
+        if isinstance(reduced, BalanceReduction) and reduced.value is not None and unit is not None:
+            value = reduced.value * scale
+            if not math.isfinite(value):
+                return Refusal(RefusalReason.OUT_OF_RANGE, species="species")
+            return replace(reduced, value=value)
+        return reduced
 
     if admitted.censored_assays and censored_role is not None:
         reduced = reduce_bounded(
@@ -237,4 +284,5 @@ def evaluate_amount(
         sample_share_warnings=reduced.sample_share_warnings,
         bounds=reduced.bounds,
         display_value=reduced.bounds.display_value if reduced.bounds is not None else None,
+        viable_cell_integrals=reduced.viable_cell_integrals,
     )

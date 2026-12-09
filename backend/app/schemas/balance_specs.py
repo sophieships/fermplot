@@ -54,6 +54,7 @@ REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "growth_rate_on_amounts:v1": frozenset({"concentration"}),
     "specific_rate:v1": frozenset({"species", "biomass"}),
     "mean_specific_rate:v1": frozenset({"species", "biomass"}),
+    "viable_cell_integrals:v1": frozenset({"biomass"}),
     "closure:v1": frozenset(),
     "mass_closure:v1": frozenset(),
 }
@@ -65,6 +66,7 @@ OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
     "specific_rate:v1": frozenset({"sampled_volume", "delivered"}),
     "mean_specific_rate:v1": frozenset({"sampled_volume", "delivered"}),
+    "viable_cell_integrals:v1": frozenset(),
     "closure:v1": frozenset({"sampled_volume"}),
     "mass_closure:v1": frozenset({"sampled_volume", "oxygen_uptake", "carbon_dioxide_release"}),
 }

@@ -83,7 +83,7 @@ from app.services.balance.kernel.record import (
     WorkingVolume,
 )
 from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.kernel.specific_rates import specific_rate_terms
+from app.services.balance.kernel.specific_rates import specific_rate_terms, viable_cell_exposure
 from app.services.balance.kernel.vessel import (
     BalanceRefused,
     cumulative_from_rate,
@@ -174,6 +174,7 @@ __all__ = [
     "species_yield",
     "species_yield_terms",
     "specific_rate_terms",
+    "viable_cell_exposure",
     "trapezoid_step",
     "uses_water",
 ]

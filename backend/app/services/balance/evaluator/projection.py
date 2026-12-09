@@ -19,7 +19,7 @@ def _relative_spread(value: Fraction | None) -> float | str | None:
 
 def retain_balance_result(result: BalanceResult) -> RetainedBalanceResult:
     """Project the evaluator outcome without recomputing or omitting its evidence."""
-    unit, basis = balance_output_identity(result.method)
+    unit, basis = balance_output_identity(result.method, result.unit)
     closure = result.closure or result.mass_closure
     evidence = {}
     for field in fields(result):

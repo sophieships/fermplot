@@ -10,6 +10,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.feed_rates import FEED_RATES
+from app.core.quantity_kinds import CELL_DENSITY_ROOT, REPORTED_IVCD_ROOT
 from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.gas_specs import GAS_INPUT_UNITS
@@ -54,19 +55,29 @@ _BASIS = {
 
 
 def balance_basis(
-    db: Session, metric: MeasurementType, approval: PilotMetricApproval, units: dict[UUID, Unit]
+    db: Session,
+    metric: MeasurementType,
+    approval: PilotMetricApproval,
+    units: dict[UUID, Unit],
+    *,
+    cell_basis: bool,
 ) -> tuple[SpecOutput, Fraction | None]:
     """Resolve the calculation unit and any molar-to-mass factor."""
     canonical = units[approval.canonical_unit_id]
     kind = metric.quantity_kind or ""
-    symbol = GAS_INPUT_UNITS.get(kind) or _BASIS.get(kind)
+    root = conversion_root(canonical).symbol
+    symbol = (
+        root
+        if cell_basis and root in (CELL_DENSITY_ROOT, REPORTED_IVCD_ROOT)
+        else GAS_INPUT_UNITS.get(kind) or _BASIS.get(kind)
+    )
     if kind in FEED_RATES:
         target = units.get(metric.default_unit_id)
     else:
         target = titer_unit(units, symbol) if symbol is not None else canonical
     if target is None:
         raise RetainedStorageError("retained_balance_basis_missing")
-    pair = root_pair(conversion_root(canonical).symbol, conversion_root(target).symbol)
+    pair = root_pair(root, conversion_root(target).symbol)
     factor = gas_fraction_factor(canonical, target)
     if pair is not None and pair.to_mass:
         rows = load_species_rows(
