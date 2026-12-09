@@ -148,6 +148,25 @@ class TestLimits:
     ]
 
 
+def test_generic_scopes_are_scanned(tmp_path, capsys):
+    source = """\
+from app.limits import BOUND
+
+def test_outer[T](value: T):
+    assert BOUND == -2
+
+class TestLimits[T]:
+    def test_inner[U](self, value: U):
+        assert BOUND == -2
+"""
+    assert _check(tmp_path, source, "", "--list") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "backend/tests/test_things.py:4: constant-assert backend/tests/test_things.py::test_outer",
+        "backend/tests/test_things.py:8: constant-assert backend/tests/test_things.py::TestLimits.test_inner",
+    ]
+
+
 def test_a_listed_site_passes_and_a_stale_line_fails(tmp_path, capsys):
     source = "from app.limits import BOUND\nassert BOUND == -2\n"
     key = "constant-assert backend/tests/test_things.py::<module>\n"

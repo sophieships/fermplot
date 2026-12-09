@@ -123,7 +123,8 @@ class Scope:
             parameters = next(
                 table
                 for table in tables
-                if table.get_type() == "type parameters" and table.get_lineno() == node.lineno
+                if table.get_type() in ("type parameter", "type parameters")
+                and table.get_lineno() == node.lineno
             )
             tables = parameters.get_children()
         kind = "class" if isinstance(node, ast.ClassDef) else "function"
