@@ -1,11 +1,16 @@
-"""The growth suggestion route: every outcome, read from channel rows after overrides."""
+"""Growth suggestions and metric choices through the run API."""
 
 from __future__ import annotations
 
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
+from app.db.corpus.loader import load_corpus
+from app.db.database import SessionLocal
+from app.models.domain import Run, Workspace
+from tests.corpus_loader_fixtures import _one_entry_manifest, adopt_corpus_gas_units
 from tests.growth_suggestion_support import (
     DCW,
     FLAT,
@@ -24,7 +29,7 @@ from tests.growth_suggestion_support import (
     suggestion,
 )
 from tests.test_curation_reprocess import _point
-from tests.unit_resolution_support import keyed, seen_channel
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest, keyed, seen_channel
 
 pytestmark = pytest.mark.integration
 
@@ -96,22 +101,80 @@ def test_a_search_over_its_budget_says_so_and_not_no_window(client, auth, monkey
 
 
 def test_a_run_without_a_biomass_metric_says_so(client, auth):
-    run_id = seed_run(client, auth, csv(**{GLUCOSE: GROWING, OD: GROWING}))
+    run_id = seed_run(client, auth, csv(**{GLUCOSE: GROWING}))
 
     body = _suggested(client, auth, run_id)
 
     assert body["outcome"] == "no_biomass_metric"
+    assert body["message"] == "No biomass, viable-cell or optical-density data on this run"
     assert (body["metric"], body["window"], body["rate"]) == (None, None, None)
+    assert [metric["code"] for metric in body["available_metrics"]] == ["glucose"]
 
 
-def test_an_unclassified_metric_is_suggested_only_when_it_is_named(client, auth):
+def test_optical_density_gets_a_window_without_a_calibration(client, auth):
     run_id = seed_run(client, auth, csv(**{OD: GROWING}))
 
-    body = _suggested(client, auth, run_id, metric_id=metric_id("od_600"))
+    body = _suggested(client, auth, run_id)
 
     assert body["outcome"] == "suggested"
     assert body["metric"]["code"] == "od_600"
     assert body["rate"]["value"] == pytest.approx(0.4, rel=1e-9)
+
+
+def test_assay_only_dry_cell_weight_gets_a_window(client, auth):
+    run_id = seed_run(client, auth)
+    rows = ["sample_code,sample_time_hours,analyte,value,unit,quality"]
+    for hour, value in zip(HOURS, GROWING, strict=True):
+        quality = "suspect" if hour == 0 else "good"
+        rows.append(f"S-{hour},{hour},dry_cell_weight,{1000 * value},mg/L,{quality}")
+    detail = ingest(client, auth, "growth-assays.csv", "\n".join(rows), run_id, file_kind="assay")
+    assert detail["status"] == "completed", detail
+
+    body = _suggested(client, auth, run_id)
+    with_suspect = _suggested(client, auth, run_id, quality="good,suspect")
+
+    assert body["outcome"] == "suggested"
+    assert body["acquisition"]["source_kind"] == "assay"
+    assert body["metric"]["code"] == "dry_cell_weight"
+    assert body["available_metrics"] == [body["metric"]]
+    assert body["unit"] == "g/L"
+    assert body["window"] == {"start_hours": 1.0, "end_hours": 5.0}
+    assert body["rate"]["value"] == pytest.approx(0.4)
+    assert body["accounting"]["quality_excluded"] == 1
+    assert with_suspect["window"] == {"start_hours": 0.0, "end_hours": 4.0}
+
+
+def test_corpus_run_offers_assay_dry_weight_and_channel_optical_density(client, auth, tmp_path):
+    adopt_corpus_gas_units()
+    manifest = _one_entry_manifest(tmp_path / "corpus", renamed={"OD 600": OD})
+    with SessionLocal() as db:
+        workspace = db.get_one(Workspace, INGEST_WORKSPACE_ID)
+        loaded = load_corpus(db, manifest, workspace=workspace, actor="acceptance-test")
+        assert loaded.created == 1, loaded.errors
+        run_id = str(
+            db.execute(select(Run.id).where(Run.workspace_id == workspace.id)).scalar_one()
+        )
+
+    body = _suggested(client, auth, run_id)
+    dry_weight = _suggested(client, auth, run_id, metric_id=metric_id("dry_cell_weight"))
+    optical_density = _suggested(client, auth, run_id, metric_id=metric_id("od_600"))
+
+    assert body["outcome"] == "metric_choice_required"
+    assert {candidate["metric"]["code"] for candidate in body["candidates"]} == {
+        "dry_cell_weight",
+        "od_600",
+    }
+    options = [metric["code"] for metric in body["available_metrics"]]
+    assert {"dry_cell_weight", "od_600", "temperature", "glucose"} <= set(options)
+    assert len(options) == len(set(options))
+    assert dry_weight["outcome"] == optical_density["outcome"] == "suggested"
+    assert dry_weight["acquisition"]["source_kind"] == "assay"
+    assert optical_density["acquisition"]["source_kind"] == "timeseries"
+    assert (
+        dry_weight["available_metrics"]
+        == optical_density["available_metrics"]
+        == body["available_metrics"]
+    )
 
 
 def test_a_named_metric_whose_unit_has_an_offset_gets_no_log_linear_rate(client, auth):

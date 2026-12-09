@@ -35,7 +35,7 @@ _SERIES_BASIS = SpecOutput(unit_id=_SERIES)
 class SuggestionPoint:
     """One point of the series; ``value`` is None where the source reported no number."""
 
-    time_hours: float
+    time_hours: float | None
     value: float | None
     quality: MeasurementQuality
 
@@ -68,7 +68,7 @@ def suggest_growth(
     selected = [
         (point.time_hours, point.value)
         for point in points
-        if point.quality in qualities and point.value is not None
+        if point.quality in qualities and point.time_hours is not None and point.value is not None
     ]
     window = growth_window([time for time, _ in selected], [value for _, value in selected])
     if window.start_hours is None or window.end_hours is None:

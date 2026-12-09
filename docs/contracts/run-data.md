@@ -732,18 +732,22 @@ over the chosen window as one closed interval.
 **Which series.** The route selects the series by metric identity
 (`metric-identity.md`, "Quantity kind and species"), never by `analysis_role`.
 
-- Without `metric_id`, the candidates are the active metrics with
-  `quantity_kind = concentration` and `species` `biomass` or `viable_cells` that hold a
-  number on the run.
-- The route uses one candidate. `metric_id` names any other metric with a number on the
-  run. It is the only way to a metric without a class, such as `od_600`.
+- Without `metric_id`, the route searches active optical density metrics and active
+  concentration metrics for `biomass` or `viable_cells`. A candidate must hold a number
+  in an eligible channel or assay series. The slope of ln(OD) uses the optical density
+  readings directly.
+- `metric_id` can name any metric with a number on the run. Every successful response
+  lists the distinct metrics recorded in channels or assay results in `available_metrics`.
+  The Analysis card uses that list for its picker.
 - A log-linear fit requires positive conversion factors and zero total offset. An
   incompatible unit such as °C returns `log_unit_incompatible` before the search.
-- The points come from the channel reader, after the point overrides, and only eligible
-  points count. The route reads the candidate metrics once, at every quality and with
-  no reduction. It then applies `quality` to the search and to the evaluation.
-- The reader gives one series for each acquisition, metric version and unit. The
-  suggestion never joins two series and takes no acquisition parameter.
+- The channel reader applies point overrides and eligibility. The assay reader uses the
+  same exclusions as the Data tab and reads canonical values at sample collection times.
+  The route reads the candidate metrics at every quality and applies `quality` to
+  series choice, search and evaluation.
+- Acquisition, metric version and unit distinguish channel series. Assay series also
+  distinguish method. The suggestion fits one series at a time and takes no acquisition
+  parameter.
 
 **Quality.** `quality` is `good` (the default) or `good,suspect`. It selects the points
 that the search reads and the points that the evaluator includes.
@@ -756,7 +760,7 @@ that the search reads and the points that the evaluator includes.
 | `no_window` | The selected metric has no numeric points at the requested quality, or the search found no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
 | `search_budget_exceeded` | The search used its check budget before it could decide | `metric`, `acquisition` and `unit` |
 | `log_unit_incompatible` | The unit conversion chain cannot support a log-linear fit | `metric`, `acquisition` and `unit` |
-| `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
+| `no_biomass_metric` | No candidate metric holds a number on the run | `message`, naming what the search looked for |
 | `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
 | `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |
 

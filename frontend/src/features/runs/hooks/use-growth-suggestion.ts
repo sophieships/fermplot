@@ -7,11 +7,18 @@ import { runKeys } from '../lib/query-keys';
 export function useGrowthSuggestion(
   runId: string,
   dataRevision: DataRevision,
+  catalogFingerprint: string,
   selection: { metricId: string | null; includeSuspect: boolean }
 ) {
   const { scopeKey } = useCurrentUser();
   return useQuery({
-    queryKey: runKeys.growthSuggestion(scopeKey, runId, dataRevision, selection),
+    queryKey: runKeys.growthSuggestion(
+      scopeKey,
+      runId,
+      dataRevision,
+      catalogFingerprint,
+      selection
+    ),
     queryFn: ({ signal }) =>
       runsAPI.growthSuggestion(
         runId,
