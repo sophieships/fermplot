@@ -1,7 +1,7 @@
 """Read bounded detached study responses without evaluating or replaying observations."""
 
 import json
-from collections.abc import Sequence, Set
+from collections.abc import Mapping, Sequence, Set
 from decimal import Decimal
 from typing import cast as type_cast
 from uuid import UUID
@@ -394,6 +394,7 @@ def _latest_value_changes(
 def _factor_columns(
     rows: Sequence[PreparedRun],
     selection: PreparedSelection,
+    positions: Mapping[UUID, int],
 ) -> list[PreparedFactorColumn]:
     versions = {}
     if selection.condition_kind is not None:
@@ -410,7 +411,14 @@ def _factor_columns(
                     )
     identities = selection.factor_version_ids
     if identities is None:
-        identities = sorted(versions, key=lambda identity: (versions[identity].factor_id, identity))
+        identities = sorted(
+            versions,
+            key=lambda identity: (
+                positions.get(versions[identity].factor_id, 0),
+                versions[identity].factor_id,
+                identity,
+            ),
+        )
     if not set(identities) <= versions.keys():
         raise ExperimentRefused("not_found", RefusalKind.NOT_FOUND)
     return [versions[identity] for identity in identities]
@@ -466,7 +474,9 @@ def _treatment_id(
     return canonical_digest(key, ARTIFACT_V1)
 
 
-def project_matrix(study: PreparedStudy) -> PreparedStudy:
+def project_matrix(
+    study: PreparedStudy, *, factor_positions: Mapping[UUID, int] | None = None
+) -> PreparedStudy:
     """Filter, sort and group the complete original cohort without changing its totals."""
     if study.filter_coverage is not None:
         study = study.model_copy(update={"filter_coverage": None})
@@ -474,6 +484,15 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
     selection = study.selection.model_copy(
         update={field: getattr(study.selection, field) for field in MATRIX_CONTROL_FIELDS}
     )
+    if factor_positions is not None and selection.condition_kind is None and study.cohort_complete:
+        kinds = {
+            condition.kind
+            for row in study.rows
+            if row.unit is not None
+            for condition in row.unit.conditions
+        }
+        condition_kind = next((kind for kind in ("planned", "recorded") if kind in kinds), None)
+        selection = selection.model_copy(update={"condition_kind": condition_kind})
     transformed = (
         selection.sort is not None
         or selection.sort_response_id is not None
@@ -484,7 +503,7 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
     )
     if study.over_capacity and transformed:
         raise ExperimentRefused("prepared_cohort_over_capacity", RefusalKind.CONFLICT)
-    columns = _factor_columns(study.rows, selection)
+    columns = _factor_columns(study.rows, selection, factor_positions or {})
     _validate_columns(selection, columns, study.responses)
     if selection.condition_kind is not None:
         selection = selection.model_copy(
@@ -506,7 +525,12 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
     filter_coverage = None
     if selection.value_filter is not None:
         rows, filter_coverage = filter_rows(rows, selection.value_filter, selection)
-    rows = order_runs(rows, selection)
+    by_treatment = (
+        factor_positions is not None
+        and selection.sort is None
+        and selection.sort_response_id is None
+    )
+    rows = order_runs(rows, selection, by_treatment=by_treatment)
     groups = []
     if selection.group_by is not None:
         universe = {
@@ -520,7 +544,8 @@ def project_matrix(study: PreparedStudy) -> PreparedStudy:
         for row in rows:
             identity = _treatment_id(row, selection.condition_kind, universe)
             members.setdefault(identity, []).append(row)
-        rows = [row for group in members.values() for row in group]
+        if not by_treatment:
+            rows = [row for group in members.values() for row in group]
         groups = [
             PreparedTreatmentGroup(
                 id=identity,

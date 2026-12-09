@@ -1,16 +1,31 @@
 """Build artifact evidence from prepared response cells."""
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, TypedDict
 from uuid import UUID
 
+from app.core.study_levels import study_level_label
 from app.models.domain import ArtifactEdgeKind, ArtifactManifestKind
+from app.schemas.artifact_kpi import KpiStatistic, KpiTreatment, KpiTreatmentLevel
 from app.schemas.artifacts import KpiSpec
-from app.schemas.prepared_study import PreparedCell, PreparedRun, PreparedSelection, PreparedStudy
-from app.schemas.study_summary import ResponseSummary
+from app.schemas.prepared_study import (
+    PreparedCell,
+    PreparedResponse,
+    PreparedRun,
+    PreparedSelection,
+    PreparedStudy,
+)
+from app.schemas.study_summary import RangeCounts, ResponseSummary, RunStatistics
 from app.services.artifact_errors import ArtifactPreparationError
-from app.services.study_summary import summary_exclusion
+from app.services.prepared_matrix_values import (
+    TreatmentLevel,
+    current_value,
+    selected_conditions,
+    treatment_level,
+)
+from app.services.study_summary import range_counts, run_statistics, summary_exclusion
 
 
 class ArtifactManifestFields(TypedDict):
@@ -158,10 +173,16 @@ class KpiScope:
     exclusions: dict[str, int]
 
 
-def kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> KpiScope:
+def kpi_scope(
+    rows: Sequence[PreparedRun],
+    response_id: UUID,
+    spec: KpiSpec,
+    *,
+    treatment_run_ids: set[UUID] | None = None,
+) -> KpiScope:
     """Return the KPI's candidates, eligible entries and exclusions by block and role."""
     candidates, entries, excluded = 0, [], Counter()
-    for row in study.rows:
+    for row in rows:
         for cell in row.cells:
             if cell.response_id != response_id:
                 continue
@@ -173,6 +194,9 @@ def kpi_scope(study: PreparedStudy, response_id: UUID, spec: KpiSpec) -> KpiScop
                 continue
             candidates += 1
             reason = summary_exclusion(row, cell)
+            if reason is None and treatment_run_ids is not None and row.id not in treatment_run_ids:
+                excluded["missing_treatment"] += 1
+                continue
             if reason is None:
                 entries.append((row, cell))
             else:
@@ -187,6 +211,25 @@ _RANGE_FIELDS = {
 }
 
 
+def _scope_count(statistic: KpiStatistic, scope: KpiScope) -> float | None:
+    if statistic == "candidate_count":
+        return float(scope.candidate_count)
+    if statistic == "eligible_count":
+        return float(len(scope.entries))
+    return None
+
+
+def _statistic_value(
+    statistic: KpiStatistic, statistics: RunStatistics | None, ranges: RangeCounts | None
+) -> float | None:
+    if statistic in _RANGE_FIELDS:
+        if ranges is None:
+            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
+        return float(getattr(ranges, _RANGE_FIELDS[statistic]))
+    value = getattr(statistics, statistic) if statistics is not None else None
+    return None if value is None else float(value)
+
+
 def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float | None:
     """Read the named statistic out of the summary, or count the scope it is declared over.
 
@@ -194,10 +237,8 @@ def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float
         ArtifactPreparationError: The declared block is not one this study reports, or
             the named range accounting is unavailable for it.
     """
-    if spec.statistic == "candidate_count":
-        return float(scope.candidate_count)
-    if spec.statistic == "eligible_count":
-        return float(len(scope.entries))
+    if (count := _scope_count(spec.statistic, scope)) is not None:
+        return count
     cohort = (
         summary.overall
         if spec.block_label is None
@@ -205,15 +246,61 @@ def kpi_value(summary: ResponseSummary, spec: KpiSpec, scope: KpiScope) -> float
     )
     if cohort is None:
         raise ArtifactPreparationError("artifact_kpi_block_not_present")
-    if spec.statistic in _RANGE_FIELDS:
-        if cohort.range_counts is None:
-            raise ArtifactPreparationError("artifact_kpi_range_unavailable")
-        return float(getattr(cohort.range_counts, _RANGE_FIELDS[spec.statistic]))
     statistics = cohort.statistics
     if spec.sample_role is not None:
         roles = [item for item in cohort.roles if item.sample_role == spec.sample_role]
         statistics = roles[0].statistics if roles else None
-    if statistics is None:
-        return None
-    value = getattr(statistics, spec.statistic)
-    return None if value is None else float(value)
+    return _statistic_value(spec.statistic, statistics, cohort.range_counts)
+
+
+def kpi_treatments(
+    study: PreparedStudy, response: PreparedResponse, spec: KpiSpec
+) -> list[KpiTreatment]:
+    """Summarize complete factor assignments in matrix order, across the selected blocks."""
+    versions = study.selection.factor_version_ids or ()
+    factor_ids = {column.factor_id for column in study.factor_columns}
+    groups: dict[tuple[TreatmentLevel, ...], tuple[list[KpiTreatmentLevel], list[PreparedRun]]] = {}
+    for row in study.rows:
+        conditions = selected_conditions(row, study.selection)
+        if not conditions or {item.factor_id for item in conditions.values()} != factor_ids:
+            continue
+        levels = [conditions[version] for version in versions if version in conditions]
+        key = tuple(map(treatment_level, levels))
+        if key not in groups:
+            groups[key] = (
+                [
+                    KpiTreatmentLevel(
+                        factor_version_id=item.factor_version_id,
+                        factor_name=item.factor_name,
+                        level=study_level_label(item.value_numeric)
+                        if item.value_numeric is not None
+                        else item.value_categorical or "",
+                    )
+                    for item in levels
+                ],
+                [],
+            )
+        groups[key][1].append(row)
+    result = []
+    for levels, rows in groups.values():
+        scope = kpi_scope(rows, response.id, spec)
+        if scope.candidate_count == 0:
+            continue
+        count = _scope_count(spec.statistic, scope)
+        values = [value for _, cell in scope.entries if (value := current_value(cell)) is not None]
+        value = (
+            count
+            if count is not None
+            else _statistic_value(
+                spec.statistic, run_statistics(values), range_counts(response, values)
+            )
+        )
+        result.append(
+            KpiTreatment(
+                levels=levels,
+                value=value,
+                eligible_count=len(scope.entries),
+                run_ids=[row.id for row, _ in scope.entries],
+            )
+        )
+    return result

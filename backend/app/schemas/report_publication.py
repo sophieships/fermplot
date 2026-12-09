@@ -20,10 +20,10 @@ from app.models.domain import (
     REPORT_ITEM_LIMIT,
     REPORT_RETAINED_POINT_LIMIT,
 )
+from app.schemas.artifact_kpi import KpiPayload
 from app.schemas.artifacts import (
     ArtifactAttribution,
     ArtifactPayload,
-    KpiPayload,
     ResponseTablePayload,
     SeriesPayload,
 )
@@ -112,7 +112,7 @@ class PublicationItem(Closed):
         ):
             raise ValueError("A timeseries item must retain at least one point")
         if isinstance(self.payload, KpiPayload) and (
-            self.payload.value is None or self.payload.eligible_count == 0
+            not self.payload.has_result or self.payload.eligible_count == 0
         ):
             raise ValueError("A KPI with no eligible result cannot be published")
         return self

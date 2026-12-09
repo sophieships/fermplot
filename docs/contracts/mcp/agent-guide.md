@@ -52,11 +52,13 @@ Each artifact `spec` names its `kind` and the query behind it:
   Run event reads also carry the closed-list `event_kind` and its origin.
 - `response_table:v1`: one page of a study's response matrix. `query` is a `table`
   query: `experiment_id`, optional `response_ids`, matrix controls and sort.
+  The default uses study factor columns and orders runs by factor level, block and run.
 - `kpi:v1`: one statistic of one response. `query` is a `table` query without
   matrix controls, and `response_id` is among the responses it selects. `statistic`
   is `run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
   `candidate_count` or a range count. Omit `block_label` for all blocks.
-  A `sample_role` takes only a descriptive statistic.
+  A `sample_role` takes only a descriptive statistic. Set `by_treatment` to capture
+  the statistic and eligible run count for each treatment.
 - `effects:v1`: the Effects outcome of one response. Name its `experiment_id` and
   `response_id`. Saving requires current results and retains fits and refusals.
 - `markdown:v1`: a narrative of heading, paragraph and list blocks. A `citation`

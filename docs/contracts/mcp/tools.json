@@ -1985,6 +1985,11 @@
                 "default": null,
                 "title": "Block Label"
               },
+              "by_treatment": {
+                "default": false,
+                "title": "By Treatment",
+                "type": "boolean"
+              },
               "kind": {
                 "const": "kpi:v1",
                 "title": "Kind",
@@ -3567,6 +3572,11 @@
                 ],
                 "default": null,
                 "title": "Block Label"
+              },
+              "by_treatment": {
+                "default": false,
+                "title": "By Treatment",
+                "type": "boolean"
               },
               "kind": {
                 "const": "kpi:v1",

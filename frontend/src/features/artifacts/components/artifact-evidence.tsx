@@ -431,15 +431,32 @@ export function ArtifactEvidence({
       {rendering.kpi ? (
         <section aria-label="Reported statistic" className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="wrap-anywhere text-3xl font-medium tabular-nums">
-              {rendering.kpi.text}
-              {rendering.kpi.runLabels.length > 0 && (
-                <span className="text-sm font-normal">
-                  {' · '}
-                  {rendering.kpi.runLabels.join(', ')}
-                </span>
-              )}
-            </p>
+            {rendering.kpi.treatments?.length ? (
+              <dl className="flex flex-wrap gap-x-8 gap-y-3">
+                {rendering.kpi.treatments.map((row) => (
+                  <div key={row.key} className="space-y-1">
+                    <dt className="text-sm">{row.label}</dt>
+                    <dd className="text-2xl font-medium tabular-nums">
+                      {row.text}{' '}
+                      <span className="text-sm font-normal">(n={row.eligibleCount})</span>
+                    </dd>
+                    {row.runLabels.length > 0 && (
+                      <dd className="text-sm">{row.runLabels.join(', ')}</dd>
+                    )}
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="wrap-anywhere text-3xl font-medium tabular-nums">
+                {rendering.kpi.text}
+                {rendering.kpi.runLabels.length > 0 && (
+                  <span className="text-sm font-normal">
+                    {' · '}
+                    {rendering.kpi.runLabels.join(', ')}
+                  </span>
+                )}
+              </p>
+            )}
             {choiceEvidence && (
               <ChoiceMarker
                 choiceEvidence={choiceEvidence}

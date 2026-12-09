@@ -209,8 +209,29 @@ def filter_rows(
     )
 
 
-def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[PreparedRun]:
-    """Order one typed column with nulls last and ascending UUID ties in either direction."""
+def selected_conditions(
+    row: PreparedRun, selection: PreparedSelection
+) -> dict[UUID, PreparedCondition]:
+    """Return a run's conditions for the selected source, keyed by factor version."""
+    return {
+        condition.factor_version_id: condition
+        for condition in (row.unit.conditions if row.unit else ())
+        if condition.kind == selection.condition_kind
+    }
+
+
+def _level_order(condition: PreparedCondition | None) -> tuple[bool, Decimal | str]:
+    if condition is None:
+        return True, ""
+    if condition.value_numeric is not None:
+        return False, Decimal(condition.value_numeric)
+    return False, condition.value_categorical or ""
+
+
+def order_runs(
+    rows: list[PreparedRun], selection: PreparedSelection, *, by_treatment: bool = False
+) -> list[PreparedRun]:
+    """Apply the declared sort, or the treatment defaults for a saved matrix."""
     selector = selection.sort
     if selector is None and selection.sort_response_id is not None:
         selector = MatrixResponseSort(
@@ -222,6 +243,18 @@ def order_runs(rows: list[PreparedRun], selection: PreparedSelection) -> list[Pr
         present = [(row, value) for row, value in valued if value is not None]
         present.sort(key=lambda item: item[1], reverse=selector.direction == "desc")
         return [row for row, _ in present] + [row for row, value in valued if value is None]
+    versions = selection.factor_version_ids
+    if by_treatment and versions is not None and versions:
+
+        def treatment_order(
+            row: PreparedRun,
+        ) -> tuple[tuple[tuple[bool, Decimal | str], ...], bool, str, str, UUID]:
+            conditions = selected_conditions(row, selection)
+            levels = tuple(_level_order(conditions.get(version)) for version in versions)
+            block = row.unit.block_label if row.unit else None
+            return levels, block is None, block or "", row.name, row.id
+
+        return sorted(rows, key=treatment_order)
     if selection.run_ids is not None and selection.group_by is None:
         positions = {identity: index for index, identity in enumerate(selection.run_ids)}
         return sorted(rows, key=lambda row: positions[row.id])

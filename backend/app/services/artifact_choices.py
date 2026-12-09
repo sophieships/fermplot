@@ -15,7 +15,8 @@ from app.schemas.artifact_choices import (
     ArtifactChoiceEvidence,
     ArtifactValueChoices,
 )
-from app.schemas.artifacts import ArtifactPayload, KpiPayload, ResponseTablePayload
+from app.schemas.artifact_kpi import KpiPayload
+from app.schemas.artifacts import ArtifactPayload, ResponseTablePayload
 
 
 def _displayed_results(payload: ResponseTablePayload | KpiPayload) -> list[UUID]:
