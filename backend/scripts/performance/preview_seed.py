@@ -96,6 +96,8 @@ def seed_catalogue(engine) -> PreviewCatalogue:
     with Session(engine) as db, redirect_stdout(sys.stderr):
         seed_development(db)
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == METRIC_CODE))
+        if metric is None:
+            raise RuntimeError(f"Benchmark catalogue is missing metric {METRIC_CODE}")
         metric.is_reviewed = True
         metric.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
         inverse_hour = Unit(

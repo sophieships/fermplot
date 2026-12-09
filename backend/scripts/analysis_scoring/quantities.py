@@ -151,10 +151,9 @@ def growth_interval_coverage(run: CorpusRun) -> RunScore:
 
 
 def _yield_on_glucose(run: CorpusRun, formed: Readings | None) -> Measured | Refused:
-    inputs = withdrawal_input(run) | {
-        "formed_concentration": run_input(formed),
-        "consumed_concentration": run_input(run.channels.get(GLUCOSE)),
-    }
+    inputs = withdrawal_input(run)
+    inputs["formed_concentration"] = run_input(formed)
+    inputs["consumed_concentration"] = run_input(run.channels.get(GLUCOSE))
     if GLUCOSE_DELIVERED in run.channels:
         inputs["consumed_delivered"] = run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
     result = evaluate_run_balance(run, "yield:v1", inputs, AllWindow(kind="all"))

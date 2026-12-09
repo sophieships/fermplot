@@ -41,7 +41,10 @@ def _snapshot(config: TestDatabaseConfig) -> DatabaseSnapshot:
                 cursor.execute(
                     "SELECT pg_current_wal_lsn()::text, pg_database_size(current_database())"
                 )
-                wal_lsn, database_bytes = cursor.fetchone()
+                counters = cursor.fetchone()
+                if counters is None:
+                    raise RuntimeError("Postgres did not return the WAL LSN and database size")
+                wal_lsn, database_bytes = counters
                 cursor.execute(
                     """
                     SELECT stats.schemaname || '.' || stats.relname,
@@ -72,7 +75,10 @@ def _wal_delta(config: TestDatabaseConfig, before: str, after: str) -> int:
                     "SELECT pg_wal_lsn_diff(%s::pg_lsn, %s::pg_lsn)::bigint",
                     (after, before),
                 )
-                return int(cursor.fetchone()[0])
+                delta = cursor.fetchone()
+                if delta is None:
+                    raise RuntimeError("Postgres did not return the WAL delta")
+                return int(delta[0])
 
 
 def _report(

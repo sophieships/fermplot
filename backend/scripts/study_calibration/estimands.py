@@ -217,12 +217,15 @@ def linear_truths(
     truths: dict[EffectKey, Truth | None] = {}
     for key, row in weights.items():
         used = {kind: weight for kind, weight in (row or {}).items() if weight != 0.0}
-        if row is None or any(stats.get(kind) is None for kind in used):
+        terms = [
+            (weight, entry)
+            for kind, weight in used.items()
+            if (entry := stats.get(kind)) is not None
+        ]
+        if row is None or len(terms) != len(used):
             truths[key] = None
             continue
-        value = math.fsum(weight * stats[kind].mean for kind, weight in used.items())
-        error = math.fsum(
-            weight**2 * stats[kind].variance / stats[kind].runs for kind, weight in used.items()
-        )
+        value = math.fsum(weight * entry.mean for weight, entry in terms)
+        error = math.fsum(weight**2 * entry.variance / entry.runs for weight, entry in terms)
         truths[key] = Truth(value, math.sqrt(error))
     return truths
