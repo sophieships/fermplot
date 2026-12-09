@@ -27,6 +27,7 @@ from scripts.analysis_scoring.columns import (
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 from scripts.analysis_scoring.results import Measured, Refused, RunScore
+from scripts.synth_data.observations import PRODUCT
 
 
 def score_specific_rate(run: CorpusRun, *, method: SpecificRateMethodName) -> RunScore:
@@ -92,19 +93,26 @@ def score_cho_qp(run: CorpusRun) -> RunScore:
     """Compare mean CHO productivity with the generator's clean qP."""
     if run.model_key != "cho_fed_batch":
         return None
-    reference = run.truth["signatures"]["mean_qp_pg_per_cell_day"]
     result = _evaluate_rate(
         run,
         "mean_specific_rate:v1",
         "product",
-        run.channels.get("Product Concentration (g/L)"),
+        run.channels.get(PRODUCT),
         run.channels.get(VIABLE_CELL_DENSITY),
         AllWindow(),
         cell_density=True,
     )
-    return (
-        Refused(str(result.reason)) if result.value is None else Measured(result.value, reference)
-    )
+    if result.value is None:
+        return Refused(str(result.reason))
+    truth = run.truth.get("balance", {}).get("cho_qp")
+    if truth is None:
+        return Refused("cho_qp_truth_missing")
+    if (result.actual_start_hours, result.actual_end_hours) != (
+        truth["start_hours"],
+        truth["end_hours"],
+    ):
+        return Refused("cho_qp_truth_window_mismatch")
+    return Measured(result.value, truth["mean_qp_pg_per_cell_day"])
 
 
 def _evaluate_rate(
