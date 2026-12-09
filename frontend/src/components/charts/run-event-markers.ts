@@ -13,11 +13,13 @@ import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import {
   byLabelPriority,
+  drawsRule,
   EVENT_LABEL_SIZE_PX,
   eventLabelDrawing,
   eventLabelWeight,
   isFault,
   isIncident,
+  isUnrecognised,
   labelRank,
   layoutEventLabels,
   mergeCoincidentMarkers,
@@ -119,15 +121,41 @@ function incidentMark(x: number, plotTopPx: number, theme: ChartTheme) {
   };
 }
 
+const EVENT_RING_RADIUS_PX = 3;
+
+function unrecognisedMark(x: number, plotTopPx: number, theme: ChartTheme) {
+  return {
+    type: 'circle' as const,
+    shape: { cx: x, cy: plotTopPx + EVENT_RING_RADIUS_PX + 1, r: EVENT_RING_RADIUS_PX },
+    style: { fill: theme.card, stroke: theme.event, lineWidth: 1.5 },
+  };
+}
+
+interface EventMark {
+  hours: number;
+  shape: 'incident' | 'unrecognised';
+}
+
+function marksOf(markers: readonly RunEventMarker[]): EventMark[] {
+  const at = (keep: (marker: RunEventMarker) => boolean) => [
+    ...new Set(markers.filter(keep).map((marker) => marker.hours)),
+  ];
+  return [
+    ...at(isIncident).map((hours) => ({ hours, shape: 'incident' as const })),
+    ...at(isUnrecognised).map((hours) => ({ hours, shape: 'unrecognised' as const })),
+  ];
+}
+
 /**
  * Draws the labels at render time against the plot ECharts laid out, so they are placed
  * again on every zoom and resize. ECharts calls this once per item; the first call of a
  * render lays out the whole set and the others reuse it. The items after the labels are
- * incident marks.
+ * marks at the top of the plot.
  */
 function renderEventLabels(
   labelled: readonly RunEventMarker[],
   rules: readonly RunEventMarker[],
+  marks: readonly EventMark[],
   theme: ChartTheme
 ) {
   let layout: { key: string; placed: Map<number, PlacedEventLabel> } | null = null;
@@ -138,8 +166,12 @@ function renderEventLabels(
     const box = params.coordSys as unknown as { x: number; y: number; width: number };
     const toPx = (hours: number) => api.coord([hours, Number.NaN])[0];
     if (params.dataIndex >= labelled.length) {
-      const x = toPx(Number(api.value(0)));
-      return x < box.x || x > box.x + box.width ? null : incidentMark(x, box.y, theme);
+      const mark = marks[params.dataIndex - labelled.length];
+      const x = toPx(mark.hours);
+      if (x < box.x || x > box.x + box.width) return null;
+      return mark.shape === 'incident'
+        ? incidentMark(x, box.y, theme)
+        : unrecognisedMark(x, box.y, theme);
     }
     // The time axis is linear, so the plot span and two points fix every position.
     const key = [box.x, box.width, toPx(0), toPx(1)].join(' ');
@@ -200,7 +232,7 @@ export interface EventAnnotationInput {
   id: string;
   markers: readonly RunEventMarker[];
   theme: ChartTheme;
-  /** The event the time axis names, from `axisOriginLabel`: its rule at hour 0 goes unlabelled. */
+  /** The event the time axis names, from `axisOriginLabel`: it draws no rule at hour 0. */
   axisOrigin: string | null;
   markArea?: MarkAreaComponentOption;
 }
@@ -208,8 +240,8 @@ export interface EventAnnotationInput {
 export type EventAnnotationSeries = CustomSeriesOption & { id: string };
 
 /**
- * The data-less series events are drawn on: rules, bands, incident marks and the labels above
- * the plot. A markLine on `series[0]` disappears when the legend hides that series; this
+ * The data-less series events are drawn on: rules, bands, marks at the top of the plot and the
+ * labels above it. A markLine on `series[0]` disappears when the legend hides that series; this
  * series adds nothing to the y extent.
  */
 export function eventAnnotationSeries({
@@ -219,16 +251,14 @@ export function eventAnnotationSeries({
   axisOrigin,
   markArea,
 }: EventAnnotationInput): EventAnnotationSeries | undefined {
-  const timeline = markers.filter((marker) => !isIncident(marker));
-  const incidents = [...new Set(markers.filter(isIncident).map((marker) => marker.hours))];
-  const markLine = runEventMarkLine(timeline, theme);
-  if (!markLine && incidents.length === 0 && !markArea) return undefined;
-  const rules = mergeCoincidentMarkers(timeline);
-  const labelled = byLabelPriority(
-    mergeCoincidentMarkers(
-      timeline.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin)
-    )
+  const timeline = markers.filter(
+    (marker) => drawsRule(marker) && (marker.hours !== 0 || marker.label !== axisOrigin)
   );
+  const marks = marksOf(markers);
+  const markLine = runEventMarkLine(timeline, theme);
+  if (!markLine && marks.length === 0 && !markArea) return undefined;
+  const rules = mergeCoincidentMarkers(timeline);
+  const labelled = byLabelPriority(rules);
 
   return {
     id,
@@ -243,8 +273,8 @@ export function eventAnnotationSeries({
     xAxisIndex: 0,
     yAxisIndex: 0,
     encode: { x: 0 },
-    data: [...labelled.map((marker) => [marker.hours]), ...incidents.map((hours) => [hours])],
-    renderItem: renderEventLabels(labelled, rules, theme),
+    data: [...labelled.map((marker) => [marker.hours]), ...marks.map(({ hours }) => [hours])],
+    renderItem: renderEventLabels(labelled, rules, marks, theme),
     ...(markLine ? { markLine } : {}),
     ...(markArea ? { markArea } : {}),
   };

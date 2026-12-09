@@ -209,7 +209,9 @@ describe('buildRunTimeSeriesOption event markers', () => {
     const annotation = series.filter((entry) => entry.id === RUN_EVENT_SERIES_ID);
 
     expect(annotation).toHaveLength(1);
-    expect((annotation[0].markLine as { data: unknown[] }).data).toHaveLength(EVENTS.length);
+    expect((annotation[0].markLine as { data: unknown[] }).data).toEqual([
+      { xAxis: 2, name: 'Feed start' },
+    ]);
     expect(annotation[0]).toMatchObject({
       type: 'custom',
       silent: true,

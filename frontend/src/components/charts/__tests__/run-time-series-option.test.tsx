@@ -991,10 +991,10 @@ describe('buildRunTimeSeriesOption event markers render', () => {
     expect(eventPaths(container).length).toBeGreaterThan(0);
   });
 
-  it('draws one vertical per event, labelled with its type as a word', () => {
+  it('draws one vertical per event but the one the axis is named after, labelled as a word', () => {
     const container = renderExpectingNoMissingModules(optionWithEvents(FOUR_EVENTS));
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
     expect(container.textContent).toContain('Hours from inoculation');
   });
@@ -1007,7 +1007,7 @@ describe('buildRunTimeSeriesOption event markers render', () => {
       legend: { ...(option.legend as object), selected: { [firstName]: false } },
     } as RunTimeSeriesOption);
 
-    expect(eventPaths(container)).toHaveLength(FOUR_EVENTS.length);
+    expect(eventPaths(container)).toHaveLength(FOUR_EVENT_LABELS.length);
     for (const label of FOUR_EVENT_LABELS) expect(container.textContent).toContain(label);
   });
 

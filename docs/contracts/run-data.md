@@ -836,16 +836,18 @@ and version. A scientist's declaration records their actor, principal ID, and ti
 
 The run data and comparison responses carry each event's `event_kind`. A chart gives the
 label line above the plot to a contamination first, then to the process milestones. Next
-come inoculation and the final harvest, which the ends of the data already show. Events of
-kind `unassigned` come last. A label never slides to make room for a lower-ranked one, and a
-leader runs only a short way under another label. The chart leaves out a label that cannot
-fit, keeps its rule, and the hover card names it. The chart sets a contamination label in a
-heavier weight.
+come inoculation and the final harvest, which the ends of the data already show. A label
+never slides to make room for a lower-ranked one, and a leader runs only a short way under
+another label. The chart leaves out a label that cannot fit, keeps its rule, and the hover
+card names it. The chart sets a contamination label in a heavier weight. When the axis title
+names the event at hour 0, the chart draws no rule for that event.
 
 The incident kinds are `antifoam_addition`, `foam_out`, `utility_upset` and
-`probe_calibration`. A chart draws each incident as a mark at the top of the plot, without a
-label, and the hover card names it. Compare marks an incident or a contamination where it
-happened in each run.
+`probe_calibration`. A chart draws each incident as a filled mark at the top of the plot,
+with no rule or label. The hover card names it. The chart draws an event of kind
+`unassigned` the same way, as a ring. Compare marks these events and a contamination where
+they happened in each run. An event type the catalogue knows in any run of a cohort takes
+that kind in every run.
 
 The global catalogs at `GET /api/event-kinds` and `GET /api/operation-modes`
 are available to authenticated readers in position order. Codes are stable

@@ -52,17 +52,28 @@ export function isFault(marker: Pick<RunEventMarker, 'kind'>): boolean {
   return marker.kind === 'contamination_detected';
 }
 
+/** A source label the catalogue does not know: drawn as a ring the hover card names. */
+export function isUnrecognised(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return marker.kind === 'unassigned';
+}
+
+/**
+ * A rule promises a name above it, so only the events that claim the label line get one. The
+ * others are marks at the top of the plot.
+ */
+export function drawsRule(marker: Pick<RunEventMarker, 'kind'>): boolean {
+  return !isIncident(marker) && !isUnrecognised(marker);
+}
+
 const RUN_END_KINDS: ReadonlySet<string> = new Set(['inoculation', 'final_harvest']);
 
 /**
  * Lower claims the label line first: contamination, then the process milestones, then the
- * run's two ends, which the start and end of the data already show, then a source label the
- * catalogue does not know, which can still name a milestone.
+ * run's two ends, which the start and end of the data already show.
  */
 export function labelRank(marker: Pick<RunEventMarker, 'kind'>): number {
   if (isFault(marker)) return 0;
   if (marker.kind !== undefined && RUN_END_KINDS.has(marker.kind)) return 2;
-  if (marker.kind === 'unassigned') return 3;
   return 1;
 }
 
@@ -132,12 +143,12 @@ export function mergeCoincidentMarkers(markers: readonly RunEventMarker[]): RunE
 }
 
 /**
- * The event the time axis counts from: one event type at hour 0. The axis title names it,
- * so its rule carries no label of its own.
+ * The event the time axis counts from: one ruled event type at hour 0. The axis title names
+ * it, so it draws no rule: one would sit on the y axis and say the title again.
  */
 export function axisOriginLabel(markers: readonly RunEventMarker[]): string | null {
   const labels = new Set(
-    markers.filter((marker) => marker.hours === 0 && !isIncident(marker)).map((m) => m.label)
+    markers.filter((marker) => marker.hours === 0 && drawsRule(marker)).map((m) => m.label)
   );
   return labels.size === 1 ? [...labels][0] : null;
 }

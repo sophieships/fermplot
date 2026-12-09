@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PANEL_Y_GUTTER_PX } from '../event-label-placement';
 import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
 import {
   eventGeometry,
@@ -79,11 +80,12 @@ describe('metric panel x axis', () => {
 });
 
 describe('the event a metric panel counts hours from', () => {
-  it('names the x axis after the event at hour 0 and leaves its rule unlabelled', () => {
+  it('names the x axis after the event at hour 0 and draws no rule over the y axis for it', () => {
     const svg = renderSvg(buildMetricPanelOption(input()));
     const { rules, labels } = eventGeometry(svg);
 
-    expect(rules).toHaveLength(2);
+    expect(rules.map(({ x }) => x)).not.toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(rules).toHaveLength(1);
     expect(labels.map((label) => label.text)).toEqual(['Feed start']);
     expect(renderedTexts(svg)).toContain('Hours from inoculation');
   });

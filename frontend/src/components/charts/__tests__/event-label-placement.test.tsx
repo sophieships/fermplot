@@ -164,19 +164,27 @@ describe('mergeCoincidentMarkers', () => {
     ]);
   });
 
-  it('ranks a merged label as its best-known event', () => {
+  it('ranks a merged label as its highest-ranked event', () => {
     expect(
       mergeCoincidentMarkers([
-        { hours: 8, label: 'Media change', kind: 'unassigned' },
-        { hours: 8, label: 'Feed start', kind: 'feed_start' },
+        { hours: 0, label: 'Inoculation', kind: 'inoculation' },
+        { hours: 0, label: 'Transfer', kind: 'transfer' },
       ])
-    ).toEqual([{ hours: 8, label: 'Media change · Feed start', kind: 'feed_start' }]);
+    ).toEqual([{ hours: 0, label: 'Inoculation · Transfer', kind: 'transfer' }]);
   });
 });
 
 describe('axisOriginLabel', () => {
   it.each([
     ['one event at hour 0', [{ hours: 0, label: 'Inoculation' }], 'Inoculation'],
+    [
+      'one event at hour 0 beside an unrecognised one',
+      [
+        { hours: 0, label: 'Inoculation' },
+        { hours: 0, label: 'Media fill', kind: 'unassigned' },
+      ],
+      'Inoculation',
+    ],
     [
       'the same event twice at hour 0',
       [0, 0].map((hours) => ({ hours, label: 'Inoculation' })),

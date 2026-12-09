@@ -160,11 +160,11 @@ describe('buildMetricPanelOption', () => {
     }
   });
 
-  it('draws one thin solid event rule per event, on its own annotation series', () => {
+  it('draws one thin solid rule per event but the axis origin, on its own annotation series', () => {
     const option = buildMetricPanelOption(input());
     const annotation = annotationSeries(option);
 
-    expect(annotation?.markLine?.data).toHaveLength(2);
+    expect(annotation?.markLine?.data).toEqual([{ xAxis: 8, name: 'Feed start' }]);
     expect(annotation?.markLine?.lineStyle).toMatchObject({ type: 'solid', width: 1 });
     expect(annotation?.markLine?.lineStyle?.color).toBe(TEST_CHART_THEME.event);
   });
@@ -196,7 +196,7 @@ describe('buildMetricPanelOption', () => {
       )
     );
 
-    expect(rules).toHaveLength(3);
+    expect(rules).toHaveLength(2);
     expect(labels.map((label) => label.text)).toEqual(['Feed start · Production start', 'Harvest']);
   });
 
@@ -222,7 +222,7 @@ describe('buildMetricPanelOption', () => {
   it('still draws rules and the band on a panel with no line', () => {
     const option = buildMetricPanelOption(input({ points: [] }));
 
-    expect(annotationSeries(option)?.markLine?.data).toHaveLength(2);
+    expect(annotationSeries(option)?.markLine?.data).toHaveLength(1);
     expect(annotationSeries(option)?.markArea?.data).toHaveLength(1);
   });
 
@@ -718,7 +718,38 @@ describe('event kinds', () => {
     expect(eventGeometry(svg).rules).toHaveLength(2);
   });
 
-  it('labels a milestone before an unrecognised event beside it', () => {
+  it('rings an event the catalogue does not know at the top of the plot, with no rule or label', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [0, 48],
+          productionBand: null,
+          events: [
+            { hours: 12, label: 'Induction', kind: 'induction' },
+            { hours: 20, label: 'Media change', kind: 'unassigned' },
+          ],
+        })
+      )
+    );
+    const geometry = eventGeometry(svg);
+    const rings = [
+      ...svg.matchAll(
+        new RegExp(
+          `<path d="M(-?[\\d.]+) (-?[\\d.]+)A[^"]*"[^>]*fill="${TEST_CHART_THEME.card}" stroke="${TEST_CHART_THEME.event}"`,
+          'g'
+        )
+      ),
+    ].map((match) => [Number(match[1]), Number(match[2])]);
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Induction']);
+    expect(geometry.rules).toHaveLength(1);
+    expect(rings).toHaveLength(1);
+    const [, ringY] = rings[0];
+    expect(ringY).toBeGreaterThan(geometry.rules[0].top);
+    expect(ringY - geometry.rules[0].top).toBeLessThan(10);
+  });
+
+  it('leaves the label line and the rules to the milestone beside an unrecognised event', () => {
     const geometry = eventGeometry(
       renderSvg(
         buildMetricPanelOption(
@@ -736,7 +767,8 @@ describe('event kinds', () => {
     );
 
     expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start']);
-    expect(geometry.rules).toHaveLength(2);
+    expect(geometry.leaders).toEqual([]);
+    expect(geometry.rules).toHaveLength(1);
   });
 });
 

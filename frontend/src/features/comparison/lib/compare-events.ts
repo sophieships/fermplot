@@ -1,4 +1,9 @@
-import { isFault, isIncident, labelRank } from '@/components/charts/event-label-placement';
+import {
+  drawsRule,
+  isFault,
+  isUnrecognised,
+  labelRank,
+} from '@/components/charts/event-label-placement';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { KindedRunEventSummary } from '@/lib/api/endpoints/runs';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
@@ -19,6 +24,18 @@ export function cohortEventBands(
 ): MetricPanelEventBand[] {
   const spans = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
   const marks = new Map<string, MetricPanelEventBand>();
+  // A type the catalogue knows in any run is drawn as that kind in every run, whichever run
+  // comes first.
+  const known = new Map<string, string>();
+  for (const run of runs) {
+    for (const { event_type, event_kind: kind } of run.events) {
+      if (isUnrecognised({ kind })) continue;
+      const key = eventTypeKey(event_type);
+      const seen = known.get(key);
+      if (seen === undefined || labelRank({ kind }) < labelRank({ kind: seen }))
+        known.set(key, kind);
+    }
+  }
 
   for (const run of runs) {
     for (const event of run.events) {
@@ -34,16 +51,16 @@ export function cohortEventBands(
       }
       // An event type that humanises to nothing keeps its raw code.
       const label = humanizeCode(event.event_type) || event.event_type;
-      const kind = event.event_kind;
-      // An incident or a contamination is marked where it happened in each run: a span would
-      // tint the plot between unrelated upsets.
-      if (isIncident({ kind }) || isFault({ kind })) {
-        const at = JSON.stringify([eventTypeKey(event.event_type), hours]);
+      // The anchor matches types trimmed and lower-cased; bands group them the same way.
+      const key = eventTypeKey(event.event_type);
+      const kind = known.get(key) ?? event.event_kind;
+      // An event drawn as a mark, or a contamination, is marked where it happened in each run:
+      // a span would tint the plot between unrelated upsets.
+      if (!drawsRule({ kind }) || isFault({ kind })) {
+        const at = JSON.stringify([key, hours]);
         if (!marks.has(at)) marks.set(at, { label, from: hours, to: hours, kind });
         continue;
       }
-      // The anchor matches types trimmed and lower-cased; bands group them the same way.
-      const key = eventTypeKey(event.event_type);
       const span = spans.get(key);
       if (!span) {
         spans.set(key, { label, from: hours, to: hours, kind, runIds: new Set([run.runId]) });
@@ -51,8 +68,6 @@ export function cohortEventBands(
         span.from = Math.min(span.from, hours);
         span.to = Math.max(span.to, hours);
         span.runIds.add(run.runId);
-        // A kind known in any run ranks the band, whichever run comes first.
-        if (labelRank({ kind }) < labelRank(span)) span.kind = kind;
       }
     }
   }

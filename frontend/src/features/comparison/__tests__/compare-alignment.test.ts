@@ -155,7 +155,25 @@ describe('cohortEventBands', () => {
     ]);
   });
 
-  it('ranks a band by the best-known kind among its runs', () => {
+  it('marks an event the catalogue does not know where it happened in each run', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ do_cascade_on: 5 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ do_cascade_on: 9 }) },
+      ].map((run) => ({
+        ...run,
+        events: run.events.map((event) => ({ ...event, event_kind: 'unassigned' })),
+      })),
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      { label: 'Do cascade on', from: 5, to: 5, kind: 'unassigned' },
+      { label: 'Do cascade on', from: 9, to: 9, kind: 'unassigned' },
+    ]);
+  });
+
+  it('bands a type the catalogue knows in one run as that kind in every run', () => {
     const bands = cohortEventBands(
       [
         {
