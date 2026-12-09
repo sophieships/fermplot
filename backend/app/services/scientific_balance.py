@@ -152,7 +152,7 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
     ),
     "closure:v1": BalanceMethodDefinition(2, interval_withheld="not_propagated_through_balance"),
     "mass_closure:v1": BalanceMethodDefinition(
-        2, interval_withheld="not_propagated_through_balance"
+        3, interval_withheld="not_propagated_through_balance"
     ),
 }
 

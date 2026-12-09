@@ -11,6 +11,7 @@ class RefusalReason(StrEnum):
     """Closed stable codes for every way the balance declines to give a value."""
 
     NO_VOLUME_CHANNEL = "no_volume_channel"
+    BROTH_DENSITY_MISSING = "broth_density_missing"
     NO_ONLINE_BRACKET = "no_online_bracket"
     BRACKET_TOO_WIDE = "bracket_too_wide"
     INSUFFICIENT_OBSERVATIONS = "insufficient_observations"

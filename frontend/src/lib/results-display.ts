@@ -88,6 +88,7 @@ const REASON_LABELS: Record<ReasonCode, string> = {
   non_positive_outlet_inert: 'the outlet inert gas fraction must be positive',
   non_positive_input: 'the input amount must be positive',
   too_little_consumed_to_judge: 'too little was consumed to assess closure',
+  broth_density_missing: 'the run needs a declared broth density',
   end_mass_not_independent: 'the final mass needs an independent measurement',
   delivered_twice: 'the same delivery is recorded twice',
   bottle_reversal: 'the feed bottle mass increased',

@@ -33,9 +33,6 @@ ROLE_QUANTITY_KINDS: Mapping[BalanceRole, QuantityKind] = {
     "formed_delivered": "cumulative_amount_delivered",
     "consumed_concentration": "concentration",
     "consumed_delivered": "cumulative_amount_delivered",
-    "vessel_mass": "vessel_mass",
-    "density": "density",
-    "mass_removed": "cumulative_amount_removed",
     "oxygen_uptake": "cumulative_net_gas_exchange",
     "carbon_dioxide_release": "cumulative_net_gas_exchange",
     "species": "concentration",
@@ -47,7 +44,6 @@ ENTRY_QUANTITY_KINDS: Mapping[EntryRole, QuantityKind] = {
     "delivered": "cumulative_amount_delivered",
     "removed": "cumulative_amount_removed",
 }
-SOLUTION_QUANTITY_KIND: QuantityKind = "cumulative_mass_delivered"
 
 
 class MetricIdentity(NamedTuple):
@@ -125,11 +121,6 @@ def balance_role_problems(
                 problem := _gas_unit_problem(spec.inputs[role].metric_id, found[role], unit_check)
             ) is not None:
                 problems[role] = problem
-        for name, given in spec.solutions.items():
-            if (
-                problem := _kind_problem(identities[given.metric_id], SOLUTION_QUANTITY_KIND)
-            ) is not None:
-                problems[f"solutions.{name}"] = problem
         return problems | _gas_problems(spec, identities, species, unit_check)
     fitting = found.keys() - problems.keys()
     for concentration, delivered in SPECIES_ROLES.items():

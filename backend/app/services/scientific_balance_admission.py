@@ -61,13 +61,19 @@ def _context_reason(
     return unit.reason if isinstance(unit, Unresolved) else context
 
 
-def _bounds(spec: ScientificSpecV2, inputs: Sequence[RunEvaluationInput]) -> tuple[float, float]:
+def _bounds(
+    spec: ScientificSpecV2,
+    inputs: Sequence[RunEvaluationInput],
+    run_window: ResolvedInterval | None,
+) -> tuple[float, float]:
     window = spec.selection.window
     if isinstance(window, AllWindow):
         return -math.inf, math.inf
     if isinstance(window, IntervalWindow):
         return window.start_hours, window.end_hours
     instances = {run_input.window_instance for run_input in inputs}
+    if run_window is not None:
+        instances.add(run_window)
     if len(instances) != 1:
         raise ValueError("every input of one run carries the same phase instance")
     (instance,) = instances
@@ -86,7 +92,9 @@ class Admitted:
     assay_origins: Mapping[str, Mapping[float, str]]
 
 
-def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) -> UUID:
+def one_run(
+    spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput], *, run_id: UUID | None = None
+) -> UUID:
     """Return the run every input belongs to.
 
     Raises:
@@ -95,6 +103,8 @@ def one_run(spec: ScientificSpecV2, inputs: Mapping[str, RunEvaluationInput]) ->
     if inputs.keys() != spec_inputs(spec).keys():
         raise ValueError("the inputs are exactly the spec's roles and entry inputs")
     run_ids = {run_input.run_id for run_input in inputs.values()}
+    if run_id is not None:
+        run_ids.add(run_id)
     if len(run_ids) != 1:
         raise ValueError("every input belongs to one run")
     return run_ids.pop()
@@ -112,6 +122,7 @@ def admit_inputs(
     logged: str | None = None,
     opening_hours: float | None = None,
     censored_role: str | None = None,
+    run_window: ResolvedInterval | None = None,
 ) -> BalanceResult | Admitted:
     """Bucket every input's observations and return the readings the balance reads.
 
@@ -172,7 +183,7 @@ def admit_inputs(
                 else None,
             )
 
-    bounds = _bounds(spec, [inputs[key] for key in active])
+    bounds = _bounds(spec, [inputs[key] for key in active], run_window)
     if opening_hours is not None:
         bounds = (min(opening_hours, bounds[1]), bounds[1])
     quality = frozenset(spec.selection.quality)

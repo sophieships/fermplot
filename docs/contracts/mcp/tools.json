@@ -5639,48 +5639,6 @@
             "title": "ClosureCalculation",
             "type": "object"
           },
-          "ClosureDensityConstant": {
-            "additionalProperties": false,
-            "description": "A declared density in g/L with its source.",
-            "properties": {
-              "constant": {
-                "exclusiveMinimum": 0,
-                "title": "Constant",
-                "type": "number"
-              },
-              "source": {
-                "minLength": 1,
-                "title": "Source",
-                "type": "string"
-              }
-            },
-            "required": [
-              "constant",
-              "source"
-            ],
-            "title": "ClosureDensityConstant",
-            "type": "object"
-          },
-          "ClosureDensityValue": {
-            "additionalProperties": false,
-            "description": "A measured density in g/L with the interval it covers.",
-            "properties": {
-              "g_per_l": {
-                "exclusiveMinimum": 0,
-                "title": "G Per L",
-                "type": "number"
-              },
-              "window": {
-                "$ref": "#/$defs/IntervalWindow"
-              }
-            },
-            "required": [
-              "g_per_l",
-              "window"
-            ],
-            "title": "ClosureDensityValue",
-            "type": "object"
-          },
           "ClosureParameters": {
             "additionalProperties": false,
             "description": "The element a closure counts, with the bracket gap every balance method has.",
@@ -6098,7 +6056,7 @@
                 "type": "string"
               },
               "parameters": {
-                "$ref": "#/$defs/MassClosureParameters"
+                "$ref": "#/$defs/BalanceParameters"
               }
             },
             "required": [
@@ -6106,76 +6064,6 @@
               "parameters"
             ],
             "title": "MassClosureCalculation",
-            "type": "object"
-          },
-          "MassClosureParameters": {
-            "additionalProperties": false,
-            "description": "The independent mass basis and density declaration for a mass closure.",
-            "properties": {
-              "density": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/ClosureDensityConstant"
-                  },
-                  {
-                    "$ref": "#/$defs/ClosureDensityValue"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Density"
-              },
-              "max_bracket_gap_hours": {
-                "title": "Max Bracket Gap Hours",
-                "type": "number"
-              },
-              "tare_g": {
-                "anyOf": [
-                  {
-                    "minimum": 0,
-                    "type": "number"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Tare G"
-              },
-              "volume_reading": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "ungassed_volume",
-                      "gassed_level"
-                    ],
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Volume Reading"
-              },
-              "volume_source": {
-                "enum": [
-                  "measured",
-                  "weight_over_density",
-                  "controller",
-                  "reconstructed"
-                ],
-                "title": "Volume Source",
-                "type": "string"
-              }
-            },
-            "required": [
-              "max_bracket_gap_hours",
-              "volume_source"
-            ],
-            "title": "MassClosureParameters",
             "type": "object"
           },
           "OutletFlowSpec": {
@@ -6844,7 +6732,7 @@
           },
           "ScientificSpecV2": {
             "additionalProperties": false,
-            "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA mass closure reads ``solutions``, keyed by solution name. A gas declared\nabsent counts as zero, and a spec with a gas form declares none absent. A field left\nat its default is left out of the dump, so a stored spec keeps its digest when a new\noptional field arrives.",
+            "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA gas declared absent counts as zero. A spec with a gas form declares none absent.\nFields at their defaults are omitted from the dump to keep stored spec digests stable.",
             "properties": {
               "absent_gases": {
                 "default": [],
@@ -6932,9 +6820,6 @@
                     "formed_delivered",
                     "consumed_concentration",
                     "consumed_delivered",
-                    "vessel_mass",
-                    "density",
-                    "mass_removed",
                     "oxygen_uptake",
                     "carbon_dioxide_release",
                     "species",
@@ -6951,18 +6836,6 @@
               },
               "selection": {
                 "$ref": "#/$defs/BalanceSelection"
-              },
-              "solutions": {
-                "patternProperties": {
-                  "^[^.]+$": {
-                    "$ref": "#/$defs/SpecInput"
-                  }
-                },
-                "propertyNames": {
-                  "minLength": 1
-                },
-                "title": "Solutions",
-                "type": "object"
               },
               "species": {
                 "default": [],

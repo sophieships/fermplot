@@ -107,20 +107,6 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
                     )
                 ),
                 "calculation[closure:v1].parameters.element",
-                *(
-                    f"calculation[mass_closure:v1].parameters.{field}"
-                    for field in (
-                        "volume_source",
-                        "volume_reading",
-                        "tare_g",
-                        "density[ClosureDensityConstant].constant",
-                        "density[ClosureDensityConstant].source",
-                        "density[ClosureDensityValue].g_per_l",
-                        "density[ClosureDensityValue].window.kind",
-                        "density[ClosureDensityValue].window.start_hours",
-                        "density[ClosureDensityValue].window.end_hours",
-                    )
-                ),
                 "species.sort",
                 "absent_gases",
                 "gas[composition].form",

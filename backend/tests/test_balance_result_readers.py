@@ -81,14 +81,7 @@ def _seed(lab, outcome, *, included=0):
     bounds = None
     reason = None
     if outcome == Outcome.MISSING:
-        spec = balance_spec(
-            "mass_closure:v1",
-            vessel_mass=lab.metrics["vessel_weight"][0],
-            density=lab.metrics["broth_density"][0],
-        )
-        for given in spec["inputs"].values():
-            given["source_kind"] = "measurements"
-        spec["calculation"]["parameters"].update(volume_source="weight_over_density", tare_g=0)
+        spec = balance_spec("mass_closure:v1")
         closure = MassClosure(
             start_hours=0,
             end_hours=10,

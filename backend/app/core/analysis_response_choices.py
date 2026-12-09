@@ -41,7 +41,6 @@ _BALANCE_INPUTS = tuple(
     for path in (
         "inputs",
         "species.inputs",
-        "solutions",
         "gas[composition].lines.flow",
         "gas[composition].lines.oxygen[SpecInput]",
         "gas[composition].lines.carbon_dioxide[SpecInput]",

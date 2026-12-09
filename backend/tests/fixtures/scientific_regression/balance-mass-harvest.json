@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "case": "balance-mass-harvest",
+  "sources": [
+    {
+      "filename": "scale.csv",
+      "sha256": "0829939243b3a4057a93be67a03f3315183ec62cbf5da7b400cac36ff389c93f"
+    },
+    {
+      "filename": "withdrawals.csv",
+      "sha256": "e0fc70058b51d1fdb21f7c0e71f376f71b4472ab7ecd9cf220beee531d40c2a6"
+    }
+  ],
+  "ingestion": {},
+  "catalogue": {},
+  "responses": {
+    "closure": {
+      "spec": {
+        "schema_version": 2,
+        "inputs": {},
+        "absent_gases": [
+          "oxygen",
+          "carbon_dioxide"
+        ],
+        "selection": {
+          "window": {
+            "kind": "all"
+          },
+          "quality": [
+            "good"
+          ],
+          "missing_policy": "no_result_with_reason"
+        },
+        "calculation": {
+          "method": "mass_closure:v1",
+          "parameters": {
+            "max_bracket_gap_hours": {
+              "kind": "finite",
+              "hexadecimal": "0x1.4000000000000p+3"
+            }
+          }
+        }
+      },
+      "prepared_input_count": 4,
+      "prepared_input_digest": "111531cdaaf94ceef14563e755adb8d12e9f1604e118dd501472cf2a0031e1b5",
+      "retained_sources": [
+        "0829939243b3a4057a93be67a03f3315183ec62cbf5da7b400cac36ff389c93f"
+      ],
+      "result": {
+        "schema_version": 2,
+        "method": "mass_closure:v1",
+        "outcome": "value",
+        "value": {
+          "kind": "finite",
+          "hexadecimal": "0x1.017472c2b87a7p+0"
+        },
+        "actual_start_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x0.0p+0"
+        },
+        "actual_end_hours": {
+          "kind": "finite",
+          "hexadecimal": "0x1.4000000000000p+3"
+        },
+        "unit": "1",
+        "basis": "g/g",
+        "volume_source": "weight_over_density",
+        "withdrawal_source": "samples",
+        "accounting": {
+          "run.volume": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          },
+          "solutions.Feed": {
+            "quality_excluded": 0,
+            "missing_value": 0,
+            "untimed": 0,
+            "outside_window": 0,
+            "non_finite": 0,
+            "included": 2,
+            "nonpositive": 0,
+            "pooled_groups": 0,
+            "pooled_readings": 0
+          }
+        },
+        "interval_withheld": "not_propagated_through_balance",
+        "coverage": "complete",
+        "mass_closure": {
+          "start_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "end_hours": {
+            "kind": "finite",
+            "hexadecimal": "0x1.4000000000000p+3"
+          },
+          "withdrawal_source": "samples",
+          "volume_source": "weight_over_density",
+          "coverage": "complete",
+          "missing_terms": [],
+          "start_mass_g": {
+            "kind": "finite",
+            "hexadecimal": "0x1.f400000000000p+10"
+          },
+          "delivered_g": {
+            "solutions.Feed": {
+              "kind": "finite",
+              "hexadecimal": "0x1.2c00000000000p+8"
+            }
+          },
+          "net_oxygen_uptake_g": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "net_carbon_dioxide_release_g": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "sampled_g": {
+            "kind": "finite",
+            "hexadecimal": "0x1.0933333333333p+9"
+          },
+          "removed_g": {
+            "kind": "finite",
+            "hexadecimal": "0x0.0p+0"
+          },
+          "measured_end_mass_g": {
+            "kind": "finite",
+            "hexadecimal": "0x1.b7e6666666666p+10"
+          },
+          "missing_outflow_terms": [],
+          "calculated_end_mass_g": {
+            "kind": "finite",
+            "hexadecimal": "0x1.ba66666666666p+10"
+          },
+          "closure": {
+            "kind": "finite",
+            "hexadecimal": "0x1.017472c2b87a7p+0"
+          },
+          "unaccounted_g": {
+            "kind": "finite",
+            "hexadecimal": "0x1.4000000000000p+3"
+          }
+        }
+      }
+    }
+  },
+  "reads": {
+    "representations": [
+      "response-job",
+      "matrix"
+    ]
+  }
+}

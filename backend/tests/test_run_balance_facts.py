@@ -474,27 +474,33 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(declared
         facts=facts,
         channels=channels,
     )
-    scale, identity = metrics["vessel_weight"]
+    _, write, _ = declared_run
+    scale = metrics["vessel_weight"][0]
+    write(
+        "PUT",
+        "/volume-source",
+        200,
+        source="weight_over_density",
+        metric_id=str(scale),
+        broth_mass_tared=True,
+        density=DENSITY,
+    )
     mass = evaluate_mass_closure(
         ScientificSpecV2.model_validate(
             {
                 "schema_version": 2,
-                "inputs": {"vessel_mass": closure.metric_ref(scale)},
+                "inputs": {},
                 "absent_gases": ["oxygen", "carbon_dioxide"],
                 "calculation": {
                     "method": "mass_closure:v1",
-                    "parameters": {
-                        "volume_source": "weight_over_density",
-                        "tare_g": 0,
-                        "density": {"constant": 1000, "source": "Pycnometer"},
-                        "max_bracket_gap_hours": 10,
-                    },
+                    "parameters": {"max_bracket_gap_hours": 10},
                 },
             }
         ),
-        {"vessel_mass": run_input(_assays(HOURS, (2000, 2000)), run=run)},
-        {scale: identity},
-        facts=facts,
+        {},
+        {},
+        facts=_facts(run),
+        channels={scale: Series(HOURS, (2000, 2000))},
     )
     assert carbon.operation_mode == mass.operation_mode == mode
     if mode in {"continuous", "perfusion"}:

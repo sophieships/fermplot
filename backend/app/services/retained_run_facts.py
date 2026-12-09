@@ -28,9 +28,10 @@ from app.services.clock_alignment import alignment_evidence
 from app.services.reactor_elements import Element
 from app.services.reactor_inputs import classify_balance_observations
 from app.services.reactor_record import Series
-from app.services.reactor_refusals import Refusal
+from app.services.reactor_refusals import Refusal, RefusalReason
 from app.services.retained_balance_observations import balance_input
 from app.services.retained_channels import ChannelInputs
+from app.services.retained_records import resolved_window_instance
 from app.services.run_balance_inputs import RunFacts
 from app.services.scientific_balance import (
     BALANCE_METHODS,
@@ -42,7 +43,13 @@ from app.services.scientific_catalog import metric_identity
 from app.services.scientific_closure import _entries, evaluate_closure, unused_closure_species
 from app.services.scientific_gas import gas_totals, unused_gas_inputs
 from app.services.scientific_mass import evaluate_mass_closure
-from app.services.scientific_methods import REASON_OUTCOME, Observation, Outcome, ReasonCode
+from app.services.scientific_methods import (
+    REASON_OUTCOME,
+    Observation,
+    Outcome,
+    ReasonCode,
+    ResolvedInterval,
+)
 
 RUN_FACT_METRIC_UNAPPROVED = "run_fact_metric_unapproved"
 RUN_FACT_ACQUISITION_NONE = "run_fact_acquisition_none"
@@ -153,23 +160,31 @@ def run_fact_channels(
     """Name the declared run channels read alongside the authored inputs."""
     given: dict[str, SpecInput] = {}
     volume = facts.volume
-    if spec.calculation.method != "mass_closure:v1":
-        if volume is not None:
-            given["run.volume"] = _measurement(volume.metric_id)
-            if volume.source in ("weight_over_density", "reconstructed") and isinstance(
-                volume.density, DensityFromSeries
-            ):
-                given["run.density"] = _measurement(volume.density.metric_id)
-            if volume.gas_and_evaporation == "not_counted":
-                if isinstance(volume.evaporation, EvaporationFromSeries):
-                    given["run.evaporation"] = _measurement(volume.evaporation.metric_id)
-                implicit = facts.broth_density_metric_id
-                if implicit is not None and _has_channel(db, facts.opening.run_id, implicit):
-                    density = _measurement(implicit)
-                    if "run.density" not in given:
-                        given["run.density"] = density
-                    elif given["run.density"] != density:
-                        given["run.broth_density"] = density
+    mass = spec.calculation.method == "mass_closure:v1"
+    if volume is not None:
+        given["run.volume"] = _measurement(volume.metric_id)
+        if (
+            volume.source in ("weight_over_density", "reconstructed")
+            or (mass and volume.source == "measured")
+        ) and isinstance(volume.density, DensityFromSeries):
+            given["run.density"] = _measurement(volume.density.metric_id)
+        if (mass or volume.gas_and_evaporation == "not_counted") and isinstance(
+            volume.evaporation, EvaporationFromSeries
+        ):
+            given["run.evaporation"] = _measurement(volume.evaporation.metric_id)
+        if not mass and volume.gas_and_evaporation == "not_counted":
+            implicit = facts.broth_density_metric_id
+            if implicit is not None and _has_channel(db, facts.opening.run_id, implicit):
+                density = _measurement(implicit)
+                if "run.density" not in given:
+                    given["run.density"] = density
+                elif given["run.density"] != density:
+                    given["run.broth_density"] = density
+    if mass:
+        for solution in facts.solutions:
+            if (metric_id := solution.declaration.channel_metric_id) is not None:
+                given[f"solutions.{solution.declaration.name}"] = _measurement(metric_id)
+    else:
         codes = {
             identities[item.metric_id].species
             for item in spec_inputs(spec).values()
@@ -305,6 +320,12 @@ def evaluate_retained_balance(
         implementation_digest=method_implementation_digest(method),
     )
     if refusal := context.run_fact_refusal:
+        if (
+            method == "mass_closure:v1"
+            and refusal.role == "run.volume"
+            and refusal.reason == RUN_FACT_ACQUISITION_NONE
+        ):
+            return refused(base, Refusal(RefusalReason.NO_VOLUME_CHANNEL), refusal.role)
         outcome = {
             RUN_FACT_ACQUISITION_NONE: Outcome.MISSING,
             RUN_FACT_ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
@@ -369,7 +390,16 @@ def evaluate_retained_balance(
     if spec.calculation.method == "closure:v1":
         result = evaluate_closure(spec, inputs, identities, species, facts=facts, channels=channels)
     elif spec.calculation.method == "mass_closure:v1":
-        result = evaluate_mass_closure(spec, inputs, identities, facts=facts)
+        volume = context.inputs.get("run.volume")
+        window = resolved_window_instance(volume.window) if volume is not None else None
+        result = evaluate_mass_closure(
+            spec,
+            inputs,
+            identities,
+            facts=facts,
+            channels=channels,
+            run_window=window if isinstance(window, ResolvedInterval) else None,
+        )
     else:
         result = evaluate_balance(
             spec,

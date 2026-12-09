@@ -12,11 +12,12 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
-from app.services.reactor_reading import check_call, event_pairs, knots, simpson
+from app.services.reactor_reading import check_call, event_pairs, knots, simpson, within
 from app.services.reactor_record import (
     Density,
     DensitySeries,
     MeasuredVolume,
+    Pairs,
     ReactorRecord,
     Series,
     VolumeReading,
@@ -142,16 +143,22 @@ def _mass(
 
 def _sampled(
     record: ReactorRecord, density: Density, start: float, end: float, reader: _Reader
-) -> float:
+) -> tuple[float, bool]:
     listed = []
-    pairs = (*(record.withdrawals or ()), *record.harvested)
-    for time, litres in event_pairs(pairs, start, end, record.sample_order):
+    for time, litres in event_pairs(record.withdrawals or (), start, end, record.sample_order):
         check_step(time, litres, Channel.SAMPLED_VOLUME)
         listed.append(litres * _read(density_at(density, time)))
+    uncounted = False
+    for time, litres in within(record.harvested, start, end):
+        try:
+            check_step(time, litres, Channel.SAMPLED_VOLUME)
+            listed.append(litres * _read(density_at(density, time)))
+        except BalanceRefused:
+            uncounted = True
     grams = math.fsum(listed)
     sampled = record.sampled_volume_l
     if sampled is None:
-        return grams
+        return grams, uncounted
     clock = density.g_per_l.times_hours if isinstance(density, DensitySeries) else ()
     points = knots(start, end, sampled.times_hours, clock)
     middles = [(earlier + later) / 2 for earlier, later in pairwise(points)]
@@ -159,7 +166,21 @@ def _sampled(
         reader.online(sampled, middle, Channel.SAMPLED_VOLUME, None)
     reader.counted(sampled, start, end, Channel.SAMPLED_VOLUME)
     densities = {time: _read(density_at(density, time)) for time in (*points, *middles)}
-    return grams + simpson(points, sampled, densities.__getitem__)
+    return grams + simpson(points, sampled, densities.__getitem__), uncounted
+
+
+def _delivered_mass(
+    delivered_g: Mapping[str, Series | Pairs], start: float, end: float, reader: _Reader
+) -> dict[str, float]:
+    delivered = {}
+    for name, amount in delivered_g.items():
+        if isinstance(amount, Series):
+            delivered[name] = reader.counted(amount, start, end, Channel.DELIVERED, name)
+        else:
+            pairs = within(amount, start, end)
+            if pairs:
+                delivered[name] = math.fsum(grams for _, grams in pairs)
+    return delivered
 
 
 def mass_closure(
@@ -167,31 +188,20 @@ def mass_closure(
     start_hours: float,
     end_hours: float,
     *,
-    delivered_g: Mapping[str, Series],
+    delivered_g: Mapping[str, Series | Pairs],
     gas_exchange_g: Mapping[str, Series],
     absent: Collection[str],
-    removed_g: Series | None = None,
+    evaporation: Series | float = 0.0,
+    unmeasured_partial_harvests: tuple[float | None, ...] = (),
     density: Density | None = None,
     max_bracket_gap_hours: float,
 ) -> MassClosure | Refusal:
     """Return calculated over measured end broth mass, and their signed difference in grams.
 
-    The calculated end mass is the start mass plus each solution's cumulative mass
-    delivered, plus net oxygen uptake, less net carbon dioxide release, the sampled mass and
-    ``removed_g``. ``gas_exchange_g`` holds the signed cumulative net exchange of ``oxygen``
-    and ``carbon_dioxide`` in grams, as ``reactor_gas`` gives it. A gas declared in
-    ``absent`` counts 0; one neither given nor absent is missing and makes the result
-    partial. The start and end masses come from a weight-over-density broth mass, its tare
-    already taken off by the caller, or from an ungassed measured volume times ``density``;
-    sampled volume is
-    weighed at the same density. Any other volume is refused with
-    ``end_mass_not_independent``.
-
-    Raises:
-        ValueError: a bound or the gap is not a number or the bounds are reversed; a gas
-            other than oxygen or carbon dioxide is given, or one is given and declared
-            absent; or a measured volume has no ``density`` or a weight-over-density
-            volume has one.
+    Solution deliveries are cumulative series or timed addition pairs in grams. Gas
+    exchange holds signed cumulative grams, with zero for a gas declared absent.
+    Evaporation is cumulative grams or a constant rate in g/h. Withdrawals from the
+    well-mixed broth leave at the density at the time of the draw.
     """
     check_call(start_hours, end_hours, max_bracket_gap_hours)
     _check(gas_exchange_g, absent)
@@ -202,16 +212,13 @@ def mass_closure(
     try:
         volume = record.volume
         if volume is None:
-            raise BalanceRefused(Refusal(RefusalReason.NO_VOLUME_CHANNEL))
-        independent, density = _independent(volume, density)
+            raise BalanceRefused(Refusal(RefusalReason.NO_VOLUME_CHANNEL, Channel.VOLUME))
+        independent, density = independent_mass_basis(volume, density)
         reader = _Reader(max_bracket_gap_hours)
         start_mass, measured_end_mass = (
             _mass(independent, density, time, reader) for time in (start_hours, end_hours)
         )
-        delivered = {
-            name: reader.counted(series, start_hours, end_hours, Channel.DELIVERED, name)
-            for name, series in delivered_g.items()
-        }
+        delivered = _delivered_mass(delivered_g, start_hours, end_hours, reader)
         gas: dict[str, float | None] = dict.fromkeys(_GAS_CHANNELS)
         for name, channel in _GAS_CHANNELS.items():
             if name in absent:
@@ -220,13 +227,18 @@ def mass_closure(
                 series = gas_exchange_g[name]
                 gas[name] = reader.change(series, start_hours, end_hours, channel, name)
         removed = (
-            0.0
-            if removed_g is None
-            else reader.change(removed_g, start_hours, end_hours, Channel.REMOVED)
+            reader.change(evaporation, start_hours, end_hours, Channel.REMOVED)
+            if isinstance(evaporation, Series)
+            else evaporation * (end_hours - start_hours)
         )
-        sampled = _sampled(record, density, start_hours, end_hours, reader)
+        sampled, uncounted = _sampled(record, density, start_hours, end_hours, reader)
     except BalanceRefused as refused:
         return refused.refusal
+    missing = record.missing_outflow_terms
+    if uncounted or any(
+        time is None or start_hours <= time < end_hours for time in unmeasured_partial_harvests
+    ):
+        missing += ("partial_harvest",)
     return MassClosure(
         start_hours=start_hours,
         end_hours=end_hours,
@@ -239,7 +251,7 @@ def mass_closure(
         measured_end_mass_g=measured_end_mass,
         withdrawal_source=record.withdrawal_source,
         volume_source=volume.source,
-        missing_outflow_terms=record.missing_outflow_terms,
+        missing_outflow_terms=missing,
     )
 
 
@@ -250,7 +262,7 @@ def _check(gas_exchange_g: Mapping[str, Series], absent: Collection[str]) -> Non
         raise ValueError(f"given and declared absent: {', '.join(both)}")
 
 
-def _independent(
+def independent_mass_basis(
     volume: WorkingVolume, density: Density | None
 ) -> tuple[MeasuredVolume | WeightOverDensity, Density]:
     """Return the volume and the density the masses and samples are read with, or refuse.
@@ -264,8 +276,8 @@ def _independent(
         return volume, volume.density
     if not isinstance(volume, MeasuredVolume):
         raise BalanceRefused(Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME))
-    if density is None:
-        raise ValueError("a measured volume is weighed with a density")
     if volume.reading is VolumeReading.GASSED_LEVEL:
         raise BalanceRefused(Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME))
+    if density is None:
+        raise BalanceRefused(Refusal(RefusalReason.BROTH_DENSITY_MISSING, Channel.VOLUME))
     return volume, density

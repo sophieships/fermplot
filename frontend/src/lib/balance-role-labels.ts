@@ -16,9 +16,6 @@ export const BALANCE_ROLE_LABELS: Record<BalanceRole, string> = {
   formed_delivered: 'Formed delivered',
   consumed_concentration: 'Consumed concentration',
   consumed_delivered: 'Consumed delivered',
-  vessel_mass: 'Vessel mass',
-  density: 'Density',
-  mass_removed: 'Mass removed',
   oxygen_uptake: 'Oxygen uptake',
   carbon_dioxide_release: 'Carbon dioxide release',
   species: 'Species',
@@ -46,6 +43,7 @@ export function closureEntryKey(key: string) {
 
 export function balanceRoleLabel(key: string, speciesNames: readonly (string | undefined)[] = []) {
   if (isBalanceRole(key)) return BALANCE_ROLE_LABELS[key];
+  if (key === 'partial_harvest') return 'Partial harvest';
   if (key === 'liquid_outflow') return 'Liquid outflow';
   if (key === 'carbon_dioxide') return 'Carbon dioxide';
   if (key === 'oxygen') return 'Oxygen';

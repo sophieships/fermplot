@@ -4891,20 +4891,6 @@
             ],
             "title": "Unit",
             "type": "string"
-          },
-          "volume_sources": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/MassClosureVolumeOption"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Volume Sources"
           }
         },
         "required": [
@@ -4934,48 +4920,11 @@
             },
             "title": "Methods",
             "type": "array"
-          },
-          "solution_quantity_kind": {
-            "enum": [
-              "concentration",
-              "cell_content",
-              "mass_fraction",
-              "active_titer",
-              "amount_in_vessel",
-              "cumulative_amount_delivered",
-              "cumulative_amount_removed",
-              "cumulative_net_gas_exchange",
-              "inlet_gas_fraction",
-              "outlet_gas_fraction",
-              "volumetric_consumption_rate",
-              "volumetric_evolution_rate",
-              "vessel_consumption_rate",
-              "vessel_evolution_rate",
-              "optical_density",
-              "volume",
-              "cumulative_volume_withdrawn",
-              "vessel_mass",
-              "bottle_mass",
-              "density",
-              "cumulative_mass_delivered",
-              "cumulative_volume_delivered",
-              "vessel_volume_feed_rate",
-              "broth_volume_feed_rate",
-              "vessel_mass_feed_rate",
-              "broth_mass_feed_rate",
-              "inlet_gas_flow",
-              "inlet_gas_flow_setpoint",
-              "outlet_gas_flow",
-              "analyser_sample_flow"
-            ],
-            "title": "Solution Quantity Kind",
-            "type": "string"
           }
         },
         "required": [
           "methods",
-          "entry_roles",
-          "solution_quantity_kind"
+          "entry_roles"
         ],
         "title": "BalanceMethodsRead",
         "type": "object"
@@ -5197,9 +5146,6 @@
               "formed_delivered",
               "consumed_concentration",
               "consumed_delivered",
-              "vessel_mass",
-              "density",
-              "mass_removed",
               "oxygen_uptake",
               "carbon_dioxide_release",
               "species",
@@ -5221,9 +5167,6 @@
                   "formed_delivered",
                   "consumed_concentration",
                   "consumed_delivered",
-                  "vessel_mass",
-                  "density",
-                  "mass_removed",
                   "oxygen_uptake",
                   "carbon_dioxide_release",
                   "species",
@@ -5261,9 +5204,6 @@
                   "formed_delivered",
                   "consumed_concentration",
                   "consumed_delivered",
-                  "vessel_mass",
-                  "density",
-                  "mass_removed",
                   "oxygen_uptake",
                   "carbon_dioxide_release",
                   "species",
@@ -7652,48 +7592,6 @@
           "parameters"
         ],
         "title": "ClosureCalculation",
-        "type": "object"
-      },
-      "ClosureDensityConstant": {
-        "additionalProperties": false,
-        "description": "A declared density in g/L with its source.",
-        "properties": {
-          "constant": {
-            "exclusiveMinimum": 0.0,
-            "title": "Constant",
-            "type": "number"
-          },
-          "source": {
-            "minLength": 1,
-            "title": "Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "constant",
-          "source"
-        ],
-        "title": "ClosureDensityConstant",
-        "type": "object"
-      },
-      "ClosureDensityValue": {
-        "additionalProperties": false,
-        "description": "A measured density in g/L with the interval it covers.",
-        "properties": {
-          "g_per_l": {
-            "exclusiveMinimum": 0.0,
-            "title": "G Per L",
-            "type": "number"
-          },
-          "window": {
-            "$ref": "#/components/schemas/IntervalWindow"
-          }
-        },
-        "required": [
-          "g_per_l",
-          "window"
-        ],
-        "title": "ClosureDensityValue",
         "type": "object"
       },
       "ClosureEndpoint": {
@@ -19055,7 +18953,7 @@
         "title": "MarkdownSpec",
         "type": "object"
       },
-      "MassClosureCalculation-Input": {
+      "MassClosureCalculation": {
         "additionalProperties": false,
         "description": "``mass_closure:v1``: calculated over independently measured end mass.",
         "properties": {
@@ -19065,7 +18963,7 @@
             "type": "string"
           },
           "parameters": {
-            "$ref": "#/components/schemas/MassClosureParameters-Input"
+            "$ref": "#/components/schemas/BalanceParameters"
           }
         },
         "required": [
@@ -19073,200 +18971,6 @@
           "parameters"
         ],
         "title": "MassClosureCalculation",
-        "type": "object"
-      },
-      "MassClosureCalculation-Output": {
-        "additionalProperties": false,
-        "description": "``mass_closure:v1``: calculated over independently measured end mass.",
-        "properties": {
-          "method": {
-            "const": "mass_closure:v1",
-            "title": "Method",
-            "type": "string"
-          },
-          "parameters": {
-            "$ref": "#/components/schemas/MassClosureParameters-Output"
-          }
-        },
-        "required": [
-          "method",
-          "parameters"
-        ],
-        "title": "MassClosureCalculation",
-        "type": "object"
-      },
-      "MassClosureParameters-Input": {
-        "additionalProperties": false,
-        "description": "The independent mass basis and density declaration for a mass closure.",
-        "properties": {
-          "density": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ClosureDensityConstant"
-              },
-              {
-                "$ref": "#/components/schemas/ClosureDensityValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Density"
-          },
-          "max_bracket_gap_hours": {
-            "title": "Max Bracket Gap Hours",
-            "type": "number"
-          },
-          "tare_g": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare G"
-          },
-          "volume_reading": {
-            "anyOf": [
-              {
-                "enum": [
-                  "ungassed_volume",
-                  "gassed_level"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Volume Reading"
-          },
-          "volume_source": {
-            "enum": [
-              "measured",
-              "weight_over_density",
-              "controller",
-              "reconstructed"
-            ],
-            "title": "Volume Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "max_bracket_gap_hours",
-          "volume_source"
-        ],
-        "title": "MassClosureParameters",
-        "type": "object"
-      },
-      "MassClosureParameters-Output": {
-        "additionalProperties": false,
-        "description": "The independent mass basis and density declaration for a mass closure.",
-        "properties": {
-          "density": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ClosureDensityConstant"
-              },
-              {
-                "$ref": "#/components/schemas/ClosureDensityValue"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Density"
-          },
-          "max_bracket_gap_hours": {
-            "title": "Max Bracket Gap Hours",
-            "type": "number"
-          },
-          "tare_g": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tare G"
-          },
-          "volume_reading": {
-            "anyOf": [
-              {
-                "enum": [
-                  "ungassed_volume",
-                  "gassed_level"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Volume Reading"
-          },
-          "volume_source": {
-            "enum": [
-              "measured",
-              "weight_over_density",
-              "controller",
-              "reconstructed"
-            ],
-            "title": "Volume Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "max_bracket_gap_hours",
-          "volume_source"
-        ],
-        "title": "MassClosureParameters",
-        "type": "object"
-      },
-      "MassClosureVolumeOption": {
-        "additionalProperties": false,
-        "description": "A source's required roles and the density input used without a declaration.",
-        "properties": {
-          "density_role": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BalanceRoleOption"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "roles": {
-            "items": {
-              "$ref": "#/components/schemas/BalanceRoleOption"
-            },
-            "title": "Roles",
-            "type": "array"
-          },
-          "volume_source": {
-            "enum": [
-              "measured",
-              "weight_over_density",
-              "controller",
-              "reconstructed"
-            ],
-            "title": "Volume Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "volume_source",
-          "roles",
-          "density_role"
-        ],
-        "title": "MassClosureVolumeOption",
         "type": "object"
       },
       "MatrixCompletionSource": {
@@ -26448,6 +26152,7 @@
           "non_positive_input",
           "too_little_consumed_to_judge",
           "end_mass_not_independent",
+          "broth_density_missing",
           "delivered_twice",
           "bottle_reversal",
           "solution_deliveries_disjoint",
@@ -38219,7 +37924,7 @@
       },
       "ScientificSpecV2-Input": {
         "additionalProperties": false,
-        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA mass closure reads ``solutions``, keyed by solution name. A gas declared\nabsent counts as zero, and a spec with a gas form declares none absent. A field left\nat its default is left out of the dump, so a stored spec keeps its digest when a new\noptional field arrives.",
+        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA gas declared absent counts as zero. A spec with a gas form declares none absent.\nFields at their defaults are omitted from the dump to keep stored spec digests stable.",
         "properties": {
           "absent_gases": {
             "default": [],
@@ -38238,7 +37943,7 @@
               "mapping": {
                 "closure:v1": "#/components/schemas/ClosureCalculation",
                 "growth_rate_on_amounts:v1": "#/components/schemas/BalanceCalculation",
-                "mass_closure:v1": "#/components/schemas/MassClosureCalculation-Input",
+                "mass_closure:v1": "#/components/schemas/MassClosureCalculation",
                 "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
@@ -38257,7 +37962,7 @@
                 "$ref": "#/components/schemas/ClosureCalculation"
               },
               {
-                "$ref": "#/components/schemas/MassClosureCalculation-Input"
+                "$ref": "#/components/schemas/MassClosureCalculation"
               }
             ],
             "title": "Calculation"
@@ -38306,9 +38011,6 @@
                 "formed_delivered",
                 "consumed_concentration",
                 "consumed_delivered",
-                "vessel_mass",
-                "density",
-                "mass_removed",
                 "oxygen_uptake",
                 "carbon_dioxide_release",
                 "species",
@@ -38325,18 +38027,6 @@
           },
           "selection": {
             "$ref": "#/components/schemas/BalanceSelection-Input"
-          },
-          "solutions": {
-            "patternProperties": {
-              "^[^.]+$": {
-                "$ref": "#/components/schemas/SpecInput-Input"
-              }
-            },
-            "propertyNames": {
-              "minLength": 1
-            },
-            "title": "Solutions",
-            "type": "object"
           },
           "species": {
             "default": [],
@@ -38357,7 +38047,7 @@
       },
       "ScientificSpecV2-Output": {
         "additionalProperties": false,
-        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA mass closure reads ``solutions``, keyed by solution name. A gas declared\nabsent counts as zero, and a spec with a gas form declares none absent. A field left\nat its default is left out of the dump, so a stored spec keeps its digest when a new\noptional field arrives.",
+        "description": "A quantity of an open reactor read from several inputs: one per role, and the species.\n\nOnly ``closure:v1`` reads ``species``. Both closures read ``absent_gases`` and ``gas``.\nA gas declared absent counts as zero. A spec with a gas form declares none absent.\nFields at their defaults are omitted from the dump to keep stored spec digests stable.",
         "properties": {
           "absent_gases": {
             "default": [],
@@ -38376,7 +38066,7 @@
               "mapping": {
                 "closure:v1": "#/components/schemas/ClosureCalculation",
                 "growth_rate_on_amounts:v1": "#/components/schemas/BalanceCalculation",
-                "mass_closure:v1": "#/components/schemas/MassClosureCalculation-Output",
+                "mass_closure:v1": "#/components/schemas/MassClosureCalculation",
                 "mean_specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
@@ -38395,7 +38085,7 @@
                 "$ref": "#/components/schemas/ClosureCalculation"
               },
               {
-                "$ref": "#/components/schemas/MassClosureCalculation-Output"
+                "$ref": "#/components/schemas/MassClosureCalculation"
               }
             ],
             "title": "Calculation"
@@ -38444,9 +38134,6 @@
                 "formed_delivered",
                 "consumed_concentration",
                 "consumed_delivered",
-                "vessel_mass",
-                "density",
-                "mass_removed",
                 "oxygen_uptake",
                 "carbon_dioxide_release",
                 "species",
@@ -38463,18 +38150,6 @@
           },
           "selection": {
             "$ref": "#/components/schemas/BalanceSelection-Output"
-          },
-          "solutions": {
-            "patternProperties": {
-              "^[^.]+$": {
-                "$ref": "#/components/schemas/SpecInput-Output"
-              }
-            },
-            "propertyNames": {
-              "minLength": 1
-            },
-            "title": "Solutions",
-            "type": "object"
           },
           "species": {
             "default": [],

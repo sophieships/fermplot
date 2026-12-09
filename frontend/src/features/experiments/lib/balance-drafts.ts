@@ -16,7 +16,6 @@ import {
   buildMassClosureSpec,
   type MassClosureDraft,
   massClosureDraft,
-  massVolumeOptions,
 } from './mass-closure-drafts';
 import {
   buildResponseInput,
@@ -83,30 +82,18 @@ export function buildBalanceSpec(
     return { ok: false, errors: [...errors, 'Choose a window for a balance.'] };
 
   const mass = draft.massClosure;
-  const source =
-    mass &&
-    massVolumeOptions(option).find(({ volume_source }) => volume_source === mass.volumeSource);
-  const densityRole = mass?.densityForm === 'series' && source ? source.density_role : null;
-  const roles = [
-    ...option.roles,
-    ...(source ? source.roles : []),
-    ...(densityRole ? [densityRole] : []),
-  ];
-  if (mass?.volumeSource && !source) errors.push('Choose an available volume source.');
-  if (source && mass?.densityForm === 'series' && !densityRole)
-    errors.push('Choose an available density form.');
   const inputs: ScientificSpecV2Input['inputs'] = {};
   const supplied = new Set<BalanceRole>();
-  for (const { role, stands_in_for } of roles) {
+  for (const { role, stands_in_for } of option.roles) {
     const input = draft.inputs[role];
-    if (!input?.metricId || (role === 'volume' && !mass)) continue;
+    if (!input?.metricId) continue;
     const inputErrors: string[] = [];
     inputs[role] = buildResponseInput(input, inputErrors);
     errors.push(...inputErrors.map((message) => `${BALANCE_ROLE_LABELS[role]}: ${message}`));
     supplied.add(role);
     if (stands_in_for) supplied.add(stands_in_for);
   }
-  for (const { role, required } of roles)
+  for (const { role, required } of option.roles)
     if (required && !supplied.has(role))
       errors.push(`${BALANCE_ROLE_LABELS[role]}: choose a metric.`);
   const closure = mass
