@@ -2,10 +2,8 @@
 
 ## Problem
 
-To commit is to make a change permanent in the database. Most routes that change data
-checked the role of the principal once, when the request arrived. The route then wrote
-its rows and an audit entry, and committed by itself. Thus the change succeeded even
-when the person lost access to the workspace during the request.
+To commit is to make a change permanent in the database. Most routes that changed data
+wrote their rows and audit entry, then committed by themselves.
 
 On alpha, the test deployment of the team, these routes had written 2,200 audit entries
 and no receipt. Without a receipt, a retry could apply a change twice. The corpus
@@ -18,11 +16,15 @@ cite").
 
 - Workspace commands share one runner. The writer inventory lists the request paths
   with separate transactions.
+- The request's admission check supplies the workspace and role, including the ceiling
+  for a delegated credential. A change to the caller's access takes effect on the next
+  request. Workspaces are teams within one organization (ADR-0011), so an admitted
+  request can finish even when the caller loses access while it runs. A worker checks
+  current authority with plain reads because its job can run long after admission.
 - The runner commits the handler's work and its receipt in one transaction. Some
   commands check for replay and prepare their inputs first. The runner's checks
   give these results:
   - Two copies of one request wait for each other, and only one of them changes data.
-  - A person who lost access during the request cannot complete the change.
   - A scoped lookup for an object that the person cannot see answers "not found".
   - A person whose role does not allow the change gets a refusal.
   - A matching retry can recover a committed receipt without applying the change again.

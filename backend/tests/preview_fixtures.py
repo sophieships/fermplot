@@ -270,13 +270,6 @@ def _only_preview(engine) -> PreviewJob:
         return db.scalars(select(PreviewJob)).one()
 
 
-HOLD_MEMBERSHIP = (
-    "SELECT id FROM workspace_memberships"
-    " WHERE workspace_id = :workspace AND user_id = :user FOR UPDATE"
-)
-MEMBERSHIP = {"workspace": DEVELOPMENT_SANDBOX_ID, "user": DEVELOPER_USER_ID}
-
-
 def _await_lock_waiter(engine, relation: str, *, timeout: float = 10.0) -> None:
     """Return once another backend is waiting on a lock in a statement naming ``relation``."""
     deadline = monotonic() + timeout

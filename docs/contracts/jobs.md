@@ -48,8 +48,8 @@ command queues is too; its ended jobs stay.
 
 Only a receipted response job may carry the system credential. Its batch has
 admission kind `system`, which the database reserves for the system principal.
-Response workers share-lock the active workspace and identity when resolving,
-preparing, storing and publishing the job. Deactivating the identity refuses new
+Response workers check the active workspace and identity with plain reads when
+resolving, preparing, storing and publishing the job. Deactivating the identity refuses new
 admissions and makes a queued system job fail with `authority_revoked`.
 Other job kinds keep their existing initiating authority.
 

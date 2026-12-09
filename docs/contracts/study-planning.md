@@ -29,16 +29,13 @@ successful command retains a reference-only receipt identified by workspace, pri
 operation and key. SHA-256 of canonical validated body,
 path and If-Match distinguishes identical replay from key mismatch (409). Original
 success and replay return the same receipt body and original status; current state
-is fetched separately. Replay checks current workspace, authority and reference
-visibility before returning the retained receipt, and precedes precondition checks.
+is fetched separately. Replay uses the current request's admission and checks
+reference visibility before returning the retained receipt. It precedes precondition checks.
 
-The transaction acquires the scoped key mutex, Workspace FOR SHARE, human User or
-ServicePrincipal FOR SHARE, UserSession FOR SHARE when applicable, and Membership
-FOR SHARE, in that order. It checks active workspace/identity/membership, live role,
-and the matching live session family or delegated credential when applicable.
-The development persona uses disabled authentication. Dependency-time authorization is rechecked during
-publication. Target and non-null body references are also scoped before the route
-role gate, so hidden references return generic 404 even to a visible viewer.
+Admission resolves the credential, workspace and role. The transaction takes the scoped
+key advisory lock and uses the admitted authority. Target and non-null body references
+are also scoped before the route role gate, so hidden references return generic 404
+even to a visible viewer.
 
 Changed domain state, immutable authored evidence, required audit and receipt
 commit together. Audit strictness is a per-call requirement and never changes the
@@ -158,14 +155,6 @@ and shows that refusal.
 
 Planned and active are the only editable states. The experiment read carries this as
 `editable`, and every writer that refuses an edit to a closed experiment uses one predicate.
-
-## A session command is decided at admission (2026-11-07)
-
-A command made with a session credential checks the session family's liveness once, at
-admission, on the database clock, and share-locks the family until commit. A sign-out
-from another connection waits for the commit. The signed access expiry is checked when the
-request is authenticated and not again at commit; a delegated credential's expiry still
-is.
 
 ## Declared experiment status moves (2026-11-07)
 

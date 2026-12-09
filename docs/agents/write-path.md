@@ -13,10 +13,10 @@ the function that performs the write and shows how the runner handles a retry.
       runsAPI.update(id, body, key)   lib/api/endpoints/runs.ts      Idempotency-Key header
         apiClient                     lib/api/client.ts              retries only keyed writes
 PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run -> run_command
+  require_workspace_scientist        core/authorization.py         request admission
   run_scoped_command                  api/command_routes.py
     _execute_command                  services/command_receipts.py
       pg_advisory_xact_lock           (workspace, principal, operation, key)
-      assert_live_workspace_authority core/authorization.py
       check_visibility                visible_run, services/run_commands.py
       _committed_receipt              replay: answer the stored receipt, Command-Replayed: true
       handler                         update_run, services/run_commands.py   stages rows + audit
@@ -46,12 +46,13 @@ only shrinks.
 - **Lock.** The advisory lock serializes attempts with the same scoped key. After a
   committed attempt, the next matching attempt replays. After rollback it can run the handler.
 - **Replay.** A committed receipt for the key answers the stored result with
-  `Command-Replayed: true`, after the live checks pass again. The same key with a
+  `Command-Replayed: true` after admission, visibility and any capability check. The same key with a
   different canonical path, precondition or validated body is `409 idempotency_key_mismatch`.
-- **Authority.** The runner checks membership and role again inside the lock. It refuses
-  the request if a revocation takes effect before that check. Once the runner holds its
-  membership share-lock, a revocation waits for the transaction to end. A capability
-  gate applies unless the operation is in `UNGATED_OPERATIONS`.
+- **Authority.** Admission resolves the caller's credential, workspace and effective
+  role. The runner uses that role, including any delegated ceiling. Changes to the
+  caller's access take effect at the next admission. A capability gate applies unless
+  the operation is in `UNGATED_OPERATIONS`. Workers check current authority with
+  plain reads before preparing or publishing work admitted by an earlier request.
 - **Receipt.** The database allows one receipt per workspace, principal, operation and
   key. It requires a `2xx` receipt status. The runner commits the receipt and the handler's
   rows in one transaction. The receipt names the result's kind, ID and revision, if one
@@ -66,8 +67,8 @@ defines command, receipt and data revision.
 ## System response refresh
 
 `execute_system_command` builds the internal principal for the owning workspace
-and calls `_execute_command`. The runner checks the operation allowlist and uses
-`assert_live_system_authority` in place of the membership check. The handler locks
+and calls `_execute_command`. The runner checks the operation allowlist and reads
+the current workspace and system identity. The handler locks
 the experiment and selects stale pairs without an `If-Match` precondition. The key
 hashes the experiment, cause and selected pairs. A refused command records its
 audit row through `execute_bounded_command` after rollback.
@@ -76,7 +77,7 @@ audit row through `execute_bounded_command` after rollback.
 
 Platform writes (metrics, units, roles, settings) use `run_platform_command` in
 `api/command_routes.py`. Platform data has no workspace to lock or to own a receipt.
-The runner checks live platform admin authority and runs the handler. It commits the
+The request's admission check supplies platform-admin authority. The runner commits the
 change and any audit entries the handler stages. See the inventory's
 [no-op rule](../contracts/workspace-writer-inventory.md#audit-trail).
 

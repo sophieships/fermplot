@@ -2,25 +2,17 @@
 
 from __future__ import annotations
 
-import threading
-from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db.ensure_demo_user import deactivate_demo_user
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
-    DEVELOPMENT_SANDBOX_ID,
     WORKSPACE_ADMIN_USER_ID,
 )
-from app.models.domain import DelegatedCredential
-from app.services.command_receipts import advisory_lock_key
-from app.services.delegated_credentials import ISSUANCE_LOCK
-from tests.database_synchronization import wait_for_advisory_lock_waiter
 from tests.delegated_fixtures import (
     ADMIN,
     HUMAN,
@@ -217,57 +209,3 @@ def test_the_holder_still_revokes_their_own_credential(minted):
 
     assert revoked.status_code == 200, revoked.text
     _assert_revoked(client, engine, secret, token_id, "revoked_by_holder")
-
-
-def _wait_for_waiters(observer: Session, count: int) -> None:
-    deadline = monotonic() + 10
-    waiting = text("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")
-    while observer.scalar(waiting) < count:
-        assert monotonic() < deadline, f"fewer than {count} sessions waited"
-        sleep(0.01)
-
-
-def test_a_credential_minted_while_the_membership_is_removed_is_revoked(delegated):
-    client, engine = delegated
-    admin = _signed_in(ADMIN)
-    issuance = advisory_lock_key(DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, ISSUANCE_LOCK)
-    answers: dict[str, object] = {}
-
-    def mint() -> None:
-        answers["mint"] = client.post(
-            "/api/api-tokens",
-            headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-            json={
-                "name": "racing agent",
-                "scopes": ["data:read"],
-                "role_ceiling": "viewer",
-                "resource_mode": "workspace",
-            },
-        )
-
-    def remove() -> None:
-        answers["remove"] = admin.delete(f"/api/users/{DEVELOPER_USER_ID}/memberships/{SANDBOX}")
-
-    with Session(engine) as blocker:
-        blocker.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": issuance})
-        minting = threading.Thread(target=mint)
-        minting.start()
-        wait_for_advisory_lock_waiter(blocker, issuance)
-        removing = threading.Thread(target=remove)
-        removing.start()
-        _wait_for_waiters(blocker, 2)
-        blocker.rollback()
-    minting.join(timeout=10)
-    removing.join(timeout=10)
-
-    assert answers["mint"].status_code == 201, answers["mint"].text
-    assert answers["remove"].status_code == 200, answers["remove"].text
-    with Session(engine) as db:
-        held = db.scalars(
-            select(DelegatedCredential.id).where(
-                DelegatedCredential.user_id == DEVELOPER_USER_ID,
-                DelegatedCredential.workspace_id == DEVELOPMENT_SANDBOX_ID,
-            )
-        ).all()
-    assert [str(token_id) for token_id in held] == [answers["mint"].json()["credential"]["id"]]
-    _assert_recorded(engine, held[0], "membership_revoked")

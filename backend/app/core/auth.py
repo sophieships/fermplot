@@ -89,20 +89,13 @@ def session_live() -> ColumnElement[bool]:
     )
 
 
-def session_is_live(
-    db: Session, session_id: UUID | None, user_id: UUID, *, share_lock: bool = False
-) -> bool:
-    """Return whether ``session_id`` is a live family of ``user_id``.
-
-    ``share_lock`` holds the row until the transaction ends, so a revocation waits for it.
-    """
+def session_is_live(db: Session, session_id: UUID | None, user_id: UUID) -> bool:
+    """Return whether ``session_id`` is a live family of ``user_id``."""
     if session_id is None:
         return False
     query = db.query(session_live()).filter(
         UserSession.id == session_id, UserSession.user_id == user_id
     )
-    if share_lock:
-        query = query.with_for_update(read=True)
     return bool(query.scalar())
 
 

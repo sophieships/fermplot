@@ -94,10 +94,7 @@ def authority_busy_error() -> HTTPException:
 def delegated_credential_live() -> ColumnElement[bool]:
     """Return the one predicate, on the database clock, that a delegated credential is live.
 
-    A credential is live until it is revoked or its expiry passes. Losing the authority it
-    borrows revokes it, so an unrevoked row is also one whose holder and workspace still
-    stand behind it. A command checks its credential again just before it commits, and a
-    delegation that lapsed while the command ran fails that check.
+    A credential is live until it is revoked or its expiry passes.
     """
     return and_(
         DelegatedCredential.revoked_at.is_(None),
@@ -110,12 +107,10 @@ def delegated_credential_is_live(
     credential_id: UUID,
     *,
     holder: tuple[UUID, UUID] | None = None,
-    share_lock: bool = False,
 ) -> bool:
     """Return whether ``credential_id`` is live, and when ``holder`` is given, held by it.
 
     ``holder`` is the ``(user_id, workspace_id)`` the credential must belong to.
-    ``share_lock`` holds the row until the transaction ends, so a revocation waits for it.
     """
     query = db.query(delegated_credential_live()).filter(DelegatedCredential.id == credential_id)
     if holder is not None:
@@ -124,8 +119,6 @@ def delegated_credential_is_live(
             DelegatedCredential.user_id == user_id,
             DelegatedCredential.workspace_id == workspace_id,
         )
-    if share_lock:
-        query = query.with_for_update(read=True)
     return bool(query.scalar())
 
 

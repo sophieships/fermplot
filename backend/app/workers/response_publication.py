@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import assert_deferred_credential_current
+from app.core.authorization import assert_live_response_authority
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState
@@ -317,8 +317,8 @@ def publish_job_outcome(
     ``guard.fence_publication`` in the same transaction and takes no new row locks.
 
     Raises:
-        JobRefused: The fence did not run, the claim may no longer publish, or the
-            credential is no longer active.
+        JobRefused: The fence did not run or the claim may no longer publish.
+        HTTPException: The initiating actor no longer has response authority.
     """
     job, subject = guard.job, guard.subject
     if job is None or subject is None:
@@ -346,5 +346,5 @@ def publish_job_outcome(
         },
         workspace_id=job.workspace_id,
     )
-    assert_deferred_credential_current(db, actor)
+    assert_live_response_authority(db, actor)
     return advanced

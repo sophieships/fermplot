@@ -25,10 +25,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import (
-    assert_deferred_credential_current,
-    assert_live_workspace_authority,
-)
+from app.core.authorization import assert_live_workspace_authority
 from app.core.job_status import JobRefusal, JobState
 from app.db.database import DATABASE_URL, ScientificReadUnavailable, scientific_read_session
 from app.db.transaction_budget import transaction_budget
@@ -87,7 +84,6 @@ def reauthorize(db: Session, job: Job) -> Principal:
     try:
         actor = initiating_actor(job)
         assert_live_workspace_authority(db, actor, "technician")
-        assert_deferred_credential_current(db, actor)
     except HTTPException as exc:
         raise JobRefused("authority_revoked") from exc
     return actor
@@ -219,10 +215,7 @@ def publish_materialization(db: Session, claim: JobClaim, prepared: PreparedArti
         )
         db.flush()
         job_queue.finish(db, claim, JobState.SUCCEEDED)
-        try:
-            assert_deferred_credential_current(db, actor)
-        except HTTPException as exc:
-            raise JobRefused("authority_revoked") from exc
+        reauthorize(db, job)
         published = materialization.id
         db.commit()
     return published

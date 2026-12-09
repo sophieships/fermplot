@@ -56,12 +56,7 @@ def require_workspace_role(
         principal: Principal = Depends(get_authorization_context),
     ) -> Principal:
         reject_system_principal(principal)
-        workspace = _active_workspace(principal)
-        if not role_at_least(workspace.role, minimum_role):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": "workspace_permission_denied"},
-            )
+        assert_admitted_workspace_role(principal, minimum_role)
         return principal
 
     dependency.__name__ = f"require_workspace_{minimum_role}"
@@ -93,6 +88,15 @@ def _platform_admin_required() -> HTTPException:
 def active_workspace(principal: Principal) -> WorkspaceAccess:
     """Return the already-authorized active workspace."""
     return _active_workspace(principal)
+
+
+def assert_admitted_workspace_role(principal: Principal, minimum_role: str) -> None:
+    """Require the command's role using the workspace access resolved at admission."""
+    if not role_at_least(active_workspace(principal).role, minimum_role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "workspace_permission_denied"},
+        )
 
 
 def scope_workspace_query[RowT](
@@ -133,45 +137,41 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
         raise workspace_not_found() from exc
 
 
-def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
-    """Share-lock the live identity, then its session or delegated credential row."""
+def _assert_live_credential(db: Session, principal: Principal, workspace_id: UUID) -> None:
     from app.core.auth_config import AuthMode, get_auth_mode
     from app.models.domain import ServicePrincipal, User
 
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
-    identity = (
-        db.query(identity_model)
-        .filter(identity_model.id == principal.id)
-        .populate_existing()
-        .with_for_update(read=True)
-        .first()
-    )
-    if identity is None or not identity.is_active:
+    if not db.query(identity_model.is_active).filter(identity_model.id == principal.id).scalar():
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     if principal.credential_type == "session":
-        _assert_session_live(db, principal)
+        if principal.principal_type != "user" or not session_is_live(
+            db, principal.session_id, principal.id
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif principal.credential_type == "delegated":
-        if not _delegation_live(db, principal, workspace_id, share_lock=True):
+        grant = principal.delegated
+        if (
+            principal.principal_type != "user"
+            or grant is None
+            or not delegated_credential_is_live(
+                db, grant.credential_id, holder=(principal.id, workspace_id)
+            )
+        ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif get_auth_mode() != AuthMode.DISABLED:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
 
-def _lock_active_workspace(db: Session, workspace_id: UUID) -> None:
+def _assert_active_workspace(db: Session, workspace_id: UUID) -> None:
     from app.models.domain import Workspace
 
-    workspace = (
-        db.query(Workspace.status)
-        .filter(Workspace.id == workspace_id)
-        .with_for_update(read=True)
-        .first()
-    )
-    if workspace is None or workspace.status != "active":
+    if db.query(Workspace.status).filter(Workspace.id == workspace_id).scalar() != "active":
         raise workspace_not_found()
 
 
 def assert_live_system_authority(db: Session, principal: Principal) -> None:
-    """Share-lock the active workspace and system identity until the transaction ends."""
+    """Require an active workspace and the live system identity."""
     from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
     from app.models.domain import ServicePrincipal
 
@@ -181,11 +181,10 @@ def assert_live_system_authority(db: Session, principal: Principal) -> None:
         or principal.principal_type != "service"
     ):
         raise system_scope_refused()
-    _lock_active_workspace(db, active_workspace(principal).id)
+    _assert_active_workspace(db, active_workspace(principal).id)
     active = (
         db.query(ServicePrincipal.is_active)
         .filter(ServicePrincipal.id == principal.id, ServicePrincipal.kind == "system")
-        .with_for_update(read=True)
         .scalar()
     )
     if not active:
@@ -193,7 +192,7 @@ def assert_live_system_authority(db: Session, principal: Principal) -> None:
 
 
 def assert_live_response_authority(db: Session, principal: Principal) -> None:
-    """Protect authority for the preparation, storage and publication of a response job."""
+    """Check current authority at a response job's preparation, storage or publication."""
     if is_system_principal(principal):
         assert_live_system_authority(db, principal)
     else:
@@ -201,18 +200,13 @@ def assert_live_response_authority(db: Session, principal: Principal) -> None:
 
 
 def assert_live_workspace_authority(db: Session, principal: Principal, minimum_role: str) -> None:
-    """Protect live workspace, identity, credential and membership authority until commit.
-
-    A delegated credential locks its own row where a human session locks its session row,
-    so the command holds the same three-step order and a revocation racing a command waits
-    for the commit rather than landing inside it.
-    """
+    """Require current workspace, credential and membership authority for deferred work."""
     from app.models.domain import Role, WorkspaceMembership
 
     reject_system_principal(principal)
     workspace_id = active_workspace(principal).id
-    _lock_active_workspace(db, workspace_id)
-    _lock_live_credential(db, principal, workspace_id)
+    _assert_active_workspace(db, workspace_id)
+    _assert_live_credential(db, principal, workspace_id)
     principal_column = (
         WorkspaceMembership.user_id
         if principal.principal_type == "user"
@@ -222,91 +216,12 @@ def assert_live_workspace_authority(db: Session, principal: Principal, minimum_r
         db.query(WorkspaceMembership.is_active, Role.name)
         .join(Role, Role.id == WorkspaceMembership.role_id)
         .filter(WorkspaceMembership.workspace_id == workspace_id, principal_column == principal.id)
-        .with_for_update(read=True, of=WorkspaceMembership)
         .first()
     )
     if membership is None or not membership.is_active:
         raise workspace_not_found()
     allowed = role_at_least(membership.name, minimum_role)
     if principal.delegated is not None:
-        # The dependency clamps the request role to min(live, ceiling); this final check
-        # would otherwise read the unclamped membership and admit a command whose
-        # minimum_role sits above the ceiling the credential was issued with.
         allowed = allowed and role_at_least(principal.delegated.role_ceiling, minimum_role)
     if not allowed:
         raise HTTPException(status_code=403, detail={"code": "workspace_permission_denied"})
-
-
-def assert_live_platform_admin(db: Session, principal: Principal) -> None:
-    """Protect live identity, credential and platform-admin grant until commit.
-
-    The ``roles`` row is never locked: deactivating an account locks it ``FOR UPDATE``.
-    """
-    from app.models.domain import Role, ServicePrincipalRole, UserRole
-
-    reject_system_principal(principal)
-    if principal.credential_type == "delegated":
-        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-    _lock_live_credential(db, principal, None)
-    grant_model, grant_column = (
-        (UserRole, UserRole.user_id)
-        if principal.principal_type == "user"
-        else (ServicePrincipalRole, ServicePrincipalRole.service_principal_id)
-    )
-    grant = (
-        db.query(grant_column)
-        .join(Role, Role.id == grant_model.role_id)
-        .filter(grant_column == principal.id, Role.name == "admin")
-        .with_for_update(read=True, of=grant_model)
-        .first()
-    )
-    if grant is None:
-        raise _platform_admin_required()
-
-
-def _assert_session_live(db: Session, principal: Principal) -> None:
-    """Share-lock a session credential's family until commit, refusing it unless it is live."""
-    if principal.principal_type != "user" or not session_is_live(
-        db, principal.session_id, principal.id, share_lock=True
-    ):
-        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-
-
-def _delegation_live(
-    db: Session, principal: Principal, workspace_id: UUID | None, *, share_lock: bool = False
-) -> bool:
-    grant = principal.delegated
-    return (
-        principal.principal_type == "user"
-        and grant is not None
-        and workspace_id is not None
-        and delegated_credential_is_live(
-            db, grant.credential_id, holder=(principal.id, workspace_id), share_lock=share_lock
-        )
-    )
-
-
-def assert_command_credential_current(db: Session, principal: Principal) -> None:
-    """Reject a delegation that stopped being live before the command it admitted commits.
-
-    A session is decided once, at admission, under a share lock held until commit, so the
-    command's own writes may end it and still commit. A delegation carries its own expiry,
-    so it is judged again here, against the credential row on the database clock.
-    """
-    workspace = principal.active_workspace
-    if principal.credential_type == "delegated" and not _delegation_live(
-        db, principal, workspace.id if workspace else None
-    ):
-        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-
-
-def assert_deferred_credential_current(db: Session, principal: Principal) -> None:
-    """Reject a credential that stopped being current before deferred work publishes.
-
-    Deferred work publishes in a transaction other than the one that admitted it. A session
-    is current while its family is live on the database clock, however long ago the access
-    token that admitted the work expired.
-    """
-    if principal.credential_type == "session":
-        _assert_session_live(db, principal)
-    assert_command_credential_current(db, principal)

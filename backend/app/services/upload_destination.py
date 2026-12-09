@@ -8,7 +8,6 @@ from sqlalchemy import and_, func, true
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
-    assert_deferred_credential_current,
     assert_live_workspace_authority,
     workspace_not_found,
 )
@@ -196,7 +195,7 @@ def prepare_upload_destination(
     intent_id: UUID,
     run_id: UUID,
 ) -> PreparedUploadDestination:
-    """Acquire live authority and domain locks before any worker science or audit lock."""
+    """Check current authority and lock the destination before staging a binding."""
     intent = db.get(IngestionUploadDestination, intent_id)
     if intent is None or intent.job_id != job.id or intent.run_id != run_id:
         raise UploadDestinationError("Upload destination is unavailable")
@@ -262,8 +261,8 @@ def stage_upload_destination(
 
 
 def assert_upload_publication_authorized(db: Session, actor: Principal) -> None:
-    """Recheck the live credential immediately before publication."""
+    """Recheck the initiating actor's current authority before publication."""
     try:
-        assert_deferred_credential_current(db, actor)
+        assert_live_workspace_authority(db, actor, "technician")
     except HTTPException as exc:
         raise UploadDestinationError("Upload destination is unavailable") from exc

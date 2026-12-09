@@ -84,7 +84,7 @@ naming the exact artifact, version and materialization the publisher reviewed, a
 are each literally `true`. A narrative item also lists the citations the publisher
 reviewed as `(evidence_item_key, materialization_id)` pairs.
 
-Order inside `execute_command`, after the scoped advisory lock, live authority, the
+Order inside the runner, after the scoped advisory lock, the admitted role, the
 capability gate and receipt replay:
 
 1. Refuse a publisher that is not a human's own session (`403 human_publisher_required`)

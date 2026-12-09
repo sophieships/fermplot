@@ -142,7 +142,7 @@ class PublishedRetainedExecution:
 
 @dataclass(frozen=True, slots=True)
 class RetainedPublication:
-    """Private accounting and authority locks bound to exactly one active transaction."""
+    """Private accounting locks bound to exactly one active transaction."""
 
     db: Session
     transaction: SessionTransaction
@@ -241,7 +241,7 @@ def begin_retained_publication(
     *,
     storage_root: Path,
 ) -> RetainedPublication:
-    """Acquire the authority/accounting prefix before a response owner locks its Experiment."""
+    """Check current authority and lock storage accounting for a response publication."""
     transaction = db.get_transaction()
     if transaction is None or not transaction.is_active or db.in_nested_transaction():
         raise ValueError("retained publication requires an active outer transaction")

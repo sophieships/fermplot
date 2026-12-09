@@ -165,7 +165,7 @@ def create_credential(
     """Stage one credential and return it with the secret the caller must show once.
 
     Issuance for one bearer in one workspace is serialized on its own advisory lock,
-    taken after the command's own key lock and the authority locks. Counting the active
+    taken after the command's own key lock. Counting the active
     credentials and inserting the new one are otherwise separate statements, so two
     requests carrying different idempotency keys could both see the last free slot.
 
@@ -297,13 +297,6 @@ def revoke_ended_credentials(
     workspace_id: UUID | None = None,
 ) -> int:
     """Revoke every unrevoked credential whose authority an identity change just ended.
-
-    A delegated command, minting included, locks the workspace and the account ``FOR
-    SHARE`` before its credential and membership. Call this after locking the workspace
-    or the holder's account ``FOR UPDATE``: that lock waits for any mint already past its
-    authority check to commit, so this sweep sees the new credential, and refuses any
-    later mint. Change the membership row only afterwards; locking it before the
-    credentials deadlocks against a running command.
 
     Returns:
         How many credentials were revoked.

@@ -21,8 +21,8 @@ the ADRs cite").
 - A change to platform data is a command on the platform runner. The runner stores no
   receipt, because no workspace can hold it.
 - The platform runner does its steps in one transaction, with the same time limit as a
-  workspace command. It checks that the principal is a platform admin at that moment.
-  It runs the handler and commits once.
+  workspace command. The request's admission check supplies platform-admin authority.
+  The runner runs the handler and commits once.
 - HTTP writes to the metric catalog take turns. So do user administration writes.
 - The handler prepares the change and its audit entries. A settings update that
   changes nothing adds no entry. The runner commits.

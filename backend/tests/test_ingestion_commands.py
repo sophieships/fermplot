@@ -7,7 +7,7 @@ from threading import Event
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.api import ingestion_queue
@@ -21,7 +21,6 @@ from app.models.domain import (
     UploadedFile,
     User,
 )
-from app.services import command_receipts
 from app.services.initiating_authority import host_operator
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, enqueue_reprocess_job
@@ -388,17 +387,19 @@ def test_a_claimed_generation_reads_and_filters_as_running(requires_postgres, cl
 
 
 @pytest.mark.parametrize("write", ["retry", "reprocess"])
-def test_receipt_failure_rolls_back_ingestion_write(technician, api_client, monkeypatch, write):
+def test_receipt_failure_rolls_back_ingestion_write(technician, api_client, write):
     source_id, target = _seed_write(write)
     before = _jobs(source_id)
 
-    def fail(db, principal):
+    def fail(mapper, connection, receipt):
         raise RuntimeError("receipt publication failed")
 
-    monkeypatch.setattr(command_receipts, "assert_command_credential_current", fail)
     client = api_client(lifespan=False, raise_server_exceptions=False)
-
-    response = _post(client, keyed(technician), write, target)
+    event.listen(CommandReceipt, "before_insert", fail)
+    try:
+        response = _post(client, keyed(technician), write, target)
+    finally:
+        event.remove(CommandReceipt, "before_insert", fail)
 
     assert response.status_code == 500
     assert _jobs(source_id) == before

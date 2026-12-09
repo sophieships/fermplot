@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
+from app.core.auth import require_auth
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,
@@ -45,7 +46,7 @@ from app.services.command_receipts import CommandRequest
 from app.services.command_transactions import CommandBusyError
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
-from tests.factories.users import lapse_family, outlive_family, revoke_family
+from tests.factories.users import commit_session, outlive_family, session_authorization
 from tests.planning_fixtures import (
     _binding_command,
     _counts,
@@ -240,67 +241,59 @@ def _create_in_command(db, actor, key: str, handler) -> None:
     assert outcome.receipt.status_code == 201
 
 
-@pytest.mark.parametrize(
-    "revocation",
-    ["workspace", "user", "membership", "role", "session", "lapsed", "missing_session"],
-)
-def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation, api_client):
+@pytest.fixture
+def planning_session(planning, jwt_session_mode, api_client):
     client, engine, actor = planning
-    session_id = _sign_in(engine, actor, timedelta(minutes=10))
-    first = _create(client)
-    assert first.status_code == 201, first.text
-    api_client(authorization=actor, client=client)
+    session_id = commit_session(actor.id)
+    api_client(client=client, overrides={require_auth: require_auth})
+    client.headers["Authorization"] = session_authorization(actor.id, session_id=session_id)
+    client.headers["X-Workspace-ID"] = str(DEVELOPMENT_SANDBOX_ID)
+    return client, engine, actor, session_id
+
+
+def test_a_session_past_its_lifetime_cannot_command(planning_session):
+    client, engine, _, session_id = planning_session
     with Session(engine) as db:
-        if revocation == "workspace":
-            db.get(Workspace, DEVELOPMENT_SANDBOX_ID).status = "archived"
-        elif revocation == "user":
-            db.get(User, actor.id).is_active = False
-        elif revocation == "membership":
-            db.get(
-                WorkspaceMembership, membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)
-            ).is_active = False
-        elif revocation == "role":
-            db.get(WorkspaceMembership, membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)).role_id = (
-                db.query(Role.id).filter(Role.name == "viewer").scalar()
-            )
-        elif revocation == "session":
-            revoke_family(db, session_id)
-        elif revocation == "lapsed":
-            lapse_family(db, session_id)
-        else:
-            actor.session_id = None
+        outlive_family(db, session_id, beyond=timedelta(minutes=1))
         db.commit()
-    response = _create(client)
-    expected = (
-        404 if revocation in {"workspace", "membership"} else 403 if revocation == "role" else 401
-    )
-    assert response.status_code == expected, response.text
-    assert _counts(engine) == (1, 1, 1, 1)
-
-
-def _signed_in_since(engine, actor, beyond: timedelta) -> None:
-    session_id = _sign_in(engine, actor, timedelta(minutes=10))
-    with Session(engine) as db:
-        outlive_family(db, session_id, beyond=beyond)
-        db.commit()
-
-
-def test_a_session_past_its_lifetime_cannot_command(planning):
-    client, engine, actor = planning
-    _signed_in_since(engine, actor, timedelta(minutes=1))
 
     response = _create(client)
 
-    assert (response.status_code, response.json()["detail"]["code"]) == (401, "credential_revoked")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid session token"}
     assert _counts(engine) == (0, 0, 0, 0)
 
 
-def test_a_session_just_inside_its_lifetime_commands(planning):
-    client, engine, actor = planning
-    _signed_in_since(engine, actor, -timedelta(minutes=1))
+def test_a_session_just_inside_its_lifetime_commands(planning_session):
+    client, engine, _, session_id = planning_session
+    with Session(engine) as db:
+        outlive_family(db, session_id, beyond=-timedelta(minutes=1))
+        db.commit()
 
     assert _create(client).status_code == 201
     assert _counts(engine) == (1, 1, 1, 1)
+
+
+@pytest.mark.core
+def test_a_scoped_write_completes_while_its_membership_and_session_are_locked(
+    planning_session, monkeypatch
+):
+    client, engine, actor, session_id = planning_session
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
+    with Session(engine) as blocker:
+        assert blocker.scalar(
+            text("SELECT id FROM workspace_memberships WHERE id = :id FOR UPDATE"),
+            {"id": membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)},
+        )
+        assert blocker.scalar(
+            text("SELECT id FROM user_sessions WHERE id = :id FOR UPDATE"),
+            {"id": session_id},
+        )
+
+        response = _create(client)
+
+        assert response.status_code == 201, response.text
+        assert _counts(engine) == (1, 1, 1, 1)
 
 
 def test_audit_failure_rolls_back_even_in_non_strict_environment(
@@ -509,45 +502,6 @@ def test_history_cannot_reference_another_experiment_receipt(planning):
                 )
         assert caught.value.orig.sqlstate == "23503"
     assert _counts(engine) == (2, 2, 2, 2)
-
-
-@pytest.mark.parametrize(
-    "revocation",
-    [
-        "UPDATE workspaces SET status = 'archived' WHERE id = :workspace",
-        "UPDATE users SET is_active = false WHERE id = :actor",
-        "UPDATE workspace_memberships SET is_active = false WHERE id = :membership",
-        (
-            "UPDATE user_sessions SET revoked_at = clock_timestamp(), revoked_reason = 'logout' "
-            "WHERE id = :session"
-        ),
-    ],
-)
-def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):
-
-    _, engine, actor = planning
-    session_id = _sign_in(engine, actor, timedelta(minutes=1))
-    with Session(engine) as db, engine.connect() as revoker:
-        revoker.execute(text("SET lock_timeout = 100"))
-        revoker.commit()
-
-        def handler(context):
-            with pytest.raises(DBAPIError) as caught:
-                revoker.execute(
-                    text(revocation),
-                    {
-                        "workspace": DEVELOPMENT_SANDBOX_ID,
-                        "actor": actor.id,
-                        "membership": membership_id(actor.id, DEVELOPMENT_SANDBOX_ID),
-                        "session": session_id,
-                    },
-                )
-            assert caught.value.orig.sqlstate == "55P03"
-            revoker.rollback()
-            return create_experiment(db, context)
-
-        _create_in_command(db, actor, "authority-lock-01", handler)
-    assert _counts(engine) == (1, 1, 1, 1)
 
 
 def test_access_expiring_during_command_publishes_while_the_session_lives(planning):
