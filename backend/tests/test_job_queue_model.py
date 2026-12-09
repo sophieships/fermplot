@@ -35,7 +35,7 @@ from app.workers.job_kinds import JobKind, register_kind
 from app.workers.job_queue import JobClaim, JobRefused, transact
 from tests.planning_fixtures import planning as planning
 from tests.response_fixtures import wait_until
-from tests.test_job_queue import _cancel, _enqueue, _lapse
+from tests.test_job_queue import _cancel, _enqueue, _lapse, _stored
 
 pytestmark = pytest.mark.integration
 
@@ -196,12 +196,20 @@ class JobQueueMachine(RuleBasedStateMachine):
         assert claimed.attempt == job.attempts
         self.workers[name].claim = claimed
 
+    def _check_heartbeat(self, name: str) -> None:
+        claim = self._claim_of(name)
+        expected = self._expected_refusal(claim)
+        before = _stored(self.engine, claim.job_id).lease_expires_at if expected is None else None
+        refusal = self._transact(lambda db: job_queue.heartbeat(db, claim))
+        assert refusal == expected
+        if expected is None:
+            after = _stored(self.engine, claim.job_id).lease_expires_at
+            assert before is not None and after is not None and after > before
+
     @precondition(lambda self: self._claimed())
     @rule(data=st.data())
     def heartbeat(self, data) -> None:
-        claim = self._claim_of(data.draw(st.sampled_from(self._claimed())))
-        refusal = self._transact(lambda db: job_queue.heartbeat(db, claim))
-        assert refusal == self._expected_refusal(claim)
+        self._check_heartbeat(data.draw(st.sampled_from(self._claimed())))
 
     @precondition(lambda self: self._claimed())
     @rule(data=st.data())
@@ -223,6 +231,7 @@ class JobQueueMachine(RuleBasedStateMachine):
             return
         worker.science = science
         self.jobs[claim.job_id].held_by = name
+        self._check_heartbeat(name)
 
     @precondition(lambda self: self._claimed())
     @rule(data=st.data())
