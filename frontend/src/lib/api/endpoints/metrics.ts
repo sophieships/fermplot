@@ -1,4 +1,4 @@
-import type { components } from '../generated/openapi';
+import type { components, paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
@@ -14,7 +14,9 @@ export interface MetricsListParams {
   measurement_category?: MeasurementCategory;
   quantity_kind?: QuantityKind[];
   species?: string;
-  analysis_role?: NonNullable<MetricListItem['analysis_role']>;
+  response_quantity?: NonNullable<
+    paths['/api/metrics']['get']['parameters']['query']
+  >['response_quantity'];
   search?: string;
   include_inactive?: boolean;
   include_unreviewed?: boolean;

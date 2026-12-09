@@ -17127,7 +17127,7 @@
       },
       "HarvestTiterTemplate": {
         "additionalProperties": false,
-        "description": "Harvest titer fixes the metric role, method, event, selection and tolerance rule.\n\nThe label, source kind and titer basis are defaults for a new draft.",
+        "description": "Harvest titer fixes the method, event, selection and tolerance rule.\n\nThe label, source kind and titer basis are defaults for a new draft.",
         "properties": {
           "label": {
             "title": "Label",
@@ -17136,11 +17136,6 @@
           "method": {
             "const": "event_value:v1",
             "title": "Method",
-            "type": "string"
-          },
-          "metric_role": {
-            "const": "product",
-            "title": "Metric Role",
             "type": "string"
           },
           "quantity": {
@@ -17188,7 +17183,6 @@
         "required": [
           "quantity",
           "label",
-          "metric_role",
           "method",
           "window",
           "selection",
@@ -68469,18 +68463,19 @@
           },
           {
             "in": "query",
-            "name": "analysis_role",
+            "name": "response_quantity",
             "required": false,
             "schema": {
               "anyOf": [
                 {
+                  "const": "harvest_titer",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Analysis Role"
+              "title": "Response Quantity"
             }
           },
           {

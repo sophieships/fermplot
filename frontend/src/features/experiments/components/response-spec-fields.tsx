@@ -6,6 +6,7 @@ import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import { MethodNameSchema, RateFitSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
+import type { ResponseDraft } from '../lib/response-drafts';
 import {
   changeScalarMethod,
   type MetricChoice,
@@ -26,8 +27,7 @@ export function ResponseSpecFields({
   metrics,
   units,
   toleranceDefaults,
-  metricRole,
-  namedQuantity = false,
+  quantity,
   fixedBasis = false,
   disabled,
   onChange,
@@ -39,8 +39,7 @@ export function ResponseSpecFields({
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
   toleranceDefaults?: EventToleranceDefaults;
-  metricRole?: string;
-  namedQuantity?: boolean;
+  quantity?: ResponseDraft['quantity'];
   fixedBasis?: boolean;
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
@@ -99,7 +98,7 @@ export function ResponseSpecFields({
           value={draft.method}
           rateAvailable={rateChoices.length > 0}
           balanceMethods={balances?.methods}
-          disabled={disabled || namedQuantity}
+          disabled={disabled || Boolean(quantity)}
           onChange={setMethod}
         />
         <ResponseMetricFields
@@ -109,9 +108,9 @@ export function ResponseSpecFields({
           selectedMetric={selectedMetric}
           massUnitId={massUnit?.id}
           toleranceDefaults={toleranceDefaults}
-          metricRole={metricRole}
+          quantity={quantity}
           fixedBasis={fixedBasis}
-          disabled={disabled || (namedQuantity && !toleranceDefaults)}
+          disabled={disabled || (Boolean(quantity) && !toleranceDefaults)}
           onChange={onChange}
         />
         {isRate && (
@@ -262,7 +261,7 @@ export function ResponseSpecFields({
         sourceKind={draft.sourceKind}
         metricCode={metric?.code}
         toleranceDefaults={toleranceDefaults}
-        disabled={disabled || namedQuantity}
+        disabled={disabled || Boolean(quantity)}
         onChange={(patch) => onChange({ ...draft, ...patch })}
       />
     </div>

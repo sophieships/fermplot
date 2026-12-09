@@ -33,7 +33,6 @@ export const responseAuthoring: ResponseAuthoring = {
     {
       quantity: 'harvest_titer',
       label: 'Product at harvest',
-      metric_role: 'product',
       method: 'event_value:v1',
       window: {
         kind: 'event',

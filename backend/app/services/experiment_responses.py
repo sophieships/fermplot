@@ -48,6 +48,7 @@ from app.services.experiment_design import (
 from app.services.experiments import publish_experiment_change, visible_experiment
 from app.services.response_spec_choices import specification_choices, version_choices
 from app.services.response_spec_versions import latest_spec_version
+from app.services.scientific_catalog import harvest_titer_metric
 from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
@@ -110,15 +111,15 @@ def _validate_spec_references(
     db: Session, index: int, spec: Mapping[str, Any], quantity: ResponseQuantity | None
 ) -> None:
     metric_id = UUID(spec["input"]["metric_id"])
-    metric = db.get(MeasurementType, metric_id)
+    is_titer = db.scalar(select(harvest_titer_metric()).where(MeasurementType.id == metric_id))
     metric_pointer = f"/responses/{index}/spec/input/metric_id"
-    if metric is None:
+    if is_titer is None:
         _batch_error(metric_pointer, "metric_unknown")
-    if quantity == HARVEST_TITER.quantity and metric.analysis_role != HARVEST_TITER.metric_role:
+    if quantity == HARVEST_TITER.quantity and not is_titer:
         _batch_error(
             metric_pointer,
             "response_quantity_mismatch",
-            message=f"A harvest titer requires a {HARVEST_TITER.metric_role} metric.",
+            message="A harvest titer requires a product titer metric.",
         )
     unit_id = spec["output"]["unit_id"]
     if unit_id is not None and db.get(Unit, UUID(unit_id)) is None:

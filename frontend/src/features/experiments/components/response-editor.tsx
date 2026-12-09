@@ -67,7 +67,6 @@ export function ResponseEditor({
       {drafts.map((draft, index) => {
         const id = `response-${draft.key}`;
         const name = draft.original?.label || `New response ${index + 1}`;
-        const template = authoring?.templates.find(({ quantity }) => quantity === draft.quantity);
         const balance = draft.balance;
         const balanceOption = balanceMethods.find(({ method }) => method === balance?.method);
         const chooseBalance = (option: BalanceMethodOption) =>
@@ -304,8 +303,7 @@ export function ResponseEditor({
                       metrics={metrics}
                       units={units}
                       toleranceDefaults={toleranceDefaults}
-                      metricRole={template?.metric_role}
-                      namedQuantity={Boolean(draft.quantity)}
+                      quantity={draft.quantity}
                       fixedBasis={Boolean(draft.original?.quantity)}
                       disabled={disabled}
                       onChange={(spec) => update(draft.key, { spec })}

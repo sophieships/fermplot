@@ -36,10 +36,7 @@ export function MetricSearchList({
   const [offset, setOffset] = useState(0);
   const page = useMetricPage(debouncedSearch, offset, true, filter);
   const paging = page.isFetching || search !== debouncedSearch;
-  const role = filter?.analysis_role;
-  const metrics = (page.data?.metrics ?? []).filter(
-    (metric) => role === undefined || metric.analysis_role === role
-  );
+  const metrics = page.data?.metrics ?? [];
   const total = page.data?.total ?? 0;
 
   return (
@@ -158,7 +155,7 @@ export function MetricPicker({
           <MetricSearchList
             key={
               filter &&
-              `${filter.quantity_kind}:${filter.species ?? ''}:${filter.analysis_role ?? ''}`
+              `${filter.quantity_kind}:${filter.species ?? ''}:${filter.response_quantity ?? ''}`
             }
             filter={filter}
             multiple={multiple}

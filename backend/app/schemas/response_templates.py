@@ -27,14 +27,13 @@ class EventToleranceRuleRead(ClosedStrict):
 
 
 class HarvestTiterTemplate(ClosedStrict):
-    """Harvest titer fixes the metric role, method, event, selection and tolerance rule.
+    """Harvest titer fixes the method, event, selection and tolerance rule.
 
     The label, source kind and titer basis are defaults for a new draft.
     """
 
     quantity: ResponseQuantity
     label: str
-    metric_role: Literal["product"]
     method: Literal["event_value:v1"]
     window: EventWindow
     selection: EventSelection
@@ -55,7 +54,6 @@ _TOLERANCE_RULE: EventToleranceRule = "event_value_tolerance_by_source:v1"
 HARVEST_TITER = HarvestTiterTemplate(
     quantity="harvest_titer",
     label="Harvest titer",
-    metric_role="product",
     method="event_value:v1",
     window=EventWindow(
         kind="event",

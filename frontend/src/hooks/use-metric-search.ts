@@ -35,7 +35,7 @@ export function useSelectedMetrics(ids: readonly string[], enabled = true) {
   };
 }
 
-export type MetricSearchFilter = Pick<MetricsListParams, 'analysis_role' | 'species'> & {
+export type MetricSearchFilter = Pick<MetricsListParams, 'response_quantity' | 'species'> & {
   quantity_kind?: QuantityKind;
 };
 
@@ -53,7 +53,7 @@ export function useMetricPage(
     include_unreviewed: true,
     quantity_kind: filter?.quantity_kind ? [filter.quantity_kind] : undefined,
     species: filter?.species,
-    analysis_role: filter?.analysis_role,
+    response_quantity: filter?.response_quantity,
   };
   return useQuery({
     queryKey: ['metric-page', scopeKey, params],

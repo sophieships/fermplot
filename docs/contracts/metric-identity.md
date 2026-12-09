@@ -42,9 +42,10 @@ The metric list (`GET /api/metrics`) leaves out inactive
 metrics unless the request asks for them. It is an offset list, ordered by name and then
 code, and its `total` counts the rows the same filters select.
 Repeat `quantity_kind` to match any of the supplied kinds. `species` matches one
-species catalog code exactly. `analysis_role` matches one role exactly, and each list
-item reports its role or `null`. An unknown kind returns `422`. A valid species code
-with no matching metrics gives an empty list.
+species catalog code exactly. `response_quantity=harvest_titer` applies the same metric
+eligibility rule as [harvest titer authoring](scientific-specifications.md#harvest-titer).
+Each list item reports its `analysis_role` or `null`. An unknown kind returns `422`.
+A valid species code with no matching metrics gives an empty list.
 
 ## Catalog changes
 

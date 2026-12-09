@@ -3,6 +3,7 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
+from typing import get_args
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, RowMapping, func, select
@@ -23,6 +24,7 @@ from app.models.domain import (
 )
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
 from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
+from app.schemas.scientific_specs import TiterBasis
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
     MOLAR_ROOTS,
@@ -58,6 +60,14 @@ _UNIT_FIELDS = (
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
+
+
+def harvest_titer_metric() -> ColumnElement[bool]:
+    """Match product metrics whose quantity kind is a titer basis."""
+    return (
+        (MeasurementType.analysis_role == "product")
+        & MeasurementType.quantity_kind.in_(get_args(TiterBasis))
+    ).is_(True)
 
 
 def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:

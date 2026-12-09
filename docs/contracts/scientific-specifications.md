@@ -358,7 +358,8 @@ harvest titer as the last eligible product concentration at or before harvest. T
 serves the `harvest_titer` authoring template and event tolerances in `GET /api/analysis-choices`.
 The template uses `event_value:v1` with `prior`, the single `final_harvest` event, and
 `event_value_tolerance_by_source:v1`. The template requires `input.metric_id` to reference
-a metric with analysis role `product`. A response created with `quantity: harvest_titer`
+a metric with analysis role `product` and a quantity kind listed under [Titer](#titer).
+A response created with `quantity: harvest_titer`
 keeps its quantity and declared `input.titer_basis` on edit. The server refuses departures
 from the template with `response_quantity_mismatch`, a reason and a pointer to the field.
 Existing responses without a declared quantity keep their stored specifications. The demo
