@@ -240,14 +240,13 @@ def sibling_database_names(
     ``fermplot_test_other_gw0``, and anything failing the name guard — are never
     returned.
     """
-    base = config.target.database
-    _, master_template = derive_worker_database_configs(config, None)
-    template_name = master_template.target.database
+    prefix = f"{config.target.database}_"
     siblings = []
     for name in sorted(set(existing_names)):
-        if name == base or not _is_disposable_database_name(name):
+        if not name.startswith(prefix) or not _is_disposable_database_name(name):
             continue
-        if name == template_name or _is_worker_sibling_name(config, name):
+        suffix = name[len(prefix) :]
+        if suffix == "template" or _PYTEST_WORKER_ID.fullmatch(suffix.split("_", 1)[0]):
             siblings.append(name)
     return tuple(siblings)
 
@@ -453,18 +452,6 @@ def _is_disposable_database_name(database: str) -> bool:
     except TestDatabaseSafetyError:
         return False
     return True
-
-
-def _is_worker_sibling_name(config: TestDatabaseConfig, name: str) -> bool:
-    prefix = f"{config.target.database}_"
-    if not name.startswith(prefix):
-        return False
-    worker_id = name[len(prefix) :].split("_", 1)[0]
-    if not _PYTEST_WORKER_ID.fullmatch(worker_id):
-        return False
-    working, _ = derive_worker_database_configs(config, worker_id)
-    working_name = working.target.database
-    return name == working_name or name.startswith(f"{working_name}_")
 
 
 def _parse_target(variable_name: str, value: str) -> tuple[URL, DatabaseTarget]:

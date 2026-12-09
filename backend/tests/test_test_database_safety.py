@@ -470,6 +470,14 @@ def test_prune_claims_only_the_configured_base_siblings():
     )
 
 
+def test_prune_classifies_a_worker_name_at_the_identifier_limit():
+    base = f"fermplot_test_{'a' * 45}"
+    config = validate_test_database_environment(_environment()).for_sibling_database(base)
+    worker = f"{base}_gw0"
+
+    assert sibling_database_names(config, [base, worker, f"{worker}_template"]) == (worker,)
+
+
 @pytest.mark.parametrize(
     "database_name",
     [
