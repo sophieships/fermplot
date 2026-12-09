@@ -170,7 +170,7 @@ describe('the event a metric panel counts hours from', () => {
     expect(renderedTexts(svg)).toContain('Hours from inoculation');
   });
 
-  it('names the cohort axis after a contamination every run is aligned to, with no rule for it', () => {
+  it('names the cohort axis after a contamination every run has at hour 0, with no rule for it', () => {
     const svg = renderSvg(
       buildMetricPanelOption(
         input({
@@ -196,22 +196,22 @@ describe('the event a metric panel counts hours from', () => {
     expect(renderedTexts(svg)).toContain('Hours from contamination detected');
   });
 
-  it('keeps the aligned event in the axis title when a milestone shares its hour 0', () => {
+  it('keeps the title of a cohort aligned to an event and draws a milestone at its hour 0', () => {
     const svg = renderSvg(
       buildMetricPanelOption(
         input({
           events: [],
-          eventBands: [
-            { label: 'Checkpoint', from: 0, to: 0, kind: 'unassigned', everyRun: true },
-            { label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true },
-          ],
-          xAxisName: 'Hours from unassigned',
+          eventBands: [{ label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true }],
+          xAxisName: 'Hours from Unassigned',
+          alignedToEvent: true,
         })
       )
     );
+    const { rules, labels } = eventGeometry(svg);
 
-    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(['Transfer']);
-    expect(renderedTexts(svg)).toContain('Hours from unassigned');
+    expect(rules.map(({ x }) => x)).toContain(PANEL_Y_GUTTER_PX + 0.5);
+    expect(labels.map((label) => label.text)).toEqual(['Transfer']);
+    expect(renderedTexts(svg)).toContain('Hours from Unassigned');
   });
 
   it('draws no ring for an unrecognised event the axis is named after', () => {

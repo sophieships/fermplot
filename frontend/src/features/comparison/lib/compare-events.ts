@@ -16,6 +16,9 @@ export interface CohortRunEvents {
   events: readonly KindedRunEventSummary[];
   /** Epoch ms of t = 0 in the frame the response drew this run's series in. Null contributes no events. */
   originMs: number | null;
+  /** The event the run's hours count from when Compare aligns the runs to an event. The axis
+   * title names it, so it draws nothing. */
+  anchorEventId?: string | null;
 }
 
 /** Rank first, then code: the order of the runs never decides how an event is drawn. */
@@ -47,7 +50,7 @@ export function cohortEventBands(
 
   for (const run of runs) {
     for (const event of run.events) {
-      if (!event.event_ts_utc) continue;
+      if (!event.event_ts_utc || event.id === run.anchorEventId) continue;
       const at = Date.parse(event.event_ts_utc);
       if (!Number.isFinite(at)) continue;
       let hours: number;

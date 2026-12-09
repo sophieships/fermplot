@@ -213,6 +213,34 @@ describe('cohortEventBands', () => {
     expect(drawn([...runs].reverse())).toEqual(drawn(runs));
   });
 
+  it('leaves out the event each run is aligned to, whatever its name', () => {
+    const anchor = (type: string) => [
+      ...events({ [type]: 0 }).map((event) => ({ ...event, event_kind: 'unassigned' })),
+      ...events({ transfer: 0 }),
+    ];
+    const bands = cohortEventBands(
+      [
+        {
+          runId: RUN_A,
+          originMs: ORIGIN,
+          anchorEventId: 'media check-0',
+          events: anchor('media check'),
+        },
+        {
+          runId: RUN_B,
+          originMs: ORIGIN,
+          anchorEventId: 'checkpoint-0',
+          events: anchor('checkpoint'),
+        },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      { label: 'Transfer', from: 0, to: 0, kind: 'transfer', everyRun: true },
+    ]);
+  });
+
   it('counts a mark that every run has at one hour as every run’s', () => {
     const bands = cohortEventBands(
       [

@@ -841,7 +841,8 @@ never slides to make room for a lower-ranked one, and a leader runs only a short
 another label. The chart leaves out a label that cannot fit, keeps its rule, and the hover
 card names it. The chart sets a contamination label in a heavier weight. When the axis title
 names the event at hour 0, the chart draws no rule or mark for that event. An incident never
-names the axis.
+names the axis. When Compare aligns the runs to an event, the axis title names that event and
+no other event replaces it. The chart then draws nothing for the aligned event in any run.
 
 The incident kinds are `antifoam_addition`, `foam_out`, `utility_upset` and
 `probe_calibration`. A chart draws each incident as a filled mark at the top of the plot,
