@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 CHECKED = (
     "GLOSSARY.md",
+    "SECURITY.md",
     "docs/README.md",
     "docs/adr/*.md",
     "docs/agents/domain.md",
@@ -28,6 +29,7 @@ CHECKED = (
     "docs/contracts/run-data.md",
     "docs/contracts/scientific-response-jobs.md",
     "docs/glossary/*.md",
+    "docs/ops/releases.md",
     "docs/run-bundle-pandas.md",
     "frontend/README.md",
 )
