@@ -24,6 +24,7 @@ from app.models.domain import (
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
 from app.schemas.scientific_specs import TiterBasis
 from app.services.pilot_plan_selection import active_plan
+from app.services.response_spec_versions import count_harvest_titer_responses
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
     MOLAR_ROOTS,
@@ -59,6 +60,7 @@ _UNIT_FIELDS = (
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
+METRIC_ROLE_IN_USE = "metric_role_in_use"
 
 
 class _UnitTreeRow(TypedDict):
@@ -84,6 +86,25 @@ def harvest_titer_metric() -> ColumnElement[bool]:
         (MeasurementType.analysis_role == "product")
         & MeasurementType.quantity_kind.in_(get_args(TiterBasis))
     ).is_(True)
+
+
+def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
+    """Fence harvest titer authoring before checking whether the product role can be removed."""
+    db.execute(
+        select(MeasurementType.id)
+        .where(MeasurementType.id == metric_id)
+        .with_for_update(key_share=True)
+    )
+    if response_count := count_harvest_titer_responses(db, metric_id):
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            METRIC_ROLE_IN_USE,
+            message=(
+                f"Stored harvest titer responses using this metric ({response_count}) "
+                "require the product role."
+            ),
+            response_count=response_count,
+        )
 
 
 def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:

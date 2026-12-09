@@ -412,6 +412,26 @@ def test_history_lists_revisions_newest_first(client):
     ]
 
 
+def test_unused_metric_role_can_be_assigned_and_cleared_with_revision_history(client):
+    create_metric("cw_unused")
+    path = "/api/metrics/cw_unused"
+
+    assigned = client.put(path, json={"analysis_role": "product"})
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["analysis_role"] == "product"
+
+    cleared = client.put(path, json={"analysis_role": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["analysis_role"] is None
+    assert cleared.json()["version"] == 3
+
+    history = client.get(f"{path}/history").json()
+    assert [(item["version"], item["snapshot"]["analysis_role"]) for item in history] == [
+        (2, "product"),
+        (1, None),
+    ]
+
+
 def test_detail_omits_inactive_sub_metrics(client):
     parent = create_metric("cw_parent")
     link_sub_metric(parent, create_metric("cw_kept"), 1)
