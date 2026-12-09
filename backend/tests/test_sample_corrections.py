@@ -21,6 +21,7 @@ from tests.unit_resolution_support import (
     run_ingestion_worker,
     upload,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
@@ -93,7 +94,7 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
         params={"metrics": ["glucose"], "series_representation": "acquisition-v2"},
     )
     assert data.status_code == 200, data.text
-    (chart_assay,) = data.json()["assay_results"]
+    (chart_assay,) = decode_assay_groups(data.json()["assay_results"])
     (chart_sample,) = data.json()["samples"]
     assert chart_assay["canonical_value_numeric"] == 5.5
     assert chart_sample["sample_time_hours"] == 9

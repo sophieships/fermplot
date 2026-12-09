@@ -75,6 +75,7 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
+    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonAlignment,
     RunComparisonMetric,
@@ -154,7 +155,11 @@ from app.services.run_export import (
     parse_bundle_components,
     prepare_run_bundle,
 )
-from app.services.run_series_wire import pack_comparison_series, pack_run_data_variable
+from app.services.run_series_wire import (
+    pack_comparison_series,
+    pack_run_assay_groups,
+    pack_run_data_variable,
+)
 from app.services.run_summaries import (
     parse_summary_columns,
     summarize_runs,
@@ -869,7 +874,7 @@ def get_run_data(
         )
         phase.annotate(row_count=prepared.hydrated_measurement_count)
         warnings = run_data_warnings(db, actor, run_id)
-        companions = read_run_companions(
+        companions, assay_rows, censored_rows = read_run_companions(
             db,
             run.id,
             run=run,
@@ -883,6 +888,8 @@ def get_run_data(
 
     transformation = performance_phase("python_transform")
     variables = [pack_run_data_variable(item) for item in prepared.series]
+    assay_groups = pack_run_assay_groups(assay_rows)
+    censored_groups = pack_run_assay_groups(censored_rows)
 
     units_by_metric: dict[str, set[str | None]] = {}
     for variable in prepared.series:
@@ -928,6 +935,10 @@ def get_run_data(
             run_id=str(run.id),
             catalog_fingerprint=catalog_fingerprint,
             **companions,
+            assay_results=[RunAssayPlotGroup.model_validate(group) for group in assay_groups],
+            assay_censored_results=[
+                RunAssayPlotGroup.model_validate(group) for group in censored_groups
+            ],
             metric_definitions=metric_definitions,
             data_revision=run.data_revision,
             origin_ts_utc=run.origin_ts_utc,

@@ -14,7 +14,7 @@ All figures are measured on the same checked-in 12-run preview (fingerprint
 `c4c9b432…0a3cb2`, generator `v3-corpus-2`, 74,661 rows per measurement layer) on the
 host and PostgreSQL 16.14 settings recorded in
 [the same-dataset baseline](same-dataset-baseline.md). The read figures are the
-2026-08-29 section of [bounded-run-data.md](bounded-run-data.md), from PR #619
+[2026-08-29 projected-column measurements](bounded-run-data-projected-columns.md) from PR #619
 (merge `f030fee3`), at the product default cap, immediate-repeat posture:
 
 | Workload | DB phase (budget) | Total (budget) |

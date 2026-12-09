@@ -15,7 +15,31 @@ export type RunDataVariable = Omit<WireVariable, 'observation_origins' | 'qualit
   gap_after: boolean[];
   gap_reasons: (BreakReason | null)[];
 };
-export type RunDataResponse = Omit<WireRunData, 'variables'> & { variables: RunDataVariable[] };
+export type RunAssayResult = Pick<
+  Schemas['AssayResultRead'],
+  | 'descriptor'
+  | 'acquisition_id'
+  | 'metric_code'
+  | 'metric_display_name'
+  | 'canonical_status'
+  | 'unit_symbol'
+  | 'id'
+  | 'sample_id'
+  | 'observation_origin'
+  | 'value_numeric'
+  | 'canonical_value_numeric'
+  | 'quality'
+  | 'censoring'
+>;
+
+export type RunDataResponse = Omit<
+  WireRunData,
+  'variables' | 'assay_results' | 'assay_censored_results'
+> & {
+  variables: RunDataVariable[];
+  assay_results: RunAssayResult[];
+  assay_censored_results: RunAssayResult[];
+};
 
 export type RunComparisonSeries = Omit<WireComparisonSeries, 'observation_origins'> & {
   observation_origins: Origins;
@@ -138,9 +162,69 @@ function decodeComparisonSeries(series: WireComparisonSeries): RunComparisonSeri
   return { ...series, observation_origins: decodeOrigins(series.observation_origins, count) };
 }
 
+function decodeAssays(groups: WireRunData['assay_results'], total: number): RunAssayResult[] {
+  if (!Array.isArray(groups) || !Number.isSafeInteger(total) || total < 0) {
+    malformed('assay groups must be an array with a non-negative result total');
+  }
+  const rows = new Map<number, RunAssayResult>();
+  for (const group of groups) {
+    if (!Array.isArray(group?.positions) || group.positions.length === 0) {
+      malformed('each assay group must have result positions');
+    }
+    const {
+      positions,
+      ids,
+      sample_ids,
+      observation_origins,
+      reported_values,
+      canonical_values,
+      qualities,
+      censoring,
+      ...common
+    } = group;
+    checkColumns(positions.length, {
+      ids,
+      sample_ids,
+      observation_origins,
+      reported_values,
+      canonical_values,
+      qualities,
+      censoring,
+    });
+    for (const [index, position] of positions.entries()) {
+      if (!Number.isSafeInteger(position) || position < 0 || rows.has(position)) {
+        malformed('assay result positions must be distinct non-negative integers');
+      }
+      rows.set(position, {
+        ...common,
+        id: ids[index],
+        sample_id: sample_ids[index],
+        observation_origin: observation_origins[index],
+        value_numeric: reported_values[index],
+        canonical_value_numeric: canonical_values[index],
+        quality: qualities[index],
+        censoring: censoring[index],
+      });
+    }
+  }
+  if (rows.size > total)
+    malformed('assay result total cannot be smaller than the returned results');
+
+  return Array.from({ length: rows.size }, (_, position) => {
+    const result = rows.get(position);
+    if (!result) malformed('assay result positions must fill the returned lane');
+    return result;
+  });
+}
+
 export function decodeRunData(data: WireRunData): RunDataResponse {
   if (!Array.isArray(data?.variables)) malformed('variables must be an array');
-  return { ...data, variables: data.variables.map(decodeVariable) };
+  return {
+    ...data,
+    variables: data.variables.map(decodeVariable),
+    assay_results: decodeAssays(data.assay_results, data.assay_result_total),
+    assay_censored_results: decodeAssays(data.assay_censored_results, data.assay_censored_total),
+  };
 }
 
 export function decodeComparison(data: WireComparison): RunComparisonResponse {

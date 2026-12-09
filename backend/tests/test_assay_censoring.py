@@ -34,6 +34,7 @@ from app.services.unit_resolution import load_unit_resolver
 from tests.retained_execution_fixtures import assay_source, prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -257,14 +258,17 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
     science = data.json()
     assert [
         (row["metric_code"], row["canonical_value_numeric"], row["censoring"])
-        for row in science["assay_results"]
+        for row in decode_assay_groups(science["assay_results"])
     ] == [("glucose", 2.0, None)]
     assert science["assay_result_total"] == 1
     assert [
         (row["id"], row["value_numeric"], row["canonical_value_numeric"], row["censoring"])
-        for row in science["assay_censored_results"]
+        for row in decode_assay_groups(science["assay_censored_results"])
     ] == [(str(bound), 10.04, 10.04, "left")]
-    assert science["assay_censored_results"][0]["descriptor"]["view"]["frame"] == "run_relative"
+    assert (
+        decode_assay_groups(science["assay_censored_results"])[0]["descriptor"]["view"]["frame"]
+        == "run_relative"
+    )
     assert science["assay_censored_total"] == 1
     assert sorted(
         (row["variable_name"], row["ineligibility_reason"], row["count"])

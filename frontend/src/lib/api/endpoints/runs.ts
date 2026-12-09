@@ -18,6 +18,7 @@ import type { RequestConfig } from '../types';
 import { decodeComparison, decodeRunData } from './run-series';
 
 export type {
+  RunAssayResult,
   RunComparisonResponse,
   RunComparisonSeries,
   RunDataResponse,
@@ -52,7 +53,6 @@ export type RunEventsResponse = Schemas['RunEventsResponse'];
 export type ProcessPhase = Schemas['ProcessPhaseRead'];
 export type RunDataWarning = Schemas['RunDataWarning'];
 export type RunDataUnresolvedUnit = Schemas['RunDataUnresolvedUnit'];
-export type RunAssayResult = Schemas['AssayResultRead'];
 export type RunAcquisitionPage = Schemas['RunAcquisitionPage'];
 export type GrowthSuggestion = Schemas['GrowthSuggestionRead'];
 export type GrowthSuggestionCandidate = Schemas['SuggestionCandidate'];

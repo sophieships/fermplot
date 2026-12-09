@@ -18,6 +18,7 @@ from tests.unit_resolution_support import (
     session_user,
     upload,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 
 
 @pytest.fixture
@@ -354,7 +355,7 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     science = response.json()
     assert len(science["variables"]) == 1
     assert science["variables"][0]["values"] == [1, 2]
-    assert science["assay_result_total"] == len(science["assay_results"]) == 2
+    assert science["assay_result_total"] == len(decode_assay_groups(science["assay_results"])) == 2
     assert science["assay_projection_count"] == 1
     assert science["assay_quality_exclusions"][0]["count"] == 1
     assert science["eligibility_exclusions"] == []
@@ -362,8 +363,12 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
         (row["acquisition_id"], row["ineligibility_reason"], row["count"])
         for row in science["assay_eligibility_exclusions"]
     ] == [(None, "acquisition_unresolved", 1)]
-    assert {row["descriptor"]["unit_symbol"] for row in science["assay_results"]} == {"g/L"}
-    assert len({row["acquisition_id"] for row in science["assay_results"]}) == 2
+    assert {
+        row["descriptor"]["unit_symbol"] for row in decode_assay_groups(science["assay_results"])
+    } == {"g/L"}
+    assert (
+        len({row["acquisition_id"] for row in decode_assay_groups(science["assay_results"])}) == 2
+    )
     exported = client.get(f"/api/runs/{run_id}/export?include=timeseries,assays", headers=headers)
     assert exported.status_code == 200, exported.text
     archive = zipfile.ZipFile(io.BytesIO(exported.content))
@@ -412,7 +417,7 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
     )
     assert response.status_code == 200, response.text
     data = response.json()
-    assert [row["metric_code"] for row in data["assay_results"]] == ["glucose"]
+    assert [row["metric_code"] for row in decode_assay_groups(data["assay_results"])] == ["glucose"]
     # Each manual entry is its own acquisition, so the two results group separately.
     exclusions = data["assay_eligibility_exclusions"]
     assert [

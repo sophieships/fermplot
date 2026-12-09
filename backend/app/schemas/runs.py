@@ -46,11 +46,12 @@ from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import LiveSeriesRepresentation, RunComparisonSeries, RunDataVariable
-from app.schemas.samples import AssayResultRead, SampleRead
+from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
     EventOccurrence,
+    ObservationOrigin,
     SeriesDescriptor,
 )
 from app.schemas.vessels import RunScaleDescriptors
@@ -498,6 +499,25 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
+class RunAssayPlotGroup(ResponseModel):
+    """Columns for independent assay results sharing one plot descriptor."""
+
+    descriptor: SeriesDescriptor
+    acquisition_id: UUID
+    metric_code: str
+    metric_display_name: str
+    canonical_status: CanonicalStatus
+    unit_symbol: str | None
+    positions: list[int]
+    ids: list[UUID]
+    sample_ids: list[UUID]
+    observation_origins: list[ObservationOrigin | None]
+    reported_values: list[FiniteFloat | None]
+    canonical_values: list[FiniteFloat | None]
+    qualities: list[MeasurementQuality]
+    censoring: list[Literal["left", "right"] | None]
+
+
 class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
@@ -506,8 +526,8 @@ class RunDataResponse(ResponseModel):
     catalog_fingerprint: str
     metric_definitions: list[ScientificMetricDefinition]
     samples: list[SampleRead]
-    assay_results: list[AssayResultRead]
-    assay_censored_results: list[AssayResultRead] = Field(default_factory=list)
+    assay_results: list[RunAssayPlotGroup]
+    assay_censored_results: list[RunAssayPlotGroup] = Field(default_factory=list)
     sample_total: int
     assay_result_total: int
     assay_censored_total: int = Field(default=0, ge=0)

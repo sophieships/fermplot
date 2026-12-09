@@ -425,7 +425,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
         assert current.data_revision == 1
         assert (
             len(current.samples)
-            == len(current.assay_results)
+            == sum(len(group.ids) for group in current.assay_results)
             == len(current.events)
             == len(current.phases)
             == 1

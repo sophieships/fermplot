@@ -31,6 +31,7 @@ from tests.growth_suggestion_support import (
 )
 from tests.test_curation_reprocess import _point
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest, keyed, seen_channel
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -193,7 +194,9 @@ def test_channel_takes_precedence_over_eligible_assays_of_the_same_metric(client
         headers={"Authorization": auth},
     )
     assert data.status_code == 200, data.text
-    assert assay["id"] in {result["id"] for result in data.json()["assay_results"]}
+    assert assay["id"] in {
+        result["id"] for result in decode_assay_groups(data.json()["assay_results"])
+    }
 
     body = _suggested(client, auth, run_id)
 

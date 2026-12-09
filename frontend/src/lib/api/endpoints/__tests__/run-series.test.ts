@@ -91,3 +91,77 @@ describe('decodeRunData', () => {
     ).toThrow(message);
   });
 });
+
+describe('run-data assay groups', () => {
+  const group: components['schemas']['RunAssayPlotGroup'] = {
+    descriptor: fixtureDescriptor(),
+    acquisition_id: FIXTURE_ACQUISITION_ID,
+    metric_code: 'glucose',
+    metric_display_name: 'Glucose',
+    canonical_status: 'converted',
+    unit_symbol: 'mg/L',
+    positions: [0, 2],
+    ids: ['a', 'c'],
+    sample_ids: ['sample-a', 'sample-c'],
+    observation_origins: [fixtureOrigin(7), fixtureOrigin(2)],
+    reported_values: [500, 1000],
+    canonical_values: [0.5, 1],
+    qualities: ['good', 'suspect'],
+    censoring: [null, null],
+  };
+  const otherGroup: typeof group = {
+    ...group,
+    metric_code: 'titer',
+    metric_display_name: 'Titer',
+    positions: [1],
+    ids: ['b'],
+    sample_ids: ['sample-b'],
+    observation_origins: [fixtureOrigin(4)],
+    reported_values: [300],
+    canonical_values: [0.3],
+    qualities: ['good'],
+    censoring: [null],
+  };
+
+  it('restores the original order within each lane and keeps the assay coordinates', () => {
+    const data = decodeRunData(
+      runDataWireFixture({
+        assay_results: [group, otherGroup],
+        assay_result_total: 7,
+        assay_censored_results: [{ ...otherGroup, positions: [0], censoring: ['left'] }],
+        assay_censored_total: 1,
+      })
+    );
+    expect(data.assay_result_total).toBe(7);
+    expect(
+      data.assay_results.map((row) => [row.id, row.metric_code, row.canonical_value_numeric])
+    ).toEqual([
+      ['a', 'glucose', 0.5],
+      ['b', 'titer', 0.3],
+      ['c', 'glucose', 1],
+    ]);
+    expect(data.assay_results[2]).toMatchObject({
+      observation_origin: fixtureOrigin(2),
+      quality: 'suspect',
+      sample_id: 'sample-c',
+      value_numeric: 1000,
+      unit_symbol: 'mg/L',
+    });
+    expect(data.assay_censored_results[0]).toMatchObject({ id: 'b', censoring: 'left' });
+  });
+
+  it.each<[Partial<typeof group>, string]>([
+    [{ sample_ids: [] }, 'sample_ids must contain 2 points'],
+    [{ positions: [0, 0] }, 'positions must be distinct'],
+    [{ positions: [0, 2] }, 'positions must fill the returned lane'],
+  ])('refuses an incomplete assay lane %j', (change, message) => {
+    expect(() =>
+      decodeRunData(
+        runDataWireFixture({
+          assay_results: [{ ...group, ...change }],
+          assay_result_total: 2,
+        })
+      )
+    ).toThrow(message);
+  });
+});

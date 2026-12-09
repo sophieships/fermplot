@@ -15,6 +15,7 @@ from tests.scientific_readiness_fixtures import _apply, _batch, _channel
 from tests.scientific_readiness_fixtures import historical as historical
 from tests.unit_resolution_support import ingest, keyed
 from tests.unit_resolution_support import ingest_auth as ingest_auth
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -115,7 +116,10 @@ def test_correcting_a_reported_value_keeps_the_unit_review(
     assert chart.status_code == 200, chart.text
     data = chart.json()
     if decision == "safe":
-        assert [result["canonical_value_numeric"] for result in data["assay_results"]] == [2]
+        assert [
+            result["canonical_value_numeric"]
+            for result in decode_assay_groups(data["assay_results"])
+        ] == [2]
     else:
         assert data["assay_results"] == []
         assert (

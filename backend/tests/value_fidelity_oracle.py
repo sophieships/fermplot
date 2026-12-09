@@ -253,6 +253,45 @@ def decode_origins(origins):
     return [{**common, "row_index": index} for index in accumulate(origins["row_steps"])]
 
 
+def decode_assay_groups(groups):
+    indexed = []
+    for group in groups:
+        for position, result_id, sample_id, origin, reported, canonical, quality, censoring in zip(
+            group["positions"],
+            group["ids"],
+            group["sample_ids"],
+            group["observation_origins"],
+            group["reported_values"],
+            group["canonical_values"],
+            group["qualities"],
+            group["censoring"],
+            strict=True,
+        ):
+            indexed.append(
+                (
+                    position,
+                    {
+                        "descriptor": group["descriptor"],
+                        "acquisition_id": group["acquisition_id"],
+                        "metric_code": group["metric_code"],
+                        "metric_display_name": group["metric_display_name"],
+                        "canonical_status": group["canonical_status"],
+                        "unit_symbol": group["unit_symbol"],
+                        "id": result_id,
+                        "sample_id": sample_id,
+                        "observation_origin": origin,
+                        "value_numeric": reported,
+                        "canonical_value_numeric": canonical,
+                        "quality": quality,
+                        "censoring": censoring,
+                    },
+                )
+            )
+    indexed.sort(key=lambda item: item[0])
+    assert [position for position, _ in indexed] == list(range(len(indexed)))
+    return [result for _, result in indexed]
+
+
 def decode_variable(variable):
     variable = dict(variable)
     reasons = [None] * len(variable["times"])

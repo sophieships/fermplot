@@ -20,6 +20,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
     upload,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -228,7 +229,10 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     }
     pinned = client.get(path, params=address, headers=headers)
     assert pinned.headers["Cache-Control"] == "private, max-age=31536000, immutable"
-    assert sorted(row["canonical_value_numeric"] for row in pinned.json()["assay_results"]) == [
+    assert sorted(
+        row["canonical_value_numeric"]
+        for row in decode_assay_groups(pinned.json()["assay_results"])
+    ) == [
         0.5,
         pytest.approx(0.59044),
     ]
@@ -244,7 +248,9 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     assert stale.json()["detail"]["code"] == "run_data_revision_mismatch"
     assert stale.headers["Cache-Control"] == "private, no-store"
     current = client.get(path, params=selection, headers=headers).json()
-    assert [row["canonical_value_numeric"] for row in current["assay_results"]] == [0.5]
+    assert [
+        row["canonical_value_numeric"] for row in decode_assay_groups(current["assay_results"])
+    ] == [0.5]
     assert [
         (row["ineligibility_reason"], row["count"])
         for row in current["assay_eligibility_exclusions"]

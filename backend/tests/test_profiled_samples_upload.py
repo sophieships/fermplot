@@ -22,6 +22,7 @@ from tests.unit_resolution_support import (
     keyed,
     prepare_ingest_env,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 from tests.workbook_fixtures import one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration
@@ -357,7 +358,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     ) == [("glucose", "result_censored", 2), ("lactate_conc", "result_censored", 2)]
     assert sorted(
         (row["metric_code"], row["canonical_value_numeric"])
-        for row in science.json()["assay_results"]
+        for row in decode_assay_groups(science.json()["assay_results"])
     ) == [("glucose", 350 / 1000), ("lactate_conc", 1.5)]
 
 

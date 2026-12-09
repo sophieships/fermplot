@@ -497,14 +497,17 @@ class TestRunEndpointsWithMocks:
         monkeypatch.setattr("app.services.scientific_catalog.active_plan", lambda db: None)
         monkeypatch.setattr(
             "app.api.endpoints.runs.read_run_companions",
-            lambda db, run_id, **kwargs: {
-                "samples": [],
-                "assay_results": [],
-                "events": [],
-                "phases": [],
-                "sample_total": 0,
-                "assay_result_total": 0,
-            },
+            lambda db, run_id, **kwargs: (
+                {
+                    "samples": [],
+                    "events": [],
+                    "phases": [],
+                    "sample_total": 0,
+                    "assay_result_total": 0,
+                },
+                [],
+                [],
+            ),
         )
 
         def read_for_test(db, _actor, *, run_ids, **_kwargs):

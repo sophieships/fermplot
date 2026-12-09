@@ -1,13 +1,13 @@
 import type {
   ProcessPhase,
   RunAcquisitionPage,
-  RunAssayResult,
   RunComparisonResponse,
   RunDataResponse,
   RunDetail,
   RunFacets,
   RunListItem,
 } from '@/lib/api/endpoints/runs';
+import type { AssayResultRead } from '@/lib/api/endpoints/samples';
 import type { components } from '@/lib/api/generated/openapi';
 import { RunStatus } from '@/lib/run-status';
 import {
@@ -102,7 +102,7 @@ export function makeSample(
   };
 }
 
-export function makeAssay(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
+export function makeAssay(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
   return {
     ...fixtureAssayReadFields,
     acquisition_id: FIXTURE_ACQUISITION_ID,
