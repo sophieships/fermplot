@@ -50,7 +50,7 @@ def history_fixture(scalar_fixture, guarded_database, api_client):
     assert created.status_code == 201, created.text
     experiment_id = UUID(created.json()["result"]["id"])
     with Session(fixture.engine) as db:
-        db.get(Run, fixture.run_id).experiment_id = experiment_id
+        db.get_one(Run, fixture.run_id).experiment_id = experiment_id
         register_pilot_plan(db, plan=fixture.plan, operator="test-history", activate=True)
         db.commit()
     spec = fixture.spec.model_dump(mode="json")
@@ -138,10 +138,10 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
             )
         )
         measurement.value_numeric = 2.0
-        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, measurement.normalized_measurement_id)
         normalized.value_numeric = 2.0
         rewrite_run_channels(db, fixture.run_id)
-        db.get(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     _admit(fixture)
     publish_next_response(fixture)
@@ -172,7 +172,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
     frozen_pointer = after["analysis_run_id"]
     _admit(fixture, manual=True)
     with Session(fixture.engine) as db:
-        db.get(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     failed, _ = _execute(fixture)
     assert failed.code == "dependencies_changed"
@@ -187,7 +187,7 @@ def test_the_published_entry_is_stale_for_the_reasons_the_matrix_gives(history_f
     [published] = _history(fixture).json()["entries"]
     assert published["publication"] == {"freshness_reasons": []}
     with Session(fixture.engine) as db:
-        db.get(Run, fixture.run_id).data_revision += 1
+        db.get_one(Run, fixture.run_id).data_revision += 1
         db.commit()
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == ["run_changed"]
@@ -234,7 +234,7 @@ def test_history_names_the_release_that_computed_each_execution(history_fixture,
     matrix = fixture.client.get(f"/api/experiments/{fixture.experiment_id}/matrix").json()
     assert matrix["rows"][0]["cells"][0]["freshness_reasons"] == []
     with Session(fixture.engine) as db:
-        assert db.get(AnalysisRun, UUID(newer["analysis_run_id"])).release == "sha-test"
+        assert db.get_one(AnalysisRun, UUID(newer["analysis_run_id"])).release == "sha-test"
 
 
 @pytest.mark.integration
@@ -387,7 +387,7 @@ def test_attempt_that_fails_before_any_chunk_releases_its_reserve(history_fixtur
     def reserved():
         with Session(fixture.engine) as db:
             return (
-                db.get(RetainedStorageCapacity, 1).reserved_bytes,
+                db.get_one(RetainedStorageCapacity, 1).reserved_bytes,
                 db.scalar(select(ScientificStorageBudget.reserved_bytes)),
             )
 

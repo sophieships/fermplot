@@ -53,7 +53,7 @@ def _rename(db, user_id, name):
 
 def _name(engine, user_id):
     with Session(engine) as db:
-        return db.get(User, user_id).display_name
+        return db.get_one(User, user_id).display_name
 
 
 def _wait_until(deadline):

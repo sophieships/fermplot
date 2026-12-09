@@ -95,8 +95,8 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     subject, job = response_job(study.engine)
     assert job.state == "succeeded" and job.lease_token is None
     with Session(study.engine) as db:
-        execution = db.get(AnalysisRun, subject.analysis_run_id)
-        result = db.get(AnalysisResult, subject.analysis_result_id)
+        execution = db.get_one(AnalysisRun, subject.analysis_run_id)
+        result = db.get_one(AnalysisResult, subject.analysis_result_id)
         assert (
             execution.analysis_type == "scientific_scalar"
             and execution.input_manifest_id is not None
@@ -136,7 +136,7 @@ def test_one_response_version_reports_the_missing_phase_without_fallback(
     client, engine, _, catalogue = responses
     experiment_id, _, _ = _experiment_with_runs(client, engine, runs=0)
     with Session(engine) as db:
-        metric = db.get(MeasurementType, catalogue["metric_id"])
+        metric = db.get_one(MeasurementType, catalogue["metric_id"])
         runs = []
         for name in ("With phase", "Without phase"):
             run = retained_run(

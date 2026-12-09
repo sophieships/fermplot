@@ -116,7 +116,7 @@ def test_an_edit_and_an_archive_without_a_key_commit_each_with_its_own_receipt(
         assert response.status_code == 200, response.text
         assert REPLAYED_HEADER not in response.headers
         with SessionLocal() as db:
-            receipt = db.get(CommandReceipt, UUID(response.json()["receipt_id"]))
+            receipt = db.get_one(CommandReceipt, UUID(response.json()["receipt_id"]))
         assert (receipt.operation, receipt.result_id) == (operation, run_id)
         assert receipt.idempotency_key == response.json()["idempotency_key"]
     assert archived.json()["receipt_id"] != repeated.json()["receipt_id"]
@@ -167,7 +167,7 @@ def test_a_run_in_another_workspace_is_not_found(requires_postgres, client, monk
     assert archived.status_code == 404, archived.text
     assert _receipts("run.update") == before
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         assert (run.name, run.status) == ("hidden", "completed")
 
 

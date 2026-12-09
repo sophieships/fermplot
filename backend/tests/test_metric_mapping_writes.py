@@ -43,7 +43,7 @@ def _unit_id(symbol: str) -> UUID:
 
 def _row(mapping_id: UUID) -> dict[str, object]:
     with SessionLocal() as db:
-        mapping = db.get(MetricMapping, mapping_id)
+        mapping = db.get_one(MetricMapping, mapping_id)
         return {
             column.name: getattr(mapping, column.key) for column in MetricMapping.__table__.columns
         }
@@ -51,8 +51,8 @@ def _row(mapping_id: UUID) -> dict[str, object]:
 
 def _source_workspace(mapping_id: UUID) -> UUID:
     with SessionLocal() as db:
-        mapping = db.get(MetricMapping, mapping_id)
-        return db.get(DataSource, mapping.data_source_id).workspace_id
+        mapping = db.get_one(MetricMapping, mapping_id)
+        return db.get_one(DataSource, mapping.data_source_id).workspace_id
 
 
 def _audits(mapping_id: UUID) -> list[AuditLog]:

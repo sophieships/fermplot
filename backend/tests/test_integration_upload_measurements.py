@@ -110,7 +110,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
 
     with SessionLocal() as db:
         assert db.query(Measurement).filter(Measurement.file_id == file_id).count() == 0
-        assert db.get(Run, payload["run_id"]).data_revision == 0
+        assert db.get_one(Run, payload["run_id"]).data_revision == 0
 
     _run_next_ingestion()
     detail = _job_detail(client, auth, payload["job_id"])
@@ -136,7 +136,7 @@ def test_upload_populates_measurements(requires_postgres, client, monkeypatch):
         assert str(data_source.run_id) == payload["run_id"]
         assert str(data_source.id) == payload["data_source_id"]
         assert uploaded_file.file_path == f"{data_source.id}/test.csv"
-        assert db.get(Run, data_source.run_id).data_revision == 1
+        assert db.get_one(Run, data_source.run_id).data_revision == 1
 
 
 @pytest.mark.integration
@@ -204,7 +204,7 @@ def test_naive_timestamp_without_upload_timezone_fails_with_stable_code(
         _run_next_ingestion()
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, payload["job_id"])
+        job = db.get_one(IngestionJob, payload["job_id"])
         assert job.error_detail["code"] == "timestamp_timezone_required"
         assert job.error_detail["row"] == 2
 
@@ -235,10 +235,10 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
     assert len(stored_files) == 1
 
     with SessionLocal() as db:
-        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        uploaded_file = db.get_one(UploadedFile, payload["file_id"])
         assert uploaded_file.status == "processing"
-        assert db.get(Run, payload["run_id"]).status == "draft"
-        assert db.get(IngestionJob, payload["job_id"]).status == "pending"
+        assert db.get_one(Run, payload["run_id"]).status == "draft"
+        assert db.get_one(IngestionJob, payload["job_id"]).status == "pending"
 
 
 @pytest.mark.integration
@@ -289,7 +289,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
         job = db.query(IngestionJob).filter(IngestionJob.data_source_id == data_source.id).one()
 
         assert uploaded_file.id == data_source.uploaded_file_id
-        failed_run = db.get(Run, data_source.run_id)
+        failed_run = db.get_one(Run, data_source.run_id)
         assert failed_run.name == "pipeline-failure"
         assert failed_run.data_revision == 0
         assert job.status == "pending"
@@ -313,7 +313,7 @@ def test_upload_pipeline_failure_preserves_durable_file(
     _run_next_ingestion()
 
     with SessionLocal() as db:
-        uploaded_file = db.get(UploadedFile, uploaded_file_id)
+        uploaded_file = db.get_one(UploadedFile, uploaded_file_id)
         assert uploaded_file.status == "completed"
         # The retry's own result is what this upload reports; the cause the
         # transient attempt recorded is not still on a completed upload.
@@ -413,7 +413,7 @@ def test_duplicate_checksum_in_same_run_returns_existing_data_source(
 
     with SessionLocal() as db:
         assert db.query(DataSource).filter(DataSource.run_id == run_id).count() == 1
-        assert db.get(Run, run_id).data_revision == 1
+        assert db.get_one(Run, run_id).data_revision == 1
         assert (
             db.query(IngestionJob)
             .filter(IngestionJob.data_source_id == first_payload["data_source_id"])
@@ -468,7 +468,7 @@ def test_same_bytes_under_another_timezone_are_refused_while_the_source_is_activ
     with SessionLocal() as db:
         sources = db.query(DataSource).filter(DataSource.run_id == run_id).all()
         assert [str(source.id) for source in sources] == [source_id]
-        assert db.get(Run, run_id).data_revision == 1
+        assert db.get_one(Run, run_id).data_revision == 1
     assert len(list(tmp_path.rglob("profile.csv"))) == 1
 
 
@@ -664,7 +664,7 @@ def test_duplicate_checksum_in_same_run_force_reprocess_reuses_data_source(
         assert len(jobs) == 2
         statuses = sorted(job.status for job in jobs)
         assert statuses == ["completed", "superseded"]
-        assert db.get(Run, run_id).data_revision == 2
+        assert db.get_one(Run, run_id).data_revision == 2
 
 
 @pytest.mark.integration
@@ -784,7 +784,7 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
     assert detail["job_attempt"] == 1
 
     with SessionLocal() as db:
-        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        uploaded_file = db.get_one(UploadedFile, payload["file_id"])
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "duplicate_timestamp"
         job = db.get_one(IngestionJob, payload["job_id"])
@@ -825,7 +825,7 @@ def test_a_missing_source_file_surfaces_its_code_through_the_job_resource(
     assert detail["status"] == "dead_letter"
 
     with SessionLocal() as db:
-        uploaded_file = db.get(UploadedFile, payload["file_id"])
+        uploaded_file = db.get_one(UploadedFile, payload["file_id"])
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "source_file_missing"
         assert str(tmp_path) not in uploaded_file.upload_metadata["ingestion_error"]

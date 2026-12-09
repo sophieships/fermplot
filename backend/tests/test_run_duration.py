@@ -31,7 +31,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     ]
 
     with SessionLocal() as db:
-        relative = db.get(Run, relative_run)
+        relative = db.get_one(Run, relative_run)
         assert (relative.origin_ts_utc, relative.run_end_ts_utc) == (None, None)
         assert relative.duration_hours == 60.0
 
@@ -102,7 +102,7 @@ def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
     ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)
     fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
     with SessionLocal() as db:
-        run = db.get(Run, run_id)
+        run = db.get_one(Run, run_id)
         identity = f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{fingerprint}"
     pre_deploy_etag = f'"{sha256_hex(identity.encode())}"'
 
@@ -141,7 +141,7 @@ def test_a_declared_origin_counts_the_points_of_every_quality(
 
     assert _duration(client, headers, run_id) == 60.0
     with SessionLocal() as db:
-        assert db.get(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-03T12:00:00+00:00"
+        assert db.get_one(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-03T12:00:00+00:00"
 
 
 def test_a_run_whose_points_all_precede_0_h_has_no_duration(
@@ -210,4 +210,4 @@ def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(
     ingest(client, auth, "relative.csv", "Time (h),Glucose (g/L)\n5,1.0\n100,2.0\n", run_id)
     assert _duration(client, headers, run_id) == 100.0
     with SessionLocal() as db:
-        assert db.get(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-04T04:00:00+00:00"
+        assert db.get_one(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-04T04:00:00+00:00"

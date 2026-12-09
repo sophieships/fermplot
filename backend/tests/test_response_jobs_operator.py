@@ -89,7 +89,7 @@ def test_changed_conversion_stales_the_registered_plan_until_a_fresh_registratio
     fresh = _activate_plan(engine, catalogue, source_unit_ids=[source_id])
     assert fresh != first_registration
     with Session(engine) as db:
-        assert db.get(ActivePilotCataloguePlan, 1).control_revision == 2
+        assert db.get_one(ActivePilotCataloguePlan, 1).control_revision == 2
         with pytest.raises(IntegrityError, match="immutable"):
             db.execute(text("UPDATE pilot_catalogue_registrations SET reviewer = 'edited'"))
         db.rollback()
@@ -152,9 +152,9 @@ def test_operator_command_registers_and_activates_only_a_valid_plan(
     report = json.loads(activated.stdout)
     assert report["registered"] and report["activated"] and "definitions" not in report
     with Session(engine) as db:
-        registration = db.get(PilotCatalogueRegistration, UUID(report["registration_id"]))
+        registration = db.get_one(PilotCatalogueRegistration, UUID(report["registration_id"]))
         assert registration.operator_actor == "Operator test"
-        audit = db.get(AuditLog, registration.audit_log_id)
+        audit = db.get_one(AuditLog, registration.audit_log_id)
         assert audit.target_type == "pilot_catalogue_plan" and audit.workspace_id is None
         assert active_plan(db).registration.id == registration.id
     broken = plan.model_copy(update={"expected_catalogue_digest": "0" * 64})
@@ -234,8 +234,8 @@ def test_an_active_registration_stored_under_the_earlier_plan_schema_reads_as_in
         patched.setattr(pilot_catalogue_plans, "canonical_plan", lambda plan: (legacy, "e" * 64))
         legacy_id = _activate_plan(engine, catalogue, absent_unit="adopt_canonical")
     with Session(engine) as db:
-        assert db.get(ActivePilotCataloguePlan, 1).registration_id == legacy_id
-        assert db.get(PilotCatalogueRegistration, legacy_id).plan == legacy
+        assert db.get_one(ActivePilotCataloguePlan, 1).registration_id == legacy_id
+        assert db.get_one(PilotCatalogueRegistration, legacy_id).plan == legacy
         assert active_plan(db) is None
         assert unit_evidence_fingerprints(db).adopt_canonical == {}
     _put_responses(

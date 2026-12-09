@@ -108,7 +108,7 @@ def test_accounting_charges_the_compressed_bytes(scalar_fixture):
     fixture = scalar_fixture
     workspace_id = fixture.actor.active_workspace.id
     with Session(fixture.engine) as db:
-        accounted = db.get(ScientificStorageBudget, workspace_id).accounted_bytes
+        accounted = db.get_one(ScientificStorageBudget, workspace_id).accounted_bytes
 
     prepared, _guard = prepare(fixture)
 
@@ -123,13 +123,13 @@ def test_accounting_charges_the_compressed_bytes(scalar_fixture):
     )
     on_disk = sum((fixture.root / chunk.storage_key).stat().st_size for chunk in prepared.chunks)
     with Session(fixture.engine) as db:
-        reservation = db.get(ScientificStorageReservation, prepared.context.reservation_id)
+        reservation = db.get_one(ScientificStorageReservation, prepared.context.reservation_id)
         charged = db.scalar(
             select(func.sum(ScientificBlob.byte_length)).where(
                 ScientificBlob.creating_reservation_id == reservation.id
             )
         )
-        budget = db.get(ScientificStorageBudget, workspace_id)
+        budget = db.get_one(ScientificStorageBudget, workspace_id)
         assert stored == on_disk == charged < records
         assert reservation.byte_ceiling - reservation.remaining_bytes == stored
         assert budget.accounted_bytes - accounted == stored
