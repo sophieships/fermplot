@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "viable_cell_units_20261209"
-down_revision = "workspace_vessels_20261209"
+down_revision = "run_anomaly_profile_20261209"
 branch_labels = None
 depends_on = None
 
