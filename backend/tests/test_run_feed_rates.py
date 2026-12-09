@@ -8,11 +8,14 @@ from sqlalchemy import delete, select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Run, RunEvent
-from app.services.reactor_balance import species_balance
-from app.services.reactor_balance_results import SpeciesBalance
-from app.services.reactor_record import ReactorRecord, Series
-from app.services.reactor_refusals import Refusal
-from app.services.run_balance_inputs import apply_run_facts, read_run_facts
+from app.services.balance.kernel import (
+    ReactorRecord,
+    Refusal,
+    Series,
+    SpeciesBalance,
+    species_balance,
+)
+from app.services.balance.run_facts import apply_run_facts, read_run_facts
 from tests.unit_resolution_support import create_run, ingest_session, keyed
 
 pytestmark = pytest.mark.integration

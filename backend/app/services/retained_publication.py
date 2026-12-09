@@ -51,12 +51,12 @@ from app.schemas.retained_inputs import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
+from app.services.balance.evaluator import BalanceResult, retain_balance_result
 from app.services.response_input_digests import (
     ResponseCatalogue,
     ResponseInputDigests,
     plan_approval_digest,
 )
-from app.services.retained_balance_projection import retain_balance_result
 from app.services.retained_input_files import (
     MAX_CHUNK_BYTES,
     MAX_CHUNKS,
@@ -66,7 +66,6 @@ from app.services.retained_input_files import (
 )
 from app.services.retained_reservation import ScalarReservation
 from app.services.retained_storage import RetainedStorageError, lock_scientific_reservation
-from app.services.scientific_balance_results import BalanceResult
 from app.services.scientific_catalog import fence_catalog_epoch
 
 

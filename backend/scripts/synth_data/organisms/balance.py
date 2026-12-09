@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from app.services.reactor_elements import ClosureTotals, ElementTerms, element_closure_from_terms
+from app.services.balance.kernel import ClosureTotals, ElementTerms, element_closure_from_terms
 from scripts.synth_data.organisms.chemistry import (
     AIR_CO2_FRACTION,
     AIR_O2_FRACTION,

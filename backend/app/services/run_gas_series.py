@@ -25,6 +25,9 @@ from app.schemas.run_volumes import (
     DensityFromValue,
 )
 from app.schemas.scientific_specs import SpecInput
+from app.services.balance.evaluator import resolve_composition, unused_gas_inputs
+from app.services.balance.kernel import CompositionRate, Series, composition_rates
+from app.services.balance.kernel import Refusal as ReactorRefusal
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
 from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.off_gas_rates import (
@@ -33,10 +36,6 @@ from app.services.off_gas_rates import (
     oxygen_transfer_series,
     reported_mass_basis,
 )
-from app.services.reactor_gas import composition_rates
-from app.services.reactor_gas_record import CompositionRate
-from app.services.reactor_record import Series
-from app.services.reactor_refusals import Refusal as ReactorRefusal
 from app.services.run_calibrations import do_calibration
 from app.services.run_commands import visible_run
 from app.services.run_gas_sources import (
@@ -47,7 +46,6 @@ from app.services.run_gas_sources import (
 )
 from app.services.run_volume_sources import volume_declaration
 from app.services.scientific_catalog import gas_fraction_factor
-from app.services.scientific_gas import resolve_composition, unused_gas_inputs
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
 _REPORTED = frozenset(

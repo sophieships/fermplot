@@ -31,6 +31,7 @@ from app.models.domain import (
 from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.experiment_responses import RESPONSE_SPEC
 from app.services.audit import stage_required_audit
+from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import (
     CommandContext,
     CommandHandler,
@@ -44,7 +45,6 @@ from app.services.pilot_catalogue_plans import require_current_plan_catalogue
 from app.services.pilot_plan_selection import ActivePlan, active_plan
 from app.services.prepared_cells import prepared_cell
 from app.services.prepared_study import _responses, _retained
-from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,

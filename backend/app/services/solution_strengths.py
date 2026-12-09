@@ -15,7 +15,7 @@ from app.schemas.run_solutions import (
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
-from app.services.reactor_record import DensityConstant
+from app.services.balance.kernel import DensityConstant
 from app.services.species import SpeciesNumbers
 from app.services.species_conversion import MOLAR_ROOTS, root_pair
 from app.services.unit_conversion import conversion_root, normalize_value

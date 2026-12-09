@@ -20,8 +20,8 @@ EVALUATOR = "backend/app/services/scientific_methods.py"
 RESOLVER = "backend/app/services/retained_execution.py"
 CASE = "backend/tests/fixtures/scientific_regression/rate-contracts.json"
 BALANCE_CASE = "backend/tests/fixtures/scientific_regression/balance-formation.json"
-BALANCE_RESOLVER = "backend/app/services/retained_balance.py"
-BALANCE_METHODS = "backend/app/services/scientific_balance.py"
+BALANCE_RESOLVER = "backend/app/services/balance/retained/resolve.py"
+BALANCE_METHODS = "backend/app/services/balance/evaluator/methods.py"
 
 
 def _case(

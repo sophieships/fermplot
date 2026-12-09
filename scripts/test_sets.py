@@ -16,13 +16,11 @@ SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 SCIENTIFIC_ROOTS = (
     "app.services.scientific_methods",
     "app.services.retained_execution",
-    "app.services.retained_balance",
+    "app.services.balance.retained.resolve",
     "app.services.scientific_queries",
     "app.services.scientific_admission",
     "app.services.growth_window",
-    "app.services.scientific_balance",
-    "app.services.scientific_closure",
-    "app.services.scientific_mass",
+    "app.services.balance.evaluator",
 )
 SCIENTIFIC_DIRECT = ("app.services.scientific_readiness",)
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
@@ -64,7 +62,7 @@ def scientific_modules(graph: dict[str, set[str]]) -> set[str]:
     They are the modules ``SCIENTIFIC_ROOTS`` import, directly or through others, and the
     ``SCIENTIFIC_DIRECT`` modules themselves. ``scientific_methods`` and
     ``retained_execution`` are the evaluator and the resolver; they hold
-    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``retained_balance`` resolves the
+    ``EVALUATOR_VERSION`` and ``RESOLVER_VERSION``. ``balance.retained.resolve`` resolves the
     inputs to balance methods and holds ``BALANCE_RESOLVER_VERSION``. ``scientific_queries`` and
     ``scientific_admission`` are the public read path whose answers the regression records
     in each baseline's ``reads`` section. Growth windows, balances, closures and mass closures are
@@ -88,20 +86,28 @@ def scientific_regression_tests(paths: list[str], graph: dict[str, set[str]]) ->
     return []
 
 
+def _with_submodules(graph: dict[str, set[str]], modules: set[str]) -> set[str]:
+    """Return ``modules`` with every submodule of the packages among them."""
+    return modules | {
+        member for member in graph for package in modules if member.startswith(f"{package}.")
+    }
+
+
 def analysis_scoring_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
     """Return the analysis scoring tests for a change that can move a scored number.
 
-    That is the harness, an app module it imports, or a service one of those imports.
+    That is the harness, an app module it imports, or a service one of those imports. A
+    package counts with its submodules, because its public module stands for them.
     """
-    scored = {
+    scored = _with_submodules(graph, {
         imported for name, imports in graph.items()
         if name.split(".")[:2] == ["scripts", "analysis_scoring"]
         for imported in imports if imported.startswith("app.") and imported in graph
-    }
-    scored |= {
+    })
+    scored |= _with_submodules(graph, {
         service for name in scored
         for service in graph[name] if service.startswith("app.services.") and service in graph
-    }
+    })
     for path in paths:
         if path.startswith(ANALYSIS_SCORING) or module_name(REPO_ROOT / path) in scored:
             return list(ANALYSIS_SCORING_TESTS)

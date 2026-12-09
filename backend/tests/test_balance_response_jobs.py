@@ -16,7 +16,7 @@ from app.models.domain import (
     SpeciesPart,
     SystemRecomputeState,
 )
-from app.services import scientific_balance
+from app.services.balance.evaluator import BALANCE_METHODS
 from tests.balance_response_fixtures import (
     _addition,
     _amount_growth,
@@ -346,9 +346,9 @@ def test_method_release_recomputes_only_its_cells(yielded, monkeypatch):
     _sweep(lab)
     before = _cells(lab, definitions)
     method = "net_formation:v1"
-    original = scientific_balance.BALANCE_METHODS[method]
+    original = BALANCE_METHODS[method]
     monkeypatch.setitem(
-        scientific_balance.BALANCE_METHODS,
+        BALANCE_METHODS,
         method,
         replace(original, version=original.version + 1),
     )

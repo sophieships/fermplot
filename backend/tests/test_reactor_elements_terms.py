@@ -4,8 +4,13 @@ import math
 
 import pytest
 
-from app.services.reactor_elements import ClosureTotals, ElementTerms, element_closure_from_terms
-from app.services.reactor_refusals import Refusal, RefusalReason
+from app.services.balance.kernel import (
+    ClosureTotals,
+    ElementTerms,
+    Refusal,
+    RefusalReason,
+    element_closure_from_terms,
+)
 
 
 def _terms(*, start=0.0, end=0.0, delivered=0.0, withdrawn=0.0, removed=0.0):

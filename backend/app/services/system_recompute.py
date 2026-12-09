@@ -35,12 +35,13 @@ from app.models.domain import (
 from app.models.experiments import SYSTEM_REFRESH_STATUSES
 from app.schemas.catalogue_status import RecomputeGeneration, RecomputeStatus
 from app.schemas.experiment_responses import RESPONSE_SPEC, SystemRefreshRequest
-from app.services import retained_balance, retained_execution, scientific_methods
+from app.services import retained_execution, scientific_methods
+from app.services.balance.evaluator import BALANCE_METHODS
+from app.services.balance.retained import BALANCE_RESOLVER_VERSION, ResponsePlanAdmission
 from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
 from app.services.command_transactions import execute_bounded_command
 from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
 from app.services.pilot_plan_selection import active_plan_registration, current_schema
-from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -59,7 +60,6 @@ from app.services.response_jobs import (
 )
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
-from app.services.scientific_balance import BALANCE_METHODS
 from app.services.scientific_catalog import read_catalog_epoch
 
 WAKE_KIND = "system_recompute"
@@ -87,7 +87,7 @@ def _generation(db: Session, plan: PilotCatalogueRegistration | None) -> Recompu
         evaluator_version=scientific_methods.EVALUATOR_VERSION,
         resolver_version=retained_execution.RESOLVER_VERSION,
         balance_method_versions={key: item.version for key, item in BALANCE_METHODS.items()},
-        balance_resolver_version=retained_balance.BALANCE_RESOLVER_VERSION,
+        balance_resolver_version=BALANCE_RESOLVER_VERSION,
         catalogue_epoch=str(read_catalog_epoch(db)),
         plan_registration_id=None if plan is None else plan.id,
         plan_digest=None if plan is None else plan.plan_digest,

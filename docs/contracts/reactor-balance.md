@@ -4,8 +4,8 @@ The evaluator uses this pure module for [balance quantities on several inputs](s
 Run opening declarations have their own API. Balance quantities are available through
 the evaluator and the run record builder.
 
-`backend/app/services/reactor_balance.py` computes quantities of an open reactor on
-amounts, from one `ReactorRecord` (`services/reactor_record.py`). A fed and sampled vessel
+`backend/app/services/balance/kernel/balance.py` computes quantities of an open reactor on
+amounts, from one `ReactorRecord` (`services/balance/kernel/record.py`). A fed and sampled vessel
 changes volume, so a concentration is not an amount and a ratio of concentration
 differences is not a yield.
 

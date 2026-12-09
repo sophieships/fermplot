@@ -1,11 +1,11 @@
 # Reactor gas
 
-**Status:** Pure module, 2026-11-27. `services/scientific_gas.py` builds its arguments
+**Status:** Pure module, 2026-11-27. `services/balance/evaluator/gas.py` builds its arguments
 from a closure spec's gas form and the run's channels, and the closure evaluator puts the
 totals in the balance record (`scientific-specifications.md`, "Gas form").
 
-`backend/app/services/reactor_gas.py` computes the gas that a vessel exchanges, from one
-of three input forms (`services/reactor_gas_record.py`). No value is stored as a derived
+`backend/app/services/balance/kernel/gas.py` computes the gas that a vessel exchanges, from one
+of three input forms (`services/balance/kernel/gas_record.py`). No value is stored as a derived
 channel.
 
 ## Net exchange

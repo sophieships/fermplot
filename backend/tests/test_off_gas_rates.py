@@ -2,10 +2,15 @@
 
 import pytest
 
+from app.services.balance.kernel import (
+    FlowSource,
+    GasBasis,
+    InletLine,
+    Outlet,
+    Series,
+    composition_rates,
+)
 from app.services.off_gas_rates import derived_gas_series, reported_mass_basis
-from app.services.reactor_gas import composition_rates
-from app.services.reactor_gas_record import FlowSource, GasBasis, InletLine, Outlet
-from app.services.reactor_record import Series
 
 
 def _calculate(hours, flow, outlet_o2, outlet_co2, *, volume=None):

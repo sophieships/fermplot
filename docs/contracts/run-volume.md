@@ -103,7 +103,7 @@ cannot see answers the generic `404 not_found` on every route.
 
 ## The balance input
 
-`working_volume` (`backend/app/services/reactor_volume_inputs.py`) builds `ReactorRecord.volume`
+`working_volume` (`backend/app/services/balance/run_facts/volume.py`) builds `ReactorRecord.volume`
 from the declaration and the run's channels by metric id, in litres for a volume, grams
 for a broth mass and g/L for a density: `MeasuredVolume`, `WeightOverDensity` (with
 `DensitySeries`, `DensityValue` or `DensityConstant`), `ControllerVolume` or
@@ -112,7 +112,7 @@ broth mass has no volume. A declared density series is a working volume input fo
 weight over density and reconstructed volume. Weight over density needs that channel
 when the density is a series.
 
-`load_run_facts` reads the declaration and the volume readings’ pinned profile sample
+`read_run_facts` reads the declaration and the volume readings’ pinned profile sample
 order. `apply_run_facts` binds the declaration to the admitted channels. With no agreed
 sample order, coincident readings use `reading_before_sample` and the record reports
 that assumption. For example, 2,060 and 2,163 g at a declared 1,030 g/L give 2.000 and
