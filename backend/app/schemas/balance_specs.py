@@ -19,12 +19,16 @@ from app.schemas.scientific_specs import (
     IntervalWindow,
     MassClosureMethodName,
     PhaseWindow,
+    ProductivityMethodName,
     SpecificRateMethodName,
     SpecInput,
     SpecSelection,
 )
 
-BalanceMethodName = AmountMethodName | SpecificRateMethodName
+BalanceMethodName = AmountMethodName | SpecificRateMethodName | ProductivityMethodName
+ProductivityVariant = Literal[
+    "final_pre_harvest", "culture_average", "production_phase", "whole_cycle"
+]
 SpecificRateDirection = Literal["formation", "consumption"]
 EntryRole = Literal["concentration", "optical_density", "delivered", "removed"]
 Gas = Literal["oxygen", "carbon_dioxide"]
@@ -50,6 +54,7 @@ BalanceWindow = Annotated[
 
 REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"concentration"}),
+    "volumetric_productivity:v1": frozenset({"concentration"}),
     "yield:v1": frozenset({"formed_concentration", "consumed_concentration"}),
     "growth_rate_on_amounts:v1": frozenset({"concentration"}),
     "specific_rate:v1": frozenset({"species", "biomass"}),
@@ -60,6 +65,7 @@ REQUIRED_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
 }
 OPTIONAL_ROLES: Mapping[BalanceMethod, frozenset[BalanceRole]] = {
     "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
+    "volumetric_productivity:v1": frozenset({"sampled_volume", "delivered"}),
     "yield:v1": frozenset(
         {"sampled_volume", "formed_optical_density", "formed_delivered", "consumed_delivered"}
     ),
@@ -106,6 +112,34 @@ class BalanceCalculation(Closed):
 
     method: AmountMethodName
     parameters: BalanceParameters
+
+
+class ProductivityParameters(BalanceParameters):
+    """The productivity variant and its turnaround time when it covers the whole cycle."""
+
+    variant: ProductivityVariant
+    turnaround_hours: Annotated[FiniteNumber, Field(ge=0)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def _turnaround_fits_variant(self) -> ProductivityParameters:
+        if self.variant == "whole_cycle":
+            if self.turnaround_hours is None:
+                raise ValueError("whole_cycle requires turnaround_hours")
+        elif "turnaround_hours" in self.model_fields_set:
+            raise ValueError("turnaround_hours is only allowed for whole_cycle")
+        return self
+
+
+class ProductivityCalculation(Closed):
+    """Product formation per working volume and elapsed time."""
+
+    method: ProductivityMethodName
+    parameters: ProductivityParameters
+    product_matrix: Literal["broth", "supernatant"] = Field(
+        default="broth", exclude_if=lambda value: value == "broth"
+    )
 
 
 class SpecificRateParameters(BalanceParameters):
@@ -180,7 +214,11 @@ class ScientificSpecV2(Closed, ResponseModel):
     gas: GasFormSpec | None = Field(default=None, exclude_if=lambda v: v is None)
     selection: BalanceSelection = Field(default_factory=BalanceSelection)
     calculation: Annotated[
-        BalanceCalculation | SpecificRateCalculation | ClosureCalculation | MassClosureCalculation,
+        BalanceCalculation
+        | SpecificRateCalculation
+        | ClosureCalculation
+        | MassClosureCalculation
+        | ProductivityCalculation,
         Field(discriminator="method"),
     ]
 
@@ -194,6 +232,11 @@ class ScientificSpecV2(Closed, ResponseModel):
     @model_validator(mode="after")
     def _roles_fit_the_method(self) -> ScientificSpecV2:
         method = self.calculation.method
+        if isinstance(self.calculation, ProductivityCalculation):
+            variant = self.calculation.parameters.variant
+            window = "event_span" if variant == "production_phase" else "all"
+            if self.selection.window.kind != window:
+                raise ValueError(f"{variant} requires the {window} window")
         required = REQUIRED_ROLES[method]
         substituted = {
             concentration

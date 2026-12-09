@@ -158,6 +158,10 @@ def balance_role_problems(
                 problems[role] = problem
         return problems | _gas_problems(spec, identities, species, unit_check)
     fitting = found.keys() - problems.keys()
+    if spec.calculation.method == "volumetric_productivity:v1" and found[
+        "concentration"
+    ].species in (None, ""):
+        problems.setdefault("concentration", "needs a metric that names a species")
     biomass_role = cell_biomass_role(spec)
     if (
         biomass_role is not None

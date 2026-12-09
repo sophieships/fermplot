@@ -21,6 +21,7 @@ from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.balance_roles import cell_biomass_role
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
     BalanceResponsePreview,
@@ -306,6 +307,11 @@ def stream_balance(
                 }
             )
         window = resolve_window(db, run, window_acquisition, spec.selection.window)
+        harvest = (
+            resolve_window(db, run, window_acquisition, HARVEST_TITER.window)
+            if spec.calculation.method == "volumetric_productivity:v1" and key == "concentration"
+            else None
+        )
         unit_reason = output_reason(view, approval, units, metric=metric)
         reason = (
             acq_reason
@@ -330,6 +336,7 @@ def stream_balance(
             eligible_acquisition_count=eligible,
             output_unit_reason=unit_reason,
             window=window,
+            harvest=harvest,
             selected_count=0,
             resolver_exclusions={},
             clock_alignment=alignment_evidence(alignment) if alignment is not None else None,

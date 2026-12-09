@@ -17,7 +17,13 @@ from app.services.balance.evaluator.results import (
 )
 from app.services.balance.kernel import GasTotals, OpeningContext, ReactorRecord, Refusal, Series
 from app.services.balance.run_facts import RunFacts
-from app.services.scientific_methods import Outcome, ResolvedInterval, RunEvaluationInput
+from app.services.scientific_methods import (
+    Outcome,
+    ResolvedEventInstant,
+    ResolvedInterval,
+    RunEvaluationInput,
+    Unresolved,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +60,7 @@ class BalanceEvaluation:
     channels: Mapping[UUID, Series]
     gas_totals: GasTotals | None
     run_window: ResolvedInterval | None
+    harvest: ResolvedEventInstant | Unresolved | None
 
     def empty_result(
         self, definition: BalanceMethodDefinition, *, run_id: UUID | None = None

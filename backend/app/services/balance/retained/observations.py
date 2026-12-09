@@ -186,6 +186,12 @@ def snapshot_repeats(
     resolved = balance_input(context, key, observations)
     low = info.window.start_hours if info.window.start_hours is not None else -float("inf")
     high = info.window.end_hours if info.window.end_hours is not None else float("inf")
+    if info.harvest is not None:
+        if info.harvest.event_hours is None:
+            return info
+        high = info.harvest.event_hours
+        if info.window.kind == "event_span":
+            opening_hours = None
     if opening_hours is not None:
         low = min(opening_hours, high)
     _, admitted, _ = classify_balance_observations(
@@ -193,8 +199,9 @@ def snapshot_repeats(
         frozenset(context.spec.selection.quality),
         (low, high),
         online=False,
+        bracket_start=info.harvest is not None and info.window.kind == "event_span",
         logged=False,
-        allow_left_censored=True,
+        allow_left_censored=info.harvest is None,
     )
     reduced = reduce_assay_repeats(
         admitted, limit=resolved.repeat_limit, advisory_threshold=resolved.repeat_advisory_threshold

@@ -28,12 +28,13 @@ from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.run_volumes import VolumeSourceName
 from app.schemas.scientific_specs import BalanceMethod
 
-BalanceUnit = Literal["1", "g", "1/h", "g/(g·h)", "cells·day"] | CellSpecificUnit
+BalanceUnit = Literal["1", "g", "1/h", "g/(g·h)", "g/(L·h)", "cells·day"] | CellSpecificUnit
 BalanceBasis = Literal["g/g", "mol/mol"]
 BalanceResultReason = str | None
 
 _OUTPUTS: dict[BalanceMethod, tuple[BalanceUnit, BalanceBasis | None]] = {
     "net_formation:v1": ("g", None),
+    "volumetric_productivity:v1": ("g/(L·h)", None),
     "yield:v1": ("1", "g/g"),
     "growth_rate_on_amounts:v1": ("1/h", None),
     "specific_rate:v1": ("g/(g·h)", None),
@@ -54,6 +55,11 @@ def balance_output_identity(
         if unit == "pmol/cell/day":
             return "pmol/cell/day", None
     return _OUTPUTS[method]
+
+
+def balance_catalog_symbol(symbol: BalanceUnit) -> str:
+    """Return the catalog symbol for a balance reporting unit."""
+    return "g/L/h" if symbol == "g/(L·h)" else symbol
 
 
 class ReportedIVCD(ClosedStrict):
@@ -107,6 +113,19 @@ class RetainedSampleShare(ClosedStrict):
 
     time_hours: Annotated[FiniteFloat, NotAChoice("Reports the time of the withdrawal.")]
     share: Annotated[FiniteFloat, NotAChoice("Reports the computed volume fraction.")]
+
+
+class ProductivityEvidence(ClosedStrict):
+    """The sampling share, turnaround convention and selected production start."""
+
+    sample_share: Annotated[FiniteFloat, NotAChoice("Reports the analytical sample fraction.")]
+    turnaround_label: Annotated[
+        Literal["excludes turnaround"] | None, NotAChoice("Repeats the variant's time basis.")
+    ] = None
+    start_event_id: Annotated[UUID | None, NotAChoice("Records the selected start event.")] = None
+    start_event_kind: Annotated[str | None, NotAChoice("Describes the selected start event.")] = (
+        None
+    )
 
 
 @choice_bearing()
@@ -208,6 +227,10 @@ class RetainedBalanceResult(ClosedStrict, ResponseModel):
     viable_cell_integrals: Annotated[
         ViableCellIntegrals | None, NotAChoice("Reports the integrated count and density.")
     ] = Field(default=None, exclude_if=lambda v: v is None)
+
+    productivity: Annotated[
+        ProductivityEvidence | None, NotAChoice("Reports the productivity definition and share.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _consistent_outcome(self) -> Self:

@@ -55,6 +55,14 @@ BALANCE_METHODS: Mapping[BalanceMethod, BalanceMethodDefinition] = {
         censored_role=_formation_censored_role,
         interval_withheld="not_propagated_through_balance",
     ),
+    "volumetric_productivity:v1": BalanceMethodDefinition(
+        1,
+        evaluate_amount,
+        opening_role="concentration",
+        species_keyed=True,
+        opens_at_inoculation=True,
+        interval_withheld="not_propagated_through_balance",
+    ),
     "yield:v1": BalanceMethodDefinition(
         1,
         evaluate_amount,

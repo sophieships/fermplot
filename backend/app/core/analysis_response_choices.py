@@ -172,6 +172,7 @@ RESPONSE_CHOICES: Mapping[ResponseChoiceKey, ChoiceEntry] = {
                 f"{_BALANCE}.calculation[{method}:v1].method"
                 for method in (
                     "net_formation",
+                    "volumetric_productivity",
                     "yield",
                     "growth_rate_on_amounts",
                     "specific_rate",

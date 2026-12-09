@@ -179,6 +179,66 @@ species' shared interval. Species are never compared over different spans. A spe
 whose net formation is unknown gives `insufficient_observations`. A scalar yield requires
 positive consumption.
 
+### Volumetric productivity
+
+Volumetric productivity measures product formation per working volume per time, in
+g/(L·h). The volumetric rate convention follows Pauline M. Doran, *Bioprocess
+Engineering Principles*, 2nd edition, Academic Press, 2013.
+
+All variants use the [harvest titer](scientific-specifications.md#harvest-titer)
+event and prior selection for the closing concentration. The balance still closes at
+the event and uses the working volume immediately before the final withdrawal. It
+uses the same recorded withdrawal order as the other balances. The final withdrawal
+itself contributes no mass to the numerator because the closing amount includes it.
+
+| Variant | Interval | Amount added back | Denominator |
+| --- | --- | --- | --- |
+| `final_pre_harvest` | Inoculation to final harvest | Earlier partial harvests | Final pre-harvest volume × elapsed hours |
+| `culture_average` | Inoculation to final harvest | Analytical samples and earlier partial harvests | Trapezoid integral of working volume over the recorded readings |
+| `production_phase` | Selected start event to final harvest | Earlier partial harvests within the interval | Final pre-harvest volume × elapsed hours |
+| `whole_cycle` | Inoculation to final harvest | Earlier partial harvests | Final pre-harvest volume × (elapsed hours + declared turnaround hours) |
+
+Each numerator subtracts the starting amount and product delivered in its interval.
+A whole-run opening uses an admitted opening assay or a zero declaration with a
+reason. An opening assay after inoculation gives the amount at its draw time and
+the elapsed time still starts at inoculation. Without either source the balance gives
+`opening_amount_missing`. Production phase uses the amount at the selected event.
+A supernatant assay uses the run's declared liquid fraction for all concentration-to-amount
+conversions. The denominator always uses working volume. A volume step uses the
+readings before and after the draw at the times recorded.
+
+Sample share is the total analytical sample volume from inoculation to final harvest
+divided by final pre-harvest volume. It uses the same listed withdrawals or
+cumulative sample channel as the balance. All variants except whole cycle carry the
+label “excludes turnaround.”
+
+A missing harvest event gives `event_missing` on the final harvest role. An event
+without a timed, positive final withdrawal volume at that event gives
+`final_harvest_withdrawal_missing`. A supernatant assay without a run liquid fraction
+gives `liquid_fraction_missing`. Continuous and perfusion operation gives
+`productivity_outflow_missing` until the ledger accounts for liquid outflow.
+
+**Reference cases.**
+
+- Batch. Beginning at 1.000 L and zero product, concentration rises at 0.5 g/L/h
+  for 20 h. Four 0.050 L samples at 4, 8, 12, and 16 h leave 0.800 L.
+  Final pre-harvest productivity is 0.500000 g/(L·h). Culture-average productivity
+  is 9.0 g divided by 18.0 L·h, or 0.500000 g/(L·h).
+- Fed-batch. Opening product is 0.50 g. Three 0.10 L samples at 10, 20, and 30 h
+  have 2, 6, and 10 g/L. A 0.40 L partial harvest at 30 h takes 4.0 g. At 40 h
+  the pre-harvest volume is 2.40 L at 14.0 g/L. Readings in (h, L) are
+  (0, 2.00), (10, 2.10), (10 + 1/60, 2.00), (20, 2.20), (20 + 1/60, 2.10),
+  (30, 2.70), (30 + 1/60, 2.20), and (40, 2.40). Final pre-harvest is
+  37.1/96 = 0.386458 g/(L·h). Culture average is 38.9/88.4975 = 0.439560 g/(L·h).
+  Sample share is 12.5%. A production phase from 10 h is
+  33.4/72 = 0.463889 g/(L·h). A whole cycle with 6 h turnaround is
+  37.1/110.4 = 0.336051 g/(L·h).
+- Opening amount. At 30 h, harvest is 2.40 L at 12.0 g/L.
+  An opening assay of 0.60 g/L at 2.10 L and 0.5 h gives 0.382500 g/(L·h).
+  A declared zero in the absence of that assay gives 0.400000 g/(L·h).
+  With neither source the result gives `opening_amount_missing`.
+- A perfusion run gives `productivity_outflow_missing`.
+
 ### Substrate below the reporting limit
 
 The evaluator can read a left-censored substrate assay. This applies to net formation of

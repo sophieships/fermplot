@@ -16,7 +16,7 @@ from app.schemas.balance_specs import (
     spec_inputs,
 )
 from app.schemas.gas_specs import EXCHANGE_SPECIES
-from app.schemas.retained_balance_results import balance_output_identity
+from app.schemas.retained_balance_results import balance_catalog_symbol, balance_output_identity
 from app.schemas.species import UsedByCells
 from app.services.experiment_design import _batch_error
 from app.services.scientific_catalog import balance_unit_check, metric_identity
@@ -93,7 +93,7 @@ def balance_output(db: Session, spec: ScientificSpecV2, pointer: str) -> tuple[U
     symbol, basis = balance_output_identity(spec.calculation.method, cell_unit)
     if basis is not None:
         return None, True
-    unit_id = db.scalar(select(Unit.id).where(Unit.symbol == symbol))
-    if unit_id is None and (symbol in ("g", "cells·day") or cell_unit is not None):
+    unit_id = db.scalar(select(Unit.id).where(Unit.symbol == balance_catalog_symbol(symbol)))
+    if unit_id is None and (symbol in ("g", "cells·day", "g/(L·h)") or cell_unit is not None):
         _batch_error(f"{pointer}/calculation/method", ReasonCode.OUTPUT_UNIT_MISSING)
     return unit_id, False

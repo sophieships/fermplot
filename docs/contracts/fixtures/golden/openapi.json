@@ -4770,6 +4770,16 @@
             "title": "Eligible Acquisition Count",
             "type": "integer"
           },
+          "harvest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "metric": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -4909,6 +4919,7 @@
           "family": {
             "enum": [
               "amount",
+              "productivity",
               "specific_rate",
               "closure",
               "mass_closure"
@@ -4922,6 +4933,7 @@
               "yield:v1",
               "growth_rate_on_amounts:v1",
               "viable_cell_integrals:v1",
+              "volumetric_productivity:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -4945,6 +4957,7 @@
                   "g",
                   "1/h",
                   "g/(g·h)",
+                  "g/(L·h)",
                   "cells·day"
                 ],
                 "type": "string"
@@ -23162,6 +23175,7 @@
                   "yield:v1",
                   "growth_rate_on_amounts:v1",
                   "viable_cell_integrals:v1",
+                  "volumetric_productivity:v1",
                   "specific_rate:v1",
                   "mean_specific_rate:v1",
                   "closure:v1",
@@ -25194,6 +25208,123 @@
         "title": "ProcessPhaseUpdate",
         "type": "object"
       },
+      "ProductivityCalculation": {
+        "additionalProperties": false,
+        "description": "Product formation per working volume and elapsed time.",
+        "properties": {
+          "method": {
+            "const": "volumetric_productivity:v1",
+            "title": "Method",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/ProductivityParameters"
+          },
+          "product_matrix": {
+            "default": "broth",
+            "enum": [
+              "broth",
+              "supernatant"
+            ],
+            "title": "Product Matrix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "parameters"
+        ],
+        "title": "ProductivityCalculation",
+        "type": "object"
+      },
+      "ProductivityEvidence": {
+        "additionalProperties": false,
+        "description": "The sampling share, turnaround convention and selected production start.",
+        "properties": {
+          "sample_share": {
+            "title": "Sample Share",
+            "type": "number"
+          },
+          "start_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Event Id"
+          },
+          "start_event_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Event Kind"
+          },
+          "turnaround_label": {
+            "anyOf": [
+              {
+                "const": "excludes turnaround",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnaround Label"
+          }
+        },
+        "required": [
+          "sample_share"
+        ],
+        "title": "ProductivityEvidence",
+        "type": "object"
+      },
+      "ProductivityParameters": {
+        "additionalProperties": false,
+        "description": "The productivity variant and its turnaround time when it covers the whole cycle.",
+        "properties": {
+          "max_bracket_gap_hours": {
+            "title": "Max Bracket Gap Hours",
+            "type": "number"
+          },
+          "turnaround_hours": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnaround Hours"
+          },
+          "variant": {
+            "enum": [
+              "final_pre_harvest",
+              "culture_average",
+              "production_phase",
+              "whole_cycle"
+            ],
+            "title": "Variant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "max_bracket_gap_hours",
+          "variant"
+        ],
+        "title": "ProductivityParameters",
+        "type": "object"
+      },
       "ProposalRead": {
         "additionalProperties": false,
         "description": "The draft profile's settled fields by path, its questions and the cells behind it.",
@@ -26730,6 +26861,7 @@
                     "yield:v1",
                     "growth_rate_on_amounts:v1",
                     "viable_cell_integrals:v1",
+                    "volumetric_productivity:v1",
                     "specific_rate:v1",
                     "mean_specific_rate:v1",
                     "closure:v1",
@@ -29537,6 +29669,7 @@
                   "g",
                   "1/h",
                   "g/(g·h)",
+                  "g/(L·h)",
                   "cells·day"
                 ],
                 "type": "string"
@@ -30701,6 +30834,7 @@
               "yield:v1",
               "growth_rate_on_amounts:v1",
               "viable_cell_integrals:v1",
+              "volumetric_productivity:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -30748,6 +30882,16 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "productivity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductivityEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason": {
             "anyOf": [
@@ -30901,6 +31045,7 @@
                   "g",
                   "1/h",
                   "g/(g·h)",
+                  "g/(L·h)",
                   "cells·day"
                 ],
                 "type": "string"
@@ -37015,7 +37160,7 @@
       },
       "RunVolumeSourceDeclare": {
         "additionalProperties": false,
-        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: Required for weight over density, optional for measured and reconstructed volume.\n    gas_and_evaporation: Whether the reconstructed series already counts both terms.\n    evaporation: Optional for measured, weight over density and reconstructed volume.",
+        "description": "The declared source of a run's working volume.\n\nAttributes:\n    metric_id: Metric whose channel on the run holds the volume, or for\n        ``weight_over_density`` the broth mass.\n    reading: What a ``measured`` probe reads; only a ``measured`` source has one.\n    broth_mass_tared: The statement that the broth-mass channel has the empty vessel\n        and what hangs on it taken off; ``weight_over_density`` requires it.\n    density: Required for weight over density, optional for measured and reconstructed volume.\n    gas_and_evaporation: Whether the reconstructed series already counts both terms.\n    evaporation: Optional for measured, weight over density and reconstructed volume.\n    liquid_fraction: Liquid volume divided by working volume, for supernatant assays.",
         "properties": {
           "broth_mass_tared": {
             "default": false,
@@ -37090,6 +37235,19 @@
               }
             ],
             "title": "Gas And Evaporation"
+          },
+          "liquid_fraction": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquid Fraction"
           },
           "metric_id": {
             "format": "uuid",
@@ -37233,6 +37391,17 @@
               }
             ],
             "title": "Gas And Evaporation"
+          },
+          "liquid_fraction": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquid Fraction"
           },
           "metric": {
             "$ref": "#/components/schemas/MetricReference"
@@ -38626,6 +38795,7 @@
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "viable_cell_integrals:v1": "#/components/schemas/BalanceCalculation",
+                "volumetric_productivity:v1": "#/components/schemas/ProductivityCalculation",
                 "yield:v1": "#/components/schemas/BalanceCalculation"
               },
               "propertyName": "method"
@@ -38642,6 +38812,9 @@
               },
               {
                 "$ref": "#/components/schemas/MassClosureCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/ProductivityCalculation"
               }
             ],
             "title": "Calculation"
@@ -38750,6 +38923,7 @@
                 "net_formation:v1": "#/components/schemas/BalanceCalculation",
                 "specific_rate:v1": "#/components/schemas/SpecificRateCalculation",
                 "viable_cell_integrals:v1": "#/components/schemas/BalanceCalculation",
+                "volumetric_productivity:v1": "#/components/schemas/ProductivityCalculation",
                 "yield:v1": "#/components/schemas/BalanceCalculation"
               },
               "propertyName": "method"
@@ -38766,6 +38940,9 @@
               },
               {
                 "$ref": "#/components/schemas/MassClosureCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/ProductivityCalculation"
               }
             ],
             "title": "Calculation"
@@ -42912,6 +43089,7 @@
               "yield:v1",
               "growth_rate_on_amounts:v1",
               "viable_cell_integrals:v1",
+              "volumetric_productivity:v1",
               "specific_rate:v1",
               "mean_specific_rate:v1",
               "closure:v1",
@@ -42963,6 +43141,7 @@
                   "g",
                   "1/h",
                   "g/(g·h)",
+                  "g/(L·h)",
                   "cells·day"
                 ],
                 "type": "string"

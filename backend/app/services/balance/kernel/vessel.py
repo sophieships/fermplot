@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from collections.abc import Sequence
 from itertools import groupby, pairwise
 from operator import itemgetter
@@ -15,6 +16,7 @@ from app.services.balance.kernel.reading import (
     check_number,
     dilution,
     event_pairs,
+    knots,
     linear,
     segments,
     trapezoid,
@@ -249,7 +251,7 @@ class Vessel:
             return None
         return RebuiltVolumeCorrection(carbon, oxygen, evaporated, density)
 
-    def volume_at(self, time: float) -> float:
+    def volume_at(self, time: float, *, pre_draw_litres: float = 0.0) -> float:
         """Return positive working volume on the declared basis at this time."""
         volume = online(self.series, Channel.VOLUME, None, time, self.gap)
         if self.density is not None:
@@ -264,14 +266,46 @@ class Vessel:
                     - correction.oxygen_in_g
                     + correction.evaporation_g
                 ) / correction.density_g_per_l
+        if pre_draw_litres:
+            times = self.series.times_hours
+            right = bisect_left(times, time)
+            if times[right] == time:
+                if self.record.sample_order is SampleOrder.AFTER:
+                    volume += pre_draw_litres
+            else:
+                volume += (
+                    pre_draw_litres * (time - times[right - 1]) / (times[right] - times[right - 1])
+                )
         if volume <= 0:
             raise refuse(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time)
         return volume
 
-    def withdrawn_events(self, start: float, end: float) -> list[tuple[float, float]]:
+    def integrated_volume(self, start: float, end: float, end_volume: float) -> float:
+        """Integrate the recorded working volume through the supplied closing reading."""
+        check_span(self.series, Channel.VOLUME, None, start, end, self.gap)
+        clock = knots(start, end, self.series.times_hours)
+        readings = [self.volume_at(time) for time in clock[:-1]]
+        return trapezoid(Series(clock, [*readings, end_volume]))[-1]
+
+    def sampled_litres(self, start: float, end: float) -> float:
+        """Read the analytical sample volume over the interval."""
+        if self.sampled is not None:
+            check_span(self.sampled, Channel.SAMPLED_VOLUME, None, start, end, self.gap)
+            check_counter(self.sampled, Channel.SAMPLED_VOLUME, None, start, end)
+            return linear(self.sampled, end) - linear(self.sampled, start)
+        pairs = event_pairs(self.record.withdrawals or (), start, end, self.record.sample_order)
+        check_steps(pairs, Channel.SAMPLED_VOLUME)
+        return math.fsum(litres for _, litres in pairs)
+
+    def withdrawn_events(
+        self, start: float, end: float, *, include_samples: bool = True, pre_harvest: bool = False
+    ) -> list[tuple[float, float]]:
         """Return withdrawals counted between two readings in sample order."""
-        pairs = (*(self.record.withdrawals or ()), *self.record.harvested)
-        taken = event_pairs(pairs, start, end, self.record.sample_order)
+        samples = (self.record.withdrawals or ()) if include_samples else ()
+        harvests = self.record.harvested
+        if pre_harvest:
+            harvests = tuple(pair for pair in harvests if pair[0] < end)
+        taken = event_pairs((*samples, *harvests), start, end, self.record.sample_order)
         check_steps(taken, Channel.SAMPLED_VOLUME)
         return taken
 

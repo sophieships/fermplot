@@ -81,6 +81,7 @@ class RunVolumeSourceDeclare(Closed):
         density: Required for weight over density, optional for measured and reconstructed volume.
         gas_and_evaporation: Whether the reconstructed series already counts both terms.
         evaporation: Optional for measured, weight over density and reconstructed volume.
+        liquid_fraction: Liquid volume divided by working volume, for supernatant assays.
     """
 
     source: VolumeSourceName
@@ -90,6 +91,9 @@ class RunVolumeSourceDeclare(Closed):
     density: DensityDeclaration | None = None
     gas_and_evaporation: GasAndEvaporation | None = None
     evaporation: EvaporationDeclaration | None = None
+    liquid_fraction: Annotated[FiniteNumber, Field(gt=0, le=1)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class MetricReference(BaseModel):
@@ -112,6 +116,7 @@ class RunVolumeSourceRead(BaseModel):
     gas_and_evaporation: GasAndEvaporation | None
     evaporation: EvaporationDeclaration | None
     evaporation_metric: MetricReference | None
+    liquid_fraction: FiniteNumber | None = None
     actor_name: str
     declared_at: datetime
 

@@ -15,6 +15,7 @@ tests/test_scientific_event_spans.py
 tests/test_scientific_mass.py
 tests/test_scientific_specific_rates.py
 tests/test_scientific_titer.py
+tests/test_volumetric_productivity.py
 tests/test_stored_digests.py
 tests/test_retained_record_bounds.py
 -m

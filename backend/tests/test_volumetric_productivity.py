@@ -1,0 +1,356 @@
+"""Reference productivity balances from declared runs and recorded volume steps."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.withdrawal_kinds import WithdrawalKind
+from app.schemas.balance_roles import MetricIdentity
+from app.schemas.balance_specs import ScientificSpecV2
+from app.schemas.run_opening_amounts import RunOpeningAmountRead
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import OpeningContext
+from app.services.balance.run_facts import sample_withdrawals
+from app.services.balance.run_facts.terms import SampleFacts
+from app.services.scientific_methods import ResolvedEventInstant, ResolvedInterval
+from tests.balance_response_fixtures import _define, _inoculate, _write
+from tests.balance_response_fixtures import balance_spec as api_balance_spec
+from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
+from tests.retained_balance_fixtures import _activate, _online, _post_preview, _probe, _upload
+from tests.retained_balance_fixtures import lab as lab
+from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
+from tests.scientific_balance_fixtures import RUN, UNIT, balance_value, run_input, vessel_facts
+
+METHOD = "volumetric_productivity:v1"
+EVENT = {"policy": "unique_event_kind:v1", "event_kind": "final_harvest"}
+PRODUCTION = {
+    "kind": "event_span",
+    "start": {"policy": "unique_event_kind:v1", "event_kind": "induction"},
+    "end": EVENT,
+}
+INDUCTION_ID = UUID(int=20)
+HARVEST_ID = UUID(int=21)
+BATCH = (
+    [
+        (0, 1),
+        (4, 1),
+        (4.000001, 0.95),
+        (8, 0.95),
+        (8.000001, 0.9),
+        (12, 0.9),
+        (12.000001, 0.85),
+        (16, 0.85),
+        (16.000001, 0.8),
+        (20, 0.8),
+    ],
+    [
+        (0, 0, 0, "analytical_sample"),
+        (4, 2, 0.05, "analytical_sample"),
+        (8, 4, 0.05, "analytical_sample"),
+        (12, 6, 0.05, "analytical_sample"),
+        (16, 8, 0.05, "analytical_sample"),
+        (20, 10, 0.8, "final_harvest"),
+    ],
+)
+FED_BATCH = (
+    [
+        (0, 2),
+        (10, 2.1),
+        (10 + 1 / 60, 2),
+        (20, 2.2),
+        (20 + 1 / 60, 2.1),
+        (30, 2.7),
+        (30 + 1 / 60, 2.2),
+        (40, 2.4),
+    ],
+    [
+        (0, 0.25, 0, "analytical_sample"),
+        (10, 2, 0.1, "analytical_sample"),
+        (20, 6, 0.1, "analytical_sample"),
+        (30, 10, 0.1, "analytical_sample"),
+        (30, 10, 0.4, "partial_harvest"),
+        (40, 14, 2.4, "final_harvest"),
+    ],
+)
+
+
+def _spec(metric, variant, *, matrix="broth"):
+    spec = api_balance_spec(METHOD, concentration=metric)
+    spec["calculation"]["parameters"] = {"max_bracket_gap_hours": 30, "variant": variant}
+    if matrix != "broth":
+        spec["calculation"]["product_matrix"] = matrix
+    if variant == "whole_cycle":
+        spec["calculation"]["parameters"]["turnaround_hours"] = 6
+    if variant == "production_phase":
+        spec["selection"] = {"window": PRODUCTION}
+    return spec
+
+
+def _evaluate(
+    case,
+    variant="final_pre_harvest",
+    *,
+    opening=None,
+    operation_mode="batch",
+    harvest=True,
+    closing_hours=None,
+    extra_readings=(),
+    liquid_fraction=None,
+    matrix="broth",
+    delivered=None,
+    source="assay_results",
+):
+    volume, samples = case
+    end = volume[-1][0] if closing_hours is None else closing_hours
+    spec = _spec(UNIT, variant, matrix=matrix)
+    spec["inputs"]["concentration"]["source_kind"] = source
+    if delivered is not None:
+        spec["inputs"]["delivered"] = {
+            "metric_id": str(UUID(int=22)),
+            "source_kind": "measurements",
+        }
+    facts, channels = vessel_facts(
+        RUN,
+        UNIT,
+        volume,
+        opening=opening or OpeningContext(RUN, 0),
+        operation_mode=operation_mode,
+        withdrawals=sample_withdrawals(
+            tuple(
+                SampleFacts(uuid4(), str(i), t, litres * 1000, WithdrawalKind(kind))
+                for i, (t, _, litres, kind) in enumerate(samples)
+            ),
+            has_sampled_volume=False,
+        ),
+    )
+    if liquid_fraction is not None:
+        facts = replace(
+            facts, volume=facts.volume.model_copy(update={"liquid_fraction": liquid_fraction})
+        )
+    interval = (
+        ResolvedInterval(None, 10, end, (INDUCTION_ID, HARVEST_ID))
+        if variant == "production_phase"
+        else None
+    )
+    inputs = {
+        "concentration": run_input(
+            sorted({(t, c) for t, c, _, _ in samples if c is not None} | set(extra_readings)),
+            instance=interval,
+        )
+    }
+    if delivered is not None:
+        inputs["delivered"] = run_input(delivered, instance=interval)
+    return evaluate_balance_spec(
+        ScientificSpecV2.model_validate(spec),
+        inputs,
+        {
+            UNIT: MetricIdentity("concentration", "product"),
+            UUID(int=22): MetricIdentity("cumulative_amount_delivered", "product"),
+        },
+        {},
+        facts=facts,
+        channels=channels,
+        harvest=ResolvedEventInstant(HARVEST_ID, end) if harvest else None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("case", "variant", "expected", "sample_share"),
+    [
+        (BATCH, "final_pre_harvest", 0.500000, 0.250000),
+        (BATCH, "culture_average", 0.500000, 0.250000),
+        (FED_BATCH, "final_pre_harvest", 0.386458, 0.125000),
+        (FED_BATCH, "culture_average", 0.439560, 0.125000),
+        (FED_BATCH, "production_phase", 0.463889, 0.125000),
+        (FED_BATCH, "whole_cycle", 0.336051, 0.125000),
+    ],
+)
+def test_productivity_reference_values(case, variant, expected, sample_share):
+    result = _evaluate(case, variant)
+    assert balance_value(result) == pytest.approx(expected, abs=5e-7)
+    assert result.productivity.sample_share == pytest.approx(sample_share, abs=5e-7)
+    assert result.productivity.turnaround_label == (
+        None if variant == "whole_cycle" else "excludes turnaround"
+    )
+    if variant == "production_phase":
+        assert (result.actual_start_hours, result.actual_end_hours) == (10, 40)
+        assert result.productivity.start_event_id == INDUCTION_ID
+        assert result.productivity.start_event_kind == "induction"
+
+
+def test_opening_assay_supplies_amount_without_shortening_elapsed_time():
+    case = (
+        [(0, 2), (0.5, 2.1), (30, 2.4)],
+        [(0.5, 0.6, 0, "analytical_sample"), (30, 12, 2.4, "final_harvest")],
+    )
+    result = _evaluate(case)
+    assert balance_value(result) == pytest.approx(0.382500, abs=5e-7)
+    assert result.opening_amount.time_hours == 0.5
+    assert result.actual_start_hours == 0
+
+    no_opening = (case[0], case[1][1:])
+    declaration = RunOpeningAmountRead(
+        id=uuid4(),
+        species="product",
+        reason="Feed and inoculum contained no product.",
+        actor_name="Operator",
+        declared_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    declared = _evaluate(
+        no_opening, opening=OpeningContext(RUN, 0, declarations={"product": declaration})
+    )
+    assert balance_value(declared) == pytest.approx(0.400000, abs=5e-7)
+    assert _evaluate(no_opening).reason == "opening_amount_missing"
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"operation_mode": "perfusion"}, "productivity_outflow_missing"),
+        ({"operation_mode": "continuous"}, "productivity_outflow_missing"),
+        ({"harvest": False}, "event_missing"),
+        ({"closing_hours": 39}, "final_harvest_withdrawal_missing"),
+        ({"matrix": "supernatant"}, "liquid_fraction_missing"),
+    ],
+)
+def test_productivity_reports_missing_run_evidence(changes, reason):
+    assert _evaluate(FED_BATCH, **changes).reason == reason
+
+
+def test_harvest_uses_prior_assay_and_liquid_fraction_and_subtracts_feed():
+    volume, samples = FED_BATCH
+    # Only the final withdrawal is at 40 h; the last eligible concentration is at 36 h.
+    case = (volume, [*samples[:-1], (40, None, 2.4, "final_harvest")])
+    result = _evaluate(
+        case,
+        extra_readings=[(36, 14), (40.5, 99)],
+        liquid_fraction=0.8,
+        matrix="supernatant",
+        delivered=[(0, 0), (40, 2)],
+    )
+    assert balance_value(result) == pytest.approx(0.288333, abs=5e-7)
+    assert result.actual_end_hours == 40
+    assert (
+        _evaluate(case, extra_readings=[(35.9999, 14), (40.5, 99)]).reason
+        == "no_candidate_within_tolerance"
+    )
+
+
+@pytest.mark.parametrize(
+    ("variant", "window", "turnaround", "message"),
+    [
+        ("culture_average", PRODUCTION, None, "requires the all window"),
+        ("final_pre_harvest", None, 0, "only allowed for whole_cycle"),
+        ("production_phase", None, None, "requires the event_span window"),
+        ("whole_cycle", None, None, "requires turnaround_hours"),
+        ("whole_cycle", None, -1, "greater than or equal to 0"),
+        ("whole_cycle", None, float("inf"), "finite number"),
+    ],
+)
+def test_authoring_refuses_invalid_productivity_windows_and_turnaround(
+    variant, window, turnaround, message
+):
+    spec = _spec(UNIT, variant)
+    spec["selection"] = {"window": window or {"kind": "all"}}
+    parameters = spec["calculation"]["parameters"]
+    parameters.pop("turnaround_hours", None)
+    if turnaround is not None:
+        parameters["turnaround_hours"] = turnaround
+    with pytest.raises(ValidationError, match=message):
+        ScientificSpecV2.model_validate(spec)
+
+
+@pytest.mark.integration
+@pytest.mark.core
+@pytest.mark.parametrize(
+    ("case", "end", "expected"),
+    [
+        (BATCH, 20, {"final_pre_harvest": 0.500000, "culture_average": 0.500000}),
+        (
+            FED_BATCH,
+            40,
+            {
+                "final_pre_harvest": 0.386458,
+                "culture_average": 0.439560,
+                "production_phase": 0.463889,
+                "whole_cycle": 0.336051,
+            },
+        ),
+    ],
+    ids=["batch", "fed-batch"],
+)
+def test_responses_api_previews_productivity_reference_runs(lab, case, end, expected):
+    volume, samples = case
+    _probe(lab, readings="".join(f"{time:.12f},{litres}\n" for time, litres in volume))
+    headers = ["Sample", "Time (h)", "Draw", "Kind", "Product"]
+    roles = [
+        SAMPLE_CODE,
+        HOURS,
+        {"role": "sample_volume", "unit": "L"},
+        {"role": "withdrawal_kind", "labels": {}},
+        analyte("lactate_conc", "g/L"),
+    ]
+    _online(
+        lab,
+        "sampling.csv",
+        "0,0\n"
+        + (
+            "4,0\n4.000001,0.05\n8,0.05\n8.000001,0.10\n"
+            "12,0.10\n12.000001,0.15\n16,0.15\n16.000001,0.20\n20,0.20\n"
+            if end == 20
+            else "10,0\n10.000001,0.10\n20,0.10\n20.000001,0.20\n30,0.20\n30.000001,0.30\n40,0.30\n"
+        ),
+        {"Sampled volume": ("sampled_volume", "L")},
+    )
+    sample_rows = "".join(
+        f"S{i},{t},{v or ''},{kind},{c}\n" for i, (t, c, v, kind) in enumerate(samples)
+    )
+    _upload(
+        lab,
+        "product.csv",
+        ",".join(headers) + "\n" + sample_rows,
+        layout=profile(headers, roles, target="samples", units="none"),
+    )
+    _inoculate(lab)
+    origin = datetime(2026, 1, 1, tzinfo=UTC)
+    _write(
+        lab,
+        "POST",
+        "/events",
+        201,
+        event_type="Harvest",
+        event_ts_utc=(origin + timedelta(hours=end)).isoformat(),
+    )
+    if "production_phase" in expected:
+        _write(
+            lab,
+            "POST",
+            "/events",
+            201,
+            event_type="induction",
+            event_ts_utc=(origin + timedelta(hours=10)).isoformat(),
+        )
+    _activate(lab)
+    specs = {}
+    for variant in expected:
+        spec = _spec(lab.metrics["lactate_conc"][0], variant)
+        spec["inputs"]["sampled_volume"] = {
+            "metric_id": str(lab.metrics["sampled_volume"][0]),
+            "source_kind": "measurements",
+        }
+        specs[variant] = spec
+    _define(lab, **specs)
+    for variant, value in expected.items():
+        reply = _post_preview(lab, specs[variant])
+        assert reply.status_code == 200, reply.text
+        result = reply.json()["result"]
+        assert result["outcome"] == "value", (result["reason"], result["role"])
+        assert result["value"] == pytest.approx(value, abs=5e-7)
+        assert result["unit"] == "g/(L·h)"
+        assert result["actual_end_hours"] == end
+        assert result["productivity"]["sample_share"] == pytest.approx(
+            0.250000 if end == 20 else 0.125000, abs=5e-7
+        )

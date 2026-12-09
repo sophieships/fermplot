@@ -6255,6 +6255,74 @@
             "title": "PhaseWindow",
             "type": "object"
           },
+          "ProductivityCalculation": {
+            "additionalProperties": false,
+            "description": "Product formation per working volume and elapsed time.",
+            "properties": {
+              "method": {
+                "const": "volumetric_productivity:v1",
+                "title": "Method",
+                "type": "string"
+              },
+              "parameters": {
+                "$ref": "#/$defs/ProductivityParameters"
+              },
+              "product_matrix": {
+                "default": "broth",
+                "enum": [
+                  "broth",
+                  "supernatant"
+                ],
+                "title": "Product Matrix",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "parameters"
+            ],
+            "title": "ProductivityCalculation",
+            "type": "object"
+          },
+          "ProductivityParameters": {
+            "additionalProperties": false,
+            "description": "The productivity variant and its turnaround time when it covers the whole cycle.",
+            "properties": {
+              "max_bracket_gap_hours": {
+                "title": "Max Bracket Gap Hours",
+                "type": "number"
+              },
+              "turnaround_hours": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Turnaround Hours"
+              },
+              "variant": {
+                "enum": [
+                  "final_pre_harvest",
+                  "culture_average",
+                  "production_phase",
+                  "whole_cycle"
+                ],
+                "title": "Variant",
+                "type": "string"
+              }
+            },
+            "required": [
+              "max_bracket_gap_hours",
+              "variant"
+            ],
+            "title": "ProductivityParameters",
+            "type": "object"
+          },
           "RateCalculation": {
             "additionalProperties": false,
             "description": "Ordinary least squares with an intercept over native hours.",
@@ -6780,6 +6848,7 @@
                     "net_formation:v1": "#/$defs/BalanceCalculation",
                     "specific_rate:v1": "#/$defs/SpecificRateCalculation",
                     "viable_cell_integrals:v1": "#/$defs/BalanceCalculation",
+                    "volumetric_productivity:v1": "#/$defs/ProductivityCalculation",
                     "yield:v1": "#/$defs/BalanceCalculation"
                   },
                   "propertyName": "method"
@@ -6796,6 +6865,9 @@
                   },
                   {
                     "$ref": "#/$defs/MassClosureCalculation"
+                  },
+                  {
+                    "$ref": "#/$defs/ProductivityCalculation"
                   }
                 ],
                 "title": "Calculation"

@@ -21,14 +21,16 @@ from app.schemas.scientific_specs import (
     BalanceMethod,
     ClosureMethodName,
     MassClosureMethodName,
+    ProductivityMethodName,
     SpecificRateMethodName,
 )
 
-BalanceMethodFamily = Literal["amount", "specific_rate", "closure", "mass_closure"]
+BalanceMethodFamily = Literal["amount", "productivity", "specific_rate", "closure", "mass_closure"]
 _FAMILIES: dict[BalanceMethod, BalanceMethodFamily] = {
     method: family
     for family, names in (
         ("amount", AmountMethodName),
+        ("productivity", ProductivityMethodName),
         ("specific_rate", SpecificRateMethodName),
         ("closure", ClosureMethodName),
         ("mass_closure", MassClosureMethodName),

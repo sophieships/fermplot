@@ -63,6 +63,8 @@ def _check_method(client, engine, experiment, options, method):
     def write(inputs):
         spec = balance_spec(name, **inputs)
         params = spec["calculation"]["parameters"]
+        if family == "productivity":
+            params["variant"] = "final_pre_harvest"
         if family == "specific_rate":
             params["direction"] = "consumption"
         if entry is not None:
