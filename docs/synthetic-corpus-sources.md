@@ -29,6 +29,17 @@ supplies outlet flow, OUR, CER, RQ and the gas terms for closure. The exported
 The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
 [Reactor gas contract](contracts/reactor-gas.md#outlet-flow)
 
+## Elemental composition
+
+`backend/scripts/synth_data/organisms/chemistry.py` holds the molar mass, the carbon and nitrogen atoms and the
+degree of reduction of each simulated compound.
+
+| Parameter | Value / range | Source | DOI / URL |
+|---|---|---|---|
+| Molar mass and atom counts of the pure compounds | from the molecular formula and standard atomic weights | standard values, not cited | — |
+| Degree of reduction, reference state | electrons per C-mol relative to CO2, H2O and NH3; the penicillin and penicilloic acid values also count sulfur at +6 | Roels 1983, *Energetics and Kinetics in Biotechnology*, Elsevier Biomedical Press, Amsterdam, ISBN 0-444-80442-0 | — |
+| Lumped feed amino acids and protein | CH1.9O0.5N0.25 and CH1.58O0.31N0.27 per C-mol | **EJ** — no source recorded | — |
+
 ---
 ## 1. *E. coli* fed-batch, recombinant protein (BL21(DE3) / K-12, glucose, IPTG)
 
@@ -187,6 +198,7 @@ transfer ceiling was hit and the feed, not the agitation, has to come back first
 | Glycerol as by-product | 7.4 ± 0.37 g/L (anaerobic batch, 1 M glucose); 7.6–9.1 g/L (wine strains); 10.5 g/L under VHG | Guadalupe-Medina 2013; Yalcin & Ozbas 2008, Braz J Microbiol 39:325; Tao et al. 2012 | [PMC3768410](https://pmc.ncbi.nlm.nih.gov/articles/PMC3768410/) |
 | **RQ, purely respiratory** | ≈ 1.0 (1.0 ± 0.0 at steady state; 1.0 for the respiratory-only TM6* strain) | van Hoek 1998, AEM; Hagman, Säll & Piškur 2014, FEBS J 281:4805; Otterstedt et al. 2004 | [10.1111/febs.13019](https://doi.org/10.1111/febs.13019) |
 | **RQ, respiro-fermentative** | 3.4 in aerobic batch on 2 % glucose (vs 1.0 for TM6*); 1.0 → 2.1 within 60 min of a glucose pulse | Otterstedt et al. 2004, EMBO Rep; Hagman et al. 2014, FEBS J | [10.1038/sj.embor.7400132](https://doi.org/10.1038/sj.embor.7400132) |
+| Model structure of `yeast_ethanol.py` | limited respiratory capacity ("bottleneck") model | Sonnleitner & Käppeli 1986, Biotechnol Bioeng 28(6):927–937 | [10.1002/bit.260280620](https://doi.org/10.1002/bit.260280620) |
 | Maximum respiratory (O2 uptake) capacity | 12 mmol O2/g DW/h, reached at D 0.38 1/h | Postma et al. 1989, AEM | [10.1128/aem.55.2.468-477.1989](https://doi.org/10.1128/aem.55.2.468-477.1989) |
 | **Ethanol inhibition** | ~40 g/L gives 50 % growth inhibition (tolerance quoted to 120 g/L); "growth was barely detectable at 8 % v/v" (63 g/L); mu_max 0.0002 1/h at 11 % v/v (87 g/L); 11 % v/v "significantly inhibited" brewing strains | Ji et al. 2025, Microb Cell Fact; Sheikhi et al. 2025, FEMS Yeast Res foaf058; Yang et al. 2022, Front Microbiol 13:976321 | [10.1093/femsyr/foaf058](https://doi.org/10.1093/femsyr/foaf058), [10.3389/fmicb.2022.976321](https://doi.org/10.3389/fmicb.2022.976321) |
 | Temperature and pH | growth optimum 30 C; industrial fermentation 32–35 C; best biomass and mu at pH 4.00; VHG/lab runs at pH 5.0 | Yalcin & Ozbas 2008; Basso et al. 2008; Tao et al. 2012 | [PMC3768410](https://pmc.ncbi.nlm.nih.gov/articles/PMC3768410/) |
