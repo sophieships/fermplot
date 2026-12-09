@@ -17,7 +17,7 @@ class ActivePlan:
     control_revision: int
 
 
-def current_schema(plan: dict) -> bool:
+def current_schema(plan: dict[str, object]) -> bool:
     """Whether stored plan JSON has the schema this release admits under."""
     return plan.get("schema_version") == PLAN_SCHEMA_VERSION
 
