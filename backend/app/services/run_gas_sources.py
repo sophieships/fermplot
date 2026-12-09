@@ -20,11 +20,11 @@ from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import SpecInput
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
+from app.services.balance.evaluator import unused_gas_inputs
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import balance_unit_check, metric_identity
-from app.services.scientific_gas import unused_gas_inputs
 
 GAS_SOURCE_INVALID = "gas_source_invalid"
 GAS_SOURCE_MISSING = "gas_source_missing"
@@ -101,7 +101,7 @@ def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas
         )
         if acquisition is not None:
             channels = channels.where(MeasurementChannel.acquisition_id == acquisition)
-        if not db.scalar(select(channels.exists())):
+        if db.scalar(select(channels.exists())) is not True:
             raise invalid_source(
                 field, "No channel with this acquisition selection and metric is on the run."
             )

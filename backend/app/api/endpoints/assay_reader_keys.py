@@ -16,7 +16,7 @@ from app.core.cedex_bio_ht import (
     BIO_HT_VERSION_UNSUPPORTED,
     CedexBioHtReader,
 )
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutRefusal
 from app.core.nucleoview import NucleoViewReader
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 from app.core.rate_limit import QUERY_LIMIT, limiter

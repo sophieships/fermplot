@@ -30,6 +30,8 @@ const REFUSAL_TEXT: Record<string, string> = {
   preview_cancelled: PREVIEW_CANCELLED,
   preview_plan_changed:
     'The approved plan changed while the preview ran. Reload the experiment and preview again.',
+  pilot_plan_stale:
+    'The approved plan is stale. Ask an operator to register and activate a plan for the current catalog.',
   preview_context_changed:
     'The run or experiment changed while the preview ran. Reload the experiment and preview again.',
   preview_catalogue_changed:

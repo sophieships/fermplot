@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from enum import StrEnum
 
-from app.services.reactor_refusals import RefusalReason
+from app.services.balance.kernel import RefusalReason
 
 
 class Outcome(StrEnum):

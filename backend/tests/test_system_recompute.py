@@ -360,14 +360,14 @@ def test_system_share_includes_jobs_queued_for_an_earlier_generation(
 def test_a_stale_plan_blocks_readiness(retained_study, monkeypatch, capsys):
     study = retained_study
     publish_next_response(study)
-    monkeypatch.setattr("app.services.pilot_catalogue_plans.PLAN_SCHEMA_VERSION", 3)
+    monkeypatch.setattr("app.services.pilot_plan_selection.PLAN_SCHEMA_VERSION", 3)
     _check(study)
     assert _status(study.client)["blocked_reason"] == "pilot_plan_stale"
     monkeypatch.setattr(workspace_readiness, "engine", study.engine)
     workspace_readiness.main()
     assert "System recompute blocked (pilot_plan_stale)" in capsys.readouterr().out
 
-    monkeypatch.setattr("app.services.pilot_catalogue_plans.PLAN_SCHEMA_VERSION", 2)
+    monkeypatch.setattr("app.services.pilot_plan_selection.PLAN_SCHEMA_VERSION", 2)
     _check(study)
     status = _status(study.client)
     assert (status["status"], status["blocked_reason"]) == ("settled", None)

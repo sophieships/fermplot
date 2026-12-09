@@ -23,18 +23,18 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def run_probe(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units({"ph": "pH"})
     run_id = create_run("pH buffer evidence")
-    job = ingest(client, api_key, "probe.csv", "Time (h),pH (pH)\n0,11.2\n1,9.8\n2,10.01\n", run_id)
+    job = ingest(client, auth, "probe.csv", "Time (h),pH (pH)\n0,11.2\n1,9.8\n2,10.01\n", run_id)
     assert job["status"] == "completed", job
-    return f"/api/runs/{run_id}", {"X-Api-Key": api_key}, run_id
+    return f"/api/runs/{run_id}", {"Authorization": auth}, run_id
 
 
 def _series(client, url, headers):
     response = client.get(
         f"{url}/data",
-        params={"series_representation": "acquisition-v1", "quality": "good"},
+        params={"series_representation": "acquisition-v2", "quality": "good"},
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -70,7 +70,7 @@ def test_run_calibration_marks_only_outside_ph_readings(client, run_probe):
     series = _series(client, url, headers)
     note = {"code": "outside_calibrated_span", "lower_ph": "4.01", "upper_ph": "10.01"}
     assert series["values"] == [11.2, 9.8, 10.01]
-    assert series["qualities"] == ["good", "good", "good"]
+    assert series["qualities"] == "good"
     assert series["reading_notes"] == {"0": [note]}
 
     outside, inside, boundary = _export(client, url, headers)

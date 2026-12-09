@@ -225,8 +225,24 @@ class _RunSources:
     whole load, which turned a corpus import into a ten-minute job.
     """
 
-    absolute: list
-    relative: list
+    absolute: list[UUID]
+    relative: list[UUID]
+
+
+def phase_audit_payload(phase: ProcessPhase) -> dict[str, object]:
+    """Return the plot-visible phase fields the audit snapshot compares."""
+    return {
+        "run_id": str(phase.run_id),
+        "phase_type": phase.phase_type,
+        "start_event_id": str(phase.start_event_id) if phase.start_event_id else None,
+        "end_event_id": str(phase.end_event_id) if phase.end_event_id else None,
+        "start_ts_utc": str(phase.start_ts_utc) if phase.start_ts_utc else None,
+        "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
+        "start_time_hours": phase.start_time_hours,
+        "end_time_hours": phase.end_time_hours,
+        "description": phase.description,
+        "metadata": phase.phase_metadata,
+    }
 
 
 def _run_sources(session: Session, run_id: UUID) -> _RunSources:

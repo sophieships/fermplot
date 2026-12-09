@@ -16,7 +16,7 @@ from app.core.gas_references import (
     parse_gas_volume_spelling,
     spelling_admits,
 )
-from app.core.layout_profile.cells import trailing_unit
+from app.core.layout_profile import trailing_unit
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.core.record_producers import unit_may_be_cut
 from app.models.domain import MeasurementType, MetricMapping, Unit, UnitResolutionState

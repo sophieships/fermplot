@@ -32,7 +32,7 @@ router = APIRouter(route_class=no_store_route("invalid_growth_suggestion_request
     responses={
         **refusal_responses(
             404,
-            "No such run in the active workspace, or the named metric holds no number on it",
+            "No such run in the active workspace, or the named metric holds no usable number on it",
             coded_refusal("not_found"),
             coded_refusal("metric_not_found"),
         ),

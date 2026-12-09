@@ -32,6 +32,7 @@ from app.services import series_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.sample_writes import create_assay_result
 from app.services.scientific_catalog import (
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
 )
@@ -211,7 +212,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
 
             try:
                 result = runs_endpoint.get_run_data(
-                    series_representation="acquisition-v1",
+                    series_representation="acquisition-v2",
                     request=MagicMock(spec=Request),
                     run_id=str(run_id),
                     response=wire_response,
@@ -221,7 +222,7 @@ def test_revision_addressed_read_never_caches_new_rows_under_old_revision(
                     start_hours=None,
                     end_hours=None,
                     rev="0",
-                    catalog=scientific_catalog_fingerprint(snapshot),
+                    catalog=run_data_catalog_fingerprint(snapshot),
                     release="sha-race",
                     actor=actor,
                     db=snapshot,
@@ -327,7 +328,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(
             result = runs_endpoint.compare_runs(
                 request=MagicMock(spec=Request),
                 comparison=RunComparisonRequest(
-                    series_representation="acquisition-v1", run_ids=[str(first_id), str(second_id)]
+                    series_representation="acquisition-v2", run_ids=[str(first_id), str(second_id)]
                 ),
                 actor=revision_zero_viewer(workspace_id),
                 db=reader,
@@ -396,7 +397,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
         monkeypatch.setattr(series_queries, "read_channel_series", select_then_publish)
         with scientific_read_session(engine) as reader:
             result = runs_endpoint.get_run_data(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 request=MagicMock(spec=Request),
                 run_id=str(run_id),
                 response=Response(),
@@ -411,7 +412,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
         monkeypatch.setattr(series_queries, "read_channel_series", original_selector)
         with scientific_read_session(engine) as reader:
             current = runs_endpoint.get_run_data(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 request=MagicMock(spec=Request),
                 run_id=str(run_id),
                 response=Response(),
@@ -424,7 +425,7 @@ def test_dataset_companions_share_curves_revision_and_new_revision_includes_all(
         assert current.data_revision == 1
         assert (
             len(current.samples)
-            == len(current.assay_results)
+            == sum(len(group.ids) for group in current.assay_results)
             == len(current.events)
             == len(current.phases)
             == 1
@@ -442,7 +443,7 @@ def test_comparison_pins_inputs_and_has_a_deterministic_fingerprint(guarded_data
         with scientific_read_session(engine) as reader:
             catalog = scientific_catalog_fingerprint(reader)
         request = RunComparisonRequest(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             run_ids=[str(run_id)],
             expected_revisions=[{"run_id": str(run_id), "expected_data_revision": "0"}],
             expected_catalog_fingerprint=catalog,

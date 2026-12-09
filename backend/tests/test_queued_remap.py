@@ -46,7 +46,7 @@ REMAP = {"column_name": "pH", "measurement_type_code": "temperature", "reason": 
 
 @pytest.fixture
 def remap_env(requires_postgres, client, monkeypatch, tmp_path, request):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     glucose_unit = getattr(request, "param", "g/L")
     if glucose_unit != "g/L":
         with SessionLocal() as db:
@@ -56,7 +56,7 @@ def remap_env(requires_postgres, client, monkeypatch, tmp_path, request):
     run_id = create_run("Queued remap")
     detail = ingest(
         client,
-        api_key,
+        auth,
         "queued-remap.csv",
         f"Time (h),Glucose ({glucose_unit}),pH\n0,13.0,7.0\n2,15.0,6.8\n",
         run_id,
@@ -64,7 +64,7 @@ def remap_env(requires_postgres, client, monkeypatch, tmp_path, request):
     source_id = detail["data_source_id"]
     return SimpleNamespace(
         client=client,
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
         run_id=run_id,
         source_id=source_id,
         remap_path=f"/api/curation/data-sources/{source_id}/columns/remap-metric",

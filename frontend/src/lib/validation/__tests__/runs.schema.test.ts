@@ -7,7 +7,7 @@ describe('RunComparisonRequestSchema', () => {
   it('defaults compatibility mode to warn', () => {
     expect(
       RunComparisonRequestSchema.parse({
-        series_representation: 'acquisition-v1',
+        series_representation: 'acquisition-v2',
         run_ids: [runAId],
       }).compatibility_mode
     ).toBe('warn');
@@ -16,14 +16,14 @@ describe('RunComparisonRequestSchema', () => {
   it('rejects invalid run ids and unsupported quality values', () => {
     expect(() =>
       RunComparisonRequestSchema.parse({
-        series_representation: 'acquisition-v1',
+        series_representation: 'acquisition-v2',
         run_ids: ['run-a'],
       })
     ).toThrow(/Invalid GUID/);
 
     expect(() =>
       RunComparisonRequestSchema.parse({
-        series_representation: 'acquisition-v1',
+        series_representation: 'acquisition-v2',
         run_ids: [runAId],
         quality: ['questionable'],
       })
@@ -37,7 +37,7 @@ describe('RunComparisonRequestSchema', () => {
     );
 
     expect(() =>
-      RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v1', run_ids: runIds })
+      RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v2', run_ids: runIds })
     ).toThrow(/Too big: expected array to have <=12 items/);
   });
 });

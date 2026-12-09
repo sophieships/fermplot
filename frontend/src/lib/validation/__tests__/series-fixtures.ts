@@ -77,7 +77,7 @@ export function fixtureDescriptor(
 }
 
 export const fixtureRunReadFields = {
-  series_representation: 'acquisition-v1' as const,
+  series_representation: 'acquisition-v2' as const,
   eligibility_exclusions: [],
   downsample_method: null,
   assay_projection_count: 0,
@@ -119,7 +119,6 @@ export const fixtureRunSummaryFields = {
   product: null,
   model_key: null,
   operation_mode: null,
-  anomaly_profile: null,
   campaign: null,
   seed: null,
   tags: null,

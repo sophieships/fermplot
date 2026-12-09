@@ -6,6 +6,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+from pydantic import JsonValue
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
@@ -46,6 +47,7 @@ class Run(Base):
         id: Primary key UUID, auto-generated.
         workspace_id: Required direct workspace owner.
         experiment_id: Optional reference to parent experiment.
+        vessel_id: Optional vessel in the run's workspace.
         name: Run name/identifier.
         description: Run description.
         status: Run status (draft, running, completed, archived).
@@ -60,6 +62,7 @@ class Run(Base):
         organism_code: Optional code of the catalogue organism the run grew.
         strain: Optional free-text strain or cell line inside the organism.
         ph_calibration_buffers: Declared pH buffer values for the inline probe.
+        do_calibration: Declared dissolved oxygen calibration conditions.
         data_revision: Monotonic freshness identity for persisted scientific plot inputs.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -127,6 +130,17 @@ class Run(Base):
         Index("idx_runs_workspace_name", "workspace_id", "name"),
         Index("idx_runs_experiment_id", "experiment_id"),
         Index("idx_runs_status", "status"),
+        Index(
+            "idx_runs_workspace_vessel",
+            "workspace_id",
+            "vessel_id",
+            postgresql_where=text("vessel_id IS NOT NULL"),
+        ),
+        ForeignKeyConstraint(
+            ["vessel_id", "workspace_id"],
+            ["vessels.id", "vessels.workspace_id"],
+            name="runs_vessel_id_fkey",
+        ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
@@ -147,6 +161,7 @@ class Run(Base):
         UUID(as_uuid=True),
         nullable=True,
     )
+    vessel_id: Mapped[uuid.UUID | None]
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")
@@ -168,6 +183,7 @@ class Run(Base):
     )
     strain: Mapped[str | None] = mapped_column(String(200), nullable=True)
     ph_calibration_buffers: Mapped[list[Decimal] | None] = mapped_column(ARRAY(Numeric()))
+    do_calibration: Mapped[dict[str, JsonValue] | None] = mapped_column(JSONB(none_as_null=True))
     data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(
         "created_at",

@@ -182,7 +182,7 @@ do not substitute an estimate.
 
 ## Switch Personas and Review the UI
 
-The local selector is available only when all of these are true:
+Use disabled authentication in development to select a seeded persona:
 
 ```dotenv
 ENV=development

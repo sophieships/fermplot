@@ -25,11 +25,12 @@ from app.core.assay_reader_options import ReaderOptions
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
     LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_PROFILE_INVALID,
+    LayoutProfile,
     LayoutRefusal,
+    parse_profile,
 )
 from app.core.nucleoview import NucleoViewOptions
 from app.core.source_interpretation import SourceInterpretation

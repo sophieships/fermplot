@@ -1,11 +1,11 @@
 # Reactor closure
 
-**Status:** Pure module, 2026-11-27. `services/scientific_closure.py` calls it for a
+**Status:** Pure module, 2026-11-27. `services/balance/evaluator/closure.py` calls it for a
 `closure:v1` spec (`scientific-specifications.md`, "Closures"); no route, job or stored
 result uses it.
 
-`backend/app/services/reactor_elements.py` closes carbon, nitrogen and electrons over one
-run. It reads the species balances of `services/reactor_balance.py` (`reactor-balance.md`)
+`backend/app/services/balance/kernel/elements.py` closes carbon, nitrogen and electrons over one
+run. It reads the species balances of `services/balance/kernel/balance.py` (`reactor-balance.md`)
 and the compositions of `core/composition.py`, and it has no interpolation, integration or
 interval rule of its own.
 
@@ -59,8 +59,11 @@ Resolution converts the inputs of every [gas form](reactor-gas.md#inputs) to the
 calculation units before the gas exchange enters these terms.
 
 Withhold the ratio with `too_little_consumed_to_judge` when the amount consumed is zero
-or below 5 % of `in`. The result still gives the signed unaccounted amount in moles of
-the element. A positive amount can indicate a by-product nobody measured. A negative
+or below 5 % of `in`. The consumed amount can be a small difference between large
+measurements, so its relative uncertainty can be large. For example, take one species
+with 210 mol in, 200 mol out and none left at the end. Independent 1 % standard
+uncertainties on in and out give about 3 mol of uncertainty in the 10 mol consumed. The result still gives the signed unaccounted amount in moles
+of the element. A positive amount can indicate a by-product nobody measured. A negative
 amount can indicate an uncounted source or an overestimated term.
 
 The inventory sums are `in` (start plus delivered), `out` (withdrawn plus removed, with
@@ -149,7 +152,7 @@ the result partial.
 
 ## Mass
 
-`backend/app/services/reactor_mass.py` closes a vessel's broth mass over one interval on
+`backend/app/services/balance/kernel/mass.py` closes a vessel's broth mass over one interval on
 the inventory basis. It compares the calculated end mass with the measured end mass. It
 needs no assay and no species.
 
@@ -161,7 +164,7 @@ needs no assay and no species.
 The unaccounted mass is signed, in grams, and sits beside the ratio. A positive amount
 left by a way no term counts, such as evaporated water. A negative amount came from a
 source no term counts. Net oxygen uptake and net carbon dioxide release are the signed
-cumulative series of `reactor_gas.py` and enter as they are, never clipped.
+cumulative series of `balance/kernel/gas.py` and enter as they are, never clipped.
 
 In this example, the measured end mass is 1,403.2 g. With 20 g of evaporation omitted,
 the calculated end mass is 1,423.2 g. Mass closure is `1,423.2 / 1,403.2 = 1.014253`,
@@ -205,9 +208,9 @@ resolved acquisition, and its unresolved context or invalid readings do not refu
 `out_of_range` gas fraction or inlet line refusal names its `gas.<path>`; any other
 refusal of the gas form names `gas`.
 
-`evaluate_mass_closure` (`services/scientific_mass.py`) builds the reactor record
-from the run's admitted channels and declarations using the vessel step shared by
-the other balance methods. A complete closure publishes the ratio. A partial
-closure returns `missing` with `partial_coverage` and keeps the ledger under
+`evaluate_balance_spec` builds the reactor record for mass closure from the run's
+admitted channels and declarations using the shared vessel step. A complete closure
+publishes the ratio. A partial closure returns `missing` with `partial_coverage` and
+keeps the ledger under
 `mass_closure`, including signed unaccounted grams. A missing measured broth
 density returns `missing` with role `run.volume`.

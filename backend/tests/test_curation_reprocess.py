@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from typing import ClassVar
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import create_engine, func, select, tuple_
@@ -46,7 +46,7 @@ from app.services.curation_target_identity import SourceCell, cell_target_identi
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.services.initiating_authority import host_operator
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest_session, keyed
 
 SOURCE_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"
 
@@ -63,9 +63,7 @@ def _upload_and_ingest(
     filename: str = "curation-reprocess.csv",
     content: str = SOURCE_CSV,
 ) -> dict:
-    api_key = f"curation-reprocess-{uuid4()}"
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     with SessionLocal() as db:
@@ -81,7 +79,7 @@ def _upload_and_ingest(
                 "text/csv",
             )
         },
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     payload = response.json()

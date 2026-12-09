@@ -5,12 +5,12 @@ generation in `/srv/fermplot/data-generation` cannot deploy in place: `deploy.sh
 before it stops anything. Alpha is rebuilt instead in a slot, a second stack named
 `fermplot-next` with its data in `/srv/fermplot/next/`, its nginx on `127.0.0.1:8081`, a
 quarter of the live stack's CPU weight, a 1 GB worker and the kernel's first pick when
-memory runs out. The live site serves throughout; the swap stops it for about 40 s.
+memory runs out. The live site serves throughout; the swap stops it for about a minute.
 
 Measured on alpha (t4g.medium, arm64, 2 vCPU, 3.8 GB): the empty schema in 67 s, the
-180-run corpus load in 66 min, experiments and clock alignment in 13.5 min. Generating the
-corpus (step 6) can happen beforehand. The slot rehearsal on 2026-11-16 measured the
-swap and the rollback at 40 to 43 s each.
+180-run corpus load in 74 min, experiments in 12 min. Generating the
+corpus (step 6) can happen beforehand. The swap on 2026-12-09 took 72 s; the slot rehearsal on
+2026-11-16 measured the rollback at 40 to 43 s.
 
 On the box, from `/srv/fermplot/deploy`:
 
@@ -163,8 +163,8 @@ recomputes eligible results in planned, active and completed experiments. Watch
 experiments and cells, failed cells, and the reason if the sweep is blocked.
 Completion snapshots, board figures and report editions keep their saved evidence.
 
-The read-only demo readiness check reports the sweep status along with saved evidence
-and featured response counts:
+The read-only demo readiness check reports the sweep status, saved evidence, featured
+response counts, and the current productivity cells in g/(L·h) for each demo study.
 
 ```bash
 cd backend
@@ -202,8 +202,26 @@ nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-c
   --workspace alpha-studies > ~/load-alpha-studies.log 2>&1 &
 ```
 
-180 runs and about 1.58 million measurements; the database grows to about 4.8 GB.
+180 runs and about 1.83 million measurements; the database grows to about 6.2 GB.
 Watch `df -h /srv/fermplot` during the load: the live data and the slot share the disk.
+
+### Public example
+
+After applying the canonical unit plans in section 5 and provisioning the shared demo account, run:
+
+```bash
+fn exec -T backend python -m app.db.corpus.public_example
+```
+
+The loader verifies the Zenodo workbook against its pinned manifest entry and caches
+the verified bytes in `public-corpus/` beside the upload storage directory. It registers
+reviewed profiles and ingests one run per worksheet into **Public example**, with one
+retained copy of the workbook. The profiles read pH, dissolved oxygen, temperature,
+glucose, and dry cell weight on the workbook's two elapsed-time columns.
+
+Re-run the command to verify the cache and resume an interrupted load. Completed runs
+are reused. The shared demo account gets viewer access after all sheets finish, and
+visitors can select **Public example** in the workspace menu.
 
 ## 7. Experiments
 
@@ -226,9 +244,12 @@ Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-st
 Before the first experiment, `--apply` declares run-zero clock alignment on every
 elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
 that has none. After the last experiment it checks that every declared experiment exists with all
-its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
-experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
-without a run), 370 response jobs.
+its runs bound. `--verify` in place of `--output` checks the studies and clock alignments.
+If the adapter reports a `studies.json` schema version mismatch, regenerate the corpus
+with the command in section 6 and retry with its `studies.json` and adjacent `manifest.jsonl`.
+Alpha: nine experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares
+one unit without a run), 479 response jobs. The production studies include product yields
+on amounts using measured working volume, recorded sampling, and tracked substrate deliveries.
 
 ## 8. Boards
 
@@ -241,7 +262,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 It prints the plan from the workspace's experiments. Review it, then repeat with
 `--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
-artifact, and ends with the check `--verify` runs alone.
+artifact, and ends with the check `--verify` runs alone. The lead board finding reports
+observed means alone when the matrix and Effects values differ or a grouped fit prevents
+checking each run's value.
 
 ## 9. Checks
 
@@ -265,7 +288,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Demo readiness
-includes a sweeping or blocked recompute as a failed check. It exits 3 when the
+includes a sweeping or blocked recompute as a failed check. It also reports when the
+latest edition was published from a different revision of the lead board. Publish a
+new edition after editing the board, then rerun the check. It exits 3 when the
 only failure is `pilot plan current`. In that case, `/api/catalogue-status` answers
 `pilot_plan: stale` because approved rows changed, the registration has no approved row
 digest, or its plan schema is older than the release's.

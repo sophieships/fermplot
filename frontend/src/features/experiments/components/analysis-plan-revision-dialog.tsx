@@ -27,6 +27,7 @@ import {
 import { designSelectClass } from '../lib/design-utils';
 import { AnalysisPlanEquivalenceEditor } from './analysis-plan-equivalence-editor';
 import { AnalysisPlanLimitsEditor } from './analysis-plan-limits-editor';
+import { AnalysisPlanSplitPlot } from './analysis-plan-split-plot';
 
 const RevisionForm = z
   .object({
@@ -59,6 +60,7 @@ type RevisionDraft = RevisionTarget &
     primaryQuestion: string;
     effectsModel: string;
     factorCodings: Record<string, components['schemas']['FactorCoding']>;
+    factorStrata: Record<string, components['schemas']['FactorStratum']>;
   };
 
 const emptyTargets: components['schemas']['AnalysisPlanEquivalenceTarget'][] = [];
@@ -83,12 +85,15 @@ export function AnalysisPlanRevisionDialog({
       : undefined;
   const blocked = command.busy || command.conflict || (!target && !command.uncertain);
   const savedCodings = draft?.document.factor_codings ?? [];
+  const savedStrata = draft?.document.factor_strata ?? [];
   const unchanged =
     draft &&
     draft.primaryQuestion === (draft.document.primary_question ?? '') &&
     draft.effectsModel === (draft.document.effects_model ?? '') &&
     savedCodings.length === Object.keys(draft.factorCodings).length &&
     savedCodings.every(({ factor_id, coding }) => draft.factorCodings[factor_id] === coding) &&
+    savedStrata.length === Object.keys(draft.factorStrata).length &&
+    savedStrata.every(({ factor_id, stratum }) => draft.factorStrata[factor_id] === stratum) &&
     draft.equivalenceTargets === (draft.document.equivalence_targets ?? emptyTargets) &&
     draft.responseLimits === (draft.document.response_limits ?? emptyLimits) &&
     !draft.adoptVersion;
@@ -105,6 +110,12 @@ export function AnalysisPlanRevisionDialog({
         effectsModel: target.document.effects_model ?? '',
         factorCodings: Object.fromEntries(
           (target.document.factor_codings ?? []).map(({ factor_id, coding }) => [factor_id, coding])
+        ),
+        factorStrata: Object.fromEntries(
+          (target.document.factor_strata ?? []).map(({ factor_id, stratum }) => [
+            factor_id,
+            stratum,
+          ])
         ),
         adoptVersion: false,
         reason: '',
@@ -137,6 +148,10 @@ export function AnalysisPlanRevisionDialog({
       factor_id,
       coding,
     }));
+    const factorStrata = Object.entries(draft.factorStrata).map(([factor_id, stratum]) => ({
+      factor_id,
+      stratum,
+    }));
     const receipt = await command.revise(
       {
         document: {
@@ -144,6 +159,7 @@ export function AnalysisPlanRevisionDialog({
           primary_question: primaryQuestion || undefined,
           effects_model: effectsModel || undefined,
           factor_codings: factorCodings.length ? factorCodings : undefined,
+          factor_strata: factorStrata.length ? factorStrata : undefined,
           equivalence_targets: draft.equivalenceTargets.length
             ? draft.equivalenceTargets
             : undefined,
@@ -226,6 +242,16 @@ export function AnalysisPlanRevisionDialog({
                   </select>
                 </div>
               ))}
+              <AnalysisPlanSplitPlot
+                experimentId={experimentId}
+                strata={draft.factorStrata}
+                onChange={(factorId, stratum) => {
+                  const factorStrata = { ...draft.factorStrata };
+                  if (stratum) factorStrata[factorId] = stratum;
+                  else delete factorStrata[factorId];
+                  setDraft({ ...draft, factorStrata });
+                }}
+              />
               <AnalysisPlanEquivalenceEditor
                 options={draft}
                 targets={draft.equivalenceTargets}

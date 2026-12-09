@@ -198,7 +198,6 @@ def test_recompute_needs_an_active_current_plan_and_eligible_selection_then_queu
         "lease_token",
         "lease_owner",
         "session_id",
-        "api_key_fingerprint",
     } & set(job)
     detail = client.get(f"/api/response-jobs/{job['id']}")
     assert (

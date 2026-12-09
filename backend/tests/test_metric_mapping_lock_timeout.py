@@ -14,7 +14,7 @@ pytestmark = pytest.mark.integration
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "200")
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _hold(table: str, row_id) -> Session:

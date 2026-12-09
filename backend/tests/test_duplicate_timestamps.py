@@ -7,7 +7,6 @@ time is kept and flagged.
 
 from __future__ import annotations
 
-import hashlib
 import io
 from contextlib import contextmanager
 from uuid import UUID
@@ -35,10 +34,10 @@ from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     keyed,
     prepare_catalog,
-    register_ingest_principal,
 )
-
-API_KEY = "duplicate-timestamp-key"
+from tests.unit_resolution_support import (
+    ingest_auth as ingest_auth,
+)
 
 DUPLICATE_INSTANT_CSV = (
     "Timestamp,OD 600\n"
@@ -59,11 +58,6 @@ def _parse(tmp_path, content: str, name: str = "duplicate.csv") -> ParseResult:
     ).parse_to_raw(str(path))
 
 
-def _set_api_key(monkeypatch) -> None:
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
-    register_ingest_principal(API_KEY)
-
-
 def _create_run(name: str) -> str:
     with SessionLocal() as db:
         run = Run(
@@ -78,9 +72,8 @@ def _create_run(name: str) -> str:
 
 
 def _ingest(
-    client, monkeypatch, filename: str, content: str, *, expect_input_failure: bool = False
+    auth, client, filename: str, content: str, *, expect_input_failure: bool = False
 ) -> dict:
-    _set_api_key(monkeypatch)
     with SessionLocal() as db:
         seed_metrics(db)
     run_id = _create_run(f"duplicate timestamps {filename}")
@@ -88,7 +81,7 @@ def _ingest(
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id},
         files={"file": (filename, io.BytesIO(content.encode("utf-8")), "text/csv")},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     accepted = response.json()
@@ -128,10 +121,10 @@ def _counted_statements() -> list[str]:
         event.remove(engine, "before_cursor_execute", record)
 
 
-def _run_data(client, run_id: str):
+def _run_data(auth, client, run_id: str):
     return client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
-        headers={"X-Api-Key": API_KEY},
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2&max_points=10000",
+        headers={"Authorization": auth},
     )
 
 
@@ -166,11 +159,11 @@ def test_repeated_relative_time_is_not_a_parse_rejection(tmp_path):
 
 @pytest.mark.integration
 def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
     accepted = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "duplicate-instant.csv",
         DUPLICATE_INSTANT_CSV,
         expect_input_failure=True,
@@ -190,11 +183,11 @@ def test_duplicate_instant_upload_fails_the_job_and_stages_no_rows(
 
 @pytest.mark.integration
 def test_independent_columns_record_one_metric_at_the_same_instant(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
     accepted = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "duplicate-metric.csv",
         DUPLICATE_METRIC_CSV,
     )
@@ -211,9 +204,9 @@ def test_independent_columns_record_one_metric_at_the_same_instant(
 
 @pytest.mark.integration
 def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
-    accepted = _ingest(client, monkeypatch, "duplicate-relative.csv", DUPLICATE_RELATIVE_CSV)
+    accepted = _ingest(ingest_auth, client, "duplicate-relative.csv", DUPLICATE_RELATIVE_CSV)
 
     rows = _normalized_rows(accepted["data_source_id"])
     assert [raw.row_index for _, raw in rows] == [0, 1, 2]
@@ -227,8 +220,8 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
     assert duplicate_flag["params"] == {"row_count": 2}
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
-        headers={"X-Api-Key": API_KEY},
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v2&max_points=10000",
+        headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text
     assert response.json()["warnings"] == [
@@ -251,12 +244,12 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
 
 @pytest.mark.integration
 def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
     prepare_catalog()
     accepted = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "disagreeing-relative.csv",
         "Time (h),Glucose (g/L)\n0,2.0\n0.5,3.0\n0.5,1.0\n",
     )
@@ -274,7 +267,7 @@ def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
             job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
             assert job.status == "completed"
 
-        response = _run_data(client, accepted["run_id"])
+        response = _run_data(ingest_auth, client, accepted["run_id"])
         assert response.status_code == 200, response.text
         [variable] = response.json()["variables"]
         assert variable["times"] == [0.0, 0.5, 0.5]
@@ -283,11 +276,11 @@ def test_disagreeing_relative_pair_reads_in_source_order_after_each_reprocess(
 
 @pytest.mark.integration
 def test_interleaved_probes_keep_separate_origins_without_time_collisions(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
     accepted = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "interleaved.csv",
         "Time (h),OD 600,OD600\n0,1,\n1,,100\n2,3,\n3,,200\n",
     )
@@ -302,17 +295,19 @@ def test_interleaved_probes_keep_separate_origins_without_time_collisions(
 
 
 @pytest.mark.integration
-def test_run_data_reports_no_warning_without_duplicates(requires_postgres, client, monkeypatch):
+def test_run_data_reports_no_warning_without_duplicates(
+    ingest_auth, requires_postgres, client, monkeypatch
+):
     accepted = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "distinct-relative.csv",
         "Time (h),OD 600\n0,0.10\n0.5,0.20\n",
     )
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
-        headers={"X-Api-Key": API_KEY},
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v2&max_points=10000",
+        headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text
     assert response.json()["warnings"] == []
@@ -320,14 +315,14 @@ def test_run_data_reports_no_warning_without_duplicates(requires_postgres, clien
 
 @pytest.mark.integration
 def test_duplicate_relative_rows_keep_distinct_curation_identities(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
-    accepted = _ingest(client, monkeypatch, "duplicate-identity.csv", DUPLICATE_RELATIVE_CSV)
+    accepted = _ingest(ingest_auth, client, "duplicate-identity.csv", DUPLICATE_RELATIVE_CSV)
 
     listing = client.get(
         "/api/data/normalized",
         params={"run_id": accepted["run_id"]},
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": ingest_auth},
     )
     assert listing.status_code == 200, listing.text
     duplicates = [row for row in listing.json()["measurements"] if row["time_hours"] == 0.5]
@@ -341,13 +336,13 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
             ],
             "reason": "Second reading is the repeat",
         },
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": ingest_auth}),
     )
     assert marked.status_code == 200, marked.text
     listing = client.get(
         "/api/data/normalized",
         params={"run_id": accepted["run_id"]},
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": ingest_auth},
     )
     assert {
         row["row_index"]: row["curated_quality"]
@@ -360,9 +355,10 @@ def test_duplicate_relative_rows_keep_distinct_curation_identities(
 
 
 @pytest.mark.integration
-def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, client, monkeypatch):
+def test_rows_without_ingestion_lineage_raise_no_warning(
+    ingest_auth, requires_postgres, client, monkeypatch
+):
     """Two pre-lineage files share a NULL job id; that is not a duplicate (#688 review)."""
-    _set_api_key(monkeypatch)
     with SessionLocal() as db:
         seed_metrics(db)
     run_id = _create_run("legacy rows without lineage")
@@ -386,7 +382,7 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
         )
         db.commit()
 
-    response = _run_data(client, run_id)
+    response = _run_data(ingest_auth, client, run_id)
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["variables"] == []
@@ -396,22 +392,22 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
 
 @pytest.mark.integration
 def test_run_data_statement_count_does_not_grow_with_measurements(
-    requires_postgres, client, monkeypatch
+    ingest_auth, requires_postgres, client, monkeypatch
 ):
-    small = _ingest(client, monkeypatch, "small-relative.csv", DUPLICATE_RELATIVE_CSV)
+    small = _ingest(ingest_auth, client, "small-relative.csv", DUPLICATE_RELATIVE_CSV)
     # Offset past the fixture's own times so the extra rows add volume, not duplicates.
     large_rows = "".join(f"{10 + index / 10},{index / 100}\n" for index in range(1, 60))
     large = _ingest(
+        ingest_auth,
         client,
-        monkeypatch,
         "large-relative.csv",
         DUPLICATE_RELATIVE_CSV + large_rows,
     )
 
     with _counted_statements() as small_statements:
-        small_response = _run_data(client, small["run_id"])
+        small_response = _run_data(ingest_auth, client, small["run_id"])
     with _counted_statements() as large_statements:
-        large_response = _run_data(client, large["run_id"])
+        large_response = _run_data(ingest_auth, client, large["run_id"])
 
     assert small_response.status_code == 200, small_response.text
     assert large_response.status_code == 200, large_response.text

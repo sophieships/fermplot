@@ -117,7 +117,7 @@ def test_a_viewer_can_page_the_sources_pinned_to_a_stale_revision(client, od_pro
     assert end.status_code == 200, end.text
     assert end.json() == {"data_sources": [], "total": 1, "limit": 1, "offset": 1}
     run_data = client.get(
-        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v1", headers=viewer
+        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v2", headers=viewer
     )
     assert run_data.status_code == 200, run_data.text
     assert run_data.json()["variables"] == []
@@ -192,7 +192,7 @@ def test_reviewing_stale_rules_and_reprocessing_restores_readings(client, od_pro
     stale = client.get(f"{run}/data-sources", headers=headers)
     assert stale.status_code == 200, stale.text
     assert stale.json()["data_sources"][0]["rules_stale"] is True
-    series = f"{run}/data?series_representation=acquisition-v1"
+    series = f"{run}/data?series_representation=acquisition-v2"
     withheld = client.get(series, headers=headers)
     assert withheld.status_code == 200, withheld.text
     assert withheld.json()["variables"] == []

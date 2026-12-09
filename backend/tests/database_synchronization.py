@@ -1,6 +1,6 @@
 """Observe PostgreSQL lock contention, its clock and the statements a test sends."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from time import monotonic, sleep
@@ -19,9 +19,13 @@ def await_database_clock(db: Session, moment: datetime) -> None:
 
 
 def wait_for_blocked_session(
-    blocker: Session, *, minimum_waiters: int = 1, timeout: float = 10.0
+    blocker: Session,
+    *,
+    minimum_waiters: int = 1,
+    timeout: float = 10.0,
+    completed: Callable[[], bool] | None = None,
 ) -> None:
-    """Wait until the requested number of backends are blocked by this transaction."""
+    """Wait for backends blocked by this transaction or for the operation to complete."""
     _wait_for_waiters(
         blocker,
         text(
@@ -32,6 +36,7 @@ def wait_for_blocked_session(
         minimum_waiters=minimum_waiters,
         timeout=timeout,
         failure=f"fewer than {minimum_waiters} sessions waited on the blocking transaction",
+        completed=completed,
     )
 
 
@@ -81,9 +86,12 @@ def _wait_for_waiters(
     minimum_waiters: int,
     timeout: float,
     failure: str,
+    completed: Callable[[], bool] | None = None,
 ) -> None:
     deadline = monotonic() + timeout
     while session.scalar(query, params) < minimum_waiters:
+        if completed is not None and completed():
+            return
         assert monotonic() < deadline, failure
         sleep(0.01)
 

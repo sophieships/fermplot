@@ -164,10 +164,9 @@ every 20 seconds and a 10-minute wall deadline. Database errors, other attempt e
 worker stops, lapsed leases and wall deadlines retry up to three total attempts, with
 delays of one and two seconds.
 
-Only a person on their own session approves: a principal that is not a user on a session
-credential is `403 session_credential_required`, whatever its role, checked before the
-preview and again inside the command. The one null credential is the development persona
-of `AUTH_MODE=disabled`. The proposer may approve their own revision.
+Approval requires a human session or the development persona under `AUTH_MODE=disabled`.
+The preview and the command both check this requirement and answer
+`403 session_credential_required` if it fails. The proposer may approve their own revision.
 
 Rejection takes no digest. A decided revision refuses a second decision with `409
 source_profile_revision_decided` and its state. A retired profile takes no decision.
@@ -300,11 +299,13 @@ instrument's software, named by its entry id. An entry holds `entry.json` (softw
 profile's default name, the skeleton's file name, and its origin: the public export it was
 approved on, with URL, SHA-256, licence and attribution, the documentation that settled
 the layout, and the export's `accounting`: the rows it reads, excludes, leaves unread and
-finds blank under the layout), `profile.json` (the layout part, and channel rules that name
-a metric `code` and a unit `symbol` or alias, never an id, because identities differ
-between deployments; a rule may name no unit, as the gas flow columns do, whose spelling
-names no reference state and whose unit stays for unit review), a skeleton made by `scripts/layout_skeleton/` that holds no real
-value, and `records.json`, the records the layout reads from the skeleton. A workbook
+finds blank under the layout), `profile.json` (the layout and any timeseries channel rules), a
+skeleton made by `scripts/layout_skeleton/` that holds no real value, and `records.json`, the
+records the layout reads from the skeleton. For a samples target, `records.json` holds the
+samples and their assay results. Channel rules and the `analyte` roles in samples layouts refer
+to metrics by `code` and units by `symbol` or alias, so entries work across deployments. An
+analyte role declares a unit when the file omits it. A timeseries rule may leave the unit for
+review, as gas flow columns do when their spelling names no reference state. A workbook
 skeleton holds the one worksheet the layout reads, every blank row of it, and the first
 table rows that fit. `tests/test_profile_library.py` reads every skeleton under its entry,
 compares the result with `records.json`, and requires the export's excluded, unread and
@@ -313,7 +314,7 @@ blank row counts and no more rows read than the export's.
 `app/api/endpoints/profile_library.py` holds both routes.
 
 `GET /api/source-profiles/library` lists the entries by id in the offset form, with
-software, version, container kind and how many channels the entry has a rule for. It is a
+software, version, container kind, target and how many timeseries channel rules the entry has. It is a
 global read open to any authenticated caller.
 
 `POST /api/source-profiles/library/{entry}/import` with `source_file_id`, an optional
@@ -330,7 +331,9 @@ metric's canonical unit, refuses the whole import with `422 library_rules_unreso
 or `unit`), the `value` the entry names and the `reason`. Catalog lookup and dimension
 checks use `unknown` or `incompatible`. Invalid gas-flow rules report
 `setpoint_needs_setpoint_metric` or `gas_unit_not_molar_flow`.
-An import is all or nothing. An unknown entry is a generic `404`.
+An import is all or nothing. An unknown entry is a generic `404`. A samples entry uses the
+samples preview and approval path. When the layout defines a `series_key` column, the request
+can supply `series` with a `select` value from that column to propose a profile for one series.
 
 A library profile is never applied unreviewed: the imported revision is `proposed`, and
 only the approval above, by a person on their own session with a staged file holding the

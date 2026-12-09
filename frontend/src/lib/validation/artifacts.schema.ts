@@ -185,6 +185,7 @@ const KpiSpecObjectSchema = z
     statistic: KpiStatisticSchema,
     block_label: z.string().min(1).max(120).nullable().default(null),
     sample_role: z.enum(['treatment', 'control']).nullable().default(null),
+    by_treatment: z.boolean().optional(),
   })
   .strict();
 
@@ -404,6 +405,21 @@ const KpiContributorSchema = z
   })
   .strict();
 
+const KpiTreatmentSchema = z.strictObject({
+  levels: z
+    .array(
+      z.strictObject({
+        factor_version_id: UuidSchema,
+        factor_name: z.string(),
+        level: z.string(),
+      })
+    )
+    .min(1),
+  value: z.number().finite().nullable(),
+  eligible_count: CountSchema,
+  run_ids: z.array(UuidSchema),
+});
+
 export const KpiPayloadSchema = z
   .object({
     kind: z.literal('kpi:v1'),
@@ -421,6 +437,7 @@ export const KpiPayloadSchema = z
     eligible_count: CountSchema,
     exclusions: z.record(z.string(), CountSchema),
     contributors: z.array(KpiContributorSchema),
+    treatments: z.array(KpiTreatmentSchema).optional(),
   })
   .strict();
 
@@ -473,7 +490,7 @@ export const ArtifactAttributionSchema = z.object({
   principal_id: UuidSchema,
   principal_type: z.enum(['user', 'service']),
   actor_name: z.string(),
-  credential_kind: z.enum(['session', 'api_key', 'development', 'delegated']),
+  credential_kind: z.enum(['session', 'development', 'delegated']),
 });
 
 const ArtifactRequestStateSchema = z.enum([
@@ -503,6 +520,10 @@ export type SeriesEvidence = z.infer<typeof SeriesEvidenceSchema>;
 export type SeriesPayload = z.infer<typeof SeriesPayloadSchema>;
 export type ResponseTablePayload = z.infer<typeof ResponseTablePayloadSchema>;
 export type KpiPayload = z.infer<typeof KpiPayloadSchema>;
+
+export function kpiHasResult(payload: KpiPayload): boolean {
+  return payload.value !== null || (payload.treatments?.some((row) => row.value !== null) ?? false);
+}
 export type ResolvedCitation = z.infer<typeof ResolvedCitationSchema>;
 export type ArtifactPayload = z.infer<typeof ArtifactPayloadSchema>;
 export type ArtifactRequestState = z.infer<typeof ArtifactRequestStateSchema>;

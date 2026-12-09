@@ -14,15 +14,16 @@ import scipy
 from scipy.stats import binomtest
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
-from app.services.study_effects import (
+from app.services.effects.fit import (
     STUDY_MODEL_VERSION,
+    EffectsOLS,
+    Refusal,
     Scale,
     StudyEffects,
     StudyEffectsDesign,
     StudyUnit,
     fit_effects_design,
 )
-from app.services.study_effects_ols import EffectsOLS
 from scripts.effects_reference.datasets import _data
 from scripts.effects_reference.designs import Design, composite, factorial
 from scripts.effects_reference.predictions import intervals
@@ -86,8 +87,11 @@ def _surface(
         numeric_factors=factors,
     )
     coding_scale = np.max(np.abs(rows.astype(float)), axis=0)
+    matrix = selection.matrix
+    if isinstance(matrix, Refusal):
+        raise ValueError(f"Surface calibration design matrix was refused: {matrix.reason.value}")
     np.testing.assert_allclose(
-        selection.matrix,
+        matrix,
         reference.prediction_rows(reference.coded * coding_scale),
         rtol=0,
         atol=1e-14,

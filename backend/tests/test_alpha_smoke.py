@@ -1,4 +1,4 @@
-"""The smoke check's verdicts against a fake deployment with a fake clock."""
+"""Smoke-check verdicts and the board publication workflow they read."""
 
 from __future__ import annotations
 
@@ -10,6 +10,13 @@ import requests
 
 from app.db import alpha_smoke
 from app.db.alpha_smoke import Smoke, report
+from scripts.synth_data.studies.definitions import STUDIES
+from scripts.synth_data.studies.productivity import PRODUCTIVITY_LABEL
+from tests.artifact_fixtures import _timeseries_spec
+from tests.artifact_fixtures import artifact_study as artifact_study
+from tests.artifact_fixtures import series_study as series_study
+from tests.report_publication_fixtures import BOARD, _artifact, _pin, _place, _published
+from tests.report_publication_fixtures import study as study
 
 BASE = "http://127.0.0.1:8081"
 WORKSPACE = "11111111-1111-1111-1111-111111111111"
@@ -88,8 +95,15 @@ def _run(transport: _FakeTransport) -> list:
     return Smoke(transport, BASE, 5.0, clock=transport.clock).run()
 
 
-def test_a_healthy_deployment_passes_every_check_as_the_demo(capsys):
-    transport = _FakeTransport(_deployment())
+@pytest.mark.parametrize("workspace_count", [1, 2])
+def test_a_healthy_deployment_passes_every_check_as_the_demo(capsys, workspace_count):
+    routes = _deployment()
+    if workspace_count == 2:
+        routes["POST", "/api/auth/demo"] = _Response(
+            200,
+            {"id": "demo", "active_workspace": None, "example_workspace_id": WORKSPACE},
+        )
+    transport = _FakeTransport(routes)
 
     results = _run(transport)
 
@@ -216,18 +230,18 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
         "setpoint": (
             "FP-510 methanol setpoint optimization",
             12,
-            ["Product at harvest", "Max methanol", "Max DCW"],
+            ["Product at harvest", "Max methanol", "Max DCW", "Secreted protein yield on methanol"],
         ),
         "induction": (
             "FP-101 induction temperature × IPTG DoE",
             28,
-            ["Titer at harvest", "Max acetate", "Max DCW"],
+            ["Titer at harvest", "Max acetate", "Max DCW", "Soluble protein yield on glucose"],
         ),
         "feed": ("FP-310 bolus feed × temperature-shift DoE", 11, ["Titer at harvest"]),
         "campaign": (
             "FP-411 2,000 L manufacturing campaign 2026",
             24,
-            ["Titer at harvest", "Final viability", "Peak VCD"],
+            ["Titer at harvest", "Final viability", "Peak VCD", "Antibody yield on glucose"],
         ),
     }
     routes["GET", "/api/experiments"] = _Response(
@@ -240,6 +254,40 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
             "total": 4,
         },
     )
+    study_list = routes["GET", "/api/experiments"].body
+    ids = {row["name"]: row["id"] for row in study_list["experiments"]}
+    for spec in STUDIES:
+        key = ids.get(spec.name, spec.key)
+        if spec.name not in ids:
+            study_list["experiments"].append({"id": key, "name": spec.name, "status": "active"})
+        routes["GET", f"/api/experiments/{key}/responses"] = _Response(
+            200,
+            {
+                "responses": [
+                    {"id": "productivity", "label": PRODUCTIVITY_LABEL, "retired_at": None}
+                ]
+            },
+        )
+        routes["GET", f"/api/experiments/{key}/matrix"] = _Response(
+            200,
+            {
+                "responses": [{"id": "productivity", "label": PRODUCTIVITY_LABEL}],
+                "rows": [
+                    {
+                        "membership": "home",
+                        "cells": [
+                            {
+                                "response_id": "productivity",
+                                "freshness": "current",
+                                "scalar": {"outcome": "value", "unit": "g/(L·h)", "value": 0.1},
+                            }
+                        ],
+                    }
+                    for _ in spec.executed_units()
+                ],
+            },
+        )
+    study_list["total"] = len(study_list["experiments"])
     for key, (_, count, labels) in studies.items():
         routes["GET", f"/api/experiments/{key}/summary"] = _Response(
             200,
@@ -261,6 +309,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
     routes["GET", "/api/boards/board"] = _Response(
         200,
         {
+            "board": {"record_revision": 4},
             "items": [
                 {
                     "title": title,
@@ -273,7 +322,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
                     "citations": [],
                 }
                 for title in ("Responses by treatment", "Harvest indicator", "Review notes")
-            ]
+            ],
         },
     )
     routes["GET", "/api/report-publications"] = _Response(
@@ -283,6 +332,7 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
                 {
                     "title": title,
                     "edition_number": 2,
+                    "board_revision": 4,
                     "source_status": {
                         "source_state": "current",
                         "definition_state": "current",
@@ -308,7 +358,7 @@ def test_demo_readiness_reports_all_stale_content_and_shortfalls(capsys, monkeyp
     responses = routes["GET", "/api/experiments/campaign/summary"].body["responses"]
     responses[0].update(eligible_count=0, candidate_count=24)
     responses[1].update(eligible_count=23, candidate_count=23)
-    responses.pop()
+    responses.pop(2)
     routes["GET", "/api/experiments/setpoint/summary"].body["responses"][1]["eligible_count"] = 11
     transport = _FakeTransport(routes)
     monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)
@@ -343,6 +393,63 @@ def test_demo_readiness_passes_with_current_artifacts_latest_edition_and_counts(
     assert "FAIL" not in capsys.readouterr().out
     editions = [sent for sent in transport.sent if sent["path"] == "/api/report-publications"]
     assert [sent["params"] for sent in editions] == [{"board_id": "board", "limit": 1}]
+
+
+def test_demo_readiness_checks_productivity_on_a_nonfeatured_study(capsys, monkeypatch):
+    routes = _demo_deployment()
+    matrix = routes["GET", "/api/experiments/qa-fixtures/matrix"].body
+    matrix["rows"][0]["cells"][0]["freshness"] = "stale"
+    matrix["rows"][1]["cells"][0]["scalar"]["unit"] = "g/g"
+    transport = _FakeTransport(routes)
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: transport)
+
+    assert alpha_smoke.main(["--base-url", BASE, "--demo-readiness"]) == 1
+    [selection] = [
+        sent["params"]
+        for sent in transport.sent
+        if sent["path"] == "/api/experiments/qa-fixtures/matrix"
+    ]
+    assert selection["response_ids"] == "productivity"
+    assert (
+        "Sensor and range challenge fixtures  5 current cells in g/(L·h), expected 7"
+        in capsys.readouterr().out
+    )
+
+
+@pytest.mark.integration
+def test_demo_readiness_requires_a_new_edition_after_editing_a_caption(study, capsys, monkeypatch):
+    routes = _demo_deployment()
+    title = routes["GET", "/api/boards"].body["items"][1]["title"]
+    artifact, head = _artifact(study, _timeseries_spec(study))
+    items = [_pin("chart", artifact, head, caption="Titer over time")]
+    _place(study, items, title=title)
+    _published(study, items, title=title)
+    monkeypatch.setattr(alpha_smoke, "operator_session", lambda *_: _FakeTransport(routes))
+
+    def readiness() -> int:
+        for path, params in (
+            ("/api/boards", {"state": "active"}),
+            (f"/api/boards/{BOARD}", {}),
+            ("/api/report-publications", {"board_id": str(BOARD), "limit": 1}),
+        ):
+            response = study.client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            routes["GET", path] = _Response(200, response.json())
+        return alpha_smoke.main(["--base-url", BASE, "--demo-readiness"])
+
+    assert readiness() == 0
+    capsys.readouterr()
+    items[0]["caption"] = "Titer over elapsed hours"
+    _place(study, items, title=title)
+
+    assert readiness() == 1
+    [failure] = [line for line in capsys.readouterr().out.splitlines() if line.startswith("FAIL")]
+    assert failure.endswith(
+        f"report {title} (edition 1)  published board revision 3 differs from current revision 4"
+    )
+
+    _published(study, items, title=title)
+    assert readiness() == 0
 
 
 @pytest.mark.parametrize(

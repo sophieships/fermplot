@@ -5,11 +5,17 @@ import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption, BalanceRoleOption } from '@/lib/api/endpoints/balance-methods';
 import type { BalanceRole } from '@/lib/balance-role-labels';
-import type { BalanceDraft } from '../lib/balance-drafts';
+import {
+  type BalanceDraft,
+  changeProductivityVariant,
+  PRODUCTIVITY_VARIANTS,
+} from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
+import { designSelectClass } from '../lib/design-utils';
 import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
 import { ClosureSpecFields } from './closure-spec-fields';
+import { ResponseEventSelectorFields } from './response-event-selector-fields';
 import { ResponseWindowFields } from './response-window-fields';
 
 export function BalanceSpecFields({
@@ -36,6 +42,7 @@ export function BalanceSpecFields({
   onChange: (draft: BalanceDraft) => void;
 }) {
   const mass = draft.massClosure;
+  const productivity = option.family === 'productivity';
   const metrics = useSelectedMetrics(
     Object.values(draft.inputs).flatMap((input) => (input ? [input.metricId] : []))
   );
@@ -82,6 +89,92 @@ export function BalanceSpecFields({
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {methodField}
+        {option.family === 'specific_rate' && (
+          <div>
+            <Label htmlFor={`${id}-direction`}>Direction</Label>
+            <select
+              id={`${id}-direction`}
+              className={designSelectClass}
+              value={draft.direction ?? ''}
+              disabled={disabled}
+              required
+              onChange={(event) => {
+                const direction = event.currentTarget.value;
+                onChange({
+                  ...draft,
+                  direction:
+                    direction === 'formation' || direction === 'consumption' ? direction : null,
+                });
+              }}
+            >
+              <option value="">Choose direction</option>
+              <option value="formation">Formation</option>
+              <option value="consumption">Consumption</option>
+            </select>
+          </div>
+        )}
+        {productivity && (
+          <>
+            <div>
+              <Label htmlFor={`${id}-variant`}>Productivity variant</Label>
+              <select
+                id={`${id}-variant`}
+                className={designSelectClass}
+                value={draft.productivityVariant}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    ...changeProductivityVariant(
+                      draft,
+                      event.currentTarget.value as BalanceDraft['productivityVariant']
+                    ),
+                  })
+                }
+              >
+                {Object.entries(PRODUCTIVITY_VARIANTS).map(([variant, label]) => (
+                  <option key={variant} value={variant}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {draft.productivityVariant === 'whole_cycle' && (
+              <div>
+                <Label htmlFor={`${id}-turnaround`}>Turnaround (hours)</Label>
+                <Input
+                  id={`${id}-turnaround`}
+                  inputMode="decimal"
+                  aria-required="true"
+                  value={draft.turnaroundHours}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    onChange({ ...draft, turnaroundHours: event.currentTarget.value })
+                  }
+                />
+              </div>
+            )}
+            <div>
+              <Label htmlFor={`${id}-matrix`}>Product sample matrix</Label>
+              <select
+                id={`${id}-matrix`}
+                className={designSelectClass}
+                value={draft.productMatrix}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({
+                    ...draft,
+                    productMatrix:
+                      event.currentTarget.value === 'supernatant' ? 'supernatant' : 'broth',
+                  })
+                }
+              >
+                <option value="broth">Broth</option>
+                <option value="supernatant">Supernatant</option>
+              </select>
+            </div>
+          </>
+        )}
         <div>
           <Label htmlFor={`${id}-gap`}>Maximum bracket gap (hours)</Label>
           <Input
@@ -103,15 +196,29 @@ export function BalanceSpecFields({
           Include suspect observations
         </label>
       </div>
-      <ResponseWindowFields
-        experimentId={experimentId}
-        id={id}
-        draft={draft}
-        allowed={['all', 'interval', 'phase', 'event_span']}
-        sourceKind="measurements"
-        disabled={disabled}
-        onChange={(patch) => onChange({ ...draft, ...patch })}
-      />
+      {productivity ? (
+        draft.productivityVariant === 'production_phase' && (
+          <ResponseEventSelectorFields
+            experimentId={experimentId}
+            id={`${id}-startEvent`}
+            label="Production start event"
+            sourceKind={draft.inputs.concentration?.sourceKind ?? 'assay_results'}
+            draft={draft.startEvent}
+            disabled={disabled}
+            onChange={(startEvent) => onChange({ ...draft, startEvent })}
+          />
+        )
+      ) : (
+        <ResponseWindowFields
+          experimentId={experimentId}
+          id={id}
+          draft={draft}
+          allowed={['all', 'interval', 'phase', 'event_span']}
+          sourceKind="measurements"
+          disabled={disabled}
+          onChange={(patch) => onChange({ ...draft, ...patch })}
+        />
+      )}
       {metrics.error && <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />}
       {mass && (
         <AbsentGasFields

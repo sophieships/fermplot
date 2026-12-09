@@ -163,7 +163,7 @@ PINS = [
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
         "query": [
-            ["series_representation", "acquisition-v1"],
+            ["series_representation", "acquisition-v2"],
             ["catalog", "0000000000000000000000000000000000000000000000000000000000000000"],
         ],
         "body": None,
@@ -181,7 +181,7 @@ PINS = [
         "id": "runs-16",
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
-        "query": [["series_representation", "acquisition-v1"], ["rev", "x"]],
+        "query": [["series_representation", "acquisition-v2"], ["rev", "x"]],
         "body": None,
         "status": 422,
         "response": {
@@ -196,7 +196,7 @@ PINS = [
         "id": "runs-17",
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
-        "query": [["series_representation", "acquisition-v1"], ["quality", "z"]],
+        "query": [["series_representation", "acquisition-v2"], ["quality", "z"]],
         "body": None,
         "status": 422,
         "response": {
@@ -211,7 +211,7 @@ PINS = [
         "id": "runs-18",
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
-        "query": [["series_representation", "acquisition-v1"], ["quality", ""]],
+        "query": [["series_representation", "acquisition-v2"], ["quality", ""]],
         "body": None,
         "status": 422,
         "response": {
@@ -227,7 +227,7 @@ PINS = [
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
         "query": [
-            ["series_representation", "acquisition-v1"],
+            ["series_representation", "acquisition-v2"],
             ["start_hours", 1],
             ["end_hours", 0],
         ],
@@ -368,7 +368,7 @@ PINS = [
         "id": "runs-31",
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
-        "query": [["series_representation", "acquisition-v1"], ["metrics", ""]],
+        "query": [["series_representation", "acquisition-v2"], ["metrics", ""]],
         "body": None,
         "status": 422,
         "response": {
@@ -466,7 +466,7 @@ PINS = [
         "id": "runs-42",
         "method": "GET",
         "path": "/api/runs/{run_id}/data",
-        "query": [["series_representation", "acquisition-v1"]],
+        "query": [["series_representation", "acquisition-v2"]],
         "body": None,
         "status": 404,
         "response": {"detail": {"code": "not_found"}},

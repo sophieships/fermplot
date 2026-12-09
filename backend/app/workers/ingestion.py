@@ -68,7 +68,8 @@ from app.services.curation_errors import (
 )
 from app.services.ingestion_artifacts import reopen_failed_upload
 from app.services.ingestion_failure_messages import safe_failure_message
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.initiating_authority import initiating_workspace_is_authorized
 from app.services.jobs import NewJob, enqueue, enqueue_unreceipted
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
@@ -120,6 +121,7 @@ _ATTEMPT_COLUMNS = (
 
 SINGLE_ATTEMPT_KINDS = frozenset({"remap_metric", "reverse_remap"})
 REMAP_FAILED_CODE = "remap_metric_reprocess_failed"
+AUTHORITY_REVOKED_CODE = "authority_revoked"
 
 QueuedBy = CommandContext | Principal
 """Who queues a generation: a command, whose receipt the job names, or a principal."""
@@ -573,11 +575,11 @@ class IngestionWorker:
                 result = self._run_reverse_remap(job, payload, ctx)
             else:
                 raise WorkerPayloadError(f"Unsupported ingestion job kind {payload.kind!r}")
+            self._assert_initiating_authority(job, payload)
+            if isinstance(result, CurationAction):
+                self._store_curation_action_id(job, result)
             if prepared_destination is not None and bound_destination is not None:
-                from app.services.upload_destination import (
-                    UploadDestinationError,
-                    assert_upload_publication_authorized,
-                )
+                from app.services.upload_destination import UploadDestinationError
 
                 details = job.step_details or {}
                 scientific_rows = (
@@ -596,7 +598,6 @@ class IngestionWorker:
                     "destination": bound_destination.model_dump(mode="json"),
                 }
                 job.step_details = details
-                assert_upload_publication_authorized(self._db, prepared_destination.context.actor)
                 self._publish(job, claim, lease)
                 return result
         except LeaseLostError:
@@ -615,11 +616,12 @@ class IngestionWorker:
             if failed_action is None:
                 self._rollback()
             if single_attempt:
-                envelope = replace(
-                    envelope,
-                    code=REMAP_FAILED_CODE,
-                    message=safe_failure_message(REMAP_FAILED_CODE, {}),
-                )
+                if envelope.code != AUTHORITY_REVOKED_CODE:
+                    envelope = replace(
+                        envelope,
+                        code=REMAP_FAILED_CODE,
+                        message=safe_failure_message(REMAP_FAILED_CODE, {}),
+                    )
                 if failed_action is not None:
                     self._store_curation_action_id(job, failed_action)
                 else:
@@ -647,6 +649,24 @@ class IngestionWorker:
             self._publish_terminal_result(job, ctx)
         self._publish(job, claim, lease)
         return result
+
+    def _assert_initiating_authority(self, job: IngestionJob, payload: WorkerJobPayload) -> None:
+        queued = self._db.get_one(Job, job.id)
+        if queued.receipt_id is None:
+            return
+        minimum_role = (
+            "scientist" if payload.kind in {"remap_metric", "reverse_remap"} else "technician"
+        )
+        if initiating_workspace_is_authorized(self._db, queued, minimum_role):
+            return
+        job.error_detail = None
+        if payload.destination_intent_id is not None:
+            from app.services.upload_destination import UploadDestinationError
+
+            raise UploadDestinationError("Upload destination is unavailable")
+        raise CodedIngestionInputError(
+            safe_failure_message(AUTHORITY_REVOKED_CODE, {}), code=AUTHORITY_REVOKED_CODE
+        )
 
     def _hold(self, lease: AttemptLease) -> None:
         """Hold the claimed job row for the whole scientific transaction.
@@ -942,7 +962,7 @@ class IngestionWorker:
             confirm_mapping=payload.confirm_mapping is not False,
             selection_query=payload.selection_query or {"metric_mapping_id": str(mapping.id)},
         )
-        action = RemapHandler(
+        return RemapHandler(
             self._db,
             pipeline_cls=self._pipeline_cls,
             workspace_id=workspace_id,
@@ -953,8 +973,6 @@ class IngestionWorker:
             reason=payload.reason,
             job=job,
         )
-        self._store_curation_action_id(job, action)
-        return action
 
     def _run_reverse_remap(
         self,
@@ -968,7 +986,7 @@ class IngestionWorker:
         if action is None:
             raise CurationNotFoundError("CurationAction", payload.action_id)
         workspace_id = UUID(payload.workspace_id) if payload.workspace_id is not None else None
-        reversal = RemapHandler(
+        return RemapHandler(
             self._db,
             pipeline_cls=self._pipeline_cls,
             workspace_id=workspace_id,
@@ -978,8 +996,6 @@ class IngestionWorker:
             reason=payload.reason,
             job=job,
         )
-        self._store_curation_action_id(job, reversal)
-        return reversal
 
     def _store_curation_action_id(
         self,

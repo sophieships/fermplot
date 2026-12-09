@@ -16,7 +16,7 @@ from app.core.layout_profile.container import (
     read_table,
     split_lines,
 )
-from app.core.layout_profile.fingerprint import fingerprint, signature
+from app.core.layout_profile.fingerprint import fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
     DelimitedContainer,
     LayoutProfile,
@@ -91,7 +91,7 @@ def _confirmed[Key: Hashable](
     except LayoutRefusal:
         return None
     found = signature(known.layout, table.units, table.header_groups())
-    return found if fingerprint(found) == known.fingerprint else None
+    return found if fingerprint_layout(found) == known.fingerprint else None
 
 
 def _holding(

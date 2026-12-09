@@ -1,5 +1,4 @@
 {
-  "anomaly_profile": "normal",
   "balance": {
     "base_volume_l": 0.02706,
     "carbon_biomass_mol": 0.22529,
@@ -16,6 +15,13 @@
       "lysate": 0.10571
     },
     "carbon_sampled_mol": 0.04468,
+    "cho_qp": {
+      "end_hours": 312.0,
+      "ivcc_cell_days": 159935512212.42084,
+      "mean_qp_pg_per_cell_day": 38.979629784002654,
+      "net_formation_g": 6.234227055355,
+      "start_hours": 71.95
+    },
     "clean_trajectory_carbon_audit": {
       "accounted_carbon_mol": 2.477202,
       "biomass_carbon_mol": 0.225286,
@@ -268,6 +274,11 @@
       "removed_g": 38.018295222037494
     },
     "maximum_working_volume_l": 1.5058575804977485,
+    "product_yield": {
+      "end_hours": 312.0,
+      "start_hours": 71.95,
+      "value_g_per_g": 0.1684699314122203
+    },
     "sampled_volume_l": 0.075,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "species_ledger": {
@@ -346,7 +357,25 @@
     },
     "specific_rates": {},
     "vessel_capacity_l": 2.0,
-    "volume_closure_l": 0.0
+    "volume_closure_l": 0.0,
+    "volumetric_productivity": {
+      "analytical_sample_g": 0.1247824873,
+      "assay_column": "Product Concentration (g/L)",
+      "culture_average": 0.01668373700959081,
+      "elapsed_hours": 312.0,
+      "end_hours": 312.0,
+      "final_pre_harvest": 0.013301426282051282,
+      "final_pre_harvest_g": 6.218124474715,
+      "final_pre_harvest_volume_l": 1.498327,
+      "opening_g": 0.0,
+      "opening_hours": 0.0,
+      "opening_source": "declared_zero",
+      "partial_harvest_g": 0.0,
+      "pool": "product",
+      "product_fed_g": 0.0,
+      "start_hours": 0.0,
+      "volume_time_l_h": 380.1850243964357
+    }
   },
   "events": [
     {
@@ -534,7 +563,7 @@
     "max_co2_offgas_percent": 1.79,
     "max_lactate_g_per_L": 4.059,
     "max_osmolality_mOsm_per_kg": 382.1,
-    "mean_qp_pg_per_cell_day": 33.12,
+    "mean_qp_pg_per_cell_day": 38.84,
     "min_do_percent": 34.49,
     "mu_max_fit_1_per_h": 0.02799,
     "peak_our_mmol_per_l_h": 10.285,

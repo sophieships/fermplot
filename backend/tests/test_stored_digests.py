@@ -2,6 +2,7 @@
 
 import json
 import math
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -154,7 +155,7 @@ def test_a_source_interpretation_fingerprint_is_unchanged():
 def test_a_corpus_entry_fingerprint_is_unchanged():
     entry = json.loads(PREVIEW_MANIFEST.read_text().splitlines()[0])
     assert entry_fingerprint(SyntheticRunManifest.model_validate(entry)) == (
-        "d05c80df8bebabc2bc2939e1ace9e6aaba79d45a8aff5e2b6099fa55aed48437"
+        "1b0ec1a7c09e419e728d74f35216fe5d29a4ab19adfffd8b7fda8383474d421a"
     )
 
 
@@ -171,12 +172,15 @@ class _Rows:
     def all(self):
         return self._rows
 
-    def scalar_one_or_none(self):
-        return self._rows[0] if self._rows else None
+    def one(self):
+        (row,) = self._rows
+        return row
 
 
 class _Snapshot:
     """Answers each catalogue read in order with fixed rows."""
+
+    no_autoflush = nullcontext()
 
     def __init__(self, *results):
         self._results = list(results)
@@ -354,7 +358,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
                 "base_unit_id": root,
             },
         ],
-        [],
+        [(None, 0)],
     )
     assert unit_evidence_fingerprints(snapshot) == {
         "7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"

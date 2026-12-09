@@ -12,17 +12,20 @@ import pytest
 
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import BalanceSelection, ScientificSpecV2, spec_inputs
-from app.services.reactor_elements import Basis, Coverage
-from app.services.reactor_record import VolumeSource, WithdrawalSource
-from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance_results import BalanceInputAccounting, BalanceReason
+from app.services.balance.evaluator import BalanceInputAccounting, BalanceReason
+from app.services.balance.kernel import (
+    Basis,
+    Coverage,
+    RefusalReason,
+    VolumeSource,
+    WithdrawalSource,
+)
 from app.services.scientific_methods import (
     Outcome,
     ReasonCode,
     ResolvedInterval,
     Unresolved,
 )
-from tests.scientific_balance_fixtures import evaluate_fixture as evaluate_balance_fixture
 from tests.scientific_closure_fixtures import (
     ANAEROBIC,
     CARBON_DIOXIDE,
@@ -169,13 +172,11 @@ def test_a_refusal_is_a_no_result_reason_with_the_input_that_decided_it(
     assert result.closure is None
 
 
-def test_a_spec_whose_metrics_do_not_fit_or_whose_method_is_not_a_closure_is_a_caller_defect():
-    spec, inputs = _closure_spec("nitrogen", NITROGEN), _run_inputs(NITROGEN)
+def test_closure_checks_its_catalogue_before_rejecting_missing_inputs():
+    spec = _closure_spec("nitrogen", NITROGEN)
     no_formula = SPECIES | {"biomass": SpeciesIdentity(None, "not_known")}
     with pytest.raises(ValueError, match="species biomass has no formula"):
-        evaluate_closure_fixture(spec, inputs, IDENTITIES, no_formula)
-    with pytest.raises(ValueError, match="evaluate_closure"):
-        evaluate_balance_fixture(spec, inputs)
+        evaluate_closure_fixture(spec, {}, IDENTITIES, no_formula)
     with pytest.raises(ValueError, match="entry inputs"):
         evaluate_closure_fixture(spec, {}, IDENTITIES, SPECIES)
 

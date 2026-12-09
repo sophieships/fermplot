@@ -12,6 +12,7 @@ import os
 from datetime import UTC, datetime
 from typing import Protocol
 
+from app.core.request_logging import json_logging_enabled
 from app.db.database import SessionLocal
 from app.models.domain import AuditAction, TargetType
 from app.services.audit import log_event
@@ -84,12 +85,15 @@ def _region() -> str:
 
 def _send_console(*, to: str, subject: str, text: str) -> bool:
     # INFO, not DEBUG: in development this log line is the inbox.
-    logger.info("Email (console backend, not sent) to=%s subject=%r\n%s", to, subject, text)
+    if json_logging_enabled():
+        logger.info("Email suppressed by the console backend")
+    else:
+        logger.info("Email (console backend, not sent) to=%s subject=%r\n%s", to, subject, text)
     return True
 
 
 def _send_disabled(*, to: str, subject: str, text: str) -> bool:
-    logger.debug("Email suppressed (EMAIL_BACKEND=disabled) to=%s subject=%r", to, subject)
+    logger.debug("Email suppressed by the disabled backend")
     return True
 
 
@@ -143,9 +147,7 @@ def send_email(
         backend = email_backend()
         return _SENDERS[backend](to=to, subject=subject, text=text)
     except Exception as exc:  # noqa: BLE001 - every backend failure is reported the same way
-        logger.exception(
-            "Email delivery failed (backend=%s) to=%s subject=%r", backend, to, subject
-        )
+        logger.exception("Email delivery failed (backend=%s)", backend)
         audit_db = SessionLocal()
         try:
             log_event(

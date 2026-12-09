@@ -369,7 +369,7 @@ def _iter_members(
             _write_json(
                 archive,
                 "run.json",
-                run_detail_read(db, run).model_dump(mode="json", by_alias=True),
+                run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True),
             )
             yield from _write_json_array(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)
@@ -524,7 +524,9 @@ def _manifest(
                         "data_source_id": source.data_source_id,
                         **source.read_under,
                         "checksum_sha256": source.checksum,
-                        "integrity": "verified_sha256" if source.checksum else "unverified_source",
+                        "integrity": "verified_sha256"
+                        if source.checksum is not None
+                        else "unverified_source",
                     }
                     for source in sources.included
                 ],

@@ -11,11 +11,9 @@ import pytest
 
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.scientific_specs import SpecInput
-from app.services.reactor_inputs import Withdrawals
-from app.services.reactor_record import WithdrawalSource
-from app.services.reactor_refusals import RefusalReason
-from app.services.scientific_balance_results import BalanceInputAccounting
-from app.services.scientific_closure import evaluate_closure
+from app.services.balance.evaluator import BalanceInputAccounting, evaluate_balance_spec
+from app.services.balance.kernel import RefusalReason, WithdrawalSource
+from app.services.balance.run_facts import Withdrawals
 from app.services.scientific_methods import Outcome, ReasonCode, Unresolved
 from tests import scientific_closure_fixtures as closure
 from tests.scientific_balance_fixtures import vessel_facts
@@ -244,8 +242,14 @@ def test_the_sampled_volume_basis_sets_the_final_harvest_for_gas_readings():
     )
     identities = closure.IDENTITIES | {sampled: MetricIdentity("cumulative_volume_withdrawn", None)}
 
-    result = evaluate_closure(
-        spec, inputs, identities, closure.SPECIES, facts=facts, channels=channels
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        identities,
+        closure.SPECIES,
+        facts=facts,
+        channels=channels,
+        gas_totals=closure.RUN_GAS_TOTALS,
     )
 
     assert (result.outcome, result.actual_end_hours) == (Outcome.VALUE, 5)

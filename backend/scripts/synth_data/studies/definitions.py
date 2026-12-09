@@ -18,16 +18,19 @@ from typing import Any, Literal
 
 from app.db.corpus.manifest import AnomalyProfile
 from app.db.corpus.studies import (
+    AllWindow,
+    ResponseDeclaration,
+    StudyAnalysisPlan,
+    StudyBalanceInput,
     StudyDefinition,
-    StudyFactor,
     StudyLifecycle,
-    StudyReference,
     StudyResponse,
-    StudyUnit,
+    StudyYieldInputs,
+    StudyYieldResponse,
 )
+from app.db.corpus.study_design import ConditionValue, StudyReference
 from scripts.synth_data.models import PathologySpec
-
-ConditionValue = float | int | str
+from scripts.synth_data.studies.productivity import productivity_response
 
 HARVEST_WINDOW = {
     "kind": "event",
@@ -100,9 +103,10 @@ class StudySpec:
     description: str
     factors: tuple[FactorSpec, ...]
     units: tuple[UnitSpec, ...]
-    responses: tuple[StudyResponse, ...]
+    responses: tuple[ResponseDeclaration, ...]
     references: tuple[tuple[str, str], ...] = ()
     lifecycle: StudyLifecycle = field(default_factory=StudyLifecycle)
+    analysis_plan: StudyAnalysisPlan | None = None
     seed_base: int = 0
     run_name_override: Callable[[UnitSpec], str] | None = None
 
@@ -158,6 +162,35 @@ def _response(
             "method": method,
             "quality": ["good"],
         }
+    )
+
+
+def _yield_response(
+    label: str,
+    position: int,
+    *,
+    formed: str = "product_concentration",
+    formed_source: Literal["measurements", "assay_results"] = "measurements",
+    consumed: str = "glucose",
+    delivered: str = "glucose_delivered",
+) -> StudyYieldResponse:
+    return StudyYieldResponse(
+        label=label,
+        position=position,
+        method="yield:v1",
+        unit="g/g",
+        window=AllWindow(),
+        max_bracket_gap_hours=0.5,
+        inputs=StudyYieldInputs(
+            formed_concentration=StudyBalanceInput(metric_code=formed, source_kind=formed_source),
+            consumed_concentration=StudyBalanceInput(
+                metric_code=consumed, source_kind="assay_results"
+            ),
+            sampled_volume=StudyBalanceInput(
+                metric_code="sampled_volume", source_kind="measurements"
+            ),
+            consumed_delivered=StudyBalanceInput(metric_code=delivered, source_kind="measurements"),
+        ),
     )
 
 
@@ -256,6 +289,10 @@ ECOLI_INDUCTION_DOE = StudySpec(
         FactorSpec("IPTG", "numeric", (0.1, 0.5, 1.0), unit="mM", recipe_field="inducer_mm"),
     ),
     units=_ecoli_induction_units(),
+    analysis_plan=StudyAnalysisPlan(
+        effects_model="full_quadratic",
+        factor_codings={"Induction temperature": "number", "IPTG": "number"},
+    ),
     responses=(
         _response(
             "Titer at harvest",
@@ -279,7 +316,9 @@ ECOLI_INDUCTION_DOE = StudySpec(
             range_low=0.0,
             range_high=2.0,
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
+        _yield_response("Soluble protein yield on glucose", 3, formed_source="assay_results"),
+        productivity_response(4, source_kind="assay_results"),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1", source_kind="assay_results"),
     ),
 )
 
@@ -375,10 +414,12 @@ CHO_FEED_DOE = StudySpec(
             source_kind="assay_results",
             objective="minimize",
         ),
-        _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
+        _yield_response("Antibody yield on glucose", 3),
+        productivity_response(4),
+        _response("Peak VCD", 5, "viable_cell_density", "10^6 cells/mL", "max:v1"),
         _response(
             "Final viability",
-            4,
+            6,
             "viability_percent",
             "%",
             "last:v1",
@@ -446,6 +487,11 @@ PICHIA_METHANOL = StudySpec(
         ),
     ),
     units=_pichia_units(),
+    analysis_plan=StudyAnalysisPlan(
+        effects_model="full_quadratic",
+        factor_codings={"Methanol setpoint": "number"},
+        candidate_upper_limit_response="Max methanol",
+    ),
     references=(("history:KOM510-0003", "History reference, 2 g/L methanol"),),
     responses=(
         _response(
@@ -469,7 +515,14 @@ PICHIA_METHANOL = StudySpec(
             range_low=0.0,
             range_high=4.0,
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
+        _yield_response(
+            "Secreted protein yield on methanol",
+            3,
+            consumed="methanol_conc",
+            delivered="methanol_delivered",
+        ),
+        productivity_response(4),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1"),
     ),
 )
 
@@ -545,7 +598,11 @@ YEAST_CLONES_STUDY = StudySpec(
             source_kind="assay_results",
             objective="minimize",
         ),
-        _response("Max DCW", 3, "dry_cell_weight", "g/L", "max:v1"),
+        _yield_response(
+            "Ethanol yield on glucose", 3, formed="ethanol_conc", formed_source="assay_results"
+        ),
+        productivity_response(4, "ethanol_conc", source_kind="assay_results"),
+        _response("Max DCW", 5, "dry_cell_weight", "g/L", "max:v1"),
     ),
 )
 
@@ -648,6 +705,8 @@ BACILLUS_MEDIUM_PH = StudySpec(
             "event_value:v1",
             window=HARVEST_WINDOW,
         ),
+        _yield_response("Secreted protein yield on glucose", 3),
+        productivity_response(4),
     ),
 )
 
@@ -739,6 +798,8 @@ ECOLI_SCALE_UP = StudySpec(
             range_low=20.0,
             range_high=100.0,
         ),
+        _yield_response("Soluble protein yield on glucose", 3, formed_source="assay_results"),
+        productivity_response(4, source_kind="assay_results"),
     ),
 )
 SCALE_UP_CONSTANTS = {"production_temperature_c": 30.0, "inducer_mm": 0.5}
@@ -839,7 +900,9 @@ CHO_CAMPAIGN = StudySpec(
             range_low=70.0,
             range_high=100.0,
         ),
-        _response("Peak VCD", 3, "viable_cell_density", "10^6 cells/mL", "max:v1"),
+        _yield_response("Antibody yield on glucose", 3),
+        productivity_response(4),
+        _response("Peak VCD", 5, "viable_cell_density", "10^6 cells/mL", "max:v1"),
     ),
     lifecycle=StudyLifecycle(
         status="completed",
@@ -920,6 +983,8 @@ PENICILLIN_GOLDEN = StudySpec(
             range_low=0.0,
             range_high=400.0,
         ),
+        _yield_response("Penicillin yield on glucose", 3, formed="penicillin_conc"),
+        productivity_response(4, "penicillin_conc"),
     ),
 )
 
@@ -987,6 +1052,7 @@ QA_FIXTURE_STUDY = StudySpec(
         ),
         _response("Max temperature", 2, "temperature", "C", "max:v1"),
         _response("Min DO", 3, "do", "%", "min:v1"),
+        productivity_response(4, source_kind="assay_results"),
     ),
     run_name_override=lambda unit: f"QA-{unit.label}",
 )
@@ -1029,44 +1095,47 @@ STUDY_CONSTANTS: dict[str, dict[str, Any]] = {
 
 def sidecar_study(spec: StudySpec) -> StudyDefinition:
     """Render one study spec as its sidecar model."""
-    return StudyDefinition(
-        key=spec.key,
-        name=spec.name,
-        experiment_type=spec.experiment_type,
-        program=spec.program,
-        objective=spec.objective,
-        description=spec.description,
-        factors=[
-            StudyFactor(
-                name=factor.name,
-                kind=factor.kind,
-                unit=factor.unit,
-                dimensionless=factor.unit is None,
-                position=position,
-                levels=list(factor.levels),
-            )
-            for position, factor in enumerate(spec.factors, start=1)
-        ],
-        units=[
-            StudyUnit(
-                label=unit.label,
-                position=position,
-                corpus_run_key=spec.run_key(unit) if unit.executed else None,
-                sample_role=unit.sample_role,
-                design_role=unit.design_role,
-                replicate_kind=unit.replicate_kind,
-                replicate_group=unit.replicate_group,
-                block_label=unit.block_label,
-                note=unit.note,
-                planned=dict(unit.planned),
-                recorded=None,
-            )
-            for position, unit in enumerate(spec.units, start=1)
-        ],
-        references=[
-            StudyReference(corpus_run_key=key, label=label, position=position)
-            for position, (key, label) in enumerate(spec.references, start=1)
-        ],
-        responses=list(spec.responses),
-        lifecycle=spec.lifecycle,
+    return StudyDefinition.model_validate(
+        dict(
+            key=spec.key,
+            name=spec.name,
+            experiment_type=spec.experiment_type,
+            program=spec.program,
+            objective=spec.objective,
+            description=spec.description,
+            factors=[
+                dict(
+                    name=factor.name,
+                    kind=factor.kind,
+                    unit=factor.unit,
+                    dimensionless=factor.unit is None,
+                    position=position,
+                    levels=list(factor.levels),
+                )
+                for position, factor in enumerate(spec.factors, start=1)
+            ],
+            units=[
+                dict(
+                    label=unit.label,
+                    position=position,
+                    corpus_run_key=spec.run_key(unit) if unit.executed else None,
+                    sample_role=unit.sample_role,
+                    design_role=unit.design_role,
+                    replicate_kind=unit.replicate_kind,
+                    replicate_group=unit.replicate_group,
+                    block_label=unit.block_label,
+                    note=unit.note,
+                    planned=dict(unit.planned),
+                    recorded=None,
+                )
+                for position, unit in enumerate(spec.units, start=1)
+            ],
+            references=[
+                StudyReference(corpus_run_key=key, label=label, position=position)
+                for position, (key, label) in enumerate(spec.references, start=1)
+            ],
+            responses=list(spec.responses),
+            lifecycle=spec.lifecycle,
+            analysis_plan=spec.analysis_plan,
+        )
     )

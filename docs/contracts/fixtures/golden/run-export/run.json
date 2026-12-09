@@ -4,6 +4,45 @@
   "description": null,
   "status": "completed",
   "has_curated_generation": true,
+  "vessel_id": null,
+  "scale_descriptors": {
+    "power": {
+      "value": null,
+      "unit": "W",
+      "reason": "no_vessel",
+      "inputs": {}
+    },
+    "power_per_volume": {
+      "value": null,
+      "unit": "W/m\u00b3",
+      "reason": "no_vessel",
+      "inputs": {}
+    },
+    "tip_speed": {
+      "value": null,
+      "unit": "m/s",
+      "reason": "no_vessel",
+      "inputs": {}
+    },
+    "vvm": {
+      "value": null,
+      "unit": "vvm",
+      "reason": "no_vessel",
+      "inputs": {}
+    },
+    "superficial_gas_velocity": {
+      "value": null,
+      "unit": "m/s",
+      "reason": "no_vessel",
+      "inputs": {}
+    },
+    "reynolds_number": {
+      "value": null,
+      "unit": "1",
+      "reason": "no_vessel",
+      "inputs": {}
+    }
+  },
   "catalog_fingerprint": "catalog-1",
   "server_release": null,
   "data_revision": "1",

@@ -466,9 +466,10 @@ container and the one-based row its header starts at, a sample of the header row
 units row and the first 20 data rows with their one-based rows and each cell cut to 200
 characters, the draft's fields, questions and evidence, and for each of the first 256
 channels the draft reads or a question offers (a value column's header, or each
-distinct text of a tag column) the five metrics `MetricResolver` scores highest against
-it, below the fuzzy threshold too, with each metric's canonical unit. A `.xlsx` also
-lists every sheet (name, kind of `worksheet`, `chart` or `other`, hidden, rows and
+distinct text of a tag column) the five eligible metrics `MetricResolver` scores highest
+against it, including scores below the fuzzy threshold, with each metric's canonical unit.
+Eligibility follows the [header matching rules](scientific-unit-evidence.md#mapping-admission-gate-2026-10-27).
+A `.xlsx` also lists every sheet (name, kind of `worksheet`, `chart` or `other`, hidden, rows and
 columns, `unlikely` with its reason, the refusal of one that cannot be read, and its
 candidate tables: header row, one or two header rows, units row, last row, first and
 last column, and whether a column reads as times) and `groups`, the sheets whose

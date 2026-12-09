@@ -15,21 +15,25 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import assert_deferred_credential_current
+from app.core.authorization import assert_live_response_authority
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState
 from app.core.release import running_release
 from app.core.response_job_status import ResponseFailureCode
+from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
     AnalysisResult,
     AuditAction,
+    Experiment,
+    ExperimentReferenceRun,
     ExperimentResponseDefinition,
     ExperimentResponseResult,
     ExperimentResponseSpecVersion,
     ExperimentResponseValueChange,
     Job,
     ResponseJob,
+    Run,
     ScientificInputManifest,
     TargetType,
     experiment_editable,
@@ -41,7 +45,7 @@ from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
     consumed_dependencies,
@@ -54,7 +58,6 @@ from app.services.retained_publication import PublishedRetainedExecution
 from app.workers import job_queue
 from app.workers.job_backends import ClaimGuard
 from app.workers.job_queue import JobClaim, JobRefused
-from app.workers.response_run import response_run_state
 
 BACKEND_APPLICATION_PREFIX = "fermplot-response"
 
@@ -141,10 +144,35 @@ class ResponseGuard(ClaimGuard):
             )
             .with_for_update()
         ).scalar_one_or_none()
-        self.experiment_status, self.member = response_run_state(db, self.subject)
+        self.experiment_status, self.member = _response_run_state(db, self.subject)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != self.subject.plan_registration_id:
             raise JobRefused(ResponseFailureCode.PLAN_CHANGED)
+
+
+def _response_run_state(db: Session, job: ResponseJob) -> tuple[str, bool]:
+    """Read experiment status and live run membership for publication."""
+    run = db.execute(select(Run).where(Run.id == job.run_id)).scalar_one()
+    referenced = (
+        db.execute(
+            select(ExperimentReferenceRun.id).where(
+                ExperimentReferenceRun.experiment_id == job.experiment_id,
+                ExperimentReferenceRun.run_id == job.run_id,
+                ExperimentReferenceRun.removed_at.is_(None),
+            )
+        ).scalar_one_or_none()
+        is not None
+    )
+    status = db.execute(
+        select(Experiment.status).where(
+            Experiment.id == job.experiment_id,
+            Experiment.workspace_id == job.workspace_id,
+        )
+    ).scalar_one()
+    member = run.status != ARCHIVED_RUN_STATUS and (
+        run.experiment_id == job.experiment_id or referenced
+    )
+    return status, member
 
 
 def _record_value_change(
@@ -289,8 +317,8 @@ def publish_job_outcome(
     ``guard.fence_publication`` in the same transaction and takes no new row locks.
 
     Raises:
-        JobRefused: The fence did not run, the claim may no longer publish, or the
-            credential is no longer active.
+        JobRefused: The fence did not run or the claim may no longer publish.
+        HTTPException: The initiating actor no longer has response authority.
     """
     job, subject = guard.job, guard.subject
     if job is None or subject is None:
@@ -318,5 +346,5 @@ def publish_job_outcome(
         },
         workspace_id=job.workspace_id,
     )
-    assert_deferred_credential_current(db, actor)
+    assert_live_response_authority(db, actor)
     return advanced

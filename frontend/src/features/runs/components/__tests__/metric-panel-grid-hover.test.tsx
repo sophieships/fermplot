@@ -314,6 +314,23 @@ it('breaks the derived RQ curve at a refused observation and shows its reason on
   expect(within(card).getByText('Oxygen drop below threshold')).toBeVisible();
 });
 
+it('renders both transfer series and identifies a missing DO calibration', async () => {
+  const card = await hoverGas(
+    [
+      derivedGas('oxygen_transfer_capacity', 'mmol/(L·h)', 77.506),
+      derivedGas('kla', '1/h', 368.67, { value: null, reason: 'do_calibration_missing' }),
+    ],
+    'kLa (freshwater solubility at the calibration temperature and pressure) · Derived (1/h)',
+    114
+  );
+  expect(
+    screen.getByRole('img', {
+      name: 'Transfer capacity · Derived (mmol/(L·h)) against elapsed hours',
+    })
+  ).toBeVisible();
+  expect(within(card).getByText('Do calibration missing')).toBeVisible();
+});
+
 it('marks a reported mass-basis point and gives its flag in the controller’s hover row', async () => {
   const card = await hoverGas(
     [

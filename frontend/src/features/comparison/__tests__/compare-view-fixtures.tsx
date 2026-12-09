@@ -76,7 +76,7 @@ export function comparison(
 ): RunComparisonResponse {
   return {
     eligibility_exclusions: [],
-    series_representation: 'acquisition-v1' as const,
+    series_representation: 'acquisition-v2' as const,
     input_revisions: runIds.map((runId) => ({ run_id: runId, data_revision: '0' })),
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),

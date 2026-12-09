@@ -31,6 +31,7 @@ from app.api.upload_sources import (
     get_run_or_404,
     is_duplicate_checksum_integrity_error,
     queue_ingestion,
+    refuse_reinterpreted_source,
     stage_upload_audits,
 )
 from app.core.authorization import active_workspace, workspace_not_found
@@ -223,6 +224,7 @@ def queue_plain_upload(
                 if duplicate.source_kind != staged.source_kind:
                     raise HTTPException(status_code=409, detail=_SOURCE_KIND_CONFLICT)
                 if force_reprocess:
+                    refuse_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
                     return reprocess(duplicate, run, context)
                 job = active_ingestion_job(db, duplicate.id)
                 if job is not None:

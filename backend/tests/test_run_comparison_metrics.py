@@ -71,7 +71,7 @@ def test_compare_runs_prunes_by_the_requested_metrics(
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "metrics": [requested_code],
             },
@@ -117,7 +117,7 @@ def test_compare_runs_refuses_a_blank_or_empty_metric_filter(
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [str(uuid4())],
                 "metrics": metrics,
             },

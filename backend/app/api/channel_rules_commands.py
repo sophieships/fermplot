@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import refuse_active_generation
+from app.api.upload_sources import refuse_reinterpreted_source
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AcquisitionSourceSegment,
@@ -23,6 +24,7 @@ from app.services.channel_rules import revision_rules
 from app.services.clock_alignment import visible_data_source
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.ingestion_pipeline import KEPT_MAPPING
+from app.services.run_commands import locked_run
 from app.services.source_profiles import approved_revision
 from app.workers.ingestion import enqueue_audited_reprocess_job
 
@@ -77,7 +79,7 @@ def apply_channel_rules(
             whose rules would leave the source no reading.
     """
     source = visible_data_source(db, context.workspace_id, source_id)
-    db.refresh(source, with_for_update=True)
+    db.refresh(source, with_for_update={"key_share": True})
     revision = approved_revision(db, context.workspace_id, revision_id, hold=True)
     if source.source_profile_revision_id is None or source.channel_rules_revision_id is None:
         raise Refusal(RefusalKind.CONFLICT, UNPROFILED)
@@ -92,6 +94,8 @@ def apply_channel_rules(
     if _ignores_every_channel(db, source, revision):
         raise Refusal(RefusalKind.CONFLICT, IGNORES_EVERY_CHANNEL)
     refuse_active_generation(db, source.id)
+    run = locked_run(db, context, source.run_id)
+    refuse_reinterpreted_source(db, run.id, source.checksum, source.interpretation_fingerprint)
     source.channel_rules_revision_id = revision.id
     db.flush()
     log_event(

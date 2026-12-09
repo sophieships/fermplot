@@ -23,7 +23,7 @@ def find_docstring_errors(
             if not hasattr(obj, "__tablename__"):
                 continue
             doc = obj.__doc__
-            if not doc:
+            if doc is None or doc == "":
                 errors.append(f"{name}: Missing docstring")
                 continue
             length = len(doc.strip())

@@ -44,9 +44,12 @@ def _number_levels(
 def validate_factor_codings(db: Session, experiment: Experiment, document: AnalysisPlanV1) -> None:
     """Require visible factors and sufficient numeric levels for numeric codings."""
     codings = document.factor_codings
-    if not codings:
+    strata = document.factor_strata
+    coding_ids = {item.factor_id for item in codings}
+    stratum_ids = {item.factor_id for item in strata}
+    ids = coding_ids | stratum_ids
+    if not ids:
         return
-    ids = {item.factor_id for item in codings}
     factors = {
         row.id: row
         for row in db.scalars(
@@ -59,7 +62,13 @@ def validate_factor_codings(db: Session, experiment: Experiment, document: Analy
     }
     if ids - factors.keys():
         raise NotVisible()
-    if len(ids) != len(codings):
+    if len(stratum_ids) != len(strata):
+        raise Refusal(
+            RefusalKind.INVALID,
+            "analysis_plan_duplicate_factor_stratum",
+            message="Set each factor's stratum once.",
+        )
+    if len(coding_ids) != len(codings):
         raise Refusal(
             RefusalKind.INVALID,
             "analysis_plan_duplicate_factor_coding",

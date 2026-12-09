@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import sys
 from pathlib import Path
@@ -31,24 +30,18 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, keyed, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, ingest_session, keyed
 
 QA_SAMPLES = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa"
-API_KEY = "test-metric-catalog-recovery-key"
 
 
-def _set_api_key(monkeypatch) -> None:
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
-    register_ingest_principal(API_KEY)
-
-
-def _upload(client, filename: str) -> dict:
+def _upload(auth, client, filename: str) -> dict:
     content = (QA_SAMPLES / filename).read_bytes()
     response = client.post(
         "/api/upload",
         data={"timezone": "UTC"},
         files={"file": (filename, io.BytesIO(content), "text/csv")},
-        headers=keyed({"X-Api-Key": API_KEY}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     accepted = response.json()
@@ -57,7 +50,7 @@ def _upload(client, filename: str) -> dict:
         assert worker.run_once() is not None
     detail_response = client.get(
         f"/api/ingestions/{accepted['job_id']}",
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     assert detail_response.status_code == 200, detail_response.text
     detail = detail_response.json()
@@ -78,12 +71,12 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     client,
     monkeypatch,
 ):
-    _set_api_key(monkeypatch)
+    auth = ingest_session()
     _empty_the_metric_catalog()
 
     payloads = [
-        _upload(client, "run_1001_clean.csv"),
-        _upload(client, "run_1002_do_probe_spike.csv"),
+        _upload(auth, client, "run_1001_clean.csv"),
+        _upload(auth, client, "run_1002_do_probe_spike.csv"),
     ]
 
     for payload in payloads:
@@ -122,11 +115,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     comparison = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": run_ids,
             "alignment": "relative",
         },
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     assert comparison.status_code == 200, comparison.text
     empty_body = comparison.json()
@@ -214,11 +207,11 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     comparison = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": run_ids,
             "alignment": "relative",
         },
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     assert comparison.status_code == 200, comparison.text
     body = comparison.json()
@@ -232,14 +225,14 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
 
 @pytest.mark.integration
 def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monkeypatch):
-    _set_api_key(monkeypatch)
+    auth = ingest_session()
     with SessionLocal() as db:
         seed_metrics(db)
         temperature = db.query(MeasurementType).filter(MeasurementType.code == "temperature").one()
         temperature.default_unit_id = db.query(Unit).filter(Unit.symbol == "C").one().id
         db.commit()
 
-    payload = _upload(client, "run_1001_clean.csv")
+    payload = _upload(auth, client, "run_1001_clean.csv")
 
     assert payload["status"] == "completed"
     assert not any("metric catalog" in warning for warning in payload["warnings"])
@@ -259,9 +252,9 @@ def test_seeded_catalog_keeps_uploads_completed(requires_postgres, client, monke
 def test_the_sweep_command_exits_non_zero_when_a_source_fails(
     requires_postgres, client, monkeypatch, capsys
 ):
-    _set_api_key(monkeypatch)
+    auth = ingest_session()
     _empty_the_metric_catalog()
-    payload = _upload(client, "run_1001_clean.csv")
+    payload = _upload(auth, client, "run_1001_clean.csv")
     assert payload["status"] == "dead_letter"
     with SessionLocal() as db:
         seed_metrics(db)

@@ -524,6 +524,10 @@ describe('Response preview refusals', () => {
 
   it.each([
     ['preview_plan_changed', 'The approved plan changed while the preview ran.'],
+    [
+      'pilot_plan_stale',
+      'Ask an operator to register and activate a plan for the current catalog.',
+    ],
     ['preview_context_changed', 'The run or experiment changed while the preview ran.'],
     [
       'preview_catalogue_changed',

@@ -17,7 +17,6 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.credential_commands import run_credential_command
 from app.api.session_cookies import (
     INVALID_INVITE_DETAIL,
     INVALID_PASSWORD_RESET_DETAIL,
@@ -36,7 +35,6 @@ from app.core.rate_limit import (
     AUTH_LIMIT,
     LOGIN_LIMIT,
     PASSWORD_RESET_LIMIT,
-    _get_client_ip,
     limiter,
 )
 from app.db.database import get_db
@@ -61,6 +59,7 @@ from app.services.access_requests import (
     submit_access_request,
 )
 from app.services.audit_context import AuditContext
+from app.services.global_commands import run_global_command
 from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
@@ -101,7 +100,7 @@ def request_access(
         AuthServiceBusy: 503 ``auth_service_busy`` when the store stayed locked too long.
     """
 
-    def record() -> tuple[str, tuple[str, str]] | None:
+    def record(_deadline: float) -> tuple[str, tuple[str, str]] | None:
         access_request = submit_access_request(
             db,
             email=payload.email,
@@ -120,7 +119,7 @@ def request_access(
         )
         return str(access_request.id), notification
 
-    recorded = run_credential_command(db, record)
+    recorded = run_global_command(db, "credential", handler=record, identity_errors=True)
     if recorded is not None:
         request_id, (subject, text) = recorded
         background_tasks.add_task(
@@ -131,7 +130,7 @@ def request_access(
             target_type=TargetType.ACCESS_REQUEST,
             target_id=request_id,
         )
-        logger.info("Recorded access request %s from %s", request_id, _get_client_ip(request))
+        logger.info("Recorded access request %s", request_id)
     return AccessRequestReceived()
 
 
@@ -181,7 +180,7 @@ def preview_invite(
     try:
         user = resolve_invite(db, token)
     except InvalidInviteError as exc:
-        logger.info("Invite preview refused from %s (%s)", _get_client_ip(request), exc)
+        logger.info("Invite preview refused (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_INVITE_DETAIL,
@@ -212,18 +211,18 @@ def accept_invite(
     """
     require_session_mode()
 
-    def accept() -> SignedIn:
+    def accept(_deadline: float) -> SignedIn:
         try:
             user = redeem_invite(db, payload.token)
         except InvalidInviteError as exc:
-            logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
+            logger.warning("Invite refused (%s)", exc)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=INVALID_INVITE_DETAIL,
             ) from None
         return _replace_password(db, request, user, payload.password, record_invite_accepted)
 
-    session = run_credential_command(db, accept)
+    session = run_global_command(db, "credential", handler=accept, identity_errors=True)
     logger.info(
         "Accepted invite and signed in user %s (session %s)", session.user_id, session.session_id
     )
@@ -258,10 +257,7 @@ def forgot_password(
     user = find_user_by_email(db, payload.email)
     if user is None or not user.is_active or is_demo_address(user.email):
         logger.info(
-            "Password reset requested from %s for %s (account_found=%s, active=%s, demo=%s); "
-            "nothing sent",
-            _get_client_ip(request),
-            user.id if user is not None else payload.email,
+            "Password reset requested (account_found=%s, active=%s, demo=%s); nothing sent",
             user is not None,
             user.is_active if user is not None else None,
             user is not None and is_demo_address(user.email),
@@ -269,7 +265,7 @@ def forgot_password(
         return ForgotPasswordReceived()
     user_id, address = user.id, user.email
 
-    def issue() -> tuple[str, str] | None:
+    def issue(_deadline: float) -> tuple[str, str] | None:
         reset = reissue_password_reset(db, user)
         if reset is None:
             return None
@@ -281,7 +277,7 @@ def forgot_password(
             expires_at=reset.expires_at,
         )
 
-    message = run_credential_command(db, issue)
+    message = run_global_command(db, "credential", handler=issue, identity_errors=True)
     if message is None:
         logger.info("Password reset for user %s deactivated meanwhile; nothing sent", user_id)
         return ForgotPasswordReceived()
@@ -294,7 +290,7 @@ def forgot_password(
         target_type=TargetType.USER,
         target_id=str(user_id),
     )
-    logger.info("Password reset link issued for user %s from %s", user_id, _get_client_ip(request))
+    logger.info("Password reset link issued for user %s", user_id)
     return ForgotPasswordReceived()
 
 
@@ -319,7 +315,7 @@ def preview_password_reset(
     try:
         user = resolve_password_reset(db, token)
     except InvalidPasswordResetError as exc:
-        logger.info("Reset preview refused from %s (%s)", _get_client_ip(request), exc)
+        logger.info("Reset preview refused (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=INVALID_PASSWORD_RESET_DETAIL,
@@ -351,18 +347,18 @@ def reset_password(
     """
     require_session_mode()
 
-    def reset() -> SignedIn:
+    def reset(_deadline: float) -> SignedIn:
         try:
             user = redeem_password_reset(db, payload.token)
         except InvalidPasswordResetError as exc:
-            logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
+            logger.warning("Password reset refused (%s)", exc)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=INVALID_PASSWORD_RESET_DETAIL,
             ) from None
         return _replace_password(db, request, user, payload.password, record_password_reset)
 
-    session = run_credential_command(db, reset)
+    session = run_global_command(db, "credential", handler=reset, identity_errors=True)
     logger.info(
         "Reset the password and signed in user %s (session %s)",
         session.user_id,

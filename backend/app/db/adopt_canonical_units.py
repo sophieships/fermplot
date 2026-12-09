@@ -34,6 +34,7 @@ from app.services.audit_context import AuditContext
 from app.services.gas_flow_check import canonical_unit_problem
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.sample_writes import apply_assay_quality_rules
 from app.services.scientific_catalog import metric_species_formulas, unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, assay_unit_evidence
 from app.services.unit_resolution import (
@@ -202,7 +203,7 @@ def adopt_canonical_units(
     for (run_id, workspace_id), rows in groupby(
         db.execute(query), key=lambda row: (row[0].run_id, row[1])
     ):
-        updates = []
+        changed_assays = 0
         before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
         recovered_units = Counter()
         for result, _ in rows:
@@ -283,31 +284,35 @@ def adopt_canonical_units(
                 canonical_id,
                 value,
             ):
-                update = {
-                    "id": result.id,
-                    "canonical_unit_id": canonical_id,
-                    "canonical_value_numeric": value,
-                    "unit_id": unit.id if recovered else result.unit_id,
-                }
-                if basis is not None and fingerprints is not None:
-                    update["result_metadata"] = {
-                        **metadata,
-                        EVIDENCE_KEY: assay_unit_evidence(
-                            result,
-                            metric,
-                            unit,
-                            target,
-                            catalogue_fingerprint=fingerprints.through_species[str(metric.id)],
-                            basis=basis,
-                        ),
-                    }
-                updates.append(update)
-        if not updates:
+                changed_assays += 1
+                if apply:
+                    result.canonical_unit_id = canonical_id
+                    result.canonical_value_numeric = value
+                    if recovered:
+                        result.unit_id = unit.id
+                    if basis is not None and fingerprints is not None:
+                        result.result_metadata = {
+                            **metadata,
+                            EVIDENCE_KEY: assay_unit_evidence(
+                                result,
+                                metric,
+                                unit,
+                                target,
+                                catalogue_fingerprint=fingerprints.through_species[str(metric.id)],
+                                basis=basis,
+                            ),
+                        }
+                    if (
+                        result.measurement_id is None
+                        and (result.observation_origin or {}).get("kind") != "source_cell"
+                    ):
+                        apply_assay_quality_rules(result, metric)
+        if not changed_assays:
             continue
-        counts["assays_changed"] += len(updates)
+        counts["assays_changed"] += changed_assays
         changed_runs += 1
         if apply:
-            db.bulk_update_mappings(AssayResult, updates)
+            db.flush()
             (revision,) = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
             stage_required_audit(
                 db,
@@ -320,7 +325,7 @@ def adopt_canonical_units(
                 after={
                     "operation": "canonical_assay_backfill",
                     "plan_sha256": digest,
-                    "assay_count": len(updates),
+                    "assay_count": changed_assays,
                     "data_revision": str(revision.data_revision),
                     "canonical_sha256": after_hash.hexdigest(),
                     "reported_values_sha256": reported_hash.hexdigest(),

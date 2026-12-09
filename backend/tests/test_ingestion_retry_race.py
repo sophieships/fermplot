@@ -3,40 +3,41 @@
 from __future__ import annotations
 
 import inspect
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException, Response
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import ingestion_queue
 from app.api.endpoints import ingestion as ingestion_endpoint
-from app.models.domain import IngestionJob
+from app.models.domain import IngestionJob, Run
 from app.services.initiating_authority import host_operator
 from app.workers.ingestion import enqueue_reprocess_job
+from tests.database_synchronization import wait_for_lock_waiters
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     ingest_principal,
-    register_ingest_principal,
+    ingest_session,
+    keyed,
     seed_failed_source,
 )
 
 pytestmark = pytest.mark.integration
 
 _RETRY = inspect.unwrap(ingestion_endpoint.retry_ingestion_job)
-_REPROCESS = inspect.unwrap(ingestion_endpoint.reprocess_data_source)
 
 
 def _seed_source_with_two_terminal_jobs():
     """Register a technician and seed one source whose two generations failed retryably."""
-    api_key = f"retry-race-{uuid4()}"
-    register_ingest_principal(api_key, role="technician")
+    actor = ingest_principal("technician")
     _run_id, source_id, job_ids = seed_failed_source("source_file_missing", "source_file_missing")
-    return ingest_principal(api_key, "technician"), source_id, job_ids
+    return actor, source_id, job_ids
 
 
 def _retry(db: Session, principal, job_id: UUID):
@@ -92,77 +93,38 @@ def _race_sibling_into(
     )
 
 
-def test_two_concurrent_retries_leave_one_active_job_and_a_named_conflict(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
+@pytest.mark.parametrize("operation", ["retry", "reprocess"])
+def test_concurrent_reactivations_name_the_active_generation(guarded_database, client, operation):
+    auth = {"Authorization": ingest_session("technician")}
+    run_id, source_id, [first_job, second_job] = seed_failed_source(
+        "source_file_missing", "source_file_missing"
+    )
+    second_target = second_job if operation == "retry" else source_id
     engine = create_engine(guarded_database.database_url)
     try:
-        principal, source_id, [loser_id, winner_id] = _seed_source_with_two_terminal_jobs()
-        with PostgresSessionBarrier(
-            engine,
-            session_names=("racer", "sibling"),
-            steps=(SessionStep("sibling", "retry-the-other-generation"),),
-        ) as barrier:
-
-            def retry_winner(sibling: Session):
-                return _retry(sibling, principal, winner_id)
-
-            _race_sibling_into(
-                monkeypatch,
-                barrier,
-                label="retry-the-other-generation",
-                sibling=retry_winner,
+        with ThreadPoolExecutor(max_workers=2) as pool, Session(engine) as blocker:
+            blocker.execute(select(Run.id).where(Run.id == UUID(run_id)).with_for_update())
+            retry = pool.submit(
+                client.post, f"/api/ingestions/{first_job}/retry", headers=keyed(auth)
+            )
+            other = pool.submit(
+                client.post, f"/api/ingestions/{second_target}/{operation}", headers=keyed(auth)
+            )
+            wait_for_lock_waiters(blocker, minimum_waiters=2)
+            blocker.commit()
+            accepted, refused = sorted(
+                (retry.result(timeout=30), other.result(timeout=30)),
+                key=lambda response: response.status_code,
             )
 
-            with pytest.raises(HTTPException) as conflict:
-                _retry(barrier.session("racer"), principal, loser_id)
-
-        assert conflict.value.status_code == 409
-        assert conflict.value.detail["code"] == "ingestion_already_active"
-        assert conflict.value.detail["job_id"] == str(winner_id)
-        assert _active_job_ids(engine, source_id) == [winner_id]
-    finally:
-        engine.dispose()
-
-
-def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    engine = create_engine(guarded_database.database_url)
-    try:
-        principal, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs()
-        with PostgresSessionBarrier(
-            engine,
-            session_names=("racer", "sibling"),
-            steps=(SessionStep("sibling", "retry-during-the-requeue"),),
-        ) as barrier:
-
-            def retry_during_requeue(sibling: Session):
-                return _retry(sibling, principal, retried_id)
-
-            _race_sibling_into(
-                monkeypatch,
-                barrier,
-                label="retry-during-the-requeue",
-                sibling=retry_during_requeue,
-            )
-
-            with pytest.raises(HTTPException) as conflict:
-                _REPROCESS(
-                    request=SimpleNamespace(),
-                    response=Response(),
-                    data_source_id=str(source_id),
-                    key=str(uuid4()),
-                    actor=principal,
-                    db=barrier.session("racer"),
-                )
-
-        assert conflict.value.status_code == 409
-        assert conflict.value.detail["code"] == "ingestion_already_active"
-        assert conflict.value.detail["job_id"] == str(retried_id)
-        assert _active_job_ids(engine, source_id) == [retried_id]
+        assert (accepted.status_code, refused.status_code) == (202, 409), (
+            accepted.text,
+            refused.text,
+        )
+        winner_id = accepted.json()["id"]
+        assert refused.json()["detail"]["code"] == "ingestion_already_active"
+        assert refused.json()["detail"]["job_id"] == winner_id
+        assert _active_job_ids(engine, source_id) == [UUID(winner_id)]
     finally:
         engine.dispose()
 

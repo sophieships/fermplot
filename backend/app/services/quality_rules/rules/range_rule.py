@@ -18,6 +18,7 @@ class RangeRule:
     """Flag values outside MeasurementType valid_range_min/max."""
 
     code = "range"
+    single_value = True
 
     def validate_config(self, params: Mapping[str, Any]) -> None:
         """Validate range rule parameters."""

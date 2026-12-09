@@ -29,7 +29,7 @@ export function OptionSelect<T extends string>({
   disabled,
   className,
   title,
-  returnFocus = true,
+  onCloseAutoFocus,
   'aria-label': ariaLabel,
 }: {
   value: T;
@@ -39,8 +39,7 @@ export function OptionSelect<T extends string>({
   disabled?: boolean;
   className?: string;
   title?: string;
-  /** False when choosing moves focus elsewhere, so closing must not pull it back to the trigger. */
-  returnFocus?: boolean;
+  onCloseAutoFocus?: React.ComponentProps<typeof SelectContent>['onCloseAutoFocus'];
   'aria-label'?: string;
 }) {
   const key = (option: string) => (option === '' ? EMPTY_OPTION : option);
@@ -58,7 +57,7 @@ export function OptionSelect<T extends string>({
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent onCloseAutoFocus={returnFocus ? undefined : (event) => event.preventDefault()}>
+      <SelectContent onCloseAutoFocus={onCloseAutoFocus}>
         {options.map((option) => (
           <SelectItem key={key(option.value)} value={key(option.value)}>
             {option.label}

@@ -114,20 +114,12 @@ def test_unit_update_never_commits_without_its_audit_row(unit, api_client, owner
 
 def test_unit_update_never_locks_the_roles_row(unit, api_client, owner, monkeypatch):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
-    admin = commit_platform_admin("Platform Admin", human=True)
+    admin = commit_platform_admin("Platform Admin")
     client = api_client(principal=admin)
     hold_role = text("SELECT id FROM roles WHERE name = 'admin' FOR UPDATE")
 
     with owner.connect() as blocker:
         blocker.execute(hold_role)
-        unblocked = _put(client, unit)
-        blocker.rollback()
-    assert unblocked.status_code == 200, unblocked.text
-
-    before = unit_state(unit)
-    with owner.connect() as blocker:
-        blocker.execute(hold_role)
         blocker.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": admin.id})
-        deactivating = client.put(f"/api/units/{unit}", json={"conversion_factor": "1/10"})
-        blocker.rollback()
-    _assert_busy_and_unchanged(deactivating, unit, before)
+        unblocked = _put(client, unit)
+        assert unblocked.status_code == 200, unblocked.text

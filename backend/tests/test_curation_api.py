@@ -31,9 +31,9 @@ from tests.identity_doubles import FakeQuery as FilteringQuery
 from tests.unit_resolution_support import (
     create_run,
     ingest,
+    ingest_session,
     keyed,
     prepare_ingest_env,
-    register_scientist_key,
 )
 
 
@@ -147,8 +147,9 @@ def curation_client(fake_curation, api_client, principal_factory):
 
 @pytest.fixture
 def scoped_curation_client(requires_postgres, client, fake_curation, monkeypatch):
-    api_key, actor_name = register_scientist_key(monkeypatch)
-    return client, {"X-Api-Key": api_key}, fake_curation, actor_name
+    actor_name = "Curation scientist"
+    auth = ingest_session("scientist", name=actor_name)
+    return client, {"Authorization": auth}, fake_curation, actor_name
 
 
 @pytest.mark.integration
@@ -342,10 +343,10 @@ def test_edit_value_request_rejects_non_finite_value(bad):
 def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Curation idempotency")
-    ingest(client, api_key, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id)
+    ingest(client, auth, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id)
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     stored = listing.json()["measurements"][0]
     point = {key: stored[key] for key in ("data_source_id", "column_name", "row_index")}

@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _receipts(operation: str) -> int:
@@ -266,7 +266,7 @@ def test_imported_assay_does_not_block_a_manual_result(client, headers):
     run_id = create_run("imported and manual assays")
     imported = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "assay.csv",
         "sample_code,sample_time_hours,analyte,value,unit,method\nS-1,8,glucose,1,g/L,HPLC\n",
         run_id,

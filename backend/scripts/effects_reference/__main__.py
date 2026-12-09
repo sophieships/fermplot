@@ -16,11 +16,11 @@ from .datasets import datasets
 class FixtureEncoder(json.JSONEncoder):
     """Encode NumPy scalars at Python's binary64 round-trip precision."""
 
-    def default(self, value):
+    def default(self, o):
         """Convert NumPy scalar values to their Python equivalents."""
-        if isinstance(value, np.generic):
-            return value.item()
-        return super().default(value)
+        if isinstance(o, np.generic):
+            return o.item()
+        return super().default(o)
 
 
 def _write(path, fixture):
@@ -65,10 +65,12 @@ def main():
         ).strip()
     )
     versions = {"numpy": np.__version__, "scipy": scipy.__version__}
+    reference_fit = None
     if args.statsmodels:
         from . import statsmodels_check
 
         versions["statsmodels"] = version("statsmodels")
+        reference_fit = statsmodels_check.compute
 
     args.out.mkdir(parents=True, exist_ok=True)
     fixture_count = 0
@@ -76,9 +78,9 @@ def main():
         models = inputs["models"]
         expected = {key: closed_form.compute(inputs, model) for key, model in models.items()}
         fixture = {"inputs": inputs, "truth": truth, "expected": expected}
-        if args.statsmodels:
+        if reference_fit is not None:
             fixture["statsmodels"] = {
-                key: statsmodels_check.compute(inputs, model, reference=expected[key])
+                key: reference_fit(inputs, model, reference=expected[key])
                 for key, model in models.items()
             }
         fixture["provenance"] = {"commit": commit, "seed": truth["seed"], **versions}

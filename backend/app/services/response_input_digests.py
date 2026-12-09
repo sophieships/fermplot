@@ -26,7 +26,7 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, PilotMetricApproval, RateUnitPin
-from app.schemas.retained_balance_results import balance_output_identity
+from app.schemas.retained_balance_results import balance_catalog_symbol, balance_output_identity
 from app.schemas.run_solutions import SpeciesLineDeclaration
 from app.schemas.scientific_specs import BalanceMethod, ScientificSpecV1
 from app.services.scientific_catalog import read_catalog_epoch
@@ -34,7 +34,7 @@ from app.services.scientific_rate_units import matching_rate_approval
 from app.services.unit_resolution import symbol_lookup_key
 
 if TYPE_CHECKING:
-    from app.services.run_balance_inputs import RunFacts
+    from app.services.balance.run_facts import RunFacts
 
 type CatalogueRow = MeasurementType | ScientificRateUnit | Species | SpeciesPart | Unit | UnitAlias
 
@@ -110,7 +110,10 @@ class ResponseCatalogue:
         self, metrics: Sequence[MeasurementType], extra: Iterable[str]
     ) -> tuple[list[Species], list[SpeciesPart]]:
         pending = set(extra) | {
-            code for metric in metrics for code in (metric.species, metric.reported_as) if code
+            code
+            for metric in metrics
+            for code in (metric.species, metric.reported_as)
+            if code is not None
         }
         codes: set[str] = set()
         parts: list[SpeciesPart] = []
@@ -151,9 +154,9 @@ class ResponseCatalogue:
                 approval.canonical_unit_id,
                 *approval.source_unit_ids,
                 output,
-                rate.numerator_unit_id if rate else None,
+                rate.numerator_unit_id if rate is not None else None,
             ),
-            [rate] if rate else [],
+            [rate] if rate is not None else [],
         )
 
     def metric_scope(self, metric_id: UUID, unit_ids: Iterable[UUID]) -> str | None:
@@ -178,7 +181,9 @@ class ResponseCatalogue:
             .execution_options(populate_existing=True)
         ).all()
         output_symbol, _ = balance_output_identity(method)
-        symbols = {output_symbol}
+        symbols = {balance_catalog_symbol(output_symbol)}
+        if method in ("specific_rate:v1", "mean_specific_rate:v1"):
+            symbols.update(("pg/cell/day", "pmol/cell/day"))
         species = set(species)
         if facts.solutions:
             symbols.update(("g", "L"))
@@ -210,7 +215,9 @@ class ResponseCatalogue:
         seeds: Iterable[UUID | None],
         rates: Iterable[ScientificRateUnit] = (),
     ) -> str:
-        return self._digest_scope(self._scope_rows([metric] if metric else [], seeds, rates))
+        return self._digest_scope(
+            self._scope_rows([metric] if metric is not None else [], seeds, rates)
+        )
 
     @staticmethod
     def _digest_scope(scope: dict[str, Iterable[CatalogueRow]]) -> str:
@@ -311,7 +318,7 @@ class ResponseCatalogue:
         }
 
 
-def _approval_content(approval: PilotMetricApproval) -> dict:
+def _approval_content(approval: PilotMetricApproval) -> dict[str, object]:
     content = approval.model_dump(mode="json", exclude={"rate_approvals"})
     content["source_unit_ids"] = sorted(content["source_unit_ids"])
     content["conversions"] = sorted(

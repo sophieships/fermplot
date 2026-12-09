@@ -24,6 +24,7 @@ import { EquivalenceResults } from './results-effects-equivalence';
 import { FitChecksDetail } from './results-effects-fit-checks';
 import { ResultsEffectsPlots } from './results-effects-plots';
 import { ScreeningResults } from './results-effects-screening';
+import { TermsTable } from './results-effects-terms';
 
 const EXCLUSION_WORDS = {
   reference: 'reference',
@@ -87,6 +88,19 @@ const REFUSAL_TEXT: Record<
     `The design cannot estimate the ${termLabel(refusal.factors)} interaction in the requested model.`,
   comparison_family_too_large: () =>
     'The response has too many correlated level comparisons to compute its adjusted intervals.',
+  split_plot_whole_factor_varies: (refusal) =>
+    `${termLabel(refusal.factors)} varies within a whole plot.`,
+  split_plot_unequal_size: () => 'Whole plots have different numbers of planned units.',
+  split_plot_missing_unit: () =>
+    'Every whole plot needs a label and a unit with a response at each sub-plot setting.',
+  split_plot_factor_strata: () =>
+    'Mark every active factor as whole plot or sub-plot, with at least one of each.',
+  split_plot_with_blocks: () => 'Split plots cannot also use additive blocks.',
+  split_plot_unbalanced_treatments: () =>
+    'Every treatment combination needs equal replication within its stratum.',
+  split_plot_no_error_df: () => 'Both strata need error degrees of freedom.',
+  split_plot_quadratic_not_estimable: () =>
+    'The split-plot design cannot estimate the requested quadratic.',
   non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
   non_positive_response: (_, unit) =>
     `${unit} has a value at or below zero, which the log scale cannot take.`,
@@ -102,6 +116,7 @@ const OUTLIER_UNAVAILABLE_TEXT: Record<
   zero_residual_sum_of_squares: 'the residual sum of squares is zero',
   exact_fit_without_one_unit: 'the other runs fit the model exactly',
   no_defined_residuals: 'no unit has a defined standardized residual',
+  split_plot: 'the fit uses whole plots',
 };
 
 function outlierText(test: OutlierTest): string {
@@ -115,46 +130,6 @@ function outlierText(test: OutlierTest): string {
     return `Possible outlier at ${level}%: ${test.unit_name} (studentized residual ${residual}, adjusted p ${p})`;
   }
   return `No outlier at ${level}% · largest ${test.unit_name}, adjusted p ${p}`;
-}
-
-function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
-  return (
-    <div
-      className="overflow-x-auto rounded-md border bg-card"
-      role="region"
-      aria-label={`Terms for ${label}`}
-      tabIndex={0}
-    >
-      <table className="w-full min-w-[560px] text-left text-sm">
-        <thead className="text-muted-foreground border-b text-xs">
-          <tr>
-            {['Term', 'F (Type II)', 'df', 'p', 'Detection'].map((heading) => (
-              <th key={heading} scope="col" className="px-3 py-2 font-medium">
-                {heading}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {fit.terms.map((term) => (
-            <tr key={JSON.stringify(term.factors)}>
-              <th scope="row" className="px-3 py-2 text-left font-medium">
-                {termLabel(term.factors)}
-              </th>
-              <td className={FIGURE}>
-                {term.f_statistic === null ? '—' : formatMeasurementValue(term.f_statistic)}
-              </td>
-              <td className={FIGURE}>
-                {term.numerator_df}, {term.denominator_df}
-              </td>
-              <td className={FIGURE}>{formatPValue(term.p_value)}</td>
-              <td className="px-3 py-2">{detection(term.resolved)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
@@ -308,8 +283,16 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
       <li>
         Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
         {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
-        {countLabel(fit.units.length, 'independent value')} from {countLabel(runCount, 'run')} used
+        {countLabel(fit.units.length, fit.whole_plot_error ? 'unit' : 'independent value')} from{' '}
+        {countLabel(runCount, 'run')} used
       </li>
+      {fit.whole_plot_error && (
+        <li>
+          Whole-plot error sum of squares{' '}
+          {formatMeasurementValue(fit.whole_plot_error.sum_of_squares)} on {fit.whole_plot_error.df}{' '}
+          df
+        </li>
+      )}
       {fit.left_out.length > 0 && (
         <li>Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}</li>
       )}

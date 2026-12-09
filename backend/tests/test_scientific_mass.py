@@ -10,10 +10,9 @@ from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.run_solutions import RunSolutionDeclare
 from app.schemas.run_volumes import RunVolumeSourceDeclare
-from app.services.reactor_inputs import SampleFacts
-from app.services.reactor_record import OpeningContext, Series
-from app.services.run_balance_inputs import RunFacts, SolutionFacts
-from app.services.scientific_mass import evaluate_mass_closure
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import OpeningContext, Series
+from app.services.balance.run_facts import RunFacts, SampleFacts, SolutionFacts
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from app.services.solution_strengths import Strengths
 
@@ -74,10 +73,11 @@ def _evaluate(
         sample_order=sample_order,
         solutions=solutions,
     )
-    return evaluate_mass_closure(
+    return evaluate_balance_spec(
         spec,
         inputs,
         {DRAW: MetricIdentity("cumulative_volume_withdrawn", None)},
+        {},
         facts=facts,
         channels=channels,
     )

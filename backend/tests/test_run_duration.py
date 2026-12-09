@@ -19,14 +19,14 @@ def _timestamp_csv(end: str) -> str:
 def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     day_run = create_run("Timed for a day")
     three_day_run = create_run("Timed for three days")
     relative_run = create_run("Relative hours only")
-    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), day_run)
-    ingest(client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), three_day_run)
-    relative_source = ingest(client, api_key, "relative.csv", RELATIVE_CSV, relative_run)[
+    ingest(client, auth, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), day_run)
+    ingest(client, auth, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), three_day_run)
+    relative_source = ingest(client, auth, "relative.csv", RELATIVE_CSV, relative_run)[
         "data_source_id"
     ]
 
@@ -72,7 +72,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     compared = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [relative_run, day_run],
             "metrics": ["glucose"],
         },
@@ -96,10 +96,10 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
 def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Cached before the duration")
-    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
+    ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)
     fingerprint = client.get(f"/api/runs/{run_id}", headers=headers).json()["catalog_fingerprint"]
     with SessionLocal() as db:
         run = db.get(Run, run_id)
@@ -130,10 +130,10 @@ def _declare_origin(client, headers, run_id: str, origin: str) -> None:
 def test_a_declared_origin_counts_the_points_of_every_quality(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Declared after an invalid point")
-    source = ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
+    source = ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
     _mark_invalid(client, headers, source, 3)
     assert _duration(client, headers, run_id) == 48.0
 
@@ -147,12 +147,12 @@ def test_a_declared_origin_counts_the_points_of_every_quality(
 def test_a_run_whose_points_all_precede_0_h_has_no_duration(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     relative_run = create_run("Negative hours only")
     timed_run = create_run("Declared after its data")
-    ingest(client, api_key, "negative.csv", "Time (h),Glucose (g/L)\n-3,1.0\n", relative_run)
-    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), timed_run)
+    ingest(client, auth, "negative.csv", "Time (h),Glucose (g/L)\n-3,1.0\n", relative_run)
+    ingest(client, auth, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), timed_run)
     assert _duration(client, headers, timed_run) == 24.0
 
     _declare_origin(client, headers, timed_run, "2025-01-03T00:00:00+00:00")
@@ -174,12 +174,12 @@ def _mark_invalid(client, headers, source_id: str, row_index: int) -> None:
 def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Longest channel ends invalid")
-    longest = ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
+    longest = ingest(client, auth, "relative.csv", RELATIVE_CSV, run_id)["data_source_id"]
     shorter = ingest(
-        client, api_key, "shorter.csv", "Time (h),Glucose (g/L)\n7,1.5\n50,2.5\n", run_id
+        client, auth, "shorter.csv", "Time (h),Glucose (g/L)\n7,1.5\n50,2.5\n", run_id
     )["data_source_id"]
     assert _duration(client, headers, run_id) == 60.0
 
@@ -193,13 +193,13 @@ def test_the_duration_comes_from_another_channel_when_the_longest_ends_invalid(
 def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Latest instant among channels")
     three_days = ingest(
-        client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), run_id
+        client, auth, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), run_id
     )["data_source_id"]
-    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), run_id)
+    ingest(client, auth, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), run_id)
 
     _mark_invalid(client, headers, three_days, 1)
     assert _duration(client, headers, run_id) == 72.0
@@ -207,7 +207,7 @@ def test_a_run_with_an_origin_ends_at_its_latest_instant_among_channels(
     _declare_origin(client, headers, run_id, "2024-12-31T00:00:00+00:00")
     assert _duration(client, headers, run_id) == 96.0
 
-    ingest(client, api_key, "relative.csv", "Time (h),Glucose (g/L)\n5,1.0\n100,2.0\n", run_id)
+    ingest(client, auth, "relative.csv", "Time (h),Glucose (g/L)\n5,1.0\n100,2.0\n", run_id)
     assert _duration(client, headers, run_id) == 100.0
     with SessionLocal() as db:
         assert db.get(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-04T04:00:00+00:00"

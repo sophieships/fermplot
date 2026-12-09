@@ -30,7 +30,6 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import (
     Role,
-    ServicePrincipal,
     User,
     UserRole,
     UserSession,
@@ -188,7 +187,6 @@ def test_disabled_auth_resolves_the_seeded_persona(
 
     principal = require_auth(
         request=_request(persona),
-        x_api_key=None,
         authorization=None,
         db=_dev_db(user),
     )
@@ -205,7 +203,6 @@ def test_invalid_dev_persona_is_rejected(monkeypatch: pytest.MonkeyPatch):
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=_request("not-a-persona"),
-            x_api_key=None,
             authorization=None,
             db=MagicMock(),
         )
@@ -308,22 +305,6 @@ def test_unknown_or_unavailable_workspace_returns_generic_404(principal_factory)
     assert exc_info.value.detail == {"code": "workspace_not_found"}
 
 
-def test_unregistered_legacy_principal_has_no_workspace_access(principal_factory):
-    db = MagicMock()
-
-    context = resolve_workspace_context(
-        db,
-        principal_factory(
-            display_name="Test Principal", principal_type="user", roles=[], registered=False
-        ),
-        None,
-    )
-
-    assert context.workspaces == []
-    assert context.active_workspace is None
-    db.query.assert_not_called()
-
-
 @pytest.mark.integration
 def test_development_seeds_are_idempotent_and_role_scoped(
     workspace_db,
@@ -415,42 +396,6 @@ def test_real_membership_query_hides_inactive_and_archived_workspaces(
                 str(DEVELOPMENT_SANDBOX_ID),
             )
         assert unavailable_error.value.status_code == 404
-
-
-@pytest.mark.integration
-def test_registered_service_principal_receives_workspace_context(
-    workspace_db,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    service_id = uuid4()
-    db = workspace_db
-    seed_development(db)
-    scientist_role_id = db.scalar(select(Role.id).where(Role.name == "scientist"))
-    service = ServicePrincipal(
-        id=service_id,
-        name="Test Automation",
-        api_key_hash="f" * 64,
-        is_active=True,
-    )
-    db.add(service)
-    db.add(
-        WorkspaceMembership(
-            workspace_id=COMPANY_HISTORY_ID,
-            role_id=scientist_role_id,
-            service_principal_id=service_id,
-        )
-    )
-    db.commit()
-
-    context = resolve_workspace_context(
-        db,
-        Principal.from_service_principal(service, []),
-        None,
-    )
-
-    assert context.email is None
-    assert context.active_workspace is not None
-    assert context.active_workspace.id == COMPANY_HISTORY_ID
 
 
 @pytest.mark.integration
@@ -583,7 +528,6 @@ def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     token = issue_access_token(WORKSPACE_ADMIN_USER_ID, session_id=session.id)
     principal = require_auth(
         request=_request(cookies={JWT_ACCESS_COOKIE: token}),
-        x_api_key=None,
         authorization=None,
         db=db,
     )
@@ -592,7 +536,6 @@ def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     assert principal.id == WORKSPACE_ADMIN_USER_ID
     assert principal.principal_type == "user"
     assert principal.roles == ["admin"]
-    assert principal.registered is True
     assert {workspace.id for workspace in context.workspaces} == {
         DEVELOPMENT_SANDBOX_ID,
         COMPANY_HISTORY_ID,

@@ -1,9 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { render as renderComponent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { makeQueryClient } from '@/lib/query-client';
 import { RunVolumeDialog } from '../components/run-volume-dialog';
 import { renderWithProviders as render } from './test-utils';
 
@@ -28,7 +30,11 @@ vi.mock(
 );
 
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { type DeclaredVolume, runVolumesAPI } from '@/lib/api/endpoints/run-volumes';
+import {
+  type DeclaredVolume,
+  runVolumesAPI,
+  type VolumeSourceRead,
+} from '@/lib/api/endpoints/run-volumes';
 import { APIError } from '@/lib/api/errors';
 
 const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -63,7 +69,11 @@ const CONTROLLER: DeclaredVolume = {
 };
 
 async function open(declared: DeclaredVolume | null) {
-  vi.mocked(runVolumesAPI.get).mockResolvedValue({ run_id: runId, volume_source: declared });
+  vi.mocked(runVolumesAPI.get).mockResolvedValue({
+    run_id: runId,
+    data_revision: '1',
+    volume_source: declared,
+  });
   const onOpenChange = vi.fn();
   await render(<RunVolumeDialog runId={runId} open onOpenChange={onOpenChange} />);
   await screen.findByLabelText('Source');
@@ -78,10 +88,96 @@ describe('RunVolumeDialog', () => {
     vi.mocked(runVolumesAPI.remove).mockResolvedValue(RECEIPT);
   });
 
+  it('shows the saved volume and density options when their metrics are inactive', async () => {
+    const user = userEvent.setup();
+    await open({
+      ...CONTROLLER,
+      source: 'measured',
+      reading: 'ungassed_volume',
+      metric: { id: 'legacy-volume', code: 'legacy_volume', name: 'Legacy volume' },
+      density: { form: 'series', metric_id: 'legacy-density' },
+      density_metric: { id: 'legacy-density', code: 'legacy_density', name: 'Legacy density' },
+    });
+
+    for (const [field, label] of [
+      ['Volume', 'Legacy volume · Inactive'],
+      ['Density metric', 'Legacy density · Inactive'],
+    ]) {
+      const trigger = screen.getByLabelText(field);
+      await waitFor(() => expect(trigger).toHaveTextContent(label));
+      await user.click(trigger);
+      expect(await screen.findByRole('option', { name: label })).toBeVisible();
+      await user.keyboard('{Escape}');
+    }
+  });
+
+  it('waits for the stored declaration on reopen and saves it at its read revision', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const dialog = (open: boolean) => (
+      <RunVolumeDialog runId={runId} open={open} onOpenChange={onOpenChange} />
+    );
+    vi.mocked(runVolumesAPI.get).mockResolvedValue({
+      run_id: runId,
+      data_revision: '0',
+      volume_source: null,
+    });
+    const { rerender } = renderComponent(dialog(true), {
+      wrapper: testQueryWrapper(makeQueryClient()),
+    });
+
+    expect(await screen.findByLabelText('Source')).toHaveTextContent('None');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(dialog(false));
+
+    const pendingRead = Promise.withResolvers<VolumeSourceRead>();
+    vi.mocked(runVolumesAPI.get).mockReturnValueOnce(pendingRead.promise);
+    rerender(dialog(true));
+    expect(await screen.findByText('Loading volume source…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    pendingRead.resolve({ run_id: runId, data_revision: '2', volume_source: CONTROLLER });
+
+    expect(await screen.findByLabelText('Source')).toHaveTextContent('Controller volume');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(runVolumesAPI.declare).toHaveBeenCalledWith(
+        runId,
+        { source: 'controller', metric_id: 'id-vessel_volume' },
+        '2',
+        expect.any(String)
+      )
+    );
+    expect(runVolumesAPI.remove).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stale draft visible and disables saving again after a conflict', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = await open(null);
+    vi.mocked(runVolumesAPI.get).mockResolvedValue({
+      run_id: runId,
+      data_revision: '2',
+      volume_source: CONTROLLER,
+    });
+    vi.mocked(runVolumesAPI.remove).mockRejectedValueOnce(
+      new APIError(412, 'Precondition Failed', { detail: { code: 'precondition_failed' } })
+    );
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.click(save);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The run changed. Reopen this dialog to review the current volume source.'
+    );
+    expect(await screen.findByLabelText('Source')).toHaveTextContent('None');
+    expect(save).toBeDisabled();
+    expect(runVolumesAPI.remove).toHaveBeenCalledWith(runId, '1', expect.any(String));
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it('reports a failed volume source read and reads again on retry', async () => {
     vi.mocked(runVolumesAPI.get)
       .mockRejectedValueOnce(new APIError(500, 'Server Error', { detail: 'Volumes are offline.' }))
-      .mockResolvedValue({ run_id: runId, volume_source: null });
+      .mockResolvedValue({ run_id: runId, data_revision: '0', volume_source: null });
     await render(<RunVolumeDialog runId={runId} open onOpenChange={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Volumes are offline.');
@@ -127,6 +223,7 @@ describe('RunVolumeDialog', () => {
         density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
         evaporation: { form: 'series', metric_id: 'id-evaporated_water' },
       },
+      '1',
       expect.any(String)
     );
   });
@@ -154,6 +251,7 @@ describe('RunVolumeDialog', () => {
         density: { form: 'series', metric_id: 'id-broth_density' },
         evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
       },
+      '1',
       expect.any(String)
     );
   });
@@ -178,6 +276,7 @@ describe('RunVolumeDialog', () => {
     expect(runVolumesAPI.declare).toHaveBeenCalledWith(
       runId,
       { source: 'controller', metric_id: 'id-vessel_volume' },
+      '1',
       expect.any(String)
     );
   });
@@ -198,6 +297,7 @@ describe('RunVolumeDialog', () => {
       expect(runVolumesAPI.declare).toHaveBeenCalledWith(
         runId,
         { source: 'measured', metric_id: 'id-vessel_volume', reading: 'gassed_level' },
+        '1',
         expect.any(String)
       )
     );
@@ -230,6 +330,7 @@ describe('RunVolumeDialog', () => {
           gas_and_evaporation: 'not_counted',
           evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
         },
+        '1',
         expect.any(String)
       )
     );
@@ -243,7 +344,7 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(runVolumesAPI.remove).toHaveBeenCalledWith(runId, expect.any(String));
+    expect(runVolumesAPI.remove).toHaveBeenCalledWith(runId, '1', expect.any(String));
     expect(runVolumesAPI.declare).not.toHaveBeenCalled();
   });
 

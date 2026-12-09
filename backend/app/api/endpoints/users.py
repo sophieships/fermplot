@@ -11,7 +11,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.invites import InviteEmail, invite_email, invite_response
 from app.api.refusals import coded_refusal, refusal_responses
 from app.core.authorization import require_platform_admin
@@ -38,6 +37,7 @@ from app.services.delegated_credentials import (
     revoke_ended_credentials,
     summarize,
 )
+from app.services.global_commands import run_global_command
 from app.services.identity_audit import (
     record_invite_issued,
     record_membership_changed,
@@ -105,10 +105,10 @@ def user_admin_errors() -> Generator[None]:
 def _run_identity_command[ResultT](
     db: Session, principal: Principal, stage: Callable[[float], ResultT], *, operation: str
 ) -> ResultT:
-    return run_platform_command(
+    return run_global_command(
         db,
         principal,
-        operation=operation,
+        audit_operation=operation,
         handler=stage,
         serializer=lambda: lock_identity_writes(db),
         errors=user_admin_errors(),

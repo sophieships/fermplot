@@ -99,6 +99,7 @@ const UnitUpsertSchema = z
     design_role: DesignRoleSchema.optional(),
     replicate_kind: ReplicateKindSchema.optional(),
     block_label: ShortTextSchema.optional(),
+    whole_plot_label: ShortTextSchema.optional(),
     replicate_group: ShortTextSchema.optional(),
     placement: ShortTextSchema.optional(),
     note: z.string().trim().max(10000).nullable().optional(),

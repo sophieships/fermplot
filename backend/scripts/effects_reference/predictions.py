@@ -83,7 +83,7 @@ def evaluate(
     categories = np.unique(region.categories, axis=0)
     contexts = np.zeros((len(categories), design.factor_width))
     contexts[:, design.categorical] = categories
-    results = {
+    results: dict[str, object] = {
         "cells": [at(context) for context in contexts],
         "design_points": [at(point) for point in region.points],
         "probes": [
@@ -92,22 +92,23 @@ def evaluate(
         ],
     }
     if "limits" in inputs:
-        results["limits"] = {}
+        limits = {}
         for request in inputs["limits"]:
             predicted = at(request["coded"])
-            results["limits"][request["name"]] = limit_verdict(
+            limits[request["name"]] = limit_verdict(
                 predicted, request["kind"], request["bounds"]
             ) | {"support": predicted["support"]}
+        results["limits"] = limits
 
     if model["terms"] != "quadratic" or not design.squares or "objective" not in inputs:
         return results
 
-    results["optima"] = {}
+    optima = {}
     for rank, context in enumerate(contexts, start=1):
         name = f"cell-{rank}"
         if reference is not None:
             point = reference["optima"][name]["coded"]
-            results["optima"][name] = {
+            optima[name] = {
                 "prediction": at(point),
                 "interval_scope": "pointwise at the chosen point",
             }
@@ -136,7 +137,7 @@ def evaluate(
         numeric = np.asarray(optimum["coded"])
         prediction = at(point_at(numeric[None, :])[0])
         support = prediction["support"]
-        results["optima"][name] = optimum | {
+        optima[name] = optimum | {
             "scale": "coded",
             "eigenvalue_scale": "log" if design.log_scale else "response",
             "coded": prediction["coded"],
@@ -145,4 +146,4 @@ def evaluate(
             "interval_scope": "pointwise at the chosen point",
             "prediction": prediction,
         }
-    return results
+    return results | {"optima": optima}

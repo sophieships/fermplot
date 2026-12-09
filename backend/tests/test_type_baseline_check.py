@@ -58,9 +58,48 @@ def test_a_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
     assert "holds 4 type errors for backend.type_errors" in capsys.readouterr().err
 
 
+def test_a_script_or_migration_error_counts_against_the_app_metric(tmp_path, capsys):
+    errors = {"scripts/a.py": 1, "alembic/env.py": 1}
+    assert _check(tmp_path, errors=errors, recorded=0, recorded_tests=0) == 1
+    assert "holds 2 type errors for backend.type_errors" in capsys.readouterr().err
+
+
 def test_a_test_baseline_that_grew_past_the_recorded_count_fails(tmp_path, capsys):
     assert _check(tmp_path, errors={"tests/a.py": 4}, recorded=2, recorded_tests=3) == 1
     assert "holds 4 type errors for backend.test_type_errors" in capsys.readouterr().err
+
+
+def _fresh(tmp_path: Path, errors: dict[str, int]) -> tuple[str, ...]:
+    fresh = tmp_path / "fresh.json"
+    files = {path: [ERROR] * count for path, count in errors.items()}
+    fresh.write_text(json.dumps({"version": 0, "files": files}))
+    return ("--fresh", str(fresh))
+
+
+def test_a_baseline_that_matches_a_fresh_one_passes(tmp_path):
+    errors = {"app/a.py": 1, "tests/a.py": 2}
+    extra = _fresh(tmp_path, errors)
+    assert _check(tmp_path, errors=errors, recorded=1, recorded_tests=2, extra=extra) == 0
+
+
+def test_a_listed_error_that_ty_no_longer_reports_fails(tmp_path, capsys):
+    extra = _fresh(tmp_path, {"tests/a.py": 2})
+    assert (
+        _check(tmp_path, errors={"tests/a.py": 3}, recorded=0, recorded_tests=3, extra=extra) == 1
+    )
+    err = capsys.readouterr().err
+    assert "lists 1 type errors that ty no longer reports" in err
+    assert "make types-baseline" in err
+    assert "tests/a.py: 1" in err
+
+
+def test_a_file_whose_errors_are_all_gone_is_named(tmp_path, capsys):
+    extra = _fresh(tmp_path, {"tests/b.py": 1})
+    errors = {"tests/a.py": 2, "tests/b.py": 1}
+    assert _check(tmp_path, errors=errors, recorded=0, recorded_tests=3, extra=extra) == 1
+    err = capsys.readouterr().err
+    assert "tests/a.py: 2" in err
+    assert "tests/b.py" not in err
 
 
 def test_count_prints_the_number_of_errors_for_recording(tmp_path, capsys):

@@ -16,7 +16,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedScalarResult
-from app.services.prepared_balance import balance_projection
+from app.services.balance.retained import balance_projection
 from app.services.response_dependencies import (
     ConsumedDependencies,
     CurrentCellInputs,

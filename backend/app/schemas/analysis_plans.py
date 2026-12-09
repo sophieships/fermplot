@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import Field, JsonValue, field_validator
 
 from app.core.listing import OffsetPage
-from app.core.study_levels import FactorCoding
+from app.core.study_levels import FactorCoding, FactorStratum
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteNumber, JsonInteger, ResponseModel
 
@@ -22,6 +22,15 @@ class AnalysisPlanFactorCoding(ClosedStrict):
         strict=False
     )
     coding: FactorCoding
+
+
+class AnalysisPlanFactorStratum(ClosedStrict):
+    """The randomization stratum authored for one factor identity."""
+
+    factor_id: Annotated[UUID, NotAChoice("Identifies the factor assigned to a stratum.")] = Field(
+        strict=False
+    )
+    stratum: Annotated[FactorStratum, NotAChoice("Declares the factor's randomization stratum.")]
 
 
 @choice_bearing("AnalysisPlanV1.equivalence_targets")
@@ -69,12 +78,16 @@ class AnalysisPlanV1(ClosedStrict):
     factor_codings: list[AnalysisPlanFactorCoding] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    factor_strata: list[AnalysisPlanFactorStratum] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     equivalence_targets: list[AnalysisPlanEquivalenceTarget] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
     response_limits: list[AnalysisPlanResponseLimit] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
+    constrain_candidates: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @field_validator("response_limits")
     @classmethod
@@ -91,6 +104,14 @@ class AnalysisPlanV1(ClosedStrict):
     ) -> list[AnalysisPlanEquivalenceTarget]:
         """Canonicalize the order of response contrasts."""
         return sorted(value, key=lambda item: item.key)
+
+    @field_validator("factor_strata")
+    @classmethod
+    def sort_factor_strata(
+        cls, value: list[AnalysisPlanFactorStratum]
+    ) -> list[AnalysisPlanFactorStratum]:
+        """Canonicalize the order of randomization strata."""
+        return sorted(value, key=lambda item: item.factor_id)
 
     @field_validator("factor_codings")
     @classmethod

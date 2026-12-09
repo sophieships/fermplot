@@ -35,8 +35,9 @@ from app.schemas.scientific_specs import (
     event_selectors,
 )
 from app.services.analysis_plans import ensure_analysis_plan
-from app.services.balance_response_specs import balance_output, balance_response_metrics
+from app.services.balance.retained import balance_output, balance_response_metrics
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.effects.fit import Scale
 from app.services.experiment_design import (
     _batch_error,
     _capacity,
@@ -49,7 +50,6 @@ from app.services.experiments import publish_experiment_change, visible_experime
 from app.services.response_spec_choices import specification_choices, version_choices
 from app.services.response_spec_versions import latest_spec_version
 from app.services.scientific_catalog import harvest_titer_metric
-from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
     "label",
@@ -111,7 +111,11 @@ def _validate_spec_references(
     db: Session, index: int, spec: Mapping[str, Any], quantity: ResponseQuantity | None
 ) -> None:
     metric_id = UUID(spec["input"]["metric_id"])
-    is_titer = db.scalar(select(harvest_titer_metric()).where(MeasurementType.id == metric_id))
+    metric = select(harvest_titer_metric()).where(MeasurementType.id == metric_id)
+    if quantity == HARVEST_TITER.quantity:
+        # Hold eligibility through commit so a role removal can count this response.
+        metric = metric.with_for_update(read=True)
+    is_titer = db.scalar(metric)
     metric_pointer = f"/responses/{index}/spec/input/metric_id"
     if is_titer is None:
         _batch_error(metric_pointer, "metric_unknown")

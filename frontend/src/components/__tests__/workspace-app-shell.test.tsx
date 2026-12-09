@@ -84,18 +84,25 @@ describe('WorkspaceAppShell', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('marks a demo session as read-only and links to the access request form', async () => {
-    vi.mocked(useCurrentUser).mockReturnValue({
-      ...currentUser('principal:workspace-a'),
-      principal: { demo: true },
-    } as never);
-    const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
-    expect(
-      screen.getByRole('status', { name: 'Demo workspace: read-only, simulated data.' })
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'Request access' }));
-    await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
-  });
+  it.each([
+    [null, 'Demo workspace: read-only, simulated data.'],
+    [
+      { name: 'Public example', dataset_citation: { doi: '10.5281/zenodo.5846028' } },
+      'Public example is read-only.',
+    ],
+  ])(
+    'marks a demo session as read-only and links to the access request form (%j)',
+    async (workspace, banner) => {
+      vi.mocked(useCurrentUser).mockReturnValue({
+        ...currentUser('principal:workspace-a'),
+        principal: { demo: true, active_workspace: workspace },
+      } as never);
+      const { router } = await renderAt('/runs', <WorkspaceAppShell>Runs</WorkspaceAppShell>);
+      expect(screen.getByRole('status', { name: banner })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('link', { name: 'Request access' }));
+      await waitFor(() => expect(router.state.location.href).toBe('/request-access'));
+    }
+  );
 
   it('shows no demo banner to an ordinary session', async () => {
     vi.mocked(useCurrentUser).mockReturnValue({

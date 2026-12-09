@@ -487,7 +487,7 @@ describe('cohort CSVs with spreadsheet-hostile names', () => {
 
 it('records the displayed revision map and fingerprint in comparison exports and links', () => {
   const provenance = {
-    series_representation: 'acquisition-v1' as const,
+    series_representation: 'acquisition-v2' as const,
     input_revisions: [
       { run_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', data_revision: '9007199254740993' },
     ],
@@ -522,7 +522,7 @@ it('records the displayed revision map and fingerprint in comparison exports and
     occurrence: 'second',
   });
   expect(parseComparisonSnapshot(new URL(url).searchParams.get('snapshot'))).toEqual({
-    series_representation: 'acquisition-v1',
+    series_representation: 'acquisition-v2',
     catalog_fingerprint: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     fingerprint: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
     input_revisions: [

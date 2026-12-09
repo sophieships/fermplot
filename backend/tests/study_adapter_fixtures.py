@@ -28,7 +28,6 @@ RUN_IDS = {
 def designed_sidecar() -> StudiesSidecar:
     return StudiesSidecar.model_validate(
         {
-            "schema_version": 1,
             "corpus_name": "alpha_studies",
             "generator_revision": "test",
             "studies": [
@@ -277,6 +276,7 @@ class FakeStudyApi:
                 },
                 {
                     "id": "resp-balance",
+                    "label": "Other balance response",
                     "retired_at": None,
                     "active_spec": {"id": "spec-balance", "spec": {"schema_version": 2}},
                 },

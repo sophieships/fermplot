@@ -109,6 +109,7 @@ export function UnitDraftEditor({
         {(
           [
             { field: 'block_label', label: 'Declared block' },
+            { field: 'whole_plot_label', label: 'Whole-plot label' },
             { field: 'replicate_group', label: 'Replicate group' },
             { field: 'placement', label: 'Placement' },
           ] as const

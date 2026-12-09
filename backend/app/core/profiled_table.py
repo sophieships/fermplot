@@ -6,9 +6,17 @@ from datetime import datetime
 from functools import cached_property
 from typing import ClassVar, Self
 
-from app.core.layout_profile.executor import MAX_RECORDS, execute
-from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
-from app.core.layout_profile.refusal import LayoutRefusal, bound_refusal, cell_refusal, echo
+from app.core.layout_profile import (
+    MAX_RECORDS,
+    LayoutProfile,
+    LayoutRefusal,
+    bound_refusal,
+    canonical_json,
+    cell_refusal,
+    echo,
+    execute,
+    parse_profile,
+)
 from app.core.record_producers import (
     HeaderResolution,
     HeaderResolver,

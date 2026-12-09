@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 from app.core.assay_rows import ASSAY_REPEAT_FIELDS, AssayRead
-from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
-from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.layout_profile.samples import read_samples
+from app.core.layout_profile import (
+    LayoutProfile,
+    LayoutRefusal,
+    canonical_json,
+    parse_profile,
+    read_samples,
+)
 from app.core.record_producers import implements
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED

@@ -11,6 +11,7 @@ help:
 	@echo "                             capped selected tests; a sensitive diff runs its full lanes instead"
 	@echo "  make test-contract-conformance  Golden OpenAPI conformance lanes with the generative sweep"
 	@echo "                             (CI runs it nightly); CONFORMANCE_PATHS selects lane files"
+	@echo "  make check-changed-api BASE_REF=origin/main  Build conformance cases for changed API operations"
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
@@ -20,7 +21,7 @@ help:
 	@echo "  make ci-backend-docstyle   Run backend ruff checks, the format check and the type check"
 	@echo "  make format-backend        Sort imports and format backend Python with ruff"
 	@echo "  make format-frontend       Sort imports and format frontend code with Biome"
-	@echo "  make ci-backend-types      Type-check app and tests against the ty baseline"
+	@echo "  make ci-backend-types      Type-check Python and verify the backend ty baseline"
 	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
@@ -93,7 +94,7 @@ help:
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
 	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make public-text BASE_REF=origin/main  Fail when a commit since BASE_REF names a private detail"
-	@echo "  make hooks                 Enable .githooks (file-size cap, plain language, public text) for this clone"
+	@echo "  make hooks                 Enable .githooks (file-size cap, type check, plain language, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
 	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
@@ -105,7 +106,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
+ci-serial: ci-doc-style ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -118,6 +119,11 @@ CI_PR_DIFF ?= --base-ref "$(BASE_REF)"
 CI_PR_LANES ?= all
 ci-pr:
 	python3 scripts/test_changed.py $(CI_PR_DIFF) --gate --lanes "$(CI_PR_LANES)"
+
+.PHONY: check-changed-api
+check-changed-api:
+	$(BACKEND_SYNC)
+	UV_NO_SYNC=1 uv run --project backend python scripts/check_changed_api.py $(CI_PR_DIFF)
 
 test-changed:
 	python3 scripts/test_changed.py --base-ref "$(BASE_REF)"
@@ -200,14 +206,16 @@ ci-performance:
 RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
+TY_ROOT_CHECK := UV_NO_SYNC=1 uv run --project backend ty check --project . --python-platform linux scripts
+# The fresh baseline goes to a temporary file, so the check never rewrites the committed one.
+TY_BASELINE_CHECK := dir=$$(mktemp -d) && (cd backend && UV_NO_SYNC=1 uv run ty check --baseline "$$dir/ty-baseline.json" --update-baseline >/dev/null) && python3 scripts/check_type_baseline.py --fresh "$$dir/ty-baseline.json"; rc=$$?; rm -rf "$$dir"; exit $$rc
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
 	$(RUFF_FORMAT) --check app/ tests/ scripts/ alembic/
 	$(RUFF_CHECK) --config ruff-clock.toml app/
 	$(RUFF_CHECK) --config ruff-engines.toml app/ tests/ scripts/ alembic/
-	$(TY_CHECK)
-	python3 scripts/check_type_baseline.py
+	$(MAKE) ci-backend-types CI_ENV_READY=1
 
 format-backend:
 	$(BACKEND_SYNC)
@@ -220,7 +228,8 @@ format-frontend:
 ci-backend-types:
 	$(BACKEND_SYNC)
 	$(TY_CHECK)
-	python3 scripts/check_type_baseline.py
+	$(TY_BASELINE_CHECK)
+	$(TY_ROOT_CHECK)
 
 types-baseline:
 	$(BACKEND_SYNC)

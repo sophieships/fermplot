@@ -207,7 +207,6 @@ def borrowed_principal(credential: dict, scopes: list[str]) -> Principal:
         display_name="Developer via agent",
         principal_type="user",
         roles=[],
-        registered=True,
         credential_type="delegated",
         credential_expires_at=grant.expires_at,
         delegated=grant,

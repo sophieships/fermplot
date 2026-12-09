@@ -455,12 +455,18 @@ def render(rows: Sequence[Row], results: Sequence[RunResult]) -> str:
     if coverage:
         header = ("quantity", "model", "n", "refused", "covered", "coverage", "band", "result")
         lines += ["", *_aligned([header, *coverage], {0, 1, 6, 7})]
-    refusals = [result for result in results if isinstance(result.outcome, Refused)]
+    refusals = sorted(
+        [
+            (result.quantity, result.model, result.run, outcome.reason)
+            for result in results
+            if isinstance(outcome := result.outcome, Refused)
+        ],
+        key=lambda refusal: refusal[:3],
+    )
     if refusals:
         lines += ["", "Refused runs:"]
         lines += [
-            f"  {result.quantity}  {result.model}  {result.run}  {result.outcome.reason}"
-            for result in sorted(refusals, key=lambda item: (item.quantity, item.model, item.run))
+            f"  {quantity}  {model}  {run}  {reason}" for quantity, model, run, reason in refusals
         ]
     judged = [row for row in rows if row.judged]
     breaches = sum(not row.passed for row in judged)

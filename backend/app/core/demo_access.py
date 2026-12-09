@@ -1,8 +1,7 @@
 """The read-only demo account: which address it is, and whether it is safe to serve.
 
 ``POST /api/auth/demo`` hands a session for this account to anyone who asks, so every
-check here fails closed: an account that could do more than view one workspace is
-never served.
+check here fails closed: only viewer memberships in the example workspaces are served.
 """
 
 from __future__ import annotations
@@ -25,6 +24,7 @@ DEFAULT_DEMO_SESSION_HOURS = 4
 DEMO_ROLE = "viewer"
 DEMO_WORKSPACE_SLUG = "demo-lab"
 DEMO_WORKSPACE_SLUG_ENV = "DEMO_WORKSPACE_SLUG"
+PUBLIC_EXAMPLE_SLUG = "public-example"
 
 
 def demo_workspace_slug() -> str:
@@ -37,7 +37,7 @@ class DemoNotConfiguredError(Exception):
 
 
 class DemoAccountUnsafeError(Exception):
-    """The configured demo account is missing or could do more than view one workspace."""
+    """The configured demo account is missing or has authority outside the examples."""
 
 
 def demo_configured() -> bool:
@@ -99,25 +99,32 @@ def demo_account_problem(db: Session, user: User | None) -> str | None:
     if db.query(UserRole).filter(UserRole.user_id == user.id).first() is not None:
         return "the account holds a platform role"
     memberships = (
-        db.query(Role.name, Workspace.status)
+        db.query(Role.name, Workspace.status, Workspace.slug, Workspace.dataset_citation)
         .select_from(WorkspaceMembership)
         .join(Role, Role.id == WorkspaceMembership.role_id)
         .join(Workspace, Workspace.id == WorkspaceMembership.workspace_id)
         .filter(WorkspaceMembership.user_id == user.id, WorkspaceMembership.is_active.is_(True))
         .all()
     )
-    if len(memberships) != 1:
-        return f"the account has {len(memberships)} active memberships, not one"
-    role_name, workspace_status = memberships[0]
-    if role_name != DEMO_ROLE:
-        return f"the account's membership role is {role_name!r}, not {DEMO_ROLE!r}"
-    if workspace_status != "active":
-        return f"the account's workspace is {workspace_status!r}"
+    if not memberships:
+        return "the account has no active memberships"
+    for role_name, workspace_status, _, _ in memberships:
+        if role_name != DEMO_ROLE:
+            return f"the account's membership role is {role_name!r}, not {DEMO_ROLE!r}"
+        if workspace_status != "active":
+            return f"the account's workspace is {workspace_status!r}"
+    if len(memberships) > 1:
+        allowed = {demo_workspace_slug(), PUBLIC_EXAMPLE_SLUG}
+        slugs = {slug for _, _, slug, _ in memberships}
+        if slugs != allowed or not any(
+            slug == PUBLIC_EXAMPLE_SLUG and citation for _, _, slug, citation in memberships
+        ):
+            return "the account has memberships outside the demo and public example workspaces"
     return None
 
 
 def resolve_demo_account(db: Session, *, lock: bool = False) -> User:
-    """Return the demo account when it is configured and can only view one workspace.
+    """Return the configured account when its authority is limited to the examples.
 
     With ``lock``, the account row stays locked until the caller ends its transaction,
     the order credential writers use so a new session cannot escape a deactivation.
@@ -125,8 +132,7 @@ def resolve_demo_account(db: Session, *, lock: bool = False) -> User:
     Raises:
         DemoNotConfiguredError: If ``DEMO_USER_EMAIL`` is unset.
         DemoAccountUnsafeError: If the setting is unusable, or the account is missing,
-            deactivated, has a password or a platform role, or has anything other than
-            one active ``viewer`` membership in an active workspace.
+            deactivated, has a password or a platform role, or holds unsafe memberships.
         SQLAlchemyError: Re-raised unchanged when the identity store cannot be read.
     """
     email = demo_user_email()
@@ -138,7 +144,7 @@ def resolve_demo_account(db: Session, *, lock: bool = False) -> User:
     user = query.first()
     reason = demo_account_problem(db, user)
     if reason is not None:
-        logger.warning("Demo account %s is not served: %s", email, reason)
+        logger.warning("Demo account is not served: %s", reason)
         raise DemoAccountUnsafeError(reason)
     assert user is not None
     return user

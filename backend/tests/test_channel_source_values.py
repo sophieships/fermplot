@@ -39,12 +39,12 @@ REPORTED_GLUCOSE = [1000.0, 1100.0, 1150.0, 1200.0]
 
 
 @pytest.fixture
-def api_key(requires_postgres, monkeypatch, tmp_path):
+def auth(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
 
 
-def _ingest(client, api_key) -> dict:
-    detail = ingest(client, api_key, "units.csv", CSV, create_run("source values"))
+def _ingest(client, auth) -> dict:
+    detail = ingest(client, auth, "units.csv", CSV, create_run("source values"))
     assert detail["status"] == "completed", detail
     return detail
 
@@ -73,8 +73,8 @@ def _normalized_mappings(job_id) -> dict[str, set]:
         return mappings
 
 
-def test_a_converted_channel_holds_the_values_the_source_reported(client, api_key):
-    detail = _ingest(client, api_key)
+def test_a_converted_channel_holds_the_values_the_source_reported(client, auth):
+    detail = _ingest(client, auth)
 
     channels = _channels(detail["id"])
 
@@ -104,13 +104,13 @@ def _adopt_tenths_of_a_degree() -> None:
         db.commit()
 
 
-def test_a_cell_that_held_no_number_has_no_source_value(client, api_key, ambr_station_zip):
+def test_a_cell_that_held_no_number_has_no_source_value(client, auth, ambr_station_zip):
     _adopt_tenths_of_a_degree()
     response = client.post(
         "/api/upload",
         data={"file_kind": "ambr250_station", "run_id": create_run("ambr"), "timezone": "UTC"},
         files={"file": ("station.zip", ambr_station_zip().read_bytes(), "application/zip")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
@@ -144,9 +144,9 @@ def test_a_cell_that_held_no_number_has_no_source_value(client, api_key, ambr_st
 
 
 def test_a_channel_in_its_canonical_unit_or_without_a_source_unit_holds_no_source_values(
-    client, api_key
+    client, auth
 ):
-    detail = _ingest(client, api_key)
+    detail = _ingest(client, auth)
 
     channels = _channels(detail["id"])
 
@@ -158,8 +158,8 @@ def test_a_channel_in_its_canonical_unit_or_without_a_source_unit_holds_no_sourc
     assert density.source_value is None
 
 
-def test_every_channel_names_the_mapping_its_normalized_rows_name(client, api_key):
-    detail = _ingest(client, api_key)
+def test_every_channel_names_the_mapping_its_normalized_rows_name(client, auth):
+    detail = _ingest(client, auth)
 
     channels = _channels(detail["id"])
 
@@ -169,8 +169,8 @@ def test_every_channel_names_the_mapping_its_normalized_rows_name(client, api_ke
     )
 
 
-def test_a_reprocess_names_the_mappings_of_the_new_generation(client, api_key):
-    detail = _ingest(client, api_key)
+def test_a_reprocess_names_the_mappings_of_the_new_generation(client, auth):
+    detail = _ingest(client, auth)
     first = _channels(detail["id"])
     with SessionLocal() as db:
         enqueue_reprocess_job(
@@ -197,8 +197,8 @@ def test_a_reprocess_names_the_mappings_of_the_new_generation(client, api_key):
     assert channels["Glucose (mg/L)"].source_value == REPORTED_GLUCOSE
 
 
-def test_a_channel_whose_points_name_two_mappings_is_refused(client, api_key):
-    detail = _ingest(client, api_key)
+def test_a_channel_whose_points_name_two_mappings_is_refused(client, auth):
+    detail = _ingest(client, auth)
     job_id = UUID(detail["id"])
     with SessionLocal() as db:
         normalized = db.scalars(

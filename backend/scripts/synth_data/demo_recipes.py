@@ -6,9 +6,11 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
-from scripts.synth_data.models import Event, Phase, SyntheticRunManifest
+from scripts.synth_data.models import AnomalyProfile, Event, Phase, SyntheticRunManifest
 from scripts.synth_data.simulator import _entry_fingerprint, _manifest_fingerprint_payload
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -16,6 +18,7 @@ SAMPLE_DATA_DIR = BACKEND_DIR / "sample-data"
 SANDBOX_MANIFEST = SAMPLE_DATA_DIR / "sandbox_manifest.jsonl"
 SANDBOX_CORPUS_NAME = "development_sandbox"
 SANDBOX_GENERATOR_REVISION = "sandbox-adapter-v2"
+_ANOMALY_PROFILE = TypeAdapter(AnomalyProfile)
 
 
 @dataclass(frozen=True)
@@ -123,7 +126,10 @@ def build_sandbox_manifest(
     parser = CSVProcessor()
     for index, fixture in enumerate(fixtures, start=1):
         csv_path = sample_data_dir / fixture.csv_path
-        truth_path = sample_data_dir / fixture.truth_path if fixture.truth_path else None
+        truth_name = fixture.truth_path
+        truth_path = (
+            sample_data_dir / truth_name if truth_name is not None and truth_name != "" else None
+        )
         parsed = parser.parse_to_raw(str(csv_path))
         if not parsed.get("success"):
             raise RuntimeError(f"could not inventory {fixture.csv_path}: {parsed.get('error')}")
@@ -144,12 +150,12 @@ def build_sandbox_manifest(
             program="Development Sandbox",
             site="Local development",
             scale_l=2.0,
-            anomaly_profile=fixture.anomaly_profile,
+            anomaly_profile=_ANOMALY_PROFILE.validate_python(fixture.anomaly_profile),
             run_start_day=index - 1,
             csv_path=fixture.csv_path,
             truth_path=fixture.truth_path,
             csv_sha256=sha256_hex(csv_path.read_bytes()),
-            truth_sha256=sha256_hex(truth_path.read_bytes()) if truth_path else None,
+            truth_sha256=sha256_hex(truth_path.read_bytes()) if truth_path is not None else None,
             expected_measurement_count=len(parsed["raw_records"]),
             tags=list(fixture.tags),
             phases=_PHASES,

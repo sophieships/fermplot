@@ -115,6 +115,7 @@ it('offers the served amount methods and filters role pickers before saving a v2
   const balances = within(screen.getByRole('group', { name: 'Balances' }));
   expect(balances.getAllByRole('option').map((option) => option.textContent)).toEqual([
     'Net formation',
+    'Volumetric productivity',
     'Yield',
     'Growth rate on amounts',
   ]);
@@ -353,4 +354,39 @@ it('sends a changed spec and keeps the balance draft through a conflict reload',
   await user.click(saveButton());
   await screen.findByText('Response changes saved.');
   expect(save.mock.lastCall?.[1]).toBe(`"experiment:${experiment.id}:2"`);
+});
+
+it('requires turnaround for whole-cycle productivity and saves it with the authored spec', async () => {
+  const { user, save, rendered } = setup();
+  await rendered;
+  await addBalance(user, 'Volumetric productivity');
+  await pickMetric(user, 'Concentration', /glucose/i);
+  await user.type(gap(), '10');
+  await user.selectOptions(screen.getByLabelText('Productivity variant'), 'whole_cycle');
+  await user.click(saveButton());
+  expect(save).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText('Turnaround (hours)'), '6');
+  await user.click(saveButton());
+  await waitFor(() => {
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        responses: [
+          expect.objectContaining({
+            spec: expect.objectContaining({
+              calculation: {
+                method: 'volumetric_productivity:v1',
+                parameters: {
+                  max_bracket_gap_hours: 10,
+                  variant: 'whole_cycle',
+                  turnaround_hours: 6,
+                },
+              },
+              selection: expect.objectContaining({ window: { kind: 'all' } }),
+            }),
+          }),
+        ],
+      }),
+      etag
+    );
+  });
 });

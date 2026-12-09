@@ -23,10 +23,12 @@ def fraction_digits(microseconds: Iterable[int]) -> int:
     return 3 if all(micro % 1000 == 0 for micro in found) else 6
 
 
-def as_span(value: time | timedelta) -> timedelta:
+def as_span(value: Value) -> timedelta:
     """Return a time of day as the span since midnight, a duration as itself."""
     if isinstance(value, timedelta):
         return value
+    if not isinstance(value, time):
+        raise SkeletonRefused(f"expected a clock or duration cell, found {type(value).__name__}")
     return timedelta(
         hours=value.hour, minutes=value.minute, seconds=value.second, microseconds=value.microsecond
     )

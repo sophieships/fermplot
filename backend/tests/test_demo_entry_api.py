@@ -541,7 +541,7 @@ HEAVY_DEMO_READS = [
     (
         "post",
         "/api/runs/compare",
-        {"series_representation": "acquisition-v1", "run_ids": [str(DEMO_RUN)]},
+        {"series_representation": "acquisition-v2", "run_ids": [str(DEMO_RUN)]},
     ),
     ("get", f"/api/runs/{DEMO_RUN}/export", None),
     ("get", f"/api/experiments/{DEMO_STUDY}/export", None),

@@ -52,6 +52,11 @@ const SAMPLE_ROLE_OPTIONS: SelectOption<KpiDraft['sampleRole']>[] = [
   { value: 'control', label: 'Control' },
 ];
 
+const KPI_GROUP_OPTIONS: SelectOption<'cohort' | 'treatment'>[] = [
+  { value: 'cohort', label: 'Whole cohort' },
+  { value: 'treatment', label: 'Per treatment' },
+];
+
 const LEVEL_OPTIONS: SelectOption<string>[] = ['1', '2', '3', '4'].map((level) => ({
   value: level,
   label: level,
@@ -321,6 +326,13 @@ export function KpiFields({
           value={draft.statistic}
           onChange={(statistic) => set({ statistic })}
           options={STATISTIC_OPTIONS}
+        />
+      </Field>
+      <Field label="Group by">
+        <OptionSelect
+          value={draft.byTreatment ? 'treatment' : 'cohort'}
+          onChange={(group) => set({ byTreatment: group === 'treatment' })}
+          options={KPI_GROUP_OPTIONS}
         />
       </Field>
       <Field label="Block label">

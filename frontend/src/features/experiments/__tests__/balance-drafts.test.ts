@@ -74,6 +74,14 @@ const storedSpecs: ScientificSpecV2Output[] = [
       },
     },
   },
+  {
+    ...storedBalanceSpec,
+    calculation: {
+      method: 'specific_rate:v1',
+      parameters: { max_bracket_gap_hours: 24, direction: 'consumption' },
+    },
+    inputs: { species: glucoseInput, biomass: { ...glucoseInput, metric_id: ids.reference } },
+  },
 ];
 
 it.each(storedSpecs)('round-trips the stored $calculation.method specification', (stored) => {
@@ -110,4 +118,25 @@ it.each([
   const built = buildBalanceSpec(balanceDraft(stored), massOptions.methods);
   if (!built.ok) throw new Error(built.errors.join(' '));
   expect(sameBalanceSpec(stored, built.spec)).toBe(true);
+});
+
+it('authors a production phase with its selected start and the final harvest', () => {
+  const stored = {
+    ...storedBalanceSpec,
+    calculation: {
+      method: 'volumetric_productivity:v1',
+      product_matrix: 'supernatant',
+      parameters: { max_bracket_gap_hours: 8, variant: 'production_phase' },
+    },
+    selection: {
+      ...storedBalanceSpec.selection,
+      window: {
+        kind: 'event_span',
+        start: { policy: 'unique_event_kind:v1', event_kind: 'induction' },
+        end: { policy: 'unique_event_kind:v1', event_kind: 'final_harvest' },
+      },
+    },
+  } satisfies ScientificSpecV2Output;
+  const built = buildBalanceSpec(balanceDraft(stored), balanceOptions.methods);
+  expect(built).toEqual({ ok: true, spec: stored });
 });

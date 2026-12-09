@@ -1,9 +1,4 @@
-"""Signed session tokens for JWT authentication mode.
-
-The secret is read from the environment on every use. Importing this module with
-``AUTH_MODE=jwt`` and no usable secret raises at import, so the process cannot boot
-healthy and 500 on every authenticated request.
-"""
+"""Signed session tokens for JWT authentication mode."""
 
 from __future__ import annotations
 
@@ -15,7 +10,6 @@ from uuid import UUID, uuid4
 
 import jwt
 
-from app.core.auth_config import AuthMode
 from app.core.clock import utc_now
 from app.core.env import env_int
 
@@ -334,8 +328,8 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
     )
 
 
-# Fail at start-up, not on the first sign-in, when the token configuration cannot work.
-if os.getenv("AUTH_MODE") == AuthMode.JWT:
+def validate_token_config() -> None:
+    """Refuse invalid session token configuration at API startup."""
     _secret()
     access_ttl()
     refresh_ttl()

@@ -59,6 +59,7 @@ jobs:
       docstyle: ${{ steps.changes.outputs.docstyle }}
       docs_models: ${{ steps.changes.outputs.docs_models }}
       synth: ${{ steps.changes.outputs.synth }}
+      golden_openapi: ${{ steps.changes.outputs.golden_openapi }}
       dependencies: ${{ steps.dependencies.outputs.dependencies }}
       integration_durations_run: ${{ steps.integration-durations.outputs.run_id }}
       # Set only on a merge-train probe (test_files not empty).
@@ -191,12 +192,6 @@ jobs:
         with:
           bun: "true"
 
-      - &install-graphviz-step
-        name: Install Graphviz development headers for the docs dependency group
-        run: &install-graphviz |
-          sudo apt-get update
-          sudo apt-get install -y graphviz libgraphviz-dev
-
       - name: Run the pull-request gate
         uses: ./.github/actions/pr-gate
         with:
@@ -239,8 +234,6 @@ jobs:
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
-
-      - *install-graphviz-step
 
       # Durability off on the disposable service container: every per-case DROP DATABASE
       # forces a checkpoint + fsync. fsync and full_page_writes only need a reload.
@@ -287,12 +280,18 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ needs.detect-changes.outputs.golden_openapi == 'true' && '0' || '1' }}
 
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
       - name: Install dependencies (base + test)
         run: uv sync --locked --no-dev --group test --group lint
+
+      - name: Build conformance cases for changed API operations
+        if: needs.detect-changes.outputs.golden_openapi == 'true'
+        uses: ./.github/actions/check-changed-api
 
       - name: Docstring style (ruff)
         if: needs.detect-changes.outputs.docstyle == 'true'
@@ -304,9 +303,8 @@ jobs:
 
       - name: Type check (ty)
         if: needs.detect-changes.outputs.docstyle == 'true'
-        run: |
-          uv run --locked --no-dev --group test --group lint ty check --baseline ty-baseline.json
-          python3 ../scripts/check_type_baseline.py
+        working-directory: .
+        run: make ci-backend-types CI_ENV_READY=1
 
       # !cancelled(): a failed install or ruff check must not skip the audit.
       - name: Backend dependency audit
@@ -348,7 +346,9 @@ jobs:
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz
         if: github.event_name != 'pull_request'
-        run: *install-graphviz
+        run: &install-graphviz |
+          sudo apt-get update
+          sudo apt-get install -y graphviz libgraphviz-dev
 
       - name: Install docs dependencies
         if: github.event_name != 'pull_request'

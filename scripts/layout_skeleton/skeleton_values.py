@@ -99,7 +99,7 @@ class NumberColumn(Column):
         """Map the column's numbers, keeping a sorted column sorted."""
         parsed = {token: parse_number(token) for token in tokens}
         numbers = [(token, value) for token, value in parsed.items() if value is not None]
-        values = [parsed[token][1] for token in tokens if parsed[token] is not None]
+        values = [number[1] for token in tokens if (number := parsed[token]) is not None]
         ordered = all(values[i] <= values[i + 1] for i in range(len(values) - 1))
         plain = all(shape.exponent == "" for shape, _ in (p for _, p in numbers))
         if ordered and plain and len(numbers) > 1:

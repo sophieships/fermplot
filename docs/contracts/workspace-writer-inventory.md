@@ -26,18 +26,18 @@ through `run_scoped_command` (`app/api/command_routes.py`), directly or through
 `run_command` (run-scoped targets), `experiment_command_response`
 (`app/api/experiment_commands.py`) or `run_queue_command`
 (`app/api/ingestion_queue.py`). ADR-0002 holds the decision and
-`docs/agents/write-path.md` names the chain. The runner, `_execute_command`
+`docs/agents/write-path.md` names the chain. Admission resolves the credential, active
+workspace and role, including any delegated ceiling. The runner, `_execute_command`
 (`app/services/command_receipts.py`), in one transaction under the command budget:
 
 1. takes `pg_advisory_xact_lock` on (workspace, principal, operation, key);
-2. re-checks live workspace authority (`assert_live_workspace_authority`): the workspace
-   is active, the credential is live, the membership is active and meets the minimum role;
+2. checks the command's role against the admitted workspace context;
 3. runs the route's visibility check, which answers the generic `404`;
 4. refuses a disabled capability, unless the operation is in `UNGATED_OPERATIONS`;
 5. replays a committed receipt for the same key with `Command-Replayed: true`, or refuses
    the same key with a different request as `409 idempotency_key_mismatch`;
 6. runs the handler, which stages its rows and its strict audit row and never commits;
-7. writes the receipt, checks the credential is still current, and commits once.
+7. writes the receipt and commits once.
 
 The request a receipt is compared against is the path parameters, the `If-Match`
 precondition and the validated body with its defaults filled and aware datetimes in UTC
@@ -128,6 +128,11 @@ The revision and its experiment change commit under the same receipt. Commands t
 first use analysis conventions write the first-use pin with their existing experiment
 change. See the [analysis plan contract](analysis-plan.md).
 
+Vessels use `vessels.create`, `vessels.update` and `vessels.delete` for equipment
+records and `run.vessel.set` for the run link. Vessel commands audit under `vessel`.
+The assignment audits under `run`. A demo reset deletes the workspace's vessels
+after its runs and clears the vessel command receipts.
+
 ## System commands
 
 `system_recompute_state` is a global singleton. Migration 0141 seeds it and
@@ -136,11 +141,11 @@ checks across processes and records the generations, status and workspace counts
 The [response jobs contract](scientific-response-jobs.md#system-recompute) defines
 when it admits work.
 
-`execute_system_command` in `app/services/system_commands.py` uses the workspace
+`execute_system_command` in `app/services/system_recompute.py` uses the workspace
 runner for `experiment.responses.system_refresh`. This operation alone accepts
-the system identity. The runner share-locks the active workspace and the active
-identity on admission and replay, and applies the regular visibility and responses
-capability checks. Workspace role checks and the platform runner refuse the identity.
+the system identity. The runner checks the active workspace and the active
+identity with plain reads, and applies the regular visibility and responses
+capability checks. Workspace role checks and global platform commands refuse the identity.
 The database excludes it from memberships and platform role grants and limits its
 receipts to this operation.
 
@@ -157,26 +162,23 @@ server logs the audit error.
 
 ## Platform commands
 
-Global writes (settings, units, metrics, organisms, species, user administration and
-access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
-they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
-(`app/api/command_routes.py`), which applies the route's error translation after the
-rollback around `execute_platform_command` (`app/services/platform_commands.py`). In one
-transaction under the same command budget it:
+Platform and credential writes have no workspace owner. Both use
+`run_global_command` (`app/services/global_commands.py`, ADR-0003), which commits
+once under the command budget and applies the route's error translation after
+rollback. Platform writes cover settings, units, metrics, organisms, species, user
+administration and access-request decisions. `require_platform_admin` supplies the
+admitted role. The runner:
 
-- takes the serializer the route passes, if any, before any authority row is locked; the
-  serializer must take a transaction-scoped lock such as `pg_advisory_xact_lock`;
-- re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
-  the caller's live credential and then the `admin` grant, and never locks the `roles`
-  row;
-- runs the handler, which stages its changes and any global audit rows with `strict=True`,
-  then flushes, checks the credential is still current and commits once.
+- takes the serializer the route passes, if any. The serializer must take a
+  transaction-scoped lock such as `pg_advisory_xact_lock`.
+- runs the handler, which stages its changes and any global audit rows with `strict=True`.
 
 It writes no receipt, so each audit row carries the caller's `principal_id` and a null
-`receipt_id`. A delegated, revoked, expired or deactivated credential answers
-`401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
-`409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a
-handler answers `404` for a catalogue code that does not exist.
+`receipt_id`. Admission refuses an invalid credential or a missing admin grant.
+An admitted delegated credential reaching the runner receives `401 credential_revoked`.
+A refused system identity's attempt gets its own audit row named by `audit_operation`.
+Contention answers `409 command_busy` with `Retry-After: 1`. A catalogue handler
+answers `404` for a code that does not exist.
 
 Serializers in use:
 
@@ -201,14 +203,13 @@ shows the account's current profile.
 
 The public credential writes (sign-in, sign-out, refresh, demo entry, request access,
 accept invite, forgot password and password reset, in `app/api/endpoints/auth.py` and
-`app/api/endpoints/auth_recovery.py`) run through `run_credential_command`
-(`app/api/credential_commands.py`). It runs the handler in `execute_bounded_command`'s
-budgeted single-commit transaction with no authority re-check, no receipt and no
-`Idempotency-Key`. The handler re-checks the credential it was given after locking the
-account. Contention answers `503 auth_service_busy` with `Retry-After: 1` and any other
-database error `503`, both committing nothing. A handler that must persist a revocation
-before refusing (a reused refresh token, an exceeded session lifetime, an unsafe demo
-account) raises `CommittedRefusal`, which commits first.
+`app/api/endpoints/auth_recovery.py`) use the global runner's credential authority.
+The handler checks any credential or proof the caller supplies and rechecks it after
+locking the account when required. These routes store no receipt or `Idempotency-Key`. With
+`identity_errors`, contention answers `503 auth_service_busy` with `Retry-After: 1`
+and other database errors answer `503`, both committing nothing. Refresh sets
+`commit_refusal` so a `CommittedRefusal` commits a revocation before answering
+(a reused refresh token, an exceeded session lifetime or an unsafe demo account).
 
 Credential writers lock the `users` row before any `user_sessions` row: sign-in and
 password replacement lock it for update, refresh share-locks it.
@@ -231,9 +232,10 @@ that commit on their own:
   (`app/api/endpoints/response_preview.py`) must commit its admission and its `preview`
   job before the worker's preview loop can claim it, so admit, release and cancel are
   separate bounded transactions that each commit once. Admit enqueues the job through
-  `enqueue_unreceipted` (`app/services/jobs.py`), with a null `receipt_id`. Admit and
-  release re-check live workspace authority; none writes a receipt or audit row. Release clears the payload and commits
-  the clear with every refusal.
+  `enqueue_unreceipted` (`app/services/jobs.py`), with a null `receipt_id`, under the
+  authority resolved at admission. Release checks current authority with plain reads
+  because the route waited for a worker. It clears the payload and commits the clear
+  with every refusal. These transactions write no receipt or audit row.
 - **Staged source file expiry.** `sweep_expired_staged_files`
   (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
   reservation sweep (`app/services/reservation_sweep.py`), deletes every staged source
@@ -251,8 +253,8 @@ that commit on their own:
   through `transact` (`app/workers/job_queue.py`), which uses the bounded command runner.
   Every write names the attempt's claim token, so a superseded owner matches no row; the
   workspace comes from the claimed row; the worker restores the initiating authority
-  (`app/services/initiating_authority.py`) and re-checks it before reading science, and
-  again before it publishes a result.
+  (`app/services/initiating_authority.py`) and checks it with plain reads before
+  reading science and before publishing a result.
 
 ## Run data revisions
 
@@ -275,7 +277,8 @@ primitives never increment on their own; they return the affected run IDs to the
 | Run solution commands (`app/services/run_solutions.py`) | A run's solution is declared, replaced or removed (`run-solutions.md`). Replacing it with the same composition does not move the revision. |
 | Run solution addition commands (`app/services/run_solution_additions.py`) | A stated addition is added to or removed from a solution without a channel (`run-solutions.md`). |
 | Opening amount commands (`app/services/run_opening_amounts.py`) | A single-run or experiment declaration writes `run_opening_amounts` through `run_scoped_command`. The command advances each changed run's data revision and writes its run audit entry in the receipt transaction. |
-| Run calibration commands (`app/services/run_calibrations.py`) | `declare_calibration` and `remove_calibration` write `run_calibrations` through `run_scoped_command`. A declaration, replacement, or removal writes one `run_calibration` audit row and advances the run's data revision once. An identical declaration leaves the revision unchanged ([Run calibrations](run-calibrations.md)). The inline pH declaration writes the run’s buffers through the same runner, with before and after values in the run audit. |
+| Run calibration commands (`app/services/run_calibrations.py`) | `declare_calibration` and `remove_calibration` write `run_calibrations` through `run_scoped_command`. A declaration, replacement, or removal writes one `run_calibration` audit row and advances the run's data revision once. An identical declaration leaves the revision unchanged ([Run calibrations](run-calibrations.md)). The inline pH and [DO](reactor-gas.md#oxygen-transfer) declarations write the run through the same runner, with before and after values in the run audit. |
+| Vessel commands (`app/services/vessels.py`) | An assignment changes the run's vessel, or an edit changes a vessel named by the run. Identical writes leave the run's revision unchanged ([Run calibrations](run-calibrations.md#vessels-and-scale-descriptors)). |
 | Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `services/unit_evidence_restamp.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or
@@ -340,8 +343,8 @@ does:
   transaction; a grant that changes nothing records nothing. A corpus replacement
   (`db/corpus/replace.py`) records each account's move as `membership_revoked` in the
   retired workspace and `membership_assigned` in its replacement; a service principal's
-  membership is moved without a record. These commands run with no principal, so they do
-  not use the platform runner. The development seed (`db/seeds/runner.py`), which refuses outside
+  membership is moved without a record. These commands run with no principal.
+  The development seed (`db/seeds/runner.py`), which refuses outside
   `ENV=development`, writes its persona memberships without audit.
 
 ## Operator commands
@@ -369,6 +372,12 @@ does:
 - The application role holds `SELECT` and `INSERT` on `audit_logs`, its partitions and
   `audit_idempotency_keys`, and no `UPDATE` or `DELETE`
   (`_revoke_audit_mutation_privileges`, `app/db/app_role.py`, applied at each role repair).
+- The [personal data runbook](../ops/personal-data-requests.md) uses the database owner's
+  existing privileges to redact one verified person's audit rows on a deletion request.
+  It clears the IP address and browser name on matched rows. It removes email, name
+  and generated workspace labels from snapshots whose target belongs to the person.
+  Rows, actor names and other event details stay in the trail so it still shows who
+  made each change.
 - Audit inserts use no chain-wide lock. A duplicate audit key can wait for the original
   insert.
 - The global audit list allows platform admins to read entries across workspaces. A

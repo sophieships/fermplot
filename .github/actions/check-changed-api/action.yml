@@ -1,0 +1,12 @@
+name: Build conformance cases for changed API operations
+description: Run the build-only conformance check in the full pull-request gate
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: make check-changed-api CI_PR_DIFF=--github CI_ENV_READY=1

@@ -1,6 +1,5 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -9,11 +8,8 @@ from pathlib import Path
 import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
-SPEC = importlib.util.spec_from_file_location("ci_changed", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-ci_changed = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = ci_changed
-SPEC.loader.exec_module(ci_changed)
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+import ci_changed  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -86,11 +82,33 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
     assert ("test-synth" in lanes.make_targets().split()) == synth
 
 
-def test_repository_prose_selects_no_lane():
-    lanes, unknown = ci_changed.classify_paths(["docs/verification-commands.md"])
+def test_an_unchecked_document_selects_no_lane():
+    lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
 
     assert unknown == []
     assert lanes.make_targets() == ""
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/adr/0042-one-vessel.md",
+        "docs/contracts/run-data.md",
+        "docs/verification-commands.md",
+        "frontend/README.md",
+        "scripts/doc-style-exempt.txt",
+    ],
+)
+def test_a_checked_document_selects_the_plain_language_check(path):
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", "--format", "targets"],
+        input=f"{path}\n",
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+
+    assert result.stdout.strip() == "ci-doc-style"
 
 
 @pytest.mark.parametrize(
@@ -120,8 +138,10 @@ def test_backend_integration_runs_the_scientific_profile_when_the_diff_can_chang
         "make/gates.mk",
         "make/test-db.mk",
         "make/scientific.mk",
+        ".github/actions/check-changed-api/action.yml",
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
+        "scripts/check_changed_api.py",
         "scripts/test_changed.py",
         "scripts/test_sets.py",
         "scripts/ci_gate.py",
@@ -152,6 +172,7 @@ def test_a_script_tested_by_the_backend_suite_selects_only_the_backend_lane(path
     assert unknown == []
     assert lanes.backend
     assert not lanes.frontend
+    assert ("ci-backend-docstyle" in lanes.make_targets().split()) == path.endswith(".py")
 
 
 def test_an_untested_operations_script_selects_no_test_lane():
@@ -181,9 +202,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".env.example",
         "README.md",
         "backend/README.md",
-        "frontend/README.md",
         "docker/README.md",
-        "docs/contracts/run-data.md",
         "infra/alpha/main.tf",
         "docker/nginx/nginx.conf.template",
     ],
@@ -226,22 +245,6 @@ def test_a_new_root_script_fails_open():
 
     assert unknown == ["scripts/new_tool.py"]
     assert lanes == ci_changed.LaneSelection.all()
-
-
-@pytest.fixture
-def git_repo(tmp_path):
-    def git(*args):
-        return subprocess.run(
-            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
-        ).stdout.strip()
-
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "ci@example.test")
-    git("config", "user.name", "ci")
-    (tmp_path / "README.md").write_text("base\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "base")
-    return git
 
 
 @pytest.fixture
@@ -301,7 +304,7 @@ def test_train_dispatch_selects_lanes_from_the_batch_diff(
     monkeypatch.setattr(sys, "argv", [str(SCRIPT_PATH), "--github"])
 
     assert ci_changed.main() == 0
-    assert capsys.readouterr().out.strip() == expected
+    assert capsys.readouterr().out.strip() == expected + "\ngolden_openapi=false"
 
 
 def test_train_dispatch_runs_backend_when_a_shared_test_file_is_renamed(
@@ -362,7 +365,8 @@ def test_other_events_and_unusable_train_bases_run_every_lane(tmp_path, github_d
 
     assert (
         result.stdout.strip()
-        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true"
+        == "backend=true\nfrontend=true\ndocstyle=true\ndocs_models=true\nsynth=true\n"
+        "golden_openapi=false"
     )
     assert mode.stdout.strip() == "mode=full"
 

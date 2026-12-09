@@ -16,10 +16,12 @@ from app.db.seeds.workspaces import (
     DEVELOPMENT_SANDBOX_ID,
 )
 from app.models.domain import (
+    AssayResult,
     AuditAction,
     AuditLog,
     CorpusLoad,
     DataSource,
+    MeasurementType,
     Role,
     Run,
     TargetType,
@@ -200,10 +202,10 @@ MINI_SANDBOX_FIXTURES = (
 MINI_SANDBOX_CORPUS_NAME = "development_sandbox_mini"
 
 
-def _mini_sandbox_manifest(tmp_path):
-    """Build a two-run sandbox corpus under ``tmp_path`` with the real adapter."""
+def _mini_sandbox_manifest(tmp_path, fixtures=MINI_SANDBOX_FIXTURES):
+    """Build a sandbox subset under ``tmp_path`` with the real adapter."""
     corpus_dir = tmp_path / "mini-sandbox"
-    for fixture in MINI_SANDBOX_FIXTURES:
+    for fixture in fixtures:
         for relative in (fixture.csv_path, fixture.truth_path):
             if relative is None:
                 continue
@@ -213,7 +215,7 @@ def _mini_sandbox_manifest(tmp_path):
     manifest_path = corpus_dir / "manifest.jsonl"
     build_sandbox_manifest(
         manifest_path,
-        fixtures=MINI_SANDBOX_FIXTURES,
+        fixtures=fixtures,
         corpus_name=MINI_SANDBOX_CORPUS_NAME,
         sample_data_dir=corpus_dir,
     )
@@ -235,6 +237,44 @@ def _expected_reset_counts(manifest_path, *, assay_uploads, samples, assay_resul
         "measurements_normalized": measurements,
         "measurements": measurements,
     }
+
+
+@pytest.mark.integration
+def test_demo_qa_negative_glucose_is_a_flagged_assay(guarded_database, tmp_path):
+    fixture = next(row for row in SANDBOX_FIXTURES if "negative_glucose" in row.tags)
+    manifest = _mini_sandbox_manifest(tmp_path, (fixture,))
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with sessionmaker(bind=engine)() as db:
+            seed_metrics(db)
+            workspace = Workspace(slug="sandbox-quality", name="Sandbox Quality", status="active")
+            db.add(workspace)
+            db.commit()
+            load = load_corpus(
+                db,
+                manifest,
+                workspace=workspace,
+                actor="acceptance-test",
+                storage_root=tmp_path / "retained",
+            )
+            assert (load.created, load.failed) == (1, 0), load.errors
+            assay = (
+                db.query(AssayResult)
+                .join(Run, Run.id == AssayResult.run_id)
+                .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
+                .filter(
+                    Run.workspace_id == workspace.id,
+                    MeasurementType.code == "glucose",
+                    AssayResult.value_numeric == -0.5,
+                )
+                .one()
+            )
+            assert assay.quality == "suspect"
+            assert assay.validation_flags is not None
+            (flag,) = assay.validation_flags
+            assert (flag["rule"], flag["severity"]) == ("impossible", "warn")
+    finally:
+        engine.dispose()
 
 
 def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retained_root):

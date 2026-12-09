@@ -113,8 +113,8 @@ builds the document:
 - `require_idempotency_key` or `optional_idempotency_key`: `409`.
 
 A route whose endpoint or dependencies call the workspace command runner (through
-`run_scoped_command` or `replay_command`) or the platform command runner (through
-`run_platform_command`) also declares `409 command_busy` (the `CommandBusy` body) with
+`run_scoped_command` or `replay_command`) or call `run_global_command` with
+`require_platform_admin` admission declares `409 command_busy` (the `CommandBusy` body) with
 the optional `Retry-After` header it sets. `declare_shared_refusals` finds these routes
 by following the functions each endpoint references in its code; an idempotency key or a
 platform-admin dependency alone does not declare `command_busy`.
@@ -246,7 +246,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 
 | Name | Owner | Advances when |
 | --- | --- | --- |
-| `record_revision` | an experiment, board, artifact or source profile | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([experiment planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md)) |
+| `record_revision` | an experiment, board, artifact, source profile or vessel | every change to the record, including those that advance `context_revision`. The revision supplies the `If-Match` ETag for edits ([experiment planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md), [vessels](run-calibrations.md#vessels-and-scale-descriptors)). |
 | `context_revision` | an experiment | its scientific context changes: design, membership, references, responses, run bindings or analysis plan revisions ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
 | Analysis plan `revision` | an experiment's analysis plan | first pin at 1, then once per authored change ([analysis plan](analysis-plan.md)) |
 | `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |

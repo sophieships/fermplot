@@ -17,7 +17,6 @@ export interface RunView {
   product?: string;
   modelKey?: string;
   operationMode?: string;
-  anomalyProfile?: string;
   campaign?: string;
   seed?: number;
   tags: string[];
@@ -34,7 +33,6 @@ export interface RunsFilterState {
   site: string;
   scaleL?: string;
   modelKey: string;
-  anomalyProfile: string;
   tag: string;
   // The property name doubles as the `/runs?<name>=` param the command palette builds
   // links with (see initialFilters in ../hooks/use-runs-filters.ts).
@@ -55,7 +53,6 @@ export const EMPTY_RUN_FILTERS: RunsFilterState = {
   site: '',
   scaleL: '',
   modelKey: '',
-  anomalyProfile: '',
   tag: '',
   organism: '',
   product: '',

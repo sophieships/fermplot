@@ -1,4 +1,4 @@
-# ADR-0003: Changes to platform data and to credentials use their own runners, which store no receipt
+# ADR-0003: Platform and credential writes use one global runner
 
 ## Problem
 
@@ -18,19 +18,18 @@ the ADRs cite").
 
 ## Decision
 
-- A change to platform data is a command on the platform runner. The runner stores no
-  receipt, because no workspace can hold it.
-- The platform runner does its steps in one transaction, with the same time limit as a
-  workspace command. It checks that the principal is a platform admin at that moment.
-  It runs the handler and commits once.
-- HTTP writes to the metric catalog take turns. So do user administration writes.
-- The handler prepares the change and its audit entries. A settings update that
-  changes nothing adds no entry. The runner commits.
-- Sign-in, sign-out, session refresh, demo sign-in, an access request, acceptance of an
-  invite and password reset use a third runner, the credential runner. It has the same
-  transaction and time limit. It checks no role, and it stores no receipt and no
-  idempotency key of its own. Its handler checks the credential that the person sent, such as a
-  password or an invite link.
+- `run_global_command` in `services/global_commands.py` runs platform and credential
+  writes in one transaction, with the same time limit as a workspace command. It
+  commits once and stores no receipt or idempotency key of its own.
+- Platform writes use admitted platform-admin authority and can take a lock to
+  serialize writes to the same catalog or to user accounts. Contention answers
+  `409 command_busy`. The operation name lets the runner audit a system identity's
+  refused attempt.
+- Credential handlers verify the password, token or link when one is required.
+  Contention answers `503 auth_service_busy` and other database errors answer `503`.
+  A refresh handler can commit a revocation before returning its refusal.
+- Each handler stages its change and any required audit rows in the same transaction.
+  A settings update that changes nothing adds no row.
 
 Rule: `docs/contracts/workspace-writer-inventory.md`, "Platform commands" and
 "Credential commands".
@@ -55,5 +54,5 @@ Rule: `docs/contracts/workspace-writer-inventory.md`, "Platform commands" and
 
 ## Cost to reverse
 
-Low. The platform runner is one module. To merge it into the workspace runner, the team
-must first decide which workspace holds a platform receipt.
+Low. The global runner is one module. To merge it into the workspace runner, the team
+must first decide which workspace holds a global receipt.

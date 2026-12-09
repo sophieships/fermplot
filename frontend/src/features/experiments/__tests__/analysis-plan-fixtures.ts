@@ -5,6 +5,7 @@ import type {
   AnalysisPlanRead,
   AnalysisPlanRevision,
 } from '@/lib/api/endpoints/experiment-analysis-plan';
+import type { PlannedUnitPage } from '@/lib/api/endpoints/experiment-design';
 import type { components } from '@/lib/api/generated/openapi';
 import { snapshot } from './experiment-design-fixtures';
 
@@ -67,9 +68,11 @@ export function revisionReceipt() {
 export function setupRequests({
   read = () => respond(plan),
   write = revisionReceipt,
+  units = [],
 }: {
   read?: (url: URL) => Response | Promise<Response>;
   write?: () => Response;
+  units?: PlannedUnitPage['units'];
 } = {}) {
   const experimentPath = `/api/experiments/${experiment.id}`;
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
@@ -79,6 +82,13 @@ export function setupRequests({
         return init?.method === 'PUT' ? write() : read(url);
       case `${experimentPath}/factors`:
         return jsonResponse(snapshot.data, { headers: { ETag: snapshot.etag } });
+      case `${experimentPath}/design-units`:
+        return jsonResponse(
+          { units, total: units.length, limit: 20, offset: 0 },
+          {
+            headers: { ETag: snapshot.etag },
+          }
+        );
       case '/api/units':
         return jsonResponse([]);
       default:

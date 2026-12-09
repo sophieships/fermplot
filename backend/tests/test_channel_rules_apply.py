@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -11,15 +12,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import channel_rules_commands
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import (
     AuditLog,
     DataSource,
     MetricMapping,
+    Run,
     SourceProfile,
     SourceProfileRevision,
 )
+from app.workers import job_queue
+from app.workers.ingestion import INGESTION_KIND
 from tests.channel_rules_fixtures import (
     GLUCOSE,
     IGNORE,
@@ -34,6 +37,7 @@ from tests.channel_rules_fixtures import (
     source_state,
     uploaded,
 )
+from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
@@ -41,10 +45,10 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     keyed,
     normalized_rows,
+    remove_ingest_membership,
     unit_evidence,
 )
 from tests.upload_fixtures import (
-    OTHER_KEY,
     _approved_revision,
     _ingest,
     _plain_upload,
@@ -52,6 +56,7 @@ from tests.upload_fixtures import (
     _propose,
     _staged,
     metric_rule,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -115,6 +120,37 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
             {"channel_rules_revision_id": second},
         )
     ]
+
+
+@pytest.mark.core
+def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    newer = {GLUCOSE: metric_rule("lactate_conc", "mg/L"), SETPOINT: IGNORE}
+    _, second = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=newer
+    )
+    applied = apply(client, headers, source_id, second)
+    assert applied.status_code == 202, applied.text
+    job_id = applied.json()["id"]
+    before = source_state(job_id)
+    run_id = before["run_id"]
+    original_rows = [row.id for row in normalized_rows(run_id, GLUCOSE)]
+    with Session(engine) as db:
+        original_revision = db.get_one(Run, UUID(run_id)).data_revision
+    remove_ingest_membership(headers["Authorization"])
+
+    _ingest(refusal="no longer has the required access")
+
+    after = source_state(job_id)
+    assert after["job"][:2] == ("dead_letter", "authority_revoked")
+    assert {key: after[key] for key in ("mappings", "rows", "evidence")} == {
+        key: before[key] for key in ("mappings", "rows", "evidence")
+    }
+    assert [row.id for row in normalized_rows(run_id, GLUCOSE)] == original_rows
+    assert pins(source_id) == (first, second, 2)
+    with Session(engine) as db:
+        assert db.get_one(Run, UUID(run_id)).data_revision == original_revision
 
 
 def _mappings(client, headers, source_id) -> dict[str, dict]:
@@ -247,9 +283,7 @@ def test_another_workspaces_source_or_revision_is_not_found_when_applying_rules(
         db.commit()
 
     foreign_revision = apply(client, owner, source_id, foreign)
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    foreign_source = apply(client, {"X-Api-Key": OTHER_KEY}, source_id, second)
+    foreign_source = apply(client, other_session(), source_id, second)
 
     assert [
         (row.status_code, row.json()["detail"]) for row in (foreign_revision, foreign_source)
@@ -309,6 +343,48 @@ def test_an_apply_that_read_the_pin_before_a_newer_apply_committed_refuses_as_no
         {"code": "channel_rules_revision_not_newer", "channel_rules_revision_id": third},
     )
     assert pins(source_id) == (first, third, 1)
+
+
+@pytest.mark.parametrize("shape", ["correction", "worker"])
+def test_applying_rules_races_a_source_then_run_writer(profiling, client, shape):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    _, newer = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=glucose_rules()
+    )
+    worker = shape == "worker"
+    active_job_id = None
+    with ThreadPoolExecutor(max_workers=1) as pool, Session(engine) as other:
+        if worker:
+            queued = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
+            assert queued.status_code == 202, queued.text
+            active_job_id = queued.json()["id"]
+            claim = job_queue.claim(other, INGESTION_KIND, owner="channel-rules-test")
+            assert claim is not None and str(claim.job_id) == active_job_id
+            other.commit()
+
+        run_id = other.scalars(
+            select(DataSource.run_id)
+            .where(DataSource.id == source_id)
+            .with_for_update(read=True, key_share=worker)
+        ).one()
+        applying = pool.submit(apply, client, headers, source_id, newer)
+        wait_for_blocked_session(other, completed=applying.done if worker else None)
+        other.scalars(
+            select(Run.id).where(Run.id == run_id).with_for_update(read=worker, key_share=worker)
+        ).one()
+        other.commit()
+        response = applying.result(timeout=30)
+
+    if worker:
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert detail["code"] == "ingestion_already_active", response.text
+        assert detail["job_id"] == active_job_id
+        assert pins(source_id) == (first, first, 2)
+    else:
+        assert response.status_code == 202, response.text
+        assert pins(source_id) == (first, newer, 2)
 
 
 def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its_readings(

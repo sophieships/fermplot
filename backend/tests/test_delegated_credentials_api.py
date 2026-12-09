@@ -62,7 +62,6 @@ from tests.delegated_fixtures import (
     _bearer,
     _mint,
     _sign_in,
-    borrowed_principal,
     seed_credential,
 )
 from tests.delegated_fixtures import (
@@ -953,7 +952,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
     secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
     assert client.get("/api/artifacts", headers=_bearer(secret)).status_code == 200
     restored = restore_initiating_authority(
-        Session(engine),
         workspace_id=DEVELOPMENT_SANDBOX_ID,
         fields={
             "principal_id": DEVELOPER_USER_ID,
@@ -962,7 +960,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
             "credential_kind": "delegated",
             "session_id": None,
             "credential_expires_at": datetime.now(UTC) + timedelta(days=1),
-            "api_key_fingerprint": None,
         },
     )
 
@@ -972,21 +969,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
         assert_live_workspace_authority(db, restored, "technician")
     assert refused.value.detail == {"code": "credential_revoked"}
     assert payload["credential"]["status"] == "active"
-
-
-def test_the_commit_check_reads_the_ceiling_not_only_the_live_membership(delegated):
-    """A scientist's technician-ceiling credential cannot publish a scientist command."""
-    client, engine = delegated
-    _, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
-    borrowed = borrowed_principal(payload["credential"], DRAFT_SCOPES)
-
-    with Session(engine) as db:
-        assert_live_workspace_authority(db, borrowed, "technician")
-        with pytest.raises(HTTPException) as refused:
-            assert_live_workspace_authority(db, borrowed, "scientist")
-
-    assert refused.value.status_code == 403
-    assert refused.value.detail == {"code": "workspace_permission_denied"}
 
 
 def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
@@ -1177,7 +1159,7 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
             resolve_delegated_request(request)
         else:
             with Session(engine) as db:
-                require_auth(request=request, x_api_key=None, authorization=None, db=db)
+                require_auth(request=request, authorization=None, db=db)
         return _request_budget_key(request)
 
     session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())

@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderAt } from '@/__tests__/memory-router';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import type { components } from '@/lib/api/generated/openapi';
+import { BalancePreviewFacts } from '../components/balance-preview-facts';
 import { ExperimentResponses } from '../components/experiment-responses';
 import { balanceOptions, glucose, storedBalance } from './balance-response-fixtures';
 import { balanceResult, experiment, ids } from './study-results-fixtures';
@@ -84,6 +85,33 @@ async function openEditor(result: Result) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('shows the observation times beside reported IVCD', () => {
+  render(
+    <BalancePreviewFacts
+      result={valueResult({
+        method: 'viable_cell_integrals:v1',
+        actual_start_hours: 24,
+        actual_end_hours: 72,
+        viable_cell_integrals: {
+          ivcc_cell_days: 4.25e9,
+          ivcd_cell_days_per_l: 4e9,
+          reported: {
+            time_hours: 84,
+            value_cell_days_per_l: 4e9,
+            reading_times_hours: [12, 36, 60, 84],
+          },
+        },
+      })}
+      display={null}
+      roleLabel={(role) => role}
+      unit="cells·day"
+    />
+  );
+  const reported = screen.getByText('Reported IVCD').nextElementSibling;
+  expect(reported).toHaveTextContent('4.0e9 cells·day/L');
+  expect(reported).toHaveTextContent('Readings at 12 h, 36 h, 60 h, 84 h');
+});
 
 it('posts the balance draft and shows its value, method unit, span and repeat disagreements', async () => {
   const { user, post } = await openEditor(

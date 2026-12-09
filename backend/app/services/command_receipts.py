@@ -15,9 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import (
     active_workspace,
-    assert_command_credential_current,
+    assert_admitted_workspace_role,
     assert_live_system_authority,
-    assert_live_workspace_authority,
     system_scope_refused,
     workspace_not_found,
 )
@@ -74,6 +73,7 @@ UNGATED_OPERATIONS = frozenset(
         "experiment.opening_amount.declare",
         "experiment.opening_amount.remove",
         "run.ph_calibration.declare",
+        "run.do_calibration.declare",
         "run.calibration.remove",
         "run.solution.declare",
         "run.solution.replace",
@@ -81,6 +81,10 @@ UNGATED_OPERATIONS = frozenset(
         "run.solution.addition.add",
         "run.solution.addition.remove",
         "run.gas_source.declare",
+        "run.vessel.set",
+        "vessels.create",
+        "vessels.update",
+        "vessels.delete",
         "run.volume_source.declare",
         "run.volume_source.remove",
         "data_source.clock_alignment.declare",
@@ -267,7 +271,6 @@ def _committed_receipt(
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
-        HTTPException: The credential that committed it no longer covers a replay.
     """
     if request.idempotency_key is None:
         return None
@@ -285,7 +288,6 @@ def _committed_receipt(
         return None
     if existing.request_hash != request.request_hash:
         raise IdempotencyKeyMismatchError(request.idempotency_key)
-    assert_command_credential_current(db, actor)
     return existing
 
 
@@ -303,7 +305,7 @@ def _assert_command_authority(db: Session, actor: Principal, minimum_role: str) 
     if is_system_principal(actor):
         assert_live_system_authority(db, actor)
     else:
-        assert_live_workspace_authority(db, actor, minimum_role)
+        assert_admitted_workspace_role(actor, minimum_role)
 
 
 def replay_command(
@@ -328,8 +330,8 @@ def replay_command(
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
-        HTTPException: Live authority no longer covers the command (403/404), the target
-            is not visible (404), or the capability is disabled (404).
+        HTTPException: The workspace role is insufficient, the target is hidden, or
+            the capability is disabled.
     """
     with audit_system_refusal(db, actor, request.operation, cause=request.body.get("cause")):
         try:
@@ -369,8 +371,8 @@ def replay_retry(
 
     Raises:
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
-        HTTPException: Live authority no longer covers the command (403/404), the target
-            is not visible (404), or the capability is disabled (404).
+        HTTPException: The workspace role is insufficient, the target is hidden, or
+            the capability is disabled.
     """
     with audit_system_refusal(db, actor, operation):
         try:
@@ -442,15 +444,15 @@ def _execute_command(
     The command is refused while ``capability`` is disabled. A null capability is only
     for ``UNGATED_OPERATIONS``, which includes ``delegated_credential.admin_revoke`` so
     an admin can revoke credentials even while ``agent_access`` is off.
-    Each keeps every other gate, including live authority, visibility, receipt replay,
-    precondition and the final credential check.
+    A request's authority comes from admission. Internal system commands check the
+    current workspace and system identity.
 
     A request sent without a key runs under one the runner mints.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
-        HTTPException: Live authority no longer covers the command (403/404).
+        HTTPException: The workspace role is insufficient or the target is hidden.
     """
     if request.idempotency_key is None:
         request = replace(request, idempotency_key=str(uuid4()))
@@ -529,7 +531,6 @@ def _execute_command(
             for row in result.experiments
         )
         db.flush()
-        assert_command_credential_current(db, actor)
         db.expunge(receipt)
         db.commit()
     return CommandOutcome(receipt=receipt, replayed=False, experiments=result.experiments)

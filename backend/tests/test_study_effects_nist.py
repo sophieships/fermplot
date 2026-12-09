@@ -11,8 +11,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app.services.study_effects_design import EffectsDesign
-from app.services.study_effects_ols import EffectsOLS, term_tests
+from app.services.effects.fit.design import EffectsDesign
+from app.services.effects.fit.ols import EffectsOLS, term_tests
 
 pytestmark = pytest.mark.core
 

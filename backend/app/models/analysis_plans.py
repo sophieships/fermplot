@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.study_levels import FactorCoding
+from app.core.study_levels import FactorCoding, FactorStratum
 from app.models.base import Base
 from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 
@@ -133,13 +133,18 @@ class ExperimentAnalysisPlanFactorCoding(Base):
         CheckConstraint(
             "coding IN ('number', 'categories')", name="chk_analysis_plan_factor_coding"
         ),
+        CheckConstraint(
+            "(coding IS NOT NULL OR stratum IS NOT NULL) AND stratum IN ('whole_plot', 'sub_plot')",
+            name="chk_analysis_plan_factor_stratum",
+        ),
     )
 
     plan_revision_id: Mapped[UUID] = mapped_column(primary_key=True)
     factor_id: Mapped[UUID] = mapped_column(primary_key=True)
     experiment_id: Mapped[UUID]
     workspace_id: Mapped[UUID]
-    coding: Mapped[FactorCoding] = mapped_column(Text)
+    coding: Mapped[FactorCoding | None] = mapped_column(Text)
+    stratum: Mapped[FactorStratum | None] = mapped_column(Text)
 
 
 class ExperimentAnalysisPlanEquivalenceTarget(Base):

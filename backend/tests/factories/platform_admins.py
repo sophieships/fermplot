@@ -1,4 +1,4 @@
-"""Persisted platform administrators with live sessions or API keys."""
+"""Persisted platform administrators with live sessions."""
 
 from __future__ import annotations
 
@@ -8,11 +8,8 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.models.domain import (
     Role,
-    ServicePrincipal,
-    ServicePrincipalRole,
     User,
     UserRole,
     UserSession,
@@ -28,7 +25,7 @@ def _admin_role_id(db: Session):
 
 def create_platform_admin(db: Session, name: str) -> Principal:
     """Flush a user holding the platform-admin grant and a session; return its session principal."""
-    user = User(id=uuid4(), email=f"{name}@example.test", display_name=name)
+    user = User(id=uuid4(), email=f"{uuid4().hex}@example.test", display_name=name)
     session = UserSession(id=uuid4(), user_id=user.id, current_token_id=uuid4().hex)
     db.add(user)
     db.flush()
@@ -46,37 +43,18 @@ def create_platform_admin(db: Session, name: str) -> Principal:
     )
 
 
-def create_platform_admin_service(db: Session, name: str) -> Principal:
-    """Flush a service principal holding the platform-admin grant; return its API-key principal."""
-    api_key_hash = sha256_hex(f"{name}-{uuid4()}".encode())
-    service = ServicePrincipal(id=uuid4(), name=name, api_key_hash=api_key_hash)
-    db.add(service)
-    db.flush()
-    db.add(ServicePrincipalRole(service_principal_id=service.id, role_id=_admin_role_id(db)))
-    db.flush()
-    return Principal(
-        id=service.id,
-        display_name=name,
-        principal_type="service",
-        roles=["admin"],
-        platform_roles=["admin"],
-        credential_type="api_key",
-        api_key_hash=api_key_hash,
-    )
-
-
-def commit_platform_admin(name: str, *, human: bool = False) -> Principal:
+def commit_platform_admin(name: str) -> Principal:
     """Commit a platform administrator through the application session; return its principal."""
     from app.db.database import SessionLocal
 
     with SessionLocal() as db:
-        principal = (create_platform_admin if human else create_platform_admin_service)(db, name)
+        principal = create_platform_admin(db, name)
         db.commit()
     return principal
 
 
-def commit_service_memberships(principal: Principal, count: int) -> Principal:
-    """Commit ``count`` workspace memberships for a service principal; return it with no context.
+def commit_admin_memberships(principal: Principal, count: int) -> Principal:
+    """Commit ``count`` workspace memberships for an administrator; return it with no context.
 
     The returned principal is what admission builds for a request without ``X-Workspace-ID``.
     """
@@ -90,9 +68,7 @@ def commit_service_memberships(principal: Principal, count: int) -> Principal:
             db.add(workspace)
             db.flush()
             db.add(
-                WorkspaceMembership(
-                    workspace_id=workspace.id, service_principal_id=principal.id, role_id=viewer
-                )
+                WorkspaceMembership(workspace_id=workspace.id, user_id=principal.id, role_id=viewer)
             )
             access.append(
                 WorkspaceAccess(

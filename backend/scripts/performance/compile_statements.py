@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 from app.core.authorization import scope_workspace_query  # noqa: E402
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
+from app.schemas.runs import RunSortField  # noqa: E402
 from app.services.channel_fetch import stored_channel_statement  # noqa: E402
 from app.services.ingestion_pipeline import job_raw_measurements_query  # noqa: E402
 from app.services.run_discovery import (  # noqa: E402
@@ -178,7 +180,6 @@ def run_list_statement(
         product=None,
         model_key=None,
         operation_mode=None,
-        anomaly_profile=None,
         campaign=None,
         seed=None,
         scale_l_min=None,
@@ -193,9 +194,10 @@ def run_list_statement(
         ),
         filters,
     )
-    sql, parameters = _compile(
-        query.order_by(*run_sort_criteria(sort, order)).offset(offset).limit(limit).statement
-    )
+    sort_field = TypeAdapter(RunSortField).validate_python(sort)
+    sort_order = "desc" if order == "desc" else "asc"
+    ordering = run_sort_criteria(sort_field, sort_order)
+    sql, parameters = _compile(query.order_by(*ordering).offset(offset).limit(limit).statement)
     return CompiledStatement(
         shape="run-list",
         request="GET /api/runs?limit=<L>&offset=<O>",

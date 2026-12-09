@@ -147,7 +147,11 @@ def _select_tests(
 def _line_rows(connection: sqlite3.Connection) -> np.ndarray:
     arcs = np.fromiter(
         connection.execute("SELECT context_id, file_id, fromno, tono FROM arc"), dtype=_ARC_DTYPE
-    )
+    ).view(np.recarray)
+    contexts = arcs.field("c")
+    files = arcs.field("f")
+    starts = arcs.field("a")
+    ends = arcs.field("b")
     bit_rows = []
     for context_id, file_id, numbits in connection.execute(
         "SELECT context_id, file_id, numbits FROM line_bits"
@@ -155,8 +159,8 @@ def _line_rows(connection: sqlite3.Connection) -> np.ndarray:
         bit_rows.extend((context_id, file_id, line) for line in numbits_to_nums(numbits))
     return np.concatenate(
         [
-            np.stack([arcs["c"], arcs["f"], arcs["a"]], axis=1)[arcs["a"] > 0],
-            np.stack([arcs["c"], arcs["f"], arcs["b"]], axis=1)[arcs["b"] > 0],
+            np.stack([contexts, files, starts], axis=1)[starts > 0],
+            np.stack([contexts, files, ends], axis=1)[ends > 0],
             np.array(bit_rows, dtype=np.int64).reshape(-1, 3),
         ]
     )

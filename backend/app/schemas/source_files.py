@@ -6,10 +6,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
-from app.core.layout_profile.grammar import Container
-from app.core.layout_profile.proposal import QuestionKind
-from app.core.layout_profile.workbook_survey import HeaderRows, Unlikely
-from app.core.layout_profile.xlsx_parts import SheetKind
+from app.core.layout_profile import Container, HeaderRows, QuestionKind, SheetKind, Unlikely
 from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
 from app.schemas.channel_rules import ChannelRules

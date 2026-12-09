@@ -59,3 +59,4 @@ class TargetType(StrEnum):
     UNIT = "unit"
     UPLOAD = "upload"
     USER = "user"
+    VESSEL = "vessel"

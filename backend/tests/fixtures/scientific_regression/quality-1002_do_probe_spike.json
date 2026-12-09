@@ -8,7 +8,7 @@
     },
     {
       "path": "sample-data/v2/qa/run_1002_do_probe_spike.truth.json",
-      "sha256": "c695c8f22959a74c33014f40de4e9e837242a29f6ffa5a192a8def0786d02016"
+      "sha256": "ded013e42c839844bd7776202c8913c6e49cc16694d6c50340ceebd5b4987c70"
     }
   ],
   "ingestion": {

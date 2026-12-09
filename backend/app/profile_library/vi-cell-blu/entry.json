@@ -1,0 +1,20 @@
+{
+  "software": "Beckman Coulter Vi-CELL BLU",
+  "version": "not stated in the export",
+  "name": "Vi-CELL BLU sample results",
+  "skeleton": "skeleton.csv",
+  "origin": {
+    "file": "Beckman_Vi-Cell-BLU_example01_utf16.csv",
+    "url": "https://github.com/Benchling-Open-Source/allotropy/blob/e634381a9c94b6ed759a10b2e6fa5e6e8153bba6/tests/parsers/beckman_vi_cell_blu/testdata/Beckman_Vi-Cell-BLU_example01_utf16.csv",
+    "sha256": "32cc284971604f9642836bdca34e1c12e58859e90e5c72ea8597c80809f4217a",
+    "licence": "MIT",
+    "attribution": "Benchling-Open-Source/allotropy at e634381a9c94b6ed759a10b2e6fa5e6e8153bba6, copyright 2023 Benchling, Inc.",
+    "documentation": "https://www.beckman.com/resources/reading-material/application-notes/vi-cell-blu-analyzer-data-exports-and-offline-analysis-instructions",
+    "accounting": {
+      "rows_read": 10,
+      "rows_excluded": 0,
+      "rows_unread": 0,
+      "blank_rows": 0
+    }
+  }
+}

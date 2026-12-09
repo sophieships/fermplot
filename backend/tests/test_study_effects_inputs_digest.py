@@ -8,9 +8,9 @@ import pytest
 from app.schemas.prepared_study import PreparedEvidence, PreparedRefresh
 from app.schemas.retained_inputs import RetainedUnit, RetainedWindow
 from app.schemas.scientific_specs import SpecOutput
-from app.services.study_effects import Scale
-from app.services.study_effects_inputs import EffectsInputs
-from app.services.study_effects_prepared_design import ActiveFactor
+from app.services.effects.fit.result import Scale
+from app.services.effects.retained.inputs import EffectsInputs
+from app.services.effects.retained.prepared_design import ActiveFactor
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 

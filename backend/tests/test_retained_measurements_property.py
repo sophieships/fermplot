@@ -289,7 +289,7 @@ _PUBLISHED_SERIES_FIELDS = (
     "times",
     "values",
     "qualities",
-    "gap_after",
+    "breaks",
     "median_interval_hours",
     "original_point_count",
     "downsampled",
@@ -363,12 +363,12 @@ def test_bad_rows_cannot_change_a_default_quality_read(
 
     # Through the endpoint, with no `quality` parameter: naming the default here instead
     # would keep passing after the endpoint stopped applying one.
-    params = {"series_representation": "acquisition-v1", "max_points": max_points}
+    params = {"series_representation": "acquisition-v2", "max_points": max_points}
     baseline = quality_property_client.get(
-        f"/api/runs/{without_bad.id}/data?series_representation=acquisition-v1", params=params
+        f"/api/runs/{without_bad.id}/data?series_representation=acquisition-v2", params=params
     )
     contaminated = quality_property_client.get(
-        f"/api/runs/{with_bad.id}/data?series_representation=acquisition-v1", params=params
+        f"/api/runs/{with_bad.id}/data?series_representation=acquisition-v2", params=params
     )
 
     assert baseline.status_code == 200, baseline.text

@@ -369,7 +369,6 @@ def _queue(db, artifact_id, version_id, **authority):
             "credential_kind": asked.credential_kind,
             "session_id": asked.session_id,
             "credential_expires_at": asked.credential_expires_at,
-            "api_key_fingerprint": asked.api_key_fingerprint,
             **authority,
         },
     )

@@ -112,6 +112,7 @@ class UnitUpsert(BaseModel):
     design_role: DesignRoleInput | MISSING = MISSING
     replicate_kind: ReplicateKindInput | MISSING = MISSING
     block_label: Program = None
+    whole_plot_label: Program = None
     replicate_group: Program = None
     placement: Program = None
     note: LongText = None
@@ -249,6 +250,7 @@ class PlannedUnitRead(BaseModel):
     design_role: str
     replicate_kind: str
     block_label: str | None
+    whole_plot_label: str | None = Field(default=None, exclude_if=lambda value: value is None)
     replicate_group: str | None
     placement: str | None
     note: str | None

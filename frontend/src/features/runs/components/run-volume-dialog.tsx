@@ -24,11 +24,12 @@ import {
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import {
-  type DeclaredVolume,
   runVolumesAPI,
   type VolumeDeclaration,
   type VolumeReceipt,
+  type VolumeSourceRead,
 } from '@/lib/api/endpoints/run-volumes';
+import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -74,12 +75,6 @@ interface RunVolumeDialogProps {
 }
 
 export function RunVolumeDialog({ runId, open, onOpenChange }: RunVolumeDialogProps) {
-  const { scopeKey } = useCurrentUser();
-  const declared = useQuery({
-    queryKey: runKeys.volumeSource(scopeKey, runId),
-    queryFn: ({ signal }) => runVolumesAPI.get(runId, { signal }),
-    enabled: open,
-  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -89,34 +84,40 @@ export function RunVolumeDialog({ runId, open, onOpenChange }: RunVolumeDialogPr
             Declare where this run&apos;s working volume comes from.
           </DialogDescription>
         </DialogHeader>
-        {declared.error && (
-          <LoadError error={declared.error} onRetry={() => void declared.refetch()} />
-        )}
-        {declared.data ? (
-          <RunVolumeForm
-            runId={runId}
-            declared={declared.data.volume_source}
-            onClose={() => onOpenChange(false)}
-          />
-        ) : null}
+        {open && <RunVolumeEditor key={runId} runId={runId} onClose={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function RunVolumeForm({
-  runId,
-  declared,
-  onClose,
-}: {
-  runId: string;
-  declared: DeclaredVolume | null;
-  onClose: () => void;
-}) {
+function RunVolumeEditor({ runId, onClose }: { runId: string; onClose: () => void }) {
+  const { scopeKey } = useCurrentUser();
+  const declaration = useQuery({
+    queryKey: runKeys.volumeSource(scopeKey, runId),
+    queryFn: ({ signal }) => runVolumesAPI.get(runId, { signal }),
+    refetchOnMount: 'always',
+  });
+  if (declaration.isFetchedAfterMount && declaration.error) {
+    return <LoadError error={declaration.error} onRetry={() => void declaration.refetch()} />;
+  }
+  if (declaration.isFetchedAfterMount && declaration.data) {
+    return <RunVolumeForm initial={declaration.data} onClose={onClose} />;
+  }
+  return <output className="text-sm text-muted-foreground">Loading volume source…</output>;
+}
+
+function RunVolumeForm({ initial, onClose }: { initial: VolumeSourceRead; onClose: () => void }) {
+  const [{ run_id: runId, volume_source: declared, data_revision: revision }] = useState(initial);
   const { scopeKey } = useCurrentUser();
   const command = useReceiptCommand<VolumeReceipt>({
     invalidate: [runKeys.volumeSource(scopeKey, runId), runKeys.detail(scopeKey, runId)],
-    refusal: commandRefusal(VOLUME_DENIED),
+    refusal: (failure) =>
+      isAPIError(failure) && failure.status === 412
+        ? {
+            error: 'The run changed. Reopen this dialog to review the current volume source.',
+            conflict: true,
+          }
+        : commandRefusal(VOLUME_DENIED)(failure),
   });
   const metrics = useQuery({
     queryKey: runKeys.volumeMetrics(scopeKey),
@@ -128,6 +129,9 @@ function RunVolumeForm({
   const [source, setSource] = useState<Source | typeof NO_SOURCE>(declared?.source ?? NO_SOURCE);
   const [metricId, setMetricId] = useState(declared?.metric.id ?? '');
   const [reading, setReading] = useState<Reading>(declared?.reading ?? 'ungassed_volume');
+  const [liquidFraction, setLiquidFraction] = useState(
+    text(declared?.liquid_fraction ?? undefined)
+  );
   const [tared, setTared] = useState(declared?.broth_mass_tared ?? false);
   const [form, setForm] = useState<DensityForm | typeof NO_SOURCE>(density?.form ?? NO_SOURCE);
   const [densityMetricId, setDensityMetricId] = useState(
@@ -200,12 +204,17 @@ function RunVolumeForm({
 
   function send(): Promise<VolumeReceipt | null> | string {
     if (source === NO_SOURCE) {
-      return command.run(commandSignature('run.volume_source.remove', [runId]), (key) =>
-        runVolumesAPI.remove(runId, key)
+      return command.run(commandSignature('run.volume_source.remove', [runId, revision]), (key) =>
+        runVolumesAPI.remove(runId, revision, key)
       );
     }
     if (!metricId) return 'Choose a metric.';
     const body: VolumeDeclaration = { source, metric_id: metricId };
+    if (liquidFraction.trim()) {
+      const fraction = Number(liquidFraction);
+      if (!(fraction > 0 && fraction <= 1)) return 'Enter a liquid fraction above 0 and at most 1.';
+      body.liquid_fraction = fraction;
+    }
     if (source === 'measured') body.reading = reading;
     if (weighed) body.broth_mass_tared = tared;
     if (rebuilt) {
@@ -220,8 +229,9 @@ function RunVolumeForm({
       if (typeof declaredDensity === 'string') return declaredDensity;
       if (declaredDensity) body.density = declaredDensity;
     }
-    return command.run(commandSignature('run.volume_source.declare', [runId, body]), (key) =>
-      runVolumesAPI.declare(runId, body, key)
+    return command.run(
+      commandSignature('run.volume_source.declare', [runId, body, revision]),
+      (key) => runVolumesAPI.declare(runId, body, revision, key)
     );
   }
 
@@ -271,7 +281,16 @@ function RunVolumeForm({
             label={weighed ? 'Broth mass' : 'Volume'}
             value={metricId}
             metrics={byKind(weighed ? 'vessel_mass' : 'volume')}
+            savedMetric={metrics.isSuccess ? declared?.metric : undefined}
             onChange={setMetricId}
+          />
+        )}
+        {source !== NO_SOURCE && (
+          <NumberField
+            id="run-volume-liquid-fraction"
+            label="Liquid fraction (optional)"
+            value={liquidFraction}
+            onChange={setLiquidFraction}
           />
         )}
         {source === 'measured' && (
@@ -384,6 +403,7 @@ function RunVolumeForm({
                 label="Density metric"
                 value={densityMetricId}
                 metrics={byKind('density')}
+                savedMetric={metrics.isSuccess ? declared?.density_metric : undefined}
                 onChange={setDensityMetricId}
               />
             ) : form !== NO_SOURCE ? (
@@ -427,14 +447,16 @@ function RunVolumeForm({
           <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />
         ) : null}
         {(error ?? command.error) && (
-          <p className="text-sm text-destructive">{error ?? command.error}</p>
+          <p role="alert" className="text-sm text-destructive">
+            {error ?? command.error}
+          </p>
         )}
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={command.busy}>
           Cancel
         </Button>
-        <Button onClick={save} disabled={command.busy}>
+        <Button onClick={save} disabled={command.busy || command.conflict}>
           Save
         </Button>
       </DialogFooter>

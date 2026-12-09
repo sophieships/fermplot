@@ -7,7 +7,7 @@ from app.db.database import SessionLocal
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND
 from tests.ops_host_fixtures import OPS
-from tests.unit_resolution_support import authorize_ingest_api_key, keyed, seed_failed_source
+from tests.unit_resolution_support import ingest_session, keyed, seed_failed_source
 
 pytestmark = pytest.mark.integration
 
@@ -23,8 +23,8 @@ def _probe_counts() -> dict[str, int]:
 def test_every_probe_counts_no_violation_with_queued_and_claimed_ingestion(
     requires_postgres, client, monkeypatch
 ):
-    authorize_ingest_api_key(monkeypatch, "probe-technician", role="technician")
-    headers = {"X-Api-Key": "probe-technician"}
+    auth = ingest_session("technician")
+    headers = {"Authorization": auth}
     for _ in range(2):
         _run_id, _source_id, [job_id] = seed_failed_source("source_file_missing")
         retried = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed(headers))
@@ -42,7 +42,7 @@ def test_every_probe_counts_no_violation_with_queued_and_claimed_ingestion(
 def test_probe_j2_counts_a_pending_generation_no_worker_will_claim(
     requires_postgres, client, monkeypatch
 ):
-    authorize_ingest_api_key(monkeypatch, "probe-technician", role="technician")
+    ingest_session("technician")
     _run_id, source_id, _jobs = seed_failed_source("source_file_missing")
     with SessionLocal() as db:
         db.execute(

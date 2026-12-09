@@ -92,8 +92,8 @@ downgrade removes every table, trigger and function it added.
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch at capture, and the plotted metrics' catalogue scopes |
-| `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
-| `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
+| `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, factor columns, retained scalar cells and their execution, result and manifest pins |
+| `kpi:v1` | One approved summary statistic of one response across the selected study cohort or per treatment, with optional block and role filters | The named values, their scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `effects:v1` | One response of one experiment | The exact Effects outcome, the capture ID and its first cause, the analysis plan revision, convention and model versions, and inputs digest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
@@ -108,8 +108,20 @@ version. Saving again starts from the current comparison.
 Refreshes and new versions resolve anchors from the current inputs. Each
 event-aligned materialization records the run revisions, catalog fingerprint,
 rule and resolutions it used in `compare_capture` in its payload and manifest
-selection. Earlier materializations retain their original decisions. Every
-publication checks the usual artifact input fence.
+selection. The capture uses the [comparison catalog pin](run-comparison.md#pinned-scientific-inputs-and-freshness).
+The series payload and its descriptors record the catalog row fingerprint for report
+publication. Earlier materializations retain their original decisions. Every publication
+checks the usual artifact input fence.
+
+The response table captures factor columns in the study's declared factor order. By
+default, it uses planned conditions for the whole study if any run has a planned
+condition, and recorded conditions otherwise. An explicit condition or column selection
+takes precedence. The default row order compares factor levels in column order, using
+numeric order for numeric levels and text order for categorical levels, then compares
+block labels and run names. Missing levels and blocks sort after present values. A run
+without a condition of the chosen kind has empty factor cells and sorts last. Run ID
+breaks ties. An explicit sort takes precedence. The capture orders the entire selected
+cohort before it takes the requested page when the cohort is complete.
 
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
@@ -117,9 +129,15 @@ already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible
 pins the scalars that produced it; it never evaluates a formula and never recomputes a
 scalar. A named `block_label` selects one declared block. An unset `block_label` uses the
 summary's whole-cohort statistics, including unblocked runs. The same scope applies to
-the candidate count, eligible count and exclusions. A response with a within-range
-objective supports range counts at either scope. Table and KPI evidence is read through
-the prepared experiment reader only. Neither
+the candidate count, eligible count and exclusions. Set `by_treatment` to capture one
+value and eligible run count per complete combination of factor levels, in factor-level
+order. The statistic uses the full selected cohort and the same condition source as the
+response table. Blocks pool unless the spec names a block. Runs without a complete
+assignment contribute no treatment value.
+The arithmetic mean uses one eligible retained value per run, as the Results summary
+does. See the [NIST handbook's measures of location](https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm).
+A within-range response supports range counts for these scopes. Table and KPI evidence
+is read through the prepared experiment reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 
@@ -291,7 +309,7 @@ Every mutation is one scoped command with a receipt.
 2. Take one shared interactive preparation slot (`app/api/admission.py`), the same
    allowance the typed queries and the response preview contend for.
 3. Look up the command's receipt under its own gates (`run_prepared_command` in
-   `app/api/command_routes.py`): live workspace authority, visibility, capability gate.
+   `app/api/command_routes.py`): admitted workspace role, visibility and capability.
    A committed key is answered from its receipt here and nothing is prepared, so the
    repeat of a committed command is never refused by a preparation.
 4. Prepare in its own short read-only scientific snapshot, holding no publication lock,
@@ -299,7 +317,7 @@ Every mutation is one scoped command with a receipt.
 5. Close the snapshot and release the slot, both before the command transaction opens.
    The request session's own read is rolled back before preparation starts, so the
    snapshot and the command transaction never overlap.
-6. Enter `execute_command`: command-key advisory lock, live workspace authority,
+6. Enter the runner: command-key advisory lock, admitted workspace role,
    visibility, capability gate, then receipt replay.
 7. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
@@ -431,10 +449,10 @@ admission counts past its own expiry.
 
 **Publication.** One transaction locks the job, then the request, then the artifact. It
 refuses a claim that lost its lease, whose lease or wall deadline ran out or whose
-cancellation was requested, reauthorizes the initiating credential under those locks,
+cancellation was requested, checks the initiating actor's current authority with plain reads,
 requires the head the request observed to still be the current head, re-fences the input
-vector, inserts the evidence, ends the job `succeeded` and re-checks the credential's
-expiry immediately before the commit. Only a refused authorization is
+vector, inserts the evidence, ends the job `succeeded` and checks current authority
+again before committing. Only a refused authorization is
 `authority_revoked`; a lock timeout or a lost connection is `busy_contention` and is
 retried. The strict audit row of the publication carries the claim's lease token as its
 idempotency key.
@@ -496,8 +514,7 @@ A caller's own value mapping (readiness evidence, experiment context values, a m
 dump) runs before encoding and stays with the caller. `sha256_hex` hashes bytes,
 `Sha256Stream` hashes content read in chunks, `short_fingerprint` is the first 16
 hex characters, and `signed_lock_key` is the one PostgreSQL advisory lock key
-derivation; `api_key_fingerprint` and stored API key and delegated secret hashes stay
-64 hex.
+derivation. Stored delegated secret hashes use 64 hex characters.
 
 Two checks hold the boundary, and each allowlist only shrinks:
 

@@ -12,6 +12,7 @@ withdraws sample volume on the shared sample schedule, and audits carbon and vol
 from __future__ import annotations
 
 import math
+from collections.abc import Set
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import Any, Protocol
@@ -171,8 +172,11 @@ class Family(Protocol):
     biomass_g_per_unit: float
     biomass_amount_unit: str
     dead_species: str
-    hidden_species: set[str]
     species_compounds: dict[str, str]
+
+    @property
+    def hidden_species(self) -> Set[str]:
+        """Return species that have no dedicated output columns."""
 
     def rates(self, state: State, ctx: Context) -> Rates:
         """Return specific rates for the current state."""
@@ -342,6 +346,7 @@ def run_reactor(
     rows: list[dict[str, float]] = []
     sample_idx = 0
     temp_trace: list[tuple[float, float]] = []
+    accepted = None
     for idx, t in enumerate(timeline):
         dt = timeline[idx + 1] - t if idx + 1 < len(timeline) else 0.0
         state.time_h = t
@@ -396,16 +401,13 @@ def run_reactor(
         lag_factor = 1.0 - math.exp(-((t / lag_h) ** 2))
         o2_factor = do_percent / (0.8 + do_percent)
         ctx = _context(recipe, planned, calibration, dt, lag_factor, o2_factor)
-        if dt > 0.0:
-            rates = family.rates(state, ctx)
-        # --- feeds (pump calibration applies to every continuous feed) ---
-        feed_rates = {
-            name: rate * calibration["feed_pump_factor"]
-            for name, rate in (family.feeds(state, ctx) if dt > 0.0 else {}).items()
-        }
-        # --- substrate availability limits every rate proportionally ---
         # The harvest row retains the last accepted rates without another physiology call.
         if dt > 0.0:
+            rates = family.rates(state, ctx)
+            feed_rates = {
+                name: rate * calibration["feed_pump_factor"]
+                for name, rate in family.feeds(state, ctx).items()
+            }
             limit = 1.0
             for name, cons in rates.consumption.items():
                 net = cons - rates.production.get(name, 0.0)
@@ -444,6 +446,34 @@ def run_reactor(
             cer = cer_mol * 1000.0 * limit
             our = our_mol * 1000.0 * limit
             proton = rates.proton_mmol_per_l_h * limit
+            accepted = (
+                rates,
+                feed_rates,
+                mu,
+                consumption,
+                production,
+                degradation,
+                cer,
+                our,
+                proton,
+                kla,
+                floor_mmol,
+            )
+        if accepted is None:
+            raise ValueError(f"No integration interval for duration_h={recipe.duration_h!r}")
+        (
+            rates,
+            feed_rates,
+            mu,
+            consumption,
+            production,
+            degradation,
+            cer,
+            our,
+            proton,
+            kla,
+            floor_mmol,
+        ) = accepted
         # --- off-gas from an inert balance ---
         n_in = state.airflow_vvm * GAS_MOL_PER_L_PER_H_PER_VVM
         inert = n_in * (1.0 - state.o2_fraction - AIR_CO2_FRACTION)

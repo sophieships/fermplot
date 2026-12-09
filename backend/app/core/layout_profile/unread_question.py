@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from app.core.layout_profile.cells import is_missing
+from app.core.layout_profile.cells import CellRejected, is_missing, read_time
+from app.core.layout_profile.columns import TimeEncoding
 from app.core.layout_profile.grammar import UNREAD_TEXT_CHARS, UNREAD_TEXTS
 from app.core.layout_profile.proposal import Cell, Option, Proposal, Question
 from app.core.layout_profile.sniff import Sheet, looks_valued
@@ -16,6 +17,7 @@ _NO_MARKERS: frozenset[str] = frozenset()
 
 Rows = Sequence[tuple[int, list[str]]]
 Times = Mapping[int, Collection[int]]
+Clocks = Mapping[int, TimeEncoding]
 
 
 def _blank(text: str) -> bool:
@@ -52,30 +54,85 @@ def _roles(drafted: Proposal, answered: Collection[str]) -> dict[int, list[Mappi
     return roles
 
 
-def _untimed(cells: list[str], times: Times) -> bool:
+def _series_columns(drafted: Proposal) -> set[int]:
+    fields = [
+        drafted.fields,
+        *(option.sets for q in drafted.questions if q.kind == "series" for option in q.options),
+    ]
+    return {
+        int(path.removeprefix("columns."))
+        for sets in fields
+        for path, role in sets.items()
+        if path.startswith("columns.") and role["role"] == "series_key"
+    }
+
+
+def _untimed(cells: list[str], times: Times, missing: frozenset[str]) -> bool:
     return any(
-        not _blank(cells[v]) and all(_blank(cells[t]) for t in ts) for v, ts in times.items()
+        not is_missing(cells[v], missing) and all(is_missing(cells[t], missing) for t in ts)
+        for v, ts in times.items()
     )
 
 
-def _timed(cells: list[str], clocks: Collection[int]) -> bool:
-    return any(not _blank(cells[c]) for c in clocks)
+def _clock_status(
+    index: int, cells: list[str], clocks: Clocks, decimal: str, missing: frozenset[str]
+) -> tuple[bool, bool]:
+    timed = rejected = False
+    for position, encoding in clocks.items():
+        text = cells[position]
+        if is_missing(text, missing):
+            continue
+        try:
+            read_time(
+                encoding, text, decimal=decimal, zone="UTC", row_number=index + 1, column_name=""
+            )
+        except CellRejected:
+            rejected = True
+        else:
+            timed = True
+    return timed, rejected
 
 
-def _past(sheet: Sheet, times: Times, clocks: Collection[int], decimal: str) -> Rows:
-    timed = [n for n, (_, cells) in enumerate(sheet.trailing) if _timed(cells, clocks)]
-    if sheet.stray or not timed:
-        return []
+def _past(
+    sheet: Sheet, times: Times, clocks: Clocks, decimal: str, missing: frozenset[str]
+) -> tuple[Rows, Rows]:
+    if sheet.stray:
+        return [], []
+    last_timed = 0
+    rejected = []
+    for n, (index, cells) in enumerate(sheet.trailing):
+        timed, invalid = _clock_status(index, cells, clocks, decimal, missing)
+        if timed:
+            last_timed = n
+        if invalid:
+            rejected.append((index, cells))
+    if not last_timed:
+        return [], []
     past = [
         (index, cells)
-        for index, cells in sheet.trailing[: timed[-1]]
-        if _untimed(cells, times)
-        and not _timed(cells, clocks)
-        and all(_blank(cells[v]) or is_number(cells[v], decimal) for v in times)
+        for index, cells in sheet.trailing[:last_timed]
+        if _untimed(cells, times, missing)
+        and all(is_missing(cells[c], missing) for c in clocks)
+        and all(is_missing(cells[v], missing) or is_number(cells[v], decimal) for v in times)
     ]
-    if sum(_untimed(cells, times) for _, cells in sheet.trailing) > len(past):
-        return []
-    return past
+    if sum(_untimed(cells, times, missing) for _, cells in sheet.trailing) > len(past):
+        return [], []
+    return past, rejected
+
+
+def _blocked_by_clock(
+    sheet: Sheet, offered: Rows, rejected: Rows, series_columns: Collection[int]
+) -> bool:
+    if not rejected:
+        return False
+    keys = {
+        column: {sheet.matched(index, cells, column) for index, cells in offered}
+        for column in series_columns
+    }
+    return any(
+        all(sheet.matched(index, cells, column) in values for column, values in keys.items())
+        for index, cells in rejected
+    )
 
 
 def _labels(sheet: Sheet, column: int, untimed: Rows, timed: Rows) -> list[str] | None:
@@ -117,31 +174,39 @@ def _question(
 def _asked(
     sheet: Sheet,
     roles: Mapping[int, list[Mapping[str, Any]]],
-    clocks: Collection[int],
+    clocks: Clocks,
     decimal: str,
+    missing: frozenset[str],
+    series_columns: Collection[int],
 ) -> Question | None:
     times = {
         p: {role["time_column"] for role in given}
         for p, given in roles.items()
         if all(role["role"] == "value" for role in given)
     }
-    untimed = [(index, cells) for index, cells in sheet.rows if _untimed(cells, times)]
-    timed = [(index, cells) for index, cells in sheet.rows if _timed(cells, clocks)]
+    untimed = [(index, cells) for index, cells in sheet.rows if _untimed(cells, times, missing)]
+    timed = [
+        (index, cells)
+        for index, cells in sheet.rows
+        if any(not is_missing(cells[c], missing) for c in clocks)
+    ]
     unread = {p for p, given in roles.items() if all(role["role"] == "unread" for role in given)}
-    past = _past(sheet, times, clocks, decimal)
+    past, rejected = _past(sheet, times, clocks, decimal, missing)
     if past:
-        asked = {index for index, _ in past}
-        others = [(index, cells) for index, cells in sheet.trailing if index not in asked]
-        question = _question(sheet, [*untimed, *past], [*timed, *sheet.leading], others, unread)
-        if question is not None:
-            return question
+        offered = [*untimed, *past]
+        if not _blocked_by_clock(sheet, offered, rejected, series_columns):
+            asked = {index for index, _ in past}
+            others = [(index, cells) for index, cells in sheet.trailing if index not in asked]
+            question = _question(sheet, offered, [*timed, *sheet.leading], others, unread)
+            if question is not None:
+                return question
     return _question(sheet, untimed, timed, sheet.trailing, unread) if untimed else None
 
 
 def unread_question(
     sheet: Sheet,
     drafted: Proposal,
-    clocks: Collection[int],
+    clocks: Clocks,
     decimal: str,
 ) -> Question | None:
     """Return the question rows holding a reading and no time raise, or None when none do.
@@ -153,19 +218,25 @@ def unread_question(
     open ``time_column`` question reads as a value, and the row is untimed when each time
     column those answers give it is blank. Rows of ``sheet.trailing``, past the table, are
     untimed the same way only when each has no cell in a ``clocks`` column, each value cell
-    it fills is a number under ``decimal``, and a later trailing row has a cell in a
-    ``clocks`` column; and only when no trailing row is in ``sheet.stray`` and no other
-    trailing row is untimed. The label column is the first whose cell in every untimed row
-    is a text that reads as no number or time and is the text the executor compares, none
-    of which a row of the table with a cell in a ``clocks`` column holds, nor another
-    trailing row with a cell outside that column and the unread columns, nor, when trailing
-    rows are labelled, a row of ``sheet.leading``. When no column labels the trailing rows
-    with the table's, the table's are labelled alone. Its ``unread`` option lists those
-    texts in ``unread_rows``; ``read`` keeps the rows and has no profile. With no untimed
-    row, or no label column, no question is asked.
+    it fills is a number under ``decimal``, and a later trailing row has a cell that
+    reads as a time in its clock's encoding. An unreadable trailing clock withholds
+    those rows unless, in a drafted series column, its row has a different key from
+    every row the question would offer. No trailing row can be in ``sheet.stray`` and
+    no other trailing row can be untimed. The label column is the first whose cell in
+    every untimed row is a text that reads as no number or time and is the text the
+    executor compares, none of which a row of the table with a cell in a ``clocks``
+    column holds, nor another trailing row with a cell outside that column and the unread
+    columns, nor, when trailing rows are labelled, a row of ``sheet.leading``. When no
+    column labels the trailing rows with the table's, the table's are labelled alone.
+    Its ``unread`` option lists those texts in ``unread_rows``; ``read`` keeps the rows
+    and has no profile. With no untimed row, or no label column, no question is asked.
     """
+    missing = frozenset(marker.casefold() for marker in drafted.fields.get("number.missing", ()))
+    series_columns = _series_columns(drafted)
     for answered in ((), ("time_column",)):
-        question = _asked(sheet, _roles(drafted, answered), clocks, decimal)
+        question = _asked(
+            sheet, _roles(drafted, answered), clocks, decimal, missing, series_columns
+        )
         if question is not None:
             return question
     return None

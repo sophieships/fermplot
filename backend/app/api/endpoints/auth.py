@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.credential_commands import CommittedRefusal, run_credential_command
 from app.api.session_cookies import (
     DEMO_UNAVAILABLE_DETAIL,
     INVALID_CREDENTIALS_DETAIL,
@@ -25,7 +24,7 @@ from app.api.session_cookies import (
     signed_in,
 )
 from app.core.auth import InactiveUserError
-from app.core.auth_config import AuthMode, get_auth_mode
+from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.authorization import get_authorization_context
 from app.core.demo_access import (
     DemoAccountUnsafeError,
@@ -44,12 +43,13 @@ from app.core.passwords import (
     needs_rehash,
     verify_password,
 )
-from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
+from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
 from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
+from app.services.global_commands import CommittedRefusal, run_global_command
 from app.services.sessions import (
     SessionError,
     SessionLifetimeExceededError,
@@ -88,8 +88,8 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 @router.get("/auth/mode", response_model=AuthModeResponse)
 @limiter.limit(AUTH_LIMIT)
 def read_auth_mode(request: Request) -> AuthModeResponse:
-    """Return the deployment's authentication mode for clients before sign-in."""
-    return AuthModeResponse(mode=get_auth_mode())
+    """Return the deployment's authentication mode and privacy notice link before sign-in."""
+    return AuthModeResponse(mode=get_auth_mode(), privacy_notice_url=privacy_notice_url())
 
 
 @router.get("/auth/me", response_model=Principal)
@@ -125,19 +125,16 @@ def login(
     """
     require_session_mode()
 
-    def sign_in() -> SignedIn:
+    def sign_in(_deadline: float) -> SignedIn:
         user = find_user_by_email(db, credentials.email)
         # Verified even when no account matched: verify_password does the same work
         # against a dummy hash, so response timing does not reveal which emails exist.
         verified_hash = user.password_hash if user is not None else None
         verified = verify_password(credentials.password, verified_hash)
         if user is None or not verified or not user.is_active:
-            # Keyed on the limiter's own key, not the socket peer: behind nginx every
-            # request has the same peer.
             logger.warning(
-                "Sign-in refused from %s for %s (account_found=%s, verified=%s, active=%s)",
-                _get_client_ip(request),
-                user.id if user is not None else credentials.email,
+                "Sign-in refused (user=%s, account_found=%s, verified=%s, active=%s)",
+                user.id if user is not None else None,
                 user is not None,
                 verified,
                 user.is_active if user is not None else None,
@@ -157,7 +154,7 @@ def login(
         session, refresh_token = start_session(db, user, request=request)
         return signed_in(db, user, session.id, refresh_token)
 
-    session = run_credential_command(db, sign_in)
+    session = run_global_command(db, "credential", handler=sign_in, identity_errors=True)
     logger.info("Signed in user %s (session %s)", session.user_id, session.session_id)
     return publish_session(response, session)
 
@@ -187,11 +184,13 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     if claims is not None and claims.session_id is not None:
         session_id = claims.session_id
         try:
-            revoked = run_credential_command(
+            revoked = run_global_command(
                 db,
-                lambda: revoke_session(
+                "credential",
+                handler=lambda _deadline: revoke_session(
                     db, session_id, user_id=claims.subject, reason=SessionRevocationReason.LOGOUT
                 ),
+                identity_errors=True,
             )
         except (AuthServiceBusy, HTTPException) as exc:
             # Cookies are cleared either way; a store that cannot be written must not turn
@@ -242,7 +241,7 @@ def refresh_session(
         logger.warning("Refresh refused: the token names no session")
         return refused_refresh()
 
-    def rotate() -> SignedIn:
+    def rotate(_deadline: float) -> SignedIn:
         # A share lock taken before the family's row keeps User before UserSession, the
         # order password replacement uses, without queueing the demo account's visitors.
         user = share_lock_user(db, claims.subject)
@@ -264,7 +263,9 @@ def refresh_session(
         return signed_in(db, user, session_id, refresh_token)
 
     try:
-        session = run_credential_command(db, rotate)
+        session = run_global_command(
+            db, "credential", handler=rotate, identity_errors=True, commit_refusal=True
+        )
     except (CommittedRefusal, SessionError, InactiveUserError) as exc:
         logger.warning("Refresh refused for user %s: %s", claims.subject, exc)
         return refused_refresh()
@@ -304,7 +305,7 @@ def start_demo_session(
         HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the
             request carries a live session of another account, which a link to ``/demo``
             must not replace; 503 ``demo_unavailable``, with no cookies, when the account
-            could do more than view one workspace; 503 when session sign-in is not
+            holds unsafe authority; 503 when session sign-in is not
             configured or the identity store fails.
         AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
@@ -312,7 +313,7 @@ def start_demo_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     require_session_mode()
 
-    def start() -> SignedIn:
+    def start(_deadline: float) -> SignedIn:
         holder = live_session_user(db, request.cookies.get(JWT_REFRESH_COOKIE))
         user = resolve_demo_account(db, lock=True)
         if holder is not None and holder != user.id:
@@ -321,10 +322,10 @@ def start_demo_session(
         return signed_in(db, user, session.id, refresh_token)
 
     try:
-        session = run_credential_command(db, start)
+        session = run_global_command(db, "credential", handler=start, identity_errors=True)
     except DemoAccountUnsafeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DEMO_UNAVAILABLE_DETAIL
         ) from None
-    logger.info("Started demo session %s from %s", session.session_id, _get_client_ip(request))
+    logger.info("Started demo session %s", session.session_id)
     return publish_session(response, session)

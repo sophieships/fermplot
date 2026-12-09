@@ -5,7 +5,7 @@ between units. It also states how a channel of a source gets its metric mapping,
 which observations one plotted series holds.
 
 The catalog of metrics, units and species is platform data. A platform admin changes it through
-the platform runner, `run_platform_command`. Its rules are in
+the global runner, `run_global_command`. Its rules are in
 `workspace-writer-inventory.md`, "Platform commands".
 
 ## Metric identity
@@ -47,8 +47,18 @@ eligibility rule as [harvest titer authoring](scientific-specifications.md#harve
 Each list item reports its `analysis_role` or `null`. An unknown kind returns `422`.
 A valid species code with no matching metrics gives an empty list.
 
+Offline analyser metrics `total_cell_density` and `dead_cell_density` use `concentration`
+for `total_cells` and `dead_cells` in the same unit tree as `viable_cell_density`.
+`pco2` and `po2` use `partial_pressure` for `carbon_dioxide` and `oxygen`. The pressure
+tree converts 1 mmHg to 0.133322387415 kPa. [WMO Codes Registry, millimetre of mercury](https://ci.codes.wmo.int/wmdr/unit/mmHg).
+
 ## Catalog changes
 
+- A platform admin can set `analysis_role` to `biomass`, `product`, `substrate`, `peak`
+  or `null` when creating or editing a metric. Omitting it on an edit keeps the current role.
+- fermPlot refuses a change to the `product` role with `409 metric_role_in_use` if any
+  non-retired harvest titer response names the metric in its latest specification. The
+  refusal detail includes `response_count` across all workspaces and identifies no responses.
 - Each edit of a metric stages a `metric_revisions` row that holds the definition before
   the edit (`stage_metric_revision`, `services/metric_revisions.py`). The same
   transaction increases `current_version` by one.
@@ -192,10 +202,10 @@ The molar respiratory quotient metric `rq` has canonical unit `mol/mol`. The
 and can flag agreement with a mass basis.
 
 Two metrics can share a species and a kind, such as glucose by HPLC and by enzymatic
-assay. The catalog does not rank them. Dry cell weight and viable cell density can both
-qualify for the [growth suggestion](run-data.md#growth-rate-window). If both
-qualify and the caller omits `metric_id`, it returns `metric_choice_required` with both
-candidates.
+assay. The catalog does not rank them. Dry cell weight, viable cell density and optical
+density can qualify for the [growth suggestion](run-data.md#growth-rate-window). When
+several qualify and the caller omits `metric_id`, the route returns
+`metric_choice_required` with all candidates.
 
 The metric history records the classification and reporting basis. Changes to
 either advance the catalog epoch and change `scientific_catalog_fingerprint` and

@@ -7,9 +7,13 @@ from itertools import product
 import numpy as np
 import pytest
 
-from app.services import study_effects
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_effects_matrix import Refusal
+from app.services.effects.fit import model as study_effects
+from app.services.effects.fit.design import StudyUnit
+from app.services.effects.fit.matrix import Refusal
+from app.services.effects.fit.model import (
+    fit_study_effects,
+)
+from app.services.effects.fit.result import Scale, StudyEffects
 from tests.test_study_effects_reference import _assert_check, _fit, _fixture
 
 
@@ -274,3 +278,46 @@ def test_affine_responses_have_no_canonical_stationary_point(response_scale, a_s
     assert analysis is not None and analysis.classification == "ridge"
     (surface,) = analysis.surfaces
     assert surface.stationary_point is None
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("intercept", [0, 1e6, 1e8])
+@pytest.mark.parametrize(
+    ("a_square", "classification", "eigenvalues", "stationary"),
+    [(-0.01, "maximum", [-0.02, -0.01], [50, -25]), (0, "ridge", [-0.02, 0], None)],
+    ids=["curved", "flat-in-A"],
+)
+def test_adding_a_constant_to_the_response_keeps_the_classification(
+    intercept, a_square, classification, eigenvalues, stationary
+):
+    levels = (-1, 0, 1)
+    inputs = {
+        "factors": [
+            {"name": name, "kind": "numeric", "levels": list(map(str, levels))}
+            for name in ("A", "B")
+        ],
+        "units": [
+            {
+                "id": str(i),
+                "block": None,
+                "levels": [str(a), str(b)],
+                "response": intercept + a - b + a_square * a**2 - 0.02 * b**2,
+            }
+            for i, (a, b) in enumerate(product(levels, repeat=2))
+        ],
+        "test_level": 0.05,
+        "power": 0.8,
+    }
+    result = _fit(inputs, model="full_quadratic", numeric=True, authored=True)
+
+    analysis = result.canonical_analysis
+    assert analysis is not None and analysis.classification == classification
+    assert analysis.eigenvalues == pytest.approx(eigenvalues, abs=1e-6)
+    (surface,) = analysis.surfaces
+    if stationary is None:
+        assert surface.stationary_point is None
+    else:
+        assert surface.stationary_point is not None
+        assert [item.coded for item in surface.stationary_point] == pytest.approx(
+            stationary, rel=1e-5
+        )

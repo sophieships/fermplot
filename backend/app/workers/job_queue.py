@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from pydantic import JsonValue
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from app.core.job_status import JOB, JobActor, JobRefusal, JobState
 from app.core.state_machine import move_locked
 from app.models.domain import Job
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
+from app.services.jobs import REQUEST_ID_PAYLOAD_KEY
 from app.services.scientific_admission import lock_workspace_control
 from app.workers.attempt_updates import (
     NO_BACKEND,
@@ -62,7 +64,8 @@ class JobClaim:
     sql_deadline_at: datetime | None
     wall_deadline_at: datetime | None
     lease_seconds: int
-    payload: dict = field(repr=False)
+    payload: dict[str, JsonValue] = field(repr=False)
+    request_id: str = ""
 
 
 class JobRefused(Exception):
@@ -71,7 +74,7 @@ class JobRefused(Exception):
     ``detail`` is a bounded JSON object the job keeps beside the code when it fails.
     """
 
-    def __init__(self, code: str, detail: dict | None = None) -> None:
+    def __init__(self, code: str, detail: dict[str, object] | None = None) -> None:
         super().__init__(code)
         self.code = code
         self.detail = detail
@@ -164,6 +167,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
         if kind.claimed is not None:
             kind.claimed(db, job)
         attempt.commit()
+        payload = dict(job.payload)
+        request_id = payload.pop(REQUEST_ID_PAYLOAD_KEY, "")
         return JobClaim(
             job_id=job.id,
             workspace_id=workspace_id,
@@ -174,7 +179,8 @@ def claim(db: Session, kind: JobKind, *, owner: str) -> JobClaim | None:
             sql_deadline_at=job.sql_deadline_at,
             wall_deadline_at=job.wall_deadline_at,
             lease_seconds=kind.lease_seconds,
-            payload=dict(job.payload),
+            payload=payload,
+            request_id=request_id,
         )
     return None
 
@@ -275,7 +281,9 @@ def _settle(
     return target
 
 
-def _route(db: Session, job: Job, code: str, detail: dict | None, *, backend_gone: bool) -> str:
+def _route(
+    db: Session, job: Job, code: str, detail: dict[str, object] | None, *, backend_gone: bool
+) -> str:
     """Cancel, requeue or fail a locked running job whose claim ended without publishing."""
     if job.cancel_requested_at is not None:
         return _settle(db, job, JobState.CANCELLED, backend_gone=backend_gone, code=code)
@@ -320,7 +328,7 @@ def finish(
     state: JobState,
     *,
     error_code: str | None = None,
-    error_detail: dict | None = None,
+    error_detail: dict[str, object] | None = None,
     backend_confirmed: bool = True,
 ) -> str | None:
     """End the claimed job as ``succeeded``, ``failed`` or ``cancelled``.
@@ -356,7 +364,7 @@ def release(
     claim: JobClaim,
     code: str,
     *,
-    detail: dict | None = None,
+    detail: dict[str, object] | None = None,
     backend_confirmed: bool = True,
 ) -> str | None:
     """End a claim that did not publish: cancel, requeue or fail its job.

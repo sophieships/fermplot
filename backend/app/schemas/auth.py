@@ -11,9 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.auth_config import AuthMode
 
 if TYPE_CHECKING:
-    from app.models.domain import ServicePrincipal, User
+    from app.models.domain import User
 
 from app.schemas.common import ResponseModel
+from app.schemas.dataset_citation import DatasetCitation
 
 
 class WorkspaceAccess(BaseModel):
@@ -23,6 +24,7 @@ class WorkspaceAccess(BaseModel):
     slug: str
     name: str
     role: str
+    dataset_citation: DatasetCitation | None = None
 
 
 class DelegatedGrant(BaseModel):
@@ -51,9 +53,10 @@ class DemoAvailability(BaseModel):
 
 
 class AuthModeResponse(BaseModel):
-    """Authentication mode configured for this deployment."""
+    """Settings a client reads before sign-in."""
 
     mode: AuthMode
+    privacy_notice_url: str | None = None
 
 
 class Principal(ResponseModel):
@@ -72,14 +75,12 @@ class Principal(ResponseModel):
     example_workspace_id: UUID | None = None
     context_required: bool = False
     demo: bool = False
-    registered: bool = Field(default=True, exclude=True)
-    credential_type: Literal["session", "api_key", "delegated", "system"] | None = Field(
+    credential_type: Literal["session", "delegated", "system"] | None = Field(
         default=None, exclude=True
     )
     delegated: DelegatedGrant | None = Field(default=None, exclude=True)
     session_id: UUID | None = Field(default=None, exclude=True)
     credential_expires_at: datetime | None = Field(default=None, exclude=True)
-    api_key_hash: str | None = Field(default=None, exclude=True, repr=False)
 
     @classmethod
     def from_user(cls, user: User, roles: list[str]) -> "Principal":
@@ -90,18 +91,5 @@ class Principal(ResponseModel):
             principal_type="user",
             roles=roles,
             email=user.email,
-            platform_roles=roles,
-        )
-
-    @classmethod
-    def from_service_principal(
-        cls, service_principal: ServicePrincipal, roles: list[str]
-    ) -> "Principal":
-        """Build a principal from a service principal record and resolved role names."""
-        return cls(
-            id=service_principal.id,
-            display_name=service_principal.name,
-            principal_type="service",
-            roles=roles,
             platform_roles=roles,
         )

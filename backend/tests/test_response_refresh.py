@@ -234,7 +234,7 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
             actor.credential_expires_at,
         )
         assert new_subject.dependency_digest == old_subject.dependency_digest
-        restored = initiating_actor(db, new_job)
+        restored = initiating_actor(new_job)
     assert restored.credential_expires_at == actor.credential_expires_at
 
 

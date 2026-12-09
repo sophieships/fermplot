@@ -11,8 +11,7 @@ fermPlot separates private data by workspace:
   that linked rows are in one workspace.
 - A scoped lookup for a workspace or object that the principal cannot see answers
   "not found".
-- The runner reads the membership again inside the transaction of each change
-  (ADR-0002).
+- Admission checks workspace membership and role (ADR-0002).
 
 Catalogs, roles, settings and user accounts are platform data. All workspaces of a
 deployment share them.
@@ -32,8 +31,7 @@ No customer asked for the second case.
 - A deployment serves one organization. Its workspaces are teams of that organization.
   Platform data, platform admins and user accounts belong to the whole deployment.
 - The workspace boundary stays. Its parts are the workspace columns, the database
-  checks on linked rows, the "not found" answer and the membership check in the
-  transaction.
+  checks on linked rows, the "not found" answer and the admission check for membership.
 - fermPlot does not add protection between organizations that do not trust each other.
   It has no row-level security, no platform data for each organization and no limits
   for each organization.

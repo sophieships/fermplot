@@ -13,14 +13,21 @@ from typing import Any
 from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
-from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
+from app.db.corpus.studies import (
+    StudiesSidecar,
+    StudyDefinition,
+    StudyResponse,
+)
+from app.db.corpus.study_design import ConditionValue, condition_text
+from app.db.demo_productivity import author_productivity_runs, plan_productivity_runs
 from app.db.demo_study_inputs import (
     load_catalog,
     load_sidecar,
     manifest_run_keys,
     resolve_corpus_runs,
 )
-from app.db.study_api import Journal, StudyApi, active_scalar_responses, preview_with_backoff
+from app.db.study_api import Journal, StudyApi, active_responses, preview_with_backoff
+from app.schemas.analysis_plans import AnalysisPlanV1
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
 from app.schemas.experiment_lifecycle import CompleteExperiment, StartExperiment
 from app.schemas.experiment_membership import ExecutionBindingBatch
@@ -230,6 +237,13 @@ def _study_commands(
         ReferenceRunAdd.model_validate(reference)
     responses = []
     for response in study.responses:
+        if not isinstance(response, StudyResponse):
+            responses.append(
+                response.upsert(
+                    lambda code: _catalog_id(catalog["metrics"], code, "metric", study.key)
+                )
+            )
+            continue
         metric_id = _catalog_id(catalog["metrics"], response.metric_code, "metric", study.key)
         unit_id = (
             None
@@ -267,6 +281,8 @@ def _study_commands(
         "conditions": conditions,
         "references": references,
         "responses": responses,
+        "productivity_runs": plan_productivity_runs(study, runs),
+        "analysis_plan": _analysis_declarations(study),
         "lifecycle": lifecycle,
         "runs": [{"id": b["run_id"], "unit_label": b["unit_label"]} for b in bindings],
     }
@@ -421,6 +437,7 @@ def _apply_study(
         "references": len(study["references"]),
     }
     if study["responses"] and study["runs"]:
+        author_productivity_runs(api, journal, prefix, study.get("productivity_runs", ()))
         result.update(_author_responses(api, study, journal, prefix, path, experiment_id))
     result["status"] = _transition_lifecycle(api, study, journal, prefix, path, experiment_id)
     print(json.dumps(result), flush=True)
@@ -453,8 +470,14 @@ def _author_responses(
         recorded.append({"label": response["label"], "preview": preview})
         journal.save()
     for preview in recorded:
-        outcome = preview["preview"]["snapshot"]["result"]
-        if outcome["value"] is None or outcome["accounting"]["included"] == 0:
+        payload = preview["preview"]
+        if payload.get("kind") == "balance_response_preview":
+            outcome = payload["result"]
+            has_value = outcome["outcome"] == "value" and outcome["value"] is not None
+        else:
+            outcome = payload["snapshot"]["result"]
+            has_value = outcome["value"] is not None and outcome["accounting"]["included"] > 0
+        if not has_value:
             raise ValueError(
                 f"Representative preview for {study['key']} {preview['label']!r} has no "
                 f"value: {json.dumps(outcome)}"
@@ -467,7 +490,22 @@ def _author_responses(
         {"responses": study["responses"]},
         experiment_id,
     )
-    definitions = active_scalar_responses(api, path)
+    balance_labels = {r["label"] for r in study["responses"] if r["spec"]["schema_version"] == 2}
+    definitions = [
+        row
+        for row in active_responses(api, path)
+        if row["active_spec"]["spec"]["schema_version"] == 1 or row["label"] in balance_labels
+    ]
+    if declarations := study.get("analysis_plan"):
+        document = _resolve_analysis_plan(api, path, declarations, definitions)
+        journal.command(
+            api,
+            prefix + ":analysis-plan",
+            "PUT",
+            path + "/analysis-plan",
+            {"document": document},
+            experiment_id,
+        )
     api.request("POST", "/api/auth/refresh")
     api.pending_jobs = True
     run_ids = [run["id"] for run in study["runs"]]
@@ -536,8 +574,50 @@ def _transition_lifecycle(
     return status
 
 
+def _analysis_declarations(study: StudyDefinition) -> dict[str, Any] | None:
+    plan = study.analysis_plan
+    if plan is None:
+        return None
+    return {
+        "effects_model": plan.effects_model,
+        "factor_codings": plan.factor_codings,
+        "upper_limits": {
+            r.label: r.range_high
+            for r in study.responses
+            if r.label == plan.candidate_upper_limit_response
+        },
+    }
+
+
+def _resolve_analysis_plan(
+    api: StudyApi, path: str, declarations: dict[str, Any], responses: list[dict[str, Any]]
+) -> dict[str, JsonValue]:
+    factors = {
+        f["name"]: f["id"]
+        for f in api.page(path + "/factors", "factors")
+        if f["retired_at"] is None
+    }
+    response_ids = {r["label"]: r["id"] for r in responses}
+    limits = declarations["upper_limits"]
+    return AnalysisPlanV1.model_validate(
+        {
+            "schema_version": 1,
+            "effects_model": declarations["effects_model"],
+            "factor_codings": [
+                {"factor_id": factors[name], "coding": coding}
+                for name, coding in declarations["factor_codings"].items()
+            ],
+            "response_limits": [
+                {"response_id": response_ids[label], "upper": upper}
+                for label, upper in limits.items()
+            ],
+            "constrain_candidates": bool(limits),
+        }
+    ).model_dump(mode="json")
+
+
 def verify_studies(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, int]:
-    """Refuse unless every declared study exists in the workspace with all its runs bound."""
+    """Check the studies' bound runs and declared analysis plans against the sidecar."""
     experiments = [
         row for row in api.page("/api/experiments", "experiments") if row["status"] != "archived"
     ]
@@ -560,6 +640,12 @@ def verify_studies(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, int]:
                 f"{study.key}: {counts[study.key]} runs bound, the sidecar binds "
                 f"{len(study.run_keys())}"
             )
+        if (declarations := _analysis_declarations(study)) is not None:
+            path = f"/api/experiments/{experiment_id}"
+            current = api.request("GET", path + "/analysis-plan")["current"]
+            expected = _resolve_analysis_plan(api, path, declarations, active_responses(api, path))
+            if current is None or current["document"] != expected:
+                problems.append(f"{study.key}: analysis plan differs from the sidecar")
     if problems:
         raise RuntimeError("Studies differ from the sidecar: " + "; ".join(problems))
     return counts
@@ -592,12 +678,15 @@ def main() -> None:
         parser.error("--output is required unless --verify")
     if args.apply and args.journal is None:
         parser.error("--apply requires --journal (retain it for every restart)")
+    try:
+        sidecar = load_sidecar(args.studies)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     credentials = json.loads(args.credentials.read_text())
     api = StudyApi(
         args.base_url, {key: credentials[key] for key in ("email", "password")}, args.workspace
     )
     try:
-        sidecar = load_sidecar(args.studies)
         if args.verify:
             print(json.dumps(verify_studies(api, sidecar)))
         corpus_runs = resolve_corpus_runs(api, sidecar, manifest_run_keys(args.studies, sidecar))

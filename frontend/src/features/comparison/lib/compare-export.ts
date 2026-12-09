@@ -1,10 +1,10 @@
-import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import { sanitizeCsvCell } from '@/features/runs/lib/export';
 import { downloadFile } from '@/lib/download';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries, CohortSample } from './compare-cohort';
+import type { LiveComparisonSnapshot } from './comparison-provenance';
 
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
 const CSV_BLOB_OPTIONS = { type: 'text/csv;charset=utf-8' };
@@ -113,7 +113,7 @@ function csvTable(time: CsvTimeColumn, columns: readonly CsvColumn[]): string {
 export function cohortPanelCsv(
   panel: CohortPanel,
   alignment: CompareAlignment,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): string {
   const unit = formatUnitSymbol(panel.unit);
   const content = csvTable(
@@ -131,7 +131,7 @@ export function cohortPanelCsv(
 export function cohortBundleCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): string {
   const content = csvTable(
     csvTimeColumn(alignment),
@@ -152,7 +152,7 @@ export function cohortBundleCsv(
 export function cohortBundleLongCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): string {
   const time = csvTimeColumn(alignment);
   const header = [
@@ -217,7 +217,7 @@ function csvFilename(name: string): string {
   return `cohort-${slug(name)}-${new Date().toISOString().slice(0, 10)}.csv`;
 }
 
-function withProvenance(content: string, provenance?: ScientificProvenance): string {
+function withProvenance(content: string, provenance?: LiveComparisonSnapshot): string {
   return provenance
     ? `# fermplot_provenance,${sanitizeCsvCell(JSON.stringify(provenance))}\n${content}`
     : content;
@@ -226,7 +226,7 @@ function withProvenance(content: string, provenance?: ScientificProvenance): str
 export function downloadCohortPanelCsv(
   panel: CohortPanel,
   alignment: CompareAlignment,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): void {
   downloadFile(
     new Blob([cohortPanelCsv(panel, alignment, provenance)], CSV_BLOB_OPTIONS),
@@ -243,7 +243,7 @@ export function downloadCohortBundleCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
   label: string,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): void {
   downloadFile(
     new Blob([cohortBundleCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),
@@ -256,7 +256,7 @@ export function downloadCohortLongCsv(
   panels: readonly CohortPanel[],
   alignment: CompareAlignment,
   label: string,
-  provenance?: ScientificProvenance
+  provenance?: LiveComparisonSnapshot
 ): void {
   downloadFile(
     new Blob([cohortBundleLongCsv(panels, alignment, provenance)], CSV_BLOB_OPTIONS),

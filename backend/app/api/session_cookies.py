@@ -23,6 +23,7 @@ from app.core.tokens import access_ttl, issue_access_token, refresh_ttl
 from app.models.domain import User
 from app.schemas.auth import Principal
 
+# Update https://fermplot.com/privacy if the cookies used to keep users signed in change.
 JWT_REFRESH_COOKIE = "fermplot_refresh"
 ACCESS_COOKIE_PATH = "/"
 # Path-scoped so the long-lived refresh credential is not sent on every API call.

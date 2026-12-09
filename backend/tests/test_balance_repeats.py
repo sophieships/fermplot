@@ -7,11 +7,14 @@ from uuid import UUID
 import pytest
 
 from app.schemas.balance_roles import MetricIdentity
-from app.services.balance_repeats import BalanceEvaluationInput, BalanceObservation
-from app.services.reactor_inputs import Withdrawals
-from app.services.reactor_record import OpeningContext, WithdrawalSource
-from app.services.retained_balance_projection import retain_balance_result
-from app.services.scientific_balance import evaluate_balance
+from app.services.balance.evaluator import (
+    BalanceEvaluationInput,
+    BalanceObservation,
+    evaluate_balance_spec,
+    retain_balance_result,
+)
+from app.services.balance.kernel import OpeningContext, WithdrawalSource
+from app.services.balance.run_facts import Withdrawals
 from app.services.scientific_methods import Observation, Outcome, ResolvedAcquisition
 from tests.scientific_balance_fixtures import (
     ACQUISITION,
@@ -52,10 +55,11 @@ def _formation(repeats, *, draws=((10, 0.1),), limit=None):
         opening=OpeningContext(RUN, 0, substrates=frozenset({"glucose"})),
         withdrawals=Withdrawals(WithdrawalSource.SAMPLES, ((0, 0.1), *draws)),
     )
-    return evaluate_balance(
+    return evaluate_balance_spec(
         balance_spec(NET, ("concentration",), gap=10),
         {"concentration": run_input},
         {UNIT: MetricIdentity("concentration", "glucose")},
+        {},
         facts=facts,
         channels=channels,
     )

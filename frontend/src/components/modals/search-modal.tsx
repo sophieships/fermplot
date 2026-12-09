@@ -48,8 +48,7 @@ const PAGES: ReadonlyArray<{ label: string; href: string; icon: Icon }> = [
   { label: 'Compare', href: '/analytics/compare', icon: IconChartBar },
 ];
 
-// Only fields whose facet key is also the `/runs?<key>=` param: `model_key` (`?model`) and
-// `anomaly_profile` (`?anomaly`) would link and filter nothing (use-runs-filters.ts).
+// Only fields whose facet key is also the `/runs?<key>=` param: `model_key` uses `?model`.
 type FilterParam = Extract<
   keyof RunFacets,
   'program' | 'site' | 'organism' | 'product' | 'campaign'

@@ -31,6 +31,7 @@ from app.models.domain import (
 from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.experiment_responses import RESPONSE_SPEC
 from app.services.audit import stage_required_audit
+from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import (
     CommandContext,
     CommandHandler,
@@ -40,14 +41,10 @@ from app.services.command_receipts import (
 )
 from app.services.experiments import assert_experiment_revision, visible_experiment
 from app.services.jobs import NewJob, enqueue_many
-from app.services.pilot_catalogue_plans import (
-    ActivePlan,
-    active_plan,
-    changed_plan_rows,
-)
+from app.services.pilot_catalogue_plans import require_current_plan_catalogue
+from app.services.pilot_plan_selection import ActivePlan, active_plan
 from app.services.prepared_cells import prepared_cell
 from app.services.prepared_study import _responses, _retained
-from app.services.response_balance_inputs import ResponsePlanAdmission
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -219,12 +216,7 @@ def _prepare_admission(
     if plan is None:
         raise HTTPException(409, detail={"code": "pilot_plan_inactive"})
     epoch = read_catalog_epoch(db)
-    changed_rows = changed_plan_rows(db, plan.registration, epoch)
-    if changed_rows is not None:
-        detail = (
-            {"changed_rows": changed_rows} if changed_rows else {"reason": "registration_required"}
-        )
-        raise HTTPException(409, detail={"code": "pilot_plan_stale", **detail})
+    require_current_plan_catalogue(db, plan.registration, epoch)
     lock_workspace_control(db, workspace_id)
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
     if mode == "system":

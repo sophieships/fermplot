@@ -1,9 +1,12 @@
-"""A run's growth suggestion, read from its channel rows and never stored."""
+"""A run's growth suggestion from channel and assay observations."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from functools import partial
+from math import isfinite
 from uuid import UUID
 
 import numpy as np
@@ -24,27 +27,91 @@ from app.schemas.growth_suggestion import (
     SuggestionRate,
     SuggestionWindow,
 )
-from app.services.channel_series import ChannelSeries, read_channel_series
+from app.schemas.series import AcquisitionRead
+from app.services.channel_series import ChannelPoints, read_channel_series
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
+from app.services.run_companions import RunAssayObservation, read_run_assay_observations
 from app.services.scientific_methods import EVALUATOR_VERSION, RateScalarResult
 from app.services.scientific_rate_units import log_chain_compatible
 
-BIOMASS_QUANTITY_KIND = "concentration"
 BIOMASS_SPECIES = ("biomass", "viable_cells")
 
 
-def _series_points(series: ChannelSeries) -> list[SuggestionPoint]:
-    points = series.points
-    return [
-        SuggestionPoint(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
-        for time, value, numeric, quality in zip(
-            points.time_hours.tolist(),
-            points.value.tolist(),
-            points.plottable.tolist(),
-            points.quality.tolist(),
-            strict=True,
+@dataclass(slots=True)
+class _SuggestionSeries:
+    acquisition: AcquisitionRead
+    unit_id: UUID | None
+    unit: str | None
+    points: ChannelPoints | list[SuggestionPoint]
+
+    def holds_numbers(self, qualities: tuple[SelectableQuality, ...] | None = None) -> bool:
+        if isinstance(self.points, ChannelPoints):
+            numeric = self.points.plottable
+            if qualities is not None:
+                codes = [CHANNEL_QUALITY_CODES.index(quality) for quality in qualities]
+                numeric &= np.isin(self.points.quality, codes)
+            return bool(numeric.any())
+        return any(
+            point.time_hours is not None
+            and point.value is not None
+            and isfinite(point.value)
+            and (qualities is None or point.quality in qualities)
+            for point in self.points
         )
-    ]
+
+    def suggestion_points(self) -> list[SuggestionPoint]:
+        points = self.points
+        if isinstance(points, list):
+            return points
+        return [
+            SuggestionPoint(time, value if numeric else None, CHANNEL_QUALITY_CODES[quality])
+            for time, value, numeric, quality in zip(
+                points.time_hours.tolist(),
+                points.value.tolist(),
+                points.plottable.tolist(),
+                points.quality.tolist(),
+                strict=True,
+            )
+        ]
+
+
+def _assay_series(
+    observations: Iterable[RunAssayObservation],
+) -> list[tuple[UUID, _SuggestionSeries]]:
+    groups: dict[tuple[UUID, UUID, int | None, UUID | None, str | None], list[SuggestionPoint]] = {}
+    series: list[tuple[UUID, _SuggestionSeries]] = []
+    for row in observations:
+        key = (row.metric_id, row.acquisition.id, row.metric_version, row.unit_id, row.method)
+        if key not in groups:
+            points: list[SuggestionPoint] = []
+            groups[key] = points
+            series.append(
+                (row.metric_id, _SuggestionSeries(row.acquisition, row.unit_id, row.unit, points))
+            )
+        groups[key].append(SuggestionPoint(row.time_hours, row.value, row.quality))
+    return series
+
+
+def _numeric_series(
+    db: Session, actor: Principal, run_id: UUID, origin: datetime | None
+) -> dict[UUID, list[_SuggestionSeries]]:
+    numeric: dict[UUID, list[_SuggestionSeries]] = {}
+    for channel in read_channel_series(db, actor, run_ids=[run_id]).series:
+        identity = channel.identity
+        series = _SuggestionSeries(
+            identity.acquisition, identity.unit_id, identity.unit, channel.points
+        )
+        if series.holds_numbers():
+            numeric.setdefault(identity.measurement_type_id, []).append(series)
+
+    channel_metrics = set(numeric)
+    assays = read_run_assay_observations(db, run_id, origin=origin)
+    for metric_id, series in _assay_series(
+        row for row in assays if row.metric_id not in channel_metrics
+    ):
+        if series.holds_numbers():
+            numeric.setdefault(metric_id, []).append(series)
+    return numeric
 
 
 def _rate(rate: RateScalarResult, doubling_time_hours: float | None) -> SuggestionRate:
@@ -67,72 +134,69 @@ def read_growth_suggestion(
     metric_id: UUID | None = None,
     qualities: tuple[SelectableQuality, ...] = ("good",),
 ) -> GrowthSuggestionRead:
-    """Suggest a growth window and rate from the run's channel rows; nothing is stored.
+    """Suggest a growth window and rate from one series on the run.
 
-    Without ``metric_id`` the series is the run's one biomass or viable-cell concentration
-    metric that holds a number. The suggestion never joins two series. A series whose
-    unit has an offset from its root unit, such as degrees Celsius against kelvin, has no
-    log-linear rate and answers ``log_unit_incompatible``.
+    Without ``metric_id`` the candidate measures biomass or viable-cell concentration
+    or optical density. Numeric channel series take precedence within a metric. A
+    series whose unit has an offset from its root unit has no log-linear rate.
 
     Raises:
         NotVisible: the actor's workspace holds no such run.
         Refusal: 404 ``metric_not_found`` when ``metric_id`` names no metric that holds
-            a number on the run.
+            a usable number on the run.
     """
-    revision = db.scalar(
-        select(Run.data_revision).where(
-            Run.workspace_id == active_workspace(actor).id, Run.id == run_id
+    workspace_id = active_workspace(actor).id
+    run = db.execute(
+        select(Run.data_revision, Run.origin_ts_utc).where(
+            Run.workspace_id == workspace_id, Run.id == run_id
         )
-    )
-    if revision is None:
+    ).one_or_none()
+    if run is None:
         raise NotVisible()
-    metrics = [
-        SuggestionMetric(id=row.id, code=row.code, name=row.name)
-        for row in db.execute(
-            select(MeasurementType.id, MeasurementType.code, MeasurementType.name)
-            .where(
-                MeasurementType.id == metric_id
-                if metric_id is not None
-                else MeasurementType.is_active
-                & (MeasurementType.quantity_kind == BIOMASS_QUANTITY_KIND)
-                & MeasurementType.species.in_(BIOMASS_SPECIES)
+    numeric = _numeric_series(db, actor, run_id, run.origin_ts_utc)
+    run_metrics = db.scalars(
+        select(MeasurementType)
+        .where(MeasurementType.id.in_(numeric))
+        .order_by(MeasurementType.name, MeasurementType.code)
+    ).all()
+    available_metrics = [
+        SuggestionMetric(id=metric.id, code=metric.code, name=metric.name) for metric in run_metrics
+    ]
+    present = [
+        read
+        for metric, read in zip(run_metrics, available_metrics, strict=True)
+        if (
+            metric.id == metric_id
+            if metric_id is not None
+            else metric.is_active
+            and (
+                metric.quantity_kind == "optical_density"
+                or (metric.quantity_kind == "concentration" and metric.species in BIOMASS_SPECIES)
             )
-            .order_by(MeasurementType.name, MeasurementType.code)
         )
     ]
-    numeric: dict[UUID, list[ChannelSeries]] = {}
-    if metrics:
-        read = read_channel_series(
-            db, actor, run_ids=[run_id], metric_codes=[metric.code for metric in metrics]
-        )
-        for series in read.series:
-            if series.points.plottable.any():
-                numeric.setdefault(series.identity.measurement_type_id, []).append(series)
-    present = [metric for metric in metrics if metric.id in numeric]
-
     result = partial(
         GrowthSuggestionRead,
         run_id=run_id,
-        data_revision=str(revision),
+        data_revision=str(run.data_revision),
         quality=qualities,
         evaluator_version=EVALUATOR_VERSION,
+        available_metrics=available_metrics,
     )
     if not present:
         if metric_id is not None:
             raise Refusal(RefusalKind.NOT_FOUND, "metric_not_found", headers=NO_STORE)
-        return result(outcome="no_biomass_metric")
+        return result(
+            outcome="no_biomass_metric",
+            message="No biomass, viable-cell or optical-density data on this run",
+        )
     if len(present) > 1:
         return result(
             outcome="metric_choice_required",
             candidates=[SuggestionCandidate(metric=metric) for metric in present],
         )
     (metric,) = present
-    codes = [CHANNEL_QUALITY_CODES.index(quality) for quality in qualities]
-    holding = [
-        series
-        for series in numeric[metric.id]
-        if (series.points.plottable & np.isin(series.points.quality, codes)).any()
-    ]
+    holding = [item for item in numeric[metric.id] if item.holds_numbers(qualities)]
     if len(holding) > 1:
         return result(
             outcome="series_choice_required",
@@ -140,8 +204,8 @@ def read_growth_suggestion(
             candidates=[
                 SuggestionCandidate(
                     metric=metric,
-                    acquisition=series.identity.acquisition,
-                    unit=series.identity.unit,
+                    acquisition=series.acquisition,
+                    unit=series.unit,
                 )
                 for series in holding
             ],
@@ -152,15 +216,15 @@ def read_growth_suggestion(
     of_series = partial(
         result,
         metric=metric,
-        acquisition=series.identity.acquisition,
-        unit=series.identity.unit,
+        acquisition=series.acquisition,
+        unit=series.unit,
     )
-    unit_id = series.identity.unit_id
+    unit_id = series.unit_id
     if unit_id is not None and not log_chain_compatible(
         unit_id, {unit.id: unit for unit in db.scalars(select(Unit))}
     ):
         return of_series(outcome="log_unit_incompatible")
-    suggestion = suggest_growth(_series_points(series), qualities)
+    suggestion = suggest_growth(series.suggestion_points(), qualities)
     window, rate = suggestion.window, suggestion.rate
     chosen = partial(of_series, search_nonpositive_excluded=suggestion.search_nonpositive_excluded)
     if window.budget_exceeded:

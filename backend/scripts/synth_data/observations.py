@@ -53,10 +53,13 @@ def derive_observations(series: dict[str, list[SamplePoint]], aliases: dict[str,
         integral = []
         complete = bool(points and points[0].time_h == 0)
         for index, point in enumerate(points):
-            complete = complete and point.value is not None
-            if complete and index:
+            value = point.value
+            complete = complete and value is not None
+            if complete and index and value is not None:
                 previous = points[index - 1]
-                total += (previous.value + point.value) * (point.time_h - previous.time_h) / 48.0
+                if previous.value is None:
+                    raise ValueError(f"Missing {VCD} reading at {previous.time_h} h")
+                total += (previous.value + value) * (point.time_h - previous.time_h) / 48.0
             integrated = round(total, 5) if complete else None
             integral.append(SamplePoint(time_h=point.time_h, value=integrated))
         series[IVCD] = integral

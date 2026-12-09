@@ -1,10 +1,6 @@
 """Signed-token claims, separation of credential types, and malformed input."""
 
-import os
-import subprocess
-import sys
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 import jwt
@@ -115,30 +111,6 @@ def test_unusable_secret_is_refused(monkeypatch, secret):
         monkeypatch.setenv("JWT_SECRET", secret)
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         issue_access_token(uuid4())
-
-
-@pytest.mark.parametrize(
-    "environment,expected",
-    [
-        ({"JWT_SECRET": ""}, "JWT_SECRET"),
-        ({"JWT_SECRET": SECRET, "JWT_ACCESS_TTL_SECONDS": "15m"}, "JWT_ACCESS_TTL_SECONDS"),
-    ],
-)
-def test_importing_in_jwt_mode_refuses_an_unusable_configuration(environment, expected):
-    completed = subprocess.run(
-        [sys.executable, "-c", "import app.core.tokens"],
-        cwd=Path(__file__).resolve().parents[1],
-        env={
-            **{k: v for k, v in os.environ.items() if not k.startswith("JWT_")},
-            "AUTH_MODE": "jwt",
-            **environment,
-        },
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert completed.returncode != 0
-    assert expected in completed.stderr
 
 
 @pytest.mark.parametrize(

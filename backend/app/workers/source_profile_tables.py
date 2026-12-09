@@ -13,8 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.job_status import JobRefusal, JobState
-from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutProfile, LayoutRefusal
 from app.db.database import DATABASE_URL
 from app.models.domain import SourceProfile, SourceProfileRevision, SourceProfileRevisionState
 from app.models.source_profile_scan import SourceProfileScanProgress
@@ -45,11 +44,14 @@ _CHUNK_SECONDS = 5.0
 def _live_revision(
     db: Session, claim: JobClaim, *, lock: bool = False
 ) -> SourceProfileRevision | None:
+    revision_id = claim.payload["revision_id"]
+    if not isinstance(revision_id, str):
+        raise ValueError(f"Staged table job revision ID must be a string: {revision_id!r}")
     query = (
         select(SourceProfileRevision)
         .join(SourceProfile, SourceProfile.id == SourceProfileRevision.profile_id)
         .where(
-            SourceProfileRevision.id == UUID(claim.payload["revision_id"]),
+            SourceProfileRevision.id == UUID(revision_id),
             SourceProfileRevision.workspace_id == claim.workspace_id,
             SourceProfileRevision.state == SourceProfileRevisionState.APPROVED,
             SourceProfile.retired_at.is_(None),

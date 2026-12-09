@@ -145,9 +145,10 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         "effects_supported_optimum",
         1,
         "Search the supported response surface from several starting points"
-        " (Myers, Montgomery, and Anderson-Cook, chapter 6) using SciPy SLSQP (Kraft, 1988).",
+        " (Myers, Montgomery, and Anderson-Cook, chapter 6) using SciPy SLSQP (Kraft, 1988)."
+        " An analysis plan can require passing its response limits during the search.",
         "tests/test_study_effects_optimum.py::test_box_behnken_optimum_lies_on_the_leverage_boundary",
-        schema_paths=("EffectsCandidate.coded",),
+        schema_paths=("EffectsCandidate.coded", "AnalysisPlanV1.constrain_candidates"),
     ),
     "effects_limit_verdict": ChoiceEntry.default(
         "Limit verdict",

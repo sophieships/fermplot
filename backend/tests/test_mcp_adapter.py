@@ -483,7 +483,7 @@ def test_get_capabilities_reports_the_pinned_sdk_and_the_credential_restriction(
         "workspace_id": str(WORKSPACE),
         "tools": list(TOOL_NAMES),
     }
-    assert (SDK_VERSION, SDK_PROTOCOL_VERSION) == ("2.2.0", "2026-07-28")
+    assert (SDK_VERSION, SDK_PROTOCOL_VERSION) == ("2.3.0", "2026-07-28")
     assert init.protocol_version == "2025-11-25"
     assert body["restriction"].startswith("Fixed to 3 explicit runs")
     assert body["capabilities"] == capabilities
@@ -494,6 +494,6 @@ def test_the_committed_guide_and_tool_fixtures_are_current():
 
     assert (FIXTURES / TOOLS_FILE).read_text() == render_manifest(manifest)
     assert (FIXTURES / GUIDE_FILE).read_text() == render_guide(manifest)
-    assert manifest["adapter"]["sdk"] == {"package": "mcp", "version": "2.2.0"}
+    assert manifest["adapter"]["sdk"] == {"package": "mcp", "version": "2.3.0"}
     assert manifest["adapter"]["sdk_protocol_version"] == "2026-07-28"
     assert [tool["name"] for tool in manifest["tools"]] == list(TOOL_NAMES)

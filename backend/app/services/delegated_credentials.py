@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
+from fastapi import HTTPException
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.auth import session_is_live
 from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
 from app.core.delegated_credentials import (
@@ -19,6 +21,7 @@ from app.core.delegated_credentials import (
 )
 from app.core.digests import sha256_hex, short_fingerprint
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.kernel.roles import role_at_least
 from app.models.domain import (
     AuditAction,
     CredentialRevocationReason,
@@ -27,8 +30,12 @@ from app.models.domain import (
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
     DelegatedResourceMode,
+    Role,
     Run,
     TargetType,
+    User,
+    Workspace,
+    WorkspaceMembership,
 )
 from app.schemas.auth import Principal
 from app.schemas.delegated_credentials import (
@@ -41,6 +48,7 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 
 ISSUANCE_LOCK = "delegated_credential.issue"
+MINTING_ROLE = "scientist"
 
 
 class DelegatedCredentialLimitReached(Refusal):
@@ -154,6 +162,33 @@ def _resolve_fixed_runs(db: Session, workspace_id: UUID, run_ids: list[UUID]) ->
     return sorted(visible, key=str)
 
 
+def _lock_issuing_authority(db: Session, workspace_id: UUID, actor: Principal) -> None:
+    # A revocation sweep must either see the new credential or finish before this check.
+    workspace_status = db.scalar(
+        select(Workspace.status).where(Workspace.id == workspace_id).with_for_update(read=True)
+    )
+    if workspace_status != "active":
+        raise NotVisible()
+    user_active = db.scalar(
+        select(User.is_active).where(User.id == actor.id).with_for_update(read=True)
+    )
+    if user_active is not True or not session_is_live(db, actor.session_id, actor.id):
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    role = db.scalar(
+        select(Role.name)
+        .join(WorkspaceMembership, WorkspaceMembership.role_id == Role.id)
+        .where(
+            WorkspaceMembership.workspace_id == workspace_id,
+            WorkspaceMembership.user_id == actor.id,
+            WorkspaceMembership.is_active.is_(True),
+        )
+    )
+    if role is None:
+        raise NotVisible()
+    if not role_at_least(role, MINTING_ROLE):
+        raise Refusal(RefusalKind.FORBIDDEN, "workspace_permission_denied")
+
+
 def create_credential(
     db: Session,
     *,
@@ -165,14 +200,17 @@ def create_credential(
     """Stage one credential and return it with the secret the caller must show once.
 
     Issuance for one bearer in one workspace is serialized on its own advisory lock,
-    taken after the command's own key lock and the authority locks. Counting the active
+    taken after the issuer's workspace and account locks. Counting the active
     credentials and inserting the new one are otherwise separate statements, so two
     requests carrying different idempotency keys could both see the last free slot.
 
     Raises:
         DelegatedCredentialLimitReached: The bearer is already at the active ceiling.
-        HTTPException: 404 when a requested run is not visible in this workspace.
+        NotVisible: The workspace or membership is no longer active.
+        Refusal: The holder no longer meets the minting role.
+        HTTPException: The holder's session is revoked or a requested run is hidden.
     """
+    _lock_issuing_authority(db, workspace_id, actor)
     db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": advisory_lock_key(workspace_id, actor.id, ISSUANCE_LOCK)},
@@ -297,13 +335,6 @@ def revoke_ended_credentials(
     workspace_id: UUID | None = None,
 ) -> int:
     """Revoke every unrevoked credential whose authority an identity change just ended.
-
-    A delegated command, minting included, locks the workspace and the account ``FOR
-    SHARE`` before its credential and membership. Call this after locking the workspace
-    or the holder's account ``FOR UPDATE``: that lock waits for any mint already past its
-    authority check to commit, so this sweep sees the new credential, and refuses any
-    later mint. Change the membership row only afterwards; locking it before the
-    credentials deadlocks against a running command.
 
     Returns:
         How many credentials were revoked.

@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
-from app.services.study_effects_optimum import search_optima
-from app.services.study_effects_predictions import predict_setting
+from app.services.effects.fit.optimum import search_optima
+from app.services.effects.fit.predictions import predict_setting
 from scripts.effects_reference.designs import ordered_labels
 from tests.test_effects_reference import _compare
 from tests.test_effects_reference_optima import _plant

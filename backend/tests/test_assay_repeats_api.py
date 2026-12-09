@@ -28,15 +28,15 @@ def _create_sample(client, headers, run_id, code, time):
 def test_assay_upload_stores_repeats_in_one_sample_and_acquisition(
     requires_postgres, client, monkeypatch, tmp_path, columns, first, second, expected
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("assay repeat upload")
     content = (
         f"sample_code,sample_time_hours,analyte,value,unit,method,{columns}\n"
         f"S10,10,glucose,5.0,g/L,HPLC,{first}\nS10,10,glucose,5.4,g/L,HPLC,{second}\n"
     )
-    job = ingest(client, api_key, "repeat.csv", content, run_id, file_kind="assay")
+    job = ingest(client, auth, "repeat.csv", content, run_id, file_kind="assay")
     assert job["status"] == "completed", job
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     rows = sorted(response.json()["assay_results"], key=lambda row: row["value_numeric"])
     assert [r["value_numeric"] for r in rows] == [5.0, 5.4]
@@ -49,30 +49,30 @@ def test_assay_upload_stores_repeats_in_one_sample_and_acquisition(
 def test_assay_upload_refuses_a_byte_identical_row(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("duplicate assay row")
     row = "S10,10,glucose,5.0,g/L,A,I1,1\n"
     content = (
         "sample_code,sample_time_hours,analyte,value,unit,aliquot,injection,repeat\n" + row * 2
     )
-    job = ingest(client, api_key, "duplicate.csv", content, run_id, file_kind="assay")
+    job = ingest(client, auth, "duplicate.csv", content, run_id, file_kind="assay")
     assert (job["status"], job["error_code"]) == ("dead_letter", "assay_duplicate_result")
     assert job["safe_error_message"] == (
         "Rows 2 and 3 repeat glucose for sample S10. "
         "Shared repeat fields are aliquot 'A', injection 'I1', repeat 1."
     )
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
     assert response.json()["assay_results"] == []
 
 
 def test_assay_upload_names_the_invalid_repeat_cell(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("invalid assay repeat")
     content = "sample_code,sample_time_hours,analyte,value,unit,repeat\nS10,10,glucose,5,g/L,1.5\n"
 
-    job = ingest(client, api_key, "invalid-repeat.csv", content, run_id, file_kind="assay")
+    job = ingest(client, auth, "invalid-repeat.csv", content, run_id, file_kind="assay")
 
     assert (job["status"], job["error_code"]) == ("dead_letter", "assay_csv_invalid")
     assert (
@@ -81,17 +81,17 @@ def test_assay_upload_names_the_invalid_repeat_cell(
 
 
 def test_assay_upload_admits_blank_repeat_labels(requires_postgres, client, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("blank assay repeat fields")
     content = (
         "sample_code,sample_time_hours,analyte,value,unit,aliquot,injection,repeat\n"
         "S10,10,glucose,5.0,g/L,,,\n"
     )
 
-    job = ingest(client, api_key, "blank-labels.csv", content, run_id, file_kind="assay")
+    job = ingest(client, auth, "blank-labels.csv", content, run_id, file_kind="assay")
 
     assert job["status"] == "completed", job
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     (row,) = response.json()["assay_results"]
     assert (row["value_numeric"], row["aliquot"], row["injection"], row["repeat_ordinal"]) == (
@@ -105,7 +105,7 @@ def test_assay_upload_admits_blank_repeat_labels(requires_postgres, client, monk
 def test_manual_assays_and_explicit_repeats_share_the_run_metric_method_set(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     run_id = create_run("manual repeat set")
     sample_id = _create_sample(client, headers, run_id, "S10", 10)
     next_sample_id = _create_sample(client, headers, run_id, "S11", 11)

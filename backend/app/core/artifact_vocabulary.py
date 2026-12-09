@@ -20,7 +20,7 @@ ArtifactEdgeKindName = Literal[
 ]
 ArtifactManifestKindName = Literal["series_selection:v1", "prepared_study:v1", "citations:v1"]
 AttributionPrincipalType = Literal["user", "service"]
-AttributionCredentialKind = Literal["session", "api_key", "development", "delegated"]
+AttributionCredentialKind = Literal["session", "development", "delegated"]
 
 DataState = Literal["fresh", "stale", "unavailable"]
 DefinitionState = Literal["current", "older_version"]

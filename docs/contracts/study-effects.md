@@ -4,16 +4,17 @@
 accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
 request. Effects captures retain the response and its model version.
 
-`backend/app/services/study_effects.py` fits one model to one response of one experiment and
+`backend/app/services/effects/fit/model.py` fits one model to one response of one experiment and
 returns either the fit or a named refusal with no number. It is the one inferential method
 the [scientific workbench](scientific-workbench.md) accepts.
 
 ## Inputs
 
 - **Units.** A unit is what the fit counts one time: one `independent` design unit, or
-  one replicate group of `grouped` design units. The fit treats the units as independent
-  of each other. A unit has an id, a block label or none, one level per declared factor
-  (text) and its values. A unit from a replicate group has one value for each run of
+  one replicate group of `grouped` design units. A unit has an ID, optional block and
+  whole-plot labels, one level per declared factor (text) and its values. Units within
+  a labelled whole plot share its randomization. Group members share a whole-plot
+  label, just as they share a block label. A unit from a replicate group has one value for each run of
   the group; a missing value is `None`. Each unit says whether each of its design units
   has a declared replicate kind. The [experiment read](#the-experiment-read) groups runs into
   units.
@@ -422,17 +423,20 @@ coordinate is within `10⁻⁹` coded units. Otherwise it reports “Within test
 Combination untested.” This same support rule constrains the search for a predicted
 optimum. [Montgomery, Peck, and Vining, section 3.9](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
 
-The canonical analysis and optimum search use the same ridge rule. A surface is
-a ridge when the largest curvature eigenvalue magnitude is at most `10⁻⁹` times
-the largest magnitude among all fitted coefficients, including the intercept.
-The coefficient scale gives a reference for roundoff even when every curvature
-direction contains only rounding residue, as with a linear or constant response.
-Changing raw response units scales the eigenvalues and coefficients by the same
-factor. A surface is also a ridge when any curvature eigenvalue magnitude is at
-most `10⁻⁹` times the largest eigenvalue magnitude.
-This comparison follows the numerical rank convention and absorbs rounding error
-in a weak curvature direction. The absolute eigenvalues of a symmetric matrix
-are its singular values.
+Canonical analysis of a quadratic classifies the stationary point by the
+eigenvalues of the second-order coefficient matrix.
+[NIST/SEMATECH e-Handbook of Statistical Methods, Technical Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm).
+
+The canonical analysis and optimum search use the same numerical rank rule.
+A surface is a ridge when its largest curvature eigenvalue magnitude is at most
+`10⁻⁹` times the largest coefficient magnitude among terms with a numeric factor.
+Those terms include numeric main effects, squares and interactions with numeric
+or categorical factors. The relative scale uses only terms that vary along a
+numeric axis. A surface is also a ridge when any curvature eigenvalue magnitude
+is at most `10⁻⁹` times the largest eigenvalue magnitude or at most the rounding
+floor in [A residual of zero](#a-residual-of-zero). The floor accounts for
+roundoff left in the curvature when fitting responses with a large offset.
+The absolute eigenvalues of a symmetric matrix are its singular values.
 [Golub and Van Loan, *Matrix Computations*, fourth edition, section 5.4.1](https://epubs.siam.org/doi/book/10.1137/1.9781421407944).
 
 For a full-quadratic fit of a maximizing or minimizing response, the search
@@ -450,7 +454,8 @@ coordinates within `10⁻⁶` coded units, the precision SLSQP reaches here. The
 settings, the pointwise prediction and its support, and whether the setting is
 on the leverage boundary or a box face. The label “Run design point” requires the
 same fitted-unit match as tested prediction support. The read reports each searched
-setting as a candidate for confirmation, regardless of its limit verdicts.
+setting as a candidate for confirmation. By default it reports the limit verdicts at
+that setting.
 [Myers, Montgomery, and Anderson-Cook, *Response Surface Methodology*, chapter 6](https://www.wiley.com/en-us/response-surface-methodology-process-and-product-optimization-using-designed-experiments-4th-edition-p-9781118916018).
 [Kraft (1988), *A Software Package for Sequential Quadratic Programming*, DFVLR-FB 88-28](https://docs.scipy.org/doc/scipy/reference/optimize.minimize-slsqp.html).
 
@@ -463,7 +468,13 @@ when the upper end is at or below the low limit or the lower end is at or above 
 high limit. Every other verdict is unknown. At a candidate setting, each active
 response with a declared limit uses its own fitted model and support. An unsupported
 prediction carries its support warning. An unavailable prediction gives an unknown
-verdict and the reason. Only the optimized response constrains the search.
+verdict and the reason. With `constrain_candidates`, the same SLSQP search requires
+each active limited response to support the setting and to pass. It keeps each
+prediction bound at least 10⁻⁹ × max(1, |limit|) inside its declared limit, with a
+feasibility tolerance of 10⁻¹² on that relative margin. If it finds no feasible setting
+in a categorical combination, it reports no candidate there.
+If a constrained search has no candidate, it names the limited responses that
+could not be fitted or whose limits could not be met together within the tested region.
 
 The block warning applies when the largest difference between block margins on the
 analysis scale exceeds `s`. It gives the difference in response units for a raw
@@ -735,6 +746,8 @@ Version 21 includes units awaiting execution in the read's design.
 Version 22 withholds fits where censoring could change a response value.
 Version 23 applies the comparison budget per response.
 Version 24 admits measured extrema that selected censored observations cannot change.
+Version 25 adds opt-in candidate constraints and the fitted curve or surface for full
+quadratics on one or two numeric factors.
 The frontend caches the live read by experiment revision.
 
 **Names.** Each response carries its `output_unit` as the summary reports it: the output
@@ -769,6 +782,10 @@ per level of the second factor and mark predictions for unrun combinations with
 hollow points. Main-effect plots show the factor margins. Mean plots use the reported
 pointwise intervals and show geometric means for log-scale fits. Plots start collapsed
 when the read includes more than three responses.
+For a full quadratic on one or two numeric factors, the API also samples the same
+block-averaged fit on 25 equally spaced points per axis within the tested ranges.
+The tab draws the fitted curve or a surface heatmap. Settings outside supported
+leverage leave gaps in the plot.
 
 ## Evidence
 
@@ -799,8 +816,8 @@ for version 14.
 
 ## Not covered
 
-Mixed models or random blocks, optimization across responses, model selection, outlier
-removal, free-form regression, power-driven design, adjustment across factors,
-responses or terms, covariates, a joint supported region, and interactions of
-three factors. Each response is fitted alone. The read reports the number
+Unbalanced split plots fitted by REML, designs with more than two strata, prediction
+to new random blocks, optimization across responses, model selection, outlier removal,
+free-form regression, power-driven design, adjustment across factors, responses or terms,
+covariates, a joint supported region, and interactions of three factors. Each response is fitted alone. The read reports the number
 of active responses alongside the fits.

@@ -220,6 +220,7 @@ def test_a_gate_definition_change_takes_the_bounded_gate_with_its_own_tests(_cli
         if line.startswith("ci-pr: selected ")
     ] == [
         "backend/tests/test_changed_test_file_selection.py",
+        "backend/tests/test_check_changed_api.py",
         "backend/tests/test_ci_changed.py",
         "backend/tests/test_ci_gate.py",
         "backend/tests/test_conformance_selection.py",
@@ -470,8 +471,10 @@ SCORING_TESTS = [
 @pytest.mark.parametrize(
     "path",
     [
-        "backend/app/services/scientific_balance.py",
-        "backend/app/services/reactor_balance.py",
+        "backend/app/services/balance/evaluator/bounds.py",
+        "backend/app/services/balance/evaluator/methods.py",
+        "backend/app/services/balance/evaluator/specific_rates.py",
+        "backend/app/services/balance/kernel/balance.py",
         "backend/app/services/growth_window.py",
         "backend/app/services/scientific_methods.py",
         "backend/scripts/analysis_scoring/quantities.py",

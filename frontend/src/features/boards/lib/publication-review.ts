@@ -7,7 +7,11 @@ import { pinsDisagree } from '@/features/boards/lib/board-document';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import type { BoardDetail } from '@/lib/api/endpoints/boards';
 import { formatCount, formatFileSize } from '@/lib/format-number';
-import { type ArtifactPayload, ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
+import {
+  type ArtifactPayload,
+  ArtifactPayloadSchema,
+  kpiHasResult,
+} from '@/lib/validation/artifacts.schema';
 import {
   CHART_PANEL_MAX,
   PAYLOAD_BYTES_MAX,
@@ -77,7 +81,7 @@ function isEmpty(payload: ArtifactPayload): boolean {
   if (payload.kind === 'timeseries:v1')
     return payload.series.length === 0 || payload.retained_point_count === 0;
   if (payload.kind === 'kpi:v1')
-    return payload.value === null || payload.eligible_count === 0 || !payload.contributors.length;
+    return !kpiHasResult(payload) || payload.eligible_count === 0 || !payload.contributors.length;
   return false;
 }
 

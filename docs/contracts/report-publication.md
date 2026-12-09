@@ -34,9 +34,8 @@ Pins are relational, not advisory.
   in turn keeps every run, acquisition, source and execution the edition consumed.
 - Triggers refuse every `UPDATE`, `DELETE` and `TRUNCATE` on all three tables. There is
   no archive state: an edition that is wrong is superseded by the next edition.
-- A check constraint admits only a human publisher: `principal_type = 'user'` with a
-  session credential or the registered development identity. A service principal's API
-  key cannot satisfy it even where the route is reachable.
+- The publisher check requires `principal_type = 'user'` with a session credential
+  or a development persona.
 - The four acknowledgements are columns each checked `= true`; an unacknowledged review
   is unrepresentable.
 
@@ -85,7 +84,7 @@ naming the exact artifact, version and materialization the publisher reviewed, a
 are each literally `true`. A narrative item also lists the citations the publisher
 reviewed as `(evidence_item_key, materialization_id)` pairs.
 
-Order inside `execute_command`, after the scoped advisory lock, live authority, the
+Order inside the runner, after the scoped advisory lock, the admitted role, the
 capability gate and receipt replay:
 
 1. Refuse a publisher that is not a human's own session (`403 human_publisher_required`)

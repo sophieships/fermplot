@@ -1,7 +1,6 @@
-"""Run discovery queries: list filters, sort order, facets and run-data warnings."""
+"""Run discovery queries: list filters, sort order and facets."""
 
 import math
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -33,25 +32,14 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
 from sqlalchemy.orm import Query, Session
-from sqlalchemy.sql.elements import Case, TypeCoerce
+from sqlalchemy.sql.elements import Case, TypeCoerce, UnaryExpression
 from sqlalchemy.types import TypeEngine
 
-from app.core.authorization import scope_workspace_query
-from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import DataSource, Experiment, IngestionJob, Organism, Run
-from app.schemas.auth import Principal
-from app.schemas.runs import (
-    MAX_SEED,
-    MIN_SEED,
-    RunDataDuplicateTime,
-    RunDataUnresolvedUnit,
-    RunDataWarning,
-    RunSortField,
-    RunSortOrder,
-)
+from app.models.domain import Experiment, Organism, Run
+from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
 from app.services.flagged_channel_points import holds_flagged_point
 
 DISCOVERY_STRING_FIELDS = (
@@ -59,7 +47,6 @@ DISCOVERY_STRING_FIELDS = (
     "site",
     "product",
     "model_key",
-    "anomaly_profile",
     "campaign",
 )
 DISCOVERY_FACET_FIELDS = (
@@ -88,7 +75,6 @@ class RunDiscoveryFilters:
     product: str | None
     model_key: str | None
     operation_mode: str | None
-    anomaly_profile: str | None
     campaign: str | None
     seed: int | None
     scale_l_min: float | None
@@ -119,7 +105,6 @@ def validate_run_discovery_filters(
     product: str | None = None,
     model_key: str | None = None,
     operation_mode: str | None = None,
-    anomaly_profile: str | None = None,
     campaign: str | None = None,
     seed: int | None = None,
     scale_l_min: float | None = None,
@@ -163,7 +148,6 @@ def validate_run_discovery_filters(
         product=product,
         model_key=model_key,
         operation_mode=operation_mode,
-        anomaly_profile=anomaly_profile,
         campaign=campaign,
         seed=seed,
         scale_l_min=scale_l_min,
@@ -346,7 +330,9 @@ DEFAULT_RUN_SORT: RunSortField = "created_at"
 DEFAULT_RUN_SORT_ORDER: RunSortOrder = "desc"
 
 
-def run_sort_criteria(sort: RunSortField, order: RunSortOrder) -> list:
+def run_sort_criteria(
+    sort: RunSortField, order: RunSortOrder
+) -> list[UnaryExpression[object] | UnaryExpression[UUID]]:
     """ORDER BY for the run list: the requested field, then `id DESC` as the tiebreaker.
 
     The tiebreaker is required: paging is offset-based, so ties must keep a stable order
@@ -469,95 +455,3 @@ def facet_value(field: str, value: str) -> str | float | int:
     if field == "seed":
         return int(value)
     return value
-
-
-def _canonical_job_step_details(
-    db: Session,
-    actor: Principal,
-    run_id: str,
-) -> list[dict]:
-    """Read the step details of the completed job behind each data source's rows.
-
-    Ingestion records its per-run summaries on the job, so a warning costs one small
-    payload per data source instead of an aggregate over the run's curated measurements
-    on every request. Rows with no ingestion lineage contribute nothing, because
-    nothing recorded a summary for them.
-    """
-    canonical_jobs = (
-        scope_workspace_query(
-            db.query(IngestionJob.step_details),
-            DataSource.workspace_id,
-            actor,
-        )
-        .join(DataSource, IngestionJob.data_source_id == DataSource.id)
-        .filter(DataSource.run_id == run_id, IngestionJob.status == "completed")
-        .distinct(IngestionJob.data_source_id)
-        .order_by(
-            IngestionJob.data_source_id,
-            IngestionJob.created_at.desc(),
-            IngestionJob.id.desc(),
-        )
-        .all()
-    )
-    return [step_details or {} for (step_details,) in canonical_jobs]
-
-
-def _duplicate_time_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
-    """Warn when curated rows of one metric share a relative time."""
-    duplicate_rows = 0
-    detail: list[RunDataDuplicateTime] = []
-    for step_details in job_details:
-        summary = (step_details.get("validate") or {}).get("duplicate_time") or {}
-        duplicate_rows += summary.get("row_count") or 0
-        detail.extend(RunDataDuplicateTime(**group) for group in summary.get("groups") or [])
-
-    if not duplicate_rows:
-        return []
-    detail.sort(key=lambda group: (group.metric, str(group.acquisition_id or ""), group.time_hours))
-    return [
-        RunDataWarning(
-            code="duplicate_timestamp",
-            message=(
-                f"{duplicate_rows} curated rows share a time with another row of the same metric"
-            ),
-            count=duplicate_rows,
-            detail=detail[:DUPLICATE_TIME_DETAIL_LIMIT],
-        )
-    ]
-
-
-def _unresolved_unit_warnings(job_details: Sequence[dict]) -> list[RunDataWarning]:
-    """Warn about columns whose unit the pipeline could not use.
-
-    A symbol that resolved to nothing and a unit on another dimension are both
-    normalized with their reported unit intact and never curated, so they are absent
-    from the response and would otherwise be invisible (#634, #637). Each detail entry
-    carries the reason.
-    """
-    unresolved_rows = 0
-    detail: list[RunDataUnresolvedUnit] = []
-    for step_details in job_details:
-        summary = (step_details.get("normalize") or {}).get("unresolved_units") or {}
-        unresolved_rows += summary.get("row_count") or 0
-        detail.extend(RunDataUnresolvedUnit(**column) for column in summary.get("columns") or [])
-
-    if not unresolved_rows:
-        return []
-    detail.sort(key=lambda column: (column.column_name, column.reason))
-    return [
-        RunDataWarning(
-            code="unit_unresolved",
-            message=(
-                f"{unresolved_rows} rows in {len(detail)} columns report a unit the "
-                "pipeline could not use, and are not plotted"
-            ),
-            count=unresolved_rows,
-            detail=detail,
-        )
-    ]
-
-
-def run_data_warnings(db: Session, actor: Principal, run_id: str) -> list[RunDataWarning]:
-    """Collect every run-level warning about the curated rows behind a data response."""
-    job_details = _canonical_job_step_details(db, actor, run_id)
-    return _duplicate_time_warnings(job_details) + _unresolved_unit_warnings(job_details)

@@ -56,7 +56,6 @@ def create_run_discovery_fixture(
                     "scale_l": (2.0, 15.0, 250.0, 2000.0)[index % 4],
                     "product": f"Product {index % 5}",
                     "model_key": ("ecoli_recombinant", "cho_fed_batch")[index % 2],
-                    "anomaly_profile": ("underperforming" if index % 9 == 0 else "normal"),
                     "campaign": "company_history_test",
                     "seed": 900_000 + index,
                     "tags": tags,

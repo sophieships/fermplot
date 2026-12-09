@@ -186,7 +186,6 @@ def test_require_auth_resolves_the_session_credential(credential_client, http_re
     with SessionLocal() as db:
         principal = require_auth(
             request=http_request(path="/api/auth/me", headers=cookie),
-            x_api_key=None,
             authorization=None if source == "cookie" else f"Bearer {bearer}",
             db=db,
         )
@@ -196,7 +195,7 @@ def test_require_auth_resolves_the_session_credential(credential_client, http_re
         "user",
         "ada@example.com",
     )
-    assert (principal.roles, principal.registered) == (["scientist"], True)
+    assert principal.roles == ["scientist"]
     assert (principal.credential_type, principal.session_id) == ("session", session_id)
     assert principal.credential_expires_at > datetime.now(UTC)
     assert {"credential_expires_at", "session_id", "credential_type"}.isdisjoint(

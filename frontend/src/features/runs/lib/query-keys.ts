@@ -80,8 +80,9 @@ export const runKeys = {
     scopeKey: string,
     runId: string,
     dataRevision: DataRevision,
+    catalogFingerprint: string,
     selection: { metricId: string | null; includeSuspect: boolean }
-  ) => ['growth-suggestion', scopeKey, runId, dataRevision, selection] as const,
+  ) => ['growth-suggestion', scopeKey, runId, dataRevision, catalogFingerprint, selection] as const,
 };
 
 // No workspace in the key: units and organisms are global (`docs/contracts/workspace-ownership.md`).

@@ -19,6 +19,7 @@ class ImpossibleRule:
     """Flag values outside configured hard physical bounds."""
 
     code = "impossible"
+    single_value = True
     _SUPPORTED_PARAMS = ("hard_min", "hard_max")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:

@@ -50,7 +50,7 @@ def signature(
     return draft_signature(profile.container, profile.read_header(), units, groups)
 
 
-def fingerprint(layout_signature: Mapping[str, Any]) -> str:
+def fingerprint_layout(layout_signature: Mapping[str, Any]) -> str:
     """Return ``layout-v<version>:`` and the SHA-256 of the signature's canonical JSON."""
     digest = canonical_digest(layout_signature, ARTIFACT_V1)
     return f"layout-v{layout_signature['version']}:{digest}"

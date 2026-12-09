@@ -2,11 +2,11 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import type { AppRouter } from '@/__tests__/memory-router';
 import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, RunEventsResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import { RunStatus } from '@/lib/run-status';
 
 const state = vi.hoisted(() => ({
   get: vi.fn<typeof runsAPI.get>(),
@@ -58,30 +58,13 @@ function openRunB(router: AppRouter) {
 }
 
 function run(id: string, name: string): RunDetail {
-  return {
-    description: null,
-    server_release: null,
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
-    organism: null,
-    operation_mode: null,
-    operation_mode_origin: null,
-    strain: null,
-    experiment_id: null,
+  return runDetailFixture({
     id,
     name,
-    status: RunStatus.COMPLETED,
-    has_curated_generation: true,
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '0',
-    origin_ts_utc: null,
-    origin_kind: null,
+    description: null,
     created_at: '2026-07-17T00:00:00Z',
     updated_at: '2026-07-17T00:00:00Z',
-    metadata: {},
-  };
+  });
 }
 
 describe('RunDetailView request ownership', () => {

@@ -316,22 +316,3 @@ describe('boards list', () => {
     expect(boardsAPI.create).not.toHaveBeenCalled();
   });
 });
-
-it('keeps the service API-key label distinct from a delegated human draft', async () => {
-  list.mockResolvedValue(
-    boardPage([
-      boardRead({
-        authorship: 'agent',
-        creator: {
-          principal_id: boardIds.principal,
-          principal_type: 'service',
-          actor_name: 'Bench agent',
-          credential_kind: 'api_key',
-        },
-      }),
-    ])
-  );
-  await renderWithProviders(<BoardsView />);
-  expect(await screen.findByText('Written by an agent')).not.toHaveAttribute('title');
-  expect(screen.queryByText('Drafted by an agent credential')).toBeNull();
-});

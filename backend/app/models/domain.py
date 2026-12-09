@@ -572,3 +572,4 @@ from app.models.staged_sources import (
 from app.models.staged_sources import (
     StagedSourceFileLayout as StagedSourceFileLayout,
 )
+from app.models.vessels import Vessel as Vessel

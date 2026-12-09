@@ -9,7 +9,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _sample(client, headers, run_id, code, storage):
@@ -91,7 +91,7 @@ def test_assay_csv_records_storage_as_a_label_or_a_temperature(client, headers):
     run_id = create_run("Assay CSV storage")
     detail = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "storage.csv",
         "sample_code,sample_time_hours,analyte,value,unit,sample_storage,sample_storage_origin\n"
         "S-label,2,glucose,3,g/L,room temperature,\n"

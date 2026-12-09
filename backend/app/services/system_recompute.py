@@ -2,7 +2,9 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
+from functools import partial
 from itertools import groupby
+from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -14,7 +16,8 @@ from app.core.clock import database_now
 from app.core.digests import signed_lock_key
 from app.core.job_status import JOB_LIVE
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
+from app.kernel.refusals import Refusal
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID, SYSTEM_REFRESH_OPERATION
 from app.models.domain import (
     Experiment,
     ExperimentReferenceRun,
@@ -32,15 +35,13 @@ from app.models.domain import (
 from app.models.experiments import SYSTEM_REFRESH_STATUSES
 from app.schemas.catalogue_status import RecomputeGeneration, RecomputeStatus
 from app.schemas.experiment_responses import RESPONSE_SPEC, SystemRefreshRequest
-from app.services import retained_balance, retained_execution, scientific_methods
-from app.services.command_transactions import CommandBusyError, execute_bounded_command
-from app.services.pilot_catalogue_plans import (
-    active_plan_registration,
-    changed_plan_rows,
-    current_schema,
-    registered_plan,
-)
-from app.services.response_balance_inputs import ResponsePlanAdmission
+from app.services import retained_execution, scientific_methods
+from app.services.balance.evaluator import BALANCE_METHODS
+from app.services.balance.retained import BALANCE_RESOLVER_VERSION, ResponsePlanAdmission
+from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
+from app.services.command_transactions import execute_bounded_command
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_dependencies import (
     CurrentCellInputs,
     CurrentResponseDigests,
@@ -52,12 +53,14 @@ from app.services.response_dependencies import (
 )
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import ResponseInputDigests
-from app.services.response_jobs import system_job_eligible
+from app.services.response_jobs import (
+    check_recompute_visibility,
+    prepare_system_refresh,
+    system_job_eligible,
+)
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
-from app.services.scientific_balance import BALANCE_METHODS
-from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
-from app.services.system_commands import execute_system_command
+from app.services.scientific_catalog import read_catalog_epoch
 
 WAKE_KIND = "system_recompute"
 _LOCK_KEY = signed_lock_key(b"system-recompute")
@@ -84,14 +87,14 @@ def _generation(db: Session, plan: PilotCatalogueRegistration | None) -> Recompu
         evaluator_version=scientific_methods.EVALUATOR_VERSION,
         resolver_version=retained_execution.RESOLVER_VERSION,
         balance_method_versions={key: item.version for key, item in BALANCE_METHODS.items()},
-        balance_resolver_version=retained_balance.BALANCE_RESOLVER_VERSION,
+        balance_resolver_version=BALANCE_RESOLVER_VERSION,
         catalogue_epoch=str(read_catalog_epoch(db)),
         plan_registration_id=None if plan is None else plan.id,
         plan_digest=None if plan is None else plan.plan_digest,
     )
 
 
-def _older_code(generation: RecomputeGeneration, previous: dict | None) -> bool:
+def _older_code(generation: RecomputeGeneration, previous: dict[str, Any] | None) -> bool:
     return previous is not None and (
         generation.evaluator_version < previous["evaluator_version"]
         or generation.resolver_version < previous["resolver_version"]
@@ -122,7 +125,7 @@ def _system_refusal(db: Session) -> str | None:
             ServicePrincipal.id == SYSTEM_PRINCIPAL_ID, ServicePrincipal.kind == "system"
         )
     )
-    return None if identity_active else "system_identity_inactive"
+    return None if identity_active is True else "system_identity_inactive"
 
 
 def _stale_cells(
@@ -185,8 +188,9 @@ def _stale_cells(
                 document = RESPONSE_SPEC.validate_python(version.spec)
                 specs[version.id] = None if admission.spec_refusal(document) else document
             document = specs[version.id]
-            if document is None or admission.run_refusal(
-                result.workspace_id, result.run_id, document
+            if (
+                document is None
+                or admission.run_refusal(result.workspace_id, result.run_id, document) is not None
             ):
                 continue
         yield (
@@ -291,7 +295,10 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
         else None
     )
     digests = CurrentResponseDigests(
-        db, epoch, selected.id if selected else None, selected.plan if selected else None
+        db,
+        epoch,
+        selected.id if selected is not None else None,
+        selected.plan if selected is not None else None,
     )
     progress, requests = _progress(db, digests, plan if plan_refusal is None else None)
     reason = (plan_refusal if progress else None) or _system_refusal(db)
@@ -306,7 +313,7 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
     state.progress = {workspace: dict(counts) for workspace, counts in progress.items()}
     state.blocked_reason = reason
     state.sweeping_generation = payload
-    if reason:
+    if reason is not None:
         state.status = "blocked"
         return {}
     if pending:
@@ -317,6 +324,28 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
         state.swept_generation = payload
         state.sweeping_generation = None
     return requests
+
+
+def execute_system_command(
+    db: Session, *, workspace_id: UUID, experiment_id: UUID, refresh: SystemRefreshRequest
+) -> CommandOutcome:
+    """Refresh selected stale responses in the workspace that owns the experiment."""
+    body = refresh.model_dump(mode="json")
+    body["run_ids"].sort()
+    body["spec_version_ids"].sort()
+    request = CommandRequest(
+        operation=SYSTEM_REFRESH_OPERATION,
+        idempotency_key=None,
+        path={"experiment_id": str(experiment_id)},
+        body=body,
+    )
+    return run_system_command(
+        db,
+        workspace_id=workspace_id,
+        request=request,
+        prepare=partial(prepare_system_refresh, db, workspace_id, experiment_id, request),
+        check_visibility=partial(check_recompute_visibility, db, workspace_id, experiment_id, body),
+    )
 
 
 def _admit(db: Session, requests: dict[Scope, RunsBySpec], stopping: Callable[[], bool]) -> None:
@@ -334,10 +363,9 @@ def _admit(db: Session, requests: dict[Scope, RunsBySpec], stopping: Callable[[]
                 execute_system_command(
                     db, workspace_id=workspace_id, experiment_id=experiment_id, refresh=refresh
                 )
-            except (CommandBusyError, CatalogueEpochChanged):
-                continue
-            except HTTPException as exc:
-                if exc.status_code not in (401, 404, 409):
+            except (HTTPException, Refusal) as exc:
+                status = exc.status if isinstance(exc, Refusal) else exc.status_code
+                if status not in (401, 404, 409):
                     raise
 
 

@@ -3,28 +3,28 @@
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
-from typing import get_args
+from typing import TypedDict, get_args
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, RowMapping, func, select
 from sqlalchemy.orm import Session, attributes
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
-from app.core.quantity_kinds import GAS_FLOW_KINDS
+from app.core.measurement_category import MeasurementCategoryType
+from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    ActivePilotCataloguePlan,
     MeasurementChannel,
     MeasurementType,
-    PilotCatalogueRegistration,
     ScientificCatalogEpoch,
     Species,
     Unit,
     Workspace,
 )
 from app.schemas.balance_roles import MetricIdentity, UnitCheck
-from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
 from app.schemas.scientific_specs import TiterBasis
+from app.services.pilot_plan_selection import active_plan
+from app.services.response_spec_versions import count_harvest_titer_responses
 from app.services.scientific_eligibility import UnitFingerprints
 from app.services.species_conversion import (
     MOLAR_ROOTS,
@@ -60,6 +60,24 @@ _UNIT_FIELDS = (
 )
 
 _FINGERPRINT = MeasurementChannel.unit_evidence["catalogue_fingerprint"].astext
+METRIC_ROLE_IN_USE = "metric_role_in_use"
+
+
+class _UnitTreeRow(TypedDict):
+    id: UUID
+    symbol: str
+    unit_type: str
+    conversion_factor_numerator: int | None
+    conversion_factor_denominator: int | None
+    conversion_offset_numerator: int | None
+    conversion_offset_denominator: int | None
+    base_unit_id: UUID | None
+
+
+class _MetricDefinition(TypedDict):
+    code: str
+    measurement_category: MeasurementCategoryType | None
+    analysis_role: str | None
 
 
 def harvest_titer_metric() -> ColumnElement[bool]:
@@ -70,14 +88,34 @@ def harvest_titer_metric() -> ColumnElement[bool]:
     ).is_(True)
 
 
+def require_unused_harvest_titer_metric(db: Session, metric_id: UUID) -> None:
+    """Fence harvest titer authoring before checking whether the product role can be removed."""
+    db.execute(
+        select(MeasurementType.id)
+        .where(MeasurementType.id == metric_id)
+        .with_for_update(key_share=True)
+    )
+    if response_count := count_harvest_titer_responses(db, metric_id):
+        raise Refusal(
+            RefusalKind.CONFLICT,
+            METRIC_ROLE_IN_USE,
+            message=(
+                f"Stored harvest titer responses using this metric ({response_count}) "
+                "require the product role."
+            ),
+            response_count=response_count,
+        )
+
+
 def metric_identity(db: Session, metric: MeasurementType) -> MetricIdentity:
     """Read a metric's role, species and canonical unit for balance input checks."""
     unit = db.get(Unit, metric.default_unit_id) if metric.default_unit_id else None
+    root = conversion_root(unit).symbol if unit is not None else None
     return MetricIdentity(
         metric.quantity_kind,
         metric.species,
-        molar=unit is not None and conversion_root(unit).symbol in MOLAR_ROOTS,
-        canonical_symbol=None if unit is None else unit.symbol,
+        molar=root in MOLAR_ROOTS,
+        canonical_symbol=root if unit is None or root == CELL_DENSITY_ROOT else unit.symbol,
     )
 
 
@@ -168,28 +206,44 @@ def scientific_catalog_fingerprint(db: Session) -> str:
     return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
+def run_data_catalog_fingerprint(
+    db: Session, *, catalog_rows_fingerprint: str | None = None
+) -> str:
+    """Pin the catalog and active plan for Run Data and comparison requests."""
+    catalogue = catalog_rows_fingerprint or scientific_catalog_fingerprint(db)
+    plan = active_plan(db)
+    if plan is None:
+        return catalogue
+    return canonical_digest(
+        {"catalog": catalogue, "active_plan_registration_id": str(plan.registration.id)},
+        ASCII_COMPACT_STR,
+    )
+
+
 def _adopting_metrics(db: Session) -> dict[str, str]:
-    plan = db.execute(
-        select(PilotCatalogueRegistration.plan)
-        .join(
-            ActivePilotCataloguePlan,
-            ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id,
-        )
-        .where(ActivePilotCataloguePlan.id == 1)
-    ).scalar_one_or_none()
-    if plan is None or plan.get("schema_version") != PLAN_SCHEMA_VERSION:
+    plan = active_plan(db)
+    if plan is None:
         return {}
     return {
         approval["metric_id"]: approval["canonical_unit_id"]
-        for approval in plan["metrics"]
+        for approval in plan.registration.plan["metrics"]
         if approval["absent_unit"] == "adopt_canonical"
     }
 
 
-def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
+def _conversion_trees(db: Session) -> dict[UUID, list[_UnitTreeRow]]:
     """Map each unit's id to the rows of every unit that shares its conversion root."""
     rows = [
-        dict(row)
+        _UnitTreeRow(
+            id=row["id"],
+            symbol=row["symbol"],
+            unit_type=row["unit_type"],
+            conversion_factor_numerator=row["conversion_factor_numerator"],
+            conversion_factor_denominator=row["conversion_factor_denominator"],
+            conversion_offset_numerator=row["conversion_offset_numerator"],
+            conversion_offset_denominator=row["conversion_offset_denominator"],
+            base_unit_id=row["base_unit_id"],
+        )
         for row in db.execute(
             select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
         )
@@ -206,7 +260,7 @@ def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
     return {unit_id: trees[root] for unit_id, root in roots.items()}
 
 
-def _root_symbol(tree: list[dict]) -> str:
+def _root_symbol(tree: list[_UnitTreeRow]) -> str:
     return next(row["symbol"] for row in tree if row["base_unit_id"] is None)
 
 
@@ -226,10 +280,10 @@ def metric_row_fingerprints(db: Session) -> dict[str, str]:
 
 
 def _through_species(
-    metric: dict,
+    metric: dict[str, object],
     row: RowMapping,
-    units: list[dict],
-    paired_units: list[dict],
+    units: list[_UnitTreeRow],
+    paired_units: list[_UnitTreeRow],
     formulas: Formulas,
     species_rows: dict[str, Species],
 ) -> str | None:
@@ -360,7 +414,7 @@ def workspace_has_stale_catalogue(db: Session, workspace_id: UUID) -> bool:
     ).scalar_one()
 
 
-def scientific_metric_definitions(db: Session) -> list[dict]:
+def scientific_metric_definitions(db: Session) -> list[_MetricDefinition]:
     """Read the catalog classification that controls scientific chart rendering."""
     rows = (
         db.execute(
@@ -373,4 +427,11 @@ def scientific_metric_definitions(db: Session) -> list[dict]:
         .mappings()
         .all()
     )
-    return [dict(row) for row in rows]
+    return [
+        _MetricDefinition(
+            code=row["code"],
+            measurement_category=row["measurement_category"],
+            analysis_role=row["analysis_role"],
+        )
+        for row in rows
+    ]

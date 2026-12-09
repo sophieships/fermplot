@@ -53,18 +53,18 @@ AMBR_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 
 
 @pytest.fixture
-def api_key(requires_postgres, monkeypatch, tmp_path):
+def auth(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
 
 
-def _ingest(client, api_key, path: Path, run_id: str | None = None) -> dict:
-    detail = ingest(client, api_key, path.name, path.read_text(), run_id or create_run(path.stem))
+def _ingest(client, auth, path: Path, run_id: str | None = None) -> dict:
+    detail = ingest(client, auth, path.name, path.read_text(), run_id or create_run(path.stem))
     assert detail["status"] == "completed", detail
     return detail
 
 
-def _ingest_text(client, api_key, name: str, content: str) -> dict:
-    detail = ingest(client, api_key, name, content, create_run(name))
+def _ingest_text(client, auth, name: str, content: str) -> dict:
+    detail = ingest(client, auth, name, content, create_run(name))
     assert detail["status"] == "completed", detail
     return detail
 
@@ -90,8 +90,8 @@ def _assert_no_curation(source_id) -> None:
 
 
 @pytest.mark.parametrize("path", [BIOPROCESS, NEGATIVE_GLUCOSE], ids=["bioprocess", "flagged"])
-def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key, path):
-    detail = _ingest(client, api_key, path)
+def test_every_channel_equals_the_curated_rows_of_its_generation(client, auth, path):
+    detail = _ingest(client, auth, path)
     _assert_no_curation(detail["data_source_id"])
 
     stored, rows = _parity(detail["id"])
@@ -103,7 +103,7 @@ def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key
         assert any(channel.quality for channel in _channels(detail["data_source_id"]))
 
 
-def test_plain_csv_ingests_with_unrelated_interpretation_options(client, api_key, monkeypatch):
+def test_plain_csv_ingests_with_unrelated_interpretation_options(client, auth, monkeypatch):
     monkeypatch.setattr(
         upload,
         "current_interpretation",
@@ -113,7 +113,7 @@ def test_plain_csv_ingests_with_unrelated_interpretation_options(client, api_key
     )
 
     detail = _ingest_text(
-        client, api_key, "readings.csv", "Time (h),Temperature (C),pH\n0,30,7.1\n1,32,7.2\n"
+        client, auth, "readings.csv", "Time (h),Temperature (C),pH\n0,30,7.1\n1,32,7.2\n"
     )
 
     with SessionLocal() as db:
@@ -131,7 +131,7 @@ def test_plain_csv_ingests_with_unrelated_interpretation_options(client, api_key
     ]
 
 
-def test_non_finite_points_keep_their_condition_in_the_channel(client, api_key, ambr_station_zip):
+def test_non_finite_points_keep_their_condition_in_the_channel(client, auth, ambr_station_zip):
     with SessionLocal() as db:
         units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
         for code, symbol in AMBR_UNITS.items():
@@ -143,7 +143,7 @@ def test_non_finite_points_keep_their_condition_in_the_channel(client, api_key, 
         "/api/upload",
         data={"file_kind": "ambr250_station", "run_id": create_run("ambr"), "timezone": "UTC"},
         files={"file": ("station.zip", ambr_station_zip().read_bytes(), "application/zip")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
@@ -189,8 +189,8 @@ def _points(chunks: dict) -> dict:
     return {key: (chunk["points"], chunk["summary"]) for key, chunk in chunks.items()}
 
 
-def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, api_key):
-    detail = _ingest(client, api_key, RANGE_EXCURSION)
+def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, auth):
+    detail = _ingest(client, auth, RANGE_EXCURSION)
     source_id = detail["data_source_id"]
     first, _ = _parity(detail["id"])
     _mark_invalid(source_id, "OD 600", 0)
@@ -230,17 +230,17 @@ def _assert_in_frame(source_id, origin: datetime) -> list[list[float]]:
     return [channel.time_hours for channel in channels]
 
 
-def test_channel_times_follow_every_change_of_run_origin(client, api_key):
+def test_channel_times_follow_every_change_of_run_origin(client, auth):
     run_id = create_run("channel origin")
     start = datetime(2025, 1, 2, 8, 0, 13, 500001, tzinfo=UTC)
-    late = ingest(client, api_key, "late.csv", _timestamp_csv(start, 9), run_id)
+    late = ingest(client, auth, "late.csv", _timestamp_csv(start, 9), run_id)
     relative = ingest(
-        client, api_key, "relative.csv", "Time (h),OD 600\n0,0.1\n0.37,0.2\n1.5,0.4\n", run_id
+        client, auth, "relative.csv", "Time (h),OD 600\n0,0.1\n0.37,0.2\n1.5,0.4\n", run_id
     )
     assert _assert_in_frame(late["data_source_id"], start)[0][0] == 0.0
 
     earlier = start - timedelta(hours=5.3)
-    ingest(client, api_key, "early.csv", _timestamp_csv(earlier, 3), run_id)
+    ingest(client, auth, "early.csv", _timestamp_csv(earlier, 3), run_id)
     _assert_in_frame(late["data_source_id"], earlier)
 
     declared = start - timedelta(days=1, seconds=7.25)
@@ -264,13 +264,13 @@ def test_channel_times_follow_every_change_of_run_origin(client, api_key):
         )
 
 
-def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, api_key):
+def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, auth):
     run_id = create_run("unordered channel origin")
     start = datetime(2025, 1, 2, 8, tzinfo=UTC)
     rows = [(3, "0.7"), (0, "0.1"), (2, "0.5")]
     late = ingest(
         client,
-        api_key,
+        auth,
         "unordered.csv",
         "Timestamp,OD 600\n"
         + "".join(
@@ -296,9 +296,9 @@ def test_a_rebase_restates_the_summary_of_a_channel_out_of_time_order(client, ap
         assert (run.run_end_ts_utc, run.duration_hours) == (start + timedelta(hours=3), 13.0)
 
 
-def test_a_channel_above_the_chunk_size_is_split_between_source_rows(client, api_key, monkeypatch):
+def test_a_channel_above_the_chunk_size_is_split_between_source_rows(client, auth, monkeypatch):
     monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 2)
-    detail = _ingest(client, api_key, RANGE_EXCURSION)
+    detail = _ingest(client, auth, RANGE_EXCURSION)
 
     stored, rows = _parity(detail["id"])
 
@@ -315,9 +315,9 @@ def test_a_channel_above_the_chunk_size_is_split_between_source_rows(client, api
     assert max(len(chunks) for chunks in by_segment.values()) > 1
 
 
-def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, api_key):
+def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, auth):
     detail = _ingest_text(
-        client, api_key, "gaps.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,NaN\n2,\n4,1200\n"
+        client, auth, "gaps.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,NaN\n2,\n4,1200\n"
     )
 
     stored, rows = _parity(detail["id"])

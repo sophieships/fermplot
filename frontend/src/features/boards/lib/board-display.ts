@@ -31,7 +31,7 @@ export const ORIGIN_LABELS: Record<BoardItemOrigin, string> = {
 
 export const AUTHORSHIP_LABELS: Record<Authorship, string> = {
   human: 'Written by a person',
-  agent: 'Written by an agent',
+  agent: 'Written by a service principal',
 };
 
 export function authorshipLabel(authorship: Authorship, author: ArtifactAttribution): string {

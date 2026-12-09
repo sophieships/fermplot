@@ -35,7 +35,7 @@ The chart pairs `variable.times[i]` with `variable.values[i]`, never with
 
 | Parameter | Form | Default |
 | --- | --- | --- |
-| `series_representation` | `acquisition-v1`; required | none |
+| `series_representation` | `acquisition-v2`, required | none |
 | `max_points` | integer from 10 to 10000, the point budget of each series | 1000 |
 | `quality` | comma-separated quality values | `good,suspect` |
 | `metrics` | one exact public metric code; repeat the key for more | every metric |
@@ -161,14 +161,13 @@ no reading that is much longer than the cadence. The chart breaks its line at a 
   two points or no such interval.
 - The median interpolates as PostgreSQL's `percentile_cont` does, so an interval at the
   threshold stays on the same side.
-- `gap_after[i]` is true when a stored interval between kept point `i` and kept point
+- A break follows point `i` when a stored interval between kept point `i` and kept point
   `i + 1` is greater than four times `median_interval_hours`.
-- `gap_after[i]` is also true when an eligible unavailable observation of the series
+- A break also follows point `i` when an eligible unavailable observation of the series
   lies between kept points `i` and `i + 1`.
-- `gap_after` is false at the last kept point.
-- `gap_reasons` aligns with `times` and is null exactly where `gap_after` is false. Its
-  values are `cadence` and `source_unavailable`. When both apply, the reason is
-  `source_unavailable`.
+- `breaks` lists `[point_index, reason]` pairs in ascending index order. Indexes are
+  zero-based. The last point has no break. Reasons are `cadence` and
+  `source_unavailable`. When both apply, the reason is `source_unavailable`.
 - `terminal_gap_reason` is `source_unavailable` when an eligible unavailable observation
   follows the last kept point, else null.
 - `RunComparisonSeries` carries `median_interval_hours` and `gap_after`, without the
@@ -292,8 +291,14 @@ and the recorded `metric_version`.
 - `descriptor` carries those values and the catalog fingerprint.
 - `series_id` is `acquisition-v1:` and the SHA-256 of the canonical JSON of the
   descriptor. It leaves out the instrument, channel and technical replicate labels.
-- Each series names its acquisition. `observation_origins` aligns with `times`. Each
-  origin names the source, row and column of the cell in the uploaded file.
+- Each series names its acquisition. `observation_origins` aligns with `times`. When
+  all points come from one source and column, it carries `kind: source_cell`,
+  `data_source_id`, `column_name` and `row_steps`. The first step is the absolute
+  zero-based row index. Each later step is the signed difference from the preceding
+  returned row index. For other series, the field is an array with one origin per
+  point.
+- On run data, `qualities` is one value for a uniform series and an array aligned
+  with `times` for mixed qualities.
 - A generated row ID is never the only identity of an observation.
 - Equal times in two acquisitions stay in two series. Reduction, cadence, gaps and
   quality exclusions use the whole series identity.
@@ -345,6 +350,11 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
   marker.
 - The response holds at most 5,000 samples, 5,000 eligible assay results and 5,000
   censored ones, in UUID order.
+- Each assay lane groups results by descriptor, acquisition, metric, canonical status
+  and reported unit. A group gives those common values once. Parallel columns carry
+  the result and sample IDs, observation origins, reported and canonical numeric
+  values, qualities and censoring. Zero-based `positions` give each result its place
+  in the lane's UUID order. The assay endpoints return the full laboratory records.
 - `sample_total`, `assay_result_total` and `assay_censored_total` give the exact counts,
   so a cut list is visible.
 - The response holds every event, ordered by UTC timestamp with nulls first, then by
@@ -506,10 +516,16 @@ server release.
 - Those responses vary on `Authorization`, `Cookie` and `X-Workspace-ID`. No shared
   proxy may cache them.
 
-`catalog` is the SHA-256 of the metric, unit and species rows of the catalog, in
-primary-key order with sorted keys (`scientific_catalog_fingerprint`). It covers the
-identity, labels and symbols of the catalog, the canonical units, the conversions and
-the species formulas that affect assay admission.
+`catalog` starts with the SHA-256 of the metric, unit and species rows of the catalog,
+in primary-key order with sorted keys. `run_data_catalog_fingerprint` hashes that digest
+together with the active registration ID when the registration uses the supported schema.
+The rows cover the catalog labels, canonical units, conversions and species formulas
+that affect assay admission. The registration covers the active plan's
+[absent-unit approvals](scientific-unit-evidence.md#absent-units-adopt-the-canonical-unit-only-by-plan-2026-10-28).
+Activating a different registration changes the address even when the run revision and
+catalog rows are the same. Registering a plan without activating it leaves the address
+unchanged. Series descriptors use the catalog row fingerprint so their IDs match across
+Run Data, comparisons and exports.
 
 The owners of a response field are the inputs that can change its value.
 
@@ -550,7 +566,9 @@ The frontend (`frontend/src/features/runs/lib/run-data-query.ts`, `runDataQueryK
 `GET /api/runs/{run_id}` answers `private, no-cache` with an opaque ETag for that run.
 A client compares it only for equality. The ETag changes with the representation version,
 run ID, run revision, run update time, catalog fingerprint, server release or linked
-organism update time. A request whose `If-None-Match` equals it answers `304` with no body.
+organism update time. Vessel assignments and edits advance the run revision. The
+[scale descriptors](run-calibrations.md#vessels-and-scale-descriptors) accompany the
+run detail. A request whose `If-None-Match` equals it answers `304` with no body.
 
 The frontend keys the run record by principal, workspace and run ID. It sends the cached
 ETag on each read. A record with an older revision than the cached one does not replace
@@ -559,7 +577,7 @@ own keys. Explicit revision installation removes older reading entries.
 
 ## Scientific snapshot
 
-Run data, comparison and the growth suggestion use a repeatable-read, read-only
+Run detail, run data, comparison and the growth suggestion use a repeatable-read, read-only
 snapshot independent of authentication (`backend/app/db/database.py`).
 
 - One snapshot gives the revisions, the points, the warnings and the alignment inputs. A
@@ -570,7 +588,7 @@ snapshot independent of authentication (`backend/app/db/database.py`).
   250 milliseconds per lock wait. The deadline applies at statement and commit
   boundaries. It does not bound connection checkout, network failure or rollback
   cleanup, and it does not interrupt Python processing.
-- Run data and comparison close the scientific snapshot before sending the response.
+- Run detail, run data and comparison close the scientific snapshot before sending the response.
   A spent budget or lock timeout returns `503 scientific_read_unavailable` with
   `Retry-After: 1` and `private, no-store`.
 - The growth suggestion closes its snapshot at the end of the request. Its response
@@ -724,18 +742,25 @@ over the chosen window as one closed interval.
 **Which series.** The route selects the series by metric identity
 (`metric-identity.md`, "Quantity kind and species"), never by `analysis_role`.
 
-- Without `metric_id`, the candidates are the active metrics with
-  `quantity_kind = concentration` and `species` `biomass` or `viable_cells` that hold a
-  number on the run.
-- The route uses one candidate. `metric_id` names any other metric with a number on the
-  run. It is the only way to a metric without a class, such as `od_600`.
+- Without `metric_id`, the route searches active optical density metrics and active
+  concentration metrics for `biomass` or `viable_cells` that hold a usable number.
+  The slope of ln(OD) uses the optical density readings directly.
+- `available_metrics` lists every metric with a usable number on the run. The picker
+  uses that list, and `metric_id` can name any metric in it.
+- A usable number is a plottable channel point or an eligible numeric assay result
+  with a time on the run clock. The route can use the sample's wall-clock time when
+  the run has an origin.
+- Within a metric, channel series with usable numbers take precedence. The route
+  considers its assay series only when none of its channel series holds a usable number.
 - A log-linear fit requires positive conversion factors and zero total offset. An
   incompatible unit such as °C returns `log_unit_incompatible` before the search.
-- The points come from the channel reader, after the point overrides, and only eligible
-  points count. The route reads the candidate metrics once, at every quality and with
-  no reduction. It then applies `quality` to the search and to the evaluation.
-- The reader gives one series for each acquisition, metric version and unit. The
-  suggestion never joins two series and takes no acquisition parameter.
+- The channel reader applies point overrides and eligibility. The assay reader uses the
+  same exclusions as the Data tab and reads canonical values at sample collection times.
+  The route reads the run's metrics at every quality and applies `quality` to
+  series choice, search and evaluation.
+- Acquisition, metric version and unit distinguish channel series. Assay series also
+  distinguish method. The suggestion fits one series at a time and takes no acquisition
+  parameter.
 
 **Quality.** `quality` is `good` (the default) or `good,suspect`. It selects the points
 that the search reads and the points that the evaluator includes.
@@ -748,7 +773,7 @@ that the search reads and the points that the evaluator includes.
 | `no_window` | The selected metric has no numeric points at the requested quality, or the search found no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
 | `search_budget_exceeded` | The search used its check budget before it could decide | `metric`, `acquisition` and `unit` |
 | `log_unit_incompatible` | The unit conversion chain cannot support a log-linear fit | `metric`, `acquisition` and `unit` |
-| `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
+| `no_biomass_metric` | No candidate metric holds a number on the run | `message`, naming what the search looked for |
 | `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
 | `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |
 
@@ -765,8 +790,7 @@ by feed, so its slope can differ from the culture's growth rate.
 **Refusals.**
 
 - A run that the caller cannot see is the generic `404 not_found`.
-- A `metric_id` that names no metric, or a metric with no number on the run, is
-  `404 metric_not_found`.
+- A `metric_id` outside the run's `available_metrics` returns `404 metric_not_found`.
 - Another `quality`, also `bad`, and a `metric_id` in the wrong form are
   `422 invalid_growth_suggestion_request`.
 - The route refuses delegated credentials (`backend/app/core/delegated_inventory.py`).
@@ -785,12 +809,12 @@ gives the rule for changing its expectations.
 
 | Surface | Where | What it enforces |
 | --- | --- | --- |
-| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | equal lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, `gap_reasons` exactly where `gap_after`, a non-empty `quality_filter` that holds each returned time-series quality |
+| Backend schema | `backend/app/schemas/run_series.py` (`RunDataVariable`), `backend/app/schemas/runs.py` (`RunDataResponse`) | equal column lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, ordered break indexes, a non-empty `quality_filter` that holds each returned time-series quality |
 | Backend endpoint | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`, `get_run`) | parameter checks, the default quality set, cache pin checks, cache headers |
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | channel rows only, overrides, eligibility and quality before counts and reduction |
 | Reduction | `backend/app/services/channel_decimation.py` (`decimate_series`) | the reduction, the cadence and the breaks |
 | Reference | `backend/tests/downsample_reference.py` (`downsample_series`) | an independent copy of the reduction for tests |
-| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | generated from the backend OpenAPI schema, with runtime validation in the backend |
+| Frontend adapter | `frontend/src/lib/api/endpoints/run-series.ts` | decodes the OpenAPI columns into point origins, qualities and gap flags and reasons, checking column lengths and row indexes |
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | the panel view gives both counts for each reduced series. The diagnostic label applies to both layouts |
@@ -881,6 +905,8 @@ basis. An exchange refusal leaves the affected point empty with its reason.
 | `our`, `cer` | mmol/(L·h) | Rate divided by working volume, in millimoles |
 | `rq` | mol/mol | CER divided by OUR |
 | `o2_uptake_total`, `co2_release_total` | mol | Running trapezoid of the vessel rates |
+| `oxygen_transfer_capacity` | mmol/(L·h) | [Oxygen transfer capacity](reactor-gas.md#oxygen-transfer) |
+| `kla` | 1/h | kLa using freshwater solubility at the calibration temperature and pressure |
 
 For volume-normalized rates, the declared `volume_l` takes precedence. Otherwise
 the read uses the run's [working volume source](run-volume.md). Where its series

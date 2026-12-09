@@ -32,10 +32,8 @@ def test_membership_requires_exactly_one_principal_and_unique_scope(guarded_data
                 {"id": user},
             )
             db.execute(
-                text(
-                    "INSERT INTO service_principals (id, name, api_key_hash) VALUES (:id, 'Member service', :hash)"
-                ),
-                {"id": service, "hash": "f" * 64},
+                text("INSERT INTO service_principals (id, name) VALUES (:id, 'Member service')"),
+                {"id": service},
             )
             role = db.scalar(text("SELECT id FROM roles WHERE name = 'viewer'"))
             valid = {

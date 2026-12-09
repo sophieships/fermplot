@@ -40,5 +40,6 @@ Unit.derived_units  # SQLAlchemy resolves this relationship through Unit.base_un
 _AsciiJSONResponse.render  # Starlette's Response constructor calls render for the response body.
 _BudgetedMember.writable  # io.RawIOBase exposes this method to consumers of the ZIP member stream.
 RequestIdFilter  # logging.config.dictConfig loads this class by name from core/logging.json.
+configured_formatter  # logging.config.dictConfig loads this factory by name from core/logging.json.
 OpenerDirector.addheaders  # urllib's HTTP handler reads these default request headers.
 Context.prec  # Decimal arithmetic reads the active context's precision.

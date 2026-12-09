@@ -23,10 +23,10 @@ def _catalog_fingerprint(monkeypatch, request):
     """Keep endpoint tests focused on bundle transmission."""
     for module in (
         "app.services.run_export",
-        "app.services.run_detail",
         "app.services.series_queries",
     ):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr("app.services.run_detail.run_data_catalog_fingerprint", lambda db: "a" * 64)
     if request.node.get_closest_marker("integration") is None:
         monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
     use_channel_doubles(monkeypatch)
@@ -59,6 +59,7 @@ def _run():
     return SimpleNamespace(
         id=uuid4(),
         workspace_id=uuid4(),
+        vessel_id=None,
         name="Fed-batch #7",
         description=None,
         status="completed",
@@ -83,7 +84,7 @@ def _run():
 
 def _get(api_client, principal_factory, db, path, actor=None):
     actor = actor or principal_factory("viewer")
-    return api_client(principal=actor, authorization=actor, db=db).get(path)
+    return api_client(principal=actor, authorization=actor, db=db, scientific_db=db).get(path)
 
 
 def _archive(response):
@@ -121,9 +122,7 @@ def test_export_streams_a_zip_bundle_with_attachment_name(principal_factory, api
 def test_exported_run_payload_carries_the_origin_the_detail_route_reports(
     monkeypatch, principal_factory, api_client
 ):
-    monkeypatch.setattr(
-        "app.api.endpoints.runs.scientific_catalog_fingerprint", lambda db: "a" * 64
-    )
+    monkeypatch.setattr("app.api.endpoints.runs.run_data_catalog_fingerprint", lambda db: "a" * 64)
     run = _run()
     db = FakeExportRequestDB(run, curation_actions=[])
 

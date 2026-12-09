@@ -11,6 +11,7 @@ from contextlib import redirect_stdout
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypedDict
 from uuid import UUID, uuid4
 
 from psycopg import sql
@@ -96,6 +97,8 @@ def seed_catalogue(engine) -> PreviewCatalogue:
     with Session(engine) as db, redirect_stdout(sys.stderr):
         seed_development(db)
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == METRIC_CODE))
+        if metric is None:
+            raise RuntimeError(f"Benchmark catalogue is missing metric {METRIC_CODE}")
         metric.is_reviewed = True
         metric.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
         inverse_hour = Unit(
@@ -320,7 +323,17 @@ def _write_source(db, run_id: UUID, job_id: UUID, path: Path) -> int:
     return len(content)
 
 
-def seed_run(points: int, root: str) -> dict:
+class PreviewSeed(TypedDict):
+    """The run identity and measurements from the seed process."""
+
+    run_id: str
+    channel_rows: int
+    source_bytes: int
+    seed_seconds: float
+    seed_process_rss_high_water_bytes: int
+
+
+def seed_run(points: int, root: str) -> PreviewSeed:
     """Seed one run whose metric holds ``points`` points in one channel, and its source file."""
     started = time.perf_counter()
     config = validate_test_database_environment()

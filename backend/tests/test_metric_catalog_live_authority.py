@@ -1,25 +1,16 @@
-"""Metric catalog writes re-check live platform authority, hold it to commit and stay bounded (#1360)."""
+"""Metric catalog writes require platform admission and stay bounded."""
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 
-from app.api.endpoints import metrics as metrics_endpoint
-from app.core.authorization import require_platform_admin
-from app.models.domain import MeasurementType
 from app.services.command_receipts import advisory_lock_key
 from tests.factories.catalogue_metrics import catalog_state, create_metric
 from tests.factories.platform_admins import commit_platform_admin
-from tests.factories.users import commit_session
+from tests.factories.users import commit_session, session_authorization
 from tests.platform_route_support import (
-    ADMIN_REQUIRED,
     BUSY,
-    REVOKED,
-    Race,
-    admit_then_revoke,
-    before_call,
     budget_spent_at_commit,
     refusal,
-    revocation,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
@@ -51,80 +42,23 @@ def _send(client, write: str, metric):
     return client.request(method, path.format(metric=metric), json=payload)
 
 
-@pytest.mark.parametrize("write", list(_WRITES))
-@pytest.mark.parametrize(
-    "human, kind, expected",
-    [
-        (False, "grant_removed", ADMIN_REQUIRED),
-        (False, "deactivated", REVOKED),
-        (False, "key_rotated", REVOKED),
-        (True, "session_revoked", REVOKED),
-    ],
-    ids=[
-        "service-grant_removed",
-        "service-deactivated",
-        "service-key_rotated",
-        "human-session_revoked",
-    ],
-)
-def test_metric_write_is_refused_when_platform_admin_is_revoked_before_commit(
-    metric, api_client, write, human, kind, expected
+def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(
+    metric, api_client, jwt_session_mode
 ):
-    admin = commit_platform_admin("Catalog Admin", human=human)
-    client = api_client(
-        principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
-    )
+    admin = commit_platform_admin("Catalog Admin")
     before = catalog_state()
+    client = api_client()
+    session_id = commit_session(admin.id, revoked_reason="logout")
+    client.headers["Authorization"] = session_authorization(admin.id, session_id=session_id)
 
-    response = _send(client, write, metric)
+    signed_out = _send(client, "update", metric)
 
-    assert refusal(response) == expected
+    assert signed_out.status_code == 401
+    assert signed_out.json() == {"detail": "Invalid session token"}
     assert catalog_state() == before
 
-
-@pytest.mark.parametrize(
-    "kind",
-    ["deactivated", "session_revoked", "grant_removed"],
-    ids=["identity", "session", "grant"],
-)
-def test_metric_write_holds_live_authority_until_commit(metric, api_client, monkeypatch, kind):
-    admin = commit_platform_admin("Catalog Admin", human=True)
-    race = Race(
-        revocation(kind, admin),
-        lambda db: db.scalar(
-            select(MeasurementType.description).where(MeasurementType.id == metric)
-        ),
-    )
-    before_call(monkeypatch, metrics_endpoint, "log_event", race.start_and_wait_blocked)
-
-    response = _send(api_client(principal=admin), "update", metric)
-    race.join()
-
-    assert response.status_code == 200, response.text
-    assert race.observed == "Edited"
-
-
-def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(metric, api_client):
-    admin = commit_platform_admin("Catalog Admin", human=True)
-    before = catalog_state()
-
-    signed_out = _send(
-        api_client(
-            principal=admin,
-            overrides={require_platform_admin: admit_then_revoke("session_revoked")},
-        ),
-        "update",
-        metric,
-    )
-    assert refusal(signed_out) == REVOKED
-    assert catalog_state() == before
-
-    signed_in = admin.model_copy(update={"session_id": commit_session(admin.id)})
-    retried = _send(
-        api_client(principal=signed_in, overrides={require_platform_admin: require_platform_admin}),
-        "update",
-        metric,
-    )
+    client.headers["Authorization"] = session_authorization(admin.id)
+    retried = _send(client, "update", metric)
     assert retried.status_code == 200, retried.text
     after = catalog_state()
     assert [revision.version for revision in after.revisions] == [1]

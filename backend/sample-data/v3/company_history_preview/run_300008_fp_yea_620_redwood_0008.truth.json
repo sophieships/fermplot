@@ -1,5 +1,4 @@
 {
-  "anomaly_profile": "normal",
   "balance": {
     "base_volume_l": 0.0399,
     "carbon_biomass_mol": 0.31256,
@@ -199,6 +198,11 @@
       "removed_g": 7.366639678287688
     },
     "maximum_working_volume_l": 1.3021958875355053,
+    "product_yield": {
+      "end_hours": 60.0,
+      "start_hours": 0.0,
+      "value_g_per_g": 0.3981815971012762
+    },
     "sampled_volume_l": 0.216,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "species_ledger": {
@@ -530,7 +534,25 @@
       }
     },
     "vessel_capacity_l": 2.0,
-    "volume_closure_l": 0.0
+    "volume_closure_l": 0.0,
+    "volumetric_productivity": {
+      "analytical_sample_g": 8.993783455,
+      "assay_column": "Ethanol (g/L)",
+      "culture_average": 1.141689247631436,
+      "elapsed_hours": 60.0,
+      "end_hours": 60.0,
+      "final_pre_harvest": 1.0603843833333333,
+      "final_pre_harvest_g": 75.110525139965,
+      "final_pre_harvest_volume_l": 1.180555,
+      "opening_g": 0.0,
+      "opening_hours": 0.0,
+      "opening_source": "measured",
+      "partial_harvest_g": 0.0,
+      "pool": "ethanol",
+      "product_fed_g": 0.0,
+      "start_hours": 0.0,
+      "volume_time_l_h": 73.66655048162093
+    }
   },
   "events": [
     {

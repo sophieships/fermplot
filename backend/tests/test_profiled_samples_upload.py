@@ -9,115 +9,28 @@ from uuid import UUID
 
 import pytest
 
-from app.core.layout_profile.grammar import canonical_json
+from app.core.layout_profile import canonical_json
 from app.db.database import SessionLocal
 from app.models.domain import DataSource
+from app.services import profile_library
 from app.workers.ingestion import IngestionWorker
-from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, document, timestamp
+from tests.layout_profile_fixtures import SAMPLE_CODE, analyte, document, timestamp
+from tests.profile_library_fixtures import VI_CELL_BLU, approve_library_profile
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
     keyed,
     prepare_ingest_env,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 from tests.workbook_fixtures import one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration
 
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
-VI_CELL_BLU = "Beckman_Vi-Cell-BLU_example01_utf16.csv"
-NOVA_FLEX2 = "SampleResultsDEVICE1232021-02-18_104838.csv"
-CEDEX_HIRES = "roche_cedex_hires_example_3.csv"
-OTHER = {"role": "unread", "reason": "other"}
-TEXT = {"role": "unread", "reason": "text"}
-COMMENT = {"role": "unread", "reason": "comment"}
+NOVA_FLEX2 = "nova-flex2"
+CEDEX_HIRES = "cedex-hires"
 VCD = "10^6 cells/mL"
-
-VI_CELL_FIND = [
-    "Sample ID", "Cell count", "Viable cells", "Total (x10^6) cells/mL",
-    "Viable (x10^6) cells/mL", "Viability (%)", "Average diameter (μm)",
-    "Average viable diameter (μm)", "Average circularity", "Average viable circularity",
-    "Average cells per image", "Average background intensity", "Bubble count", "Cluster count",
-    "Images for analysis", "Cell type", "Minimum Diameter (μm)", "Maximum Diameter (μm)",
-    "Images", "Cell sharpness", "Minimum circularity", "Decluster degree", "Aspiration cycles",
-    "Viable spot brightness (%)", "Viable spot area (%)", "Mixing cycles", "Analysis date/time",
-    "Reanalysis date/time", "Analysis by", "Reanalysis by", "Dilution", "Wash", "Tag",
-]  # fmt: skip
-VI_CELL_ROLES = {
-    "Sample ID": SAMPLE_CODE,
-    "Viable (x10^6) cells/mL": analyte("viable_cell_density", VCD),
-    "Viability (%)": analyte("viability_percent"),
-    "Average diameter (μm)": analyte("cell_diameter"),
-    "Analysis date/time": timestamp("mm/dd/yyyy hh:mm"),
-    **dict.fromkeys(["Cell type", "Analysis by", "Reanalysis by", "Wash", "Tag"], TEXT),
-}
-NOVA_FIND = [
-    "Date & Time", "Sample ID", "Sample Type", "Gln", "Glu", "Gluc", "Lac", "NH4+", "Na+", "K+",
-    "Ca++", "pH", "PO2", "PCO2", "Osm", "Total Density", "Viable Density", "Viability",
-    "Avg. Live Diameter", "Total Live Count", "Total Cell Count", "Live Cell Std. Deviation",
-    "Cell Inspection Type", "Pre-Dilution Multiplier", "Cell Density Dilution", "Valid Images",
-    "Vessel ID", "Batch ID", "Cell Type", "Vessel Temperature (°C)", "Vessel Pressure (psi)",
-    "Sparging O2%", "Chemistry Dilution Ratio", "pH @ Temp", "PCO2 @ Temp", "PO2 @ Temp",
-    "O2 Saturation", "CO2 Saturation", "HCO3", "Chemistry Flow Time", "pH / Gas Flow Time",
-    "Cell Density Flow", "Tray Location", "Time In Tray", "Sample Time", "Operator", "",
-]  # fmt: skip
-NOVA_ROLES = {
-    "Date & Time": timestamp("mm/dd/yyyy hh:mm:ss am/pm"),
-    "Sample ID": SAMPLE_CODE,
-    "Gln": analyte("glutamine_conc", "mM"),
-    "Glu": analyte("glutamate_conc", "mM"),
-    "Gluc": analyte("glucose", "g/L"),
-    "Lac": analyte("lactate_conc", "g/L"),
-    "NH4+": analyte("ammonia_conc", "mM"),
-    "pH": analyte("ph", "pH"),
-    "Osm": analyte("osmolality", "mOsm/kg"),
-    "Vessel Temperature (°C)": analyte("temperature"),
-    **dict.fromkeys(
-        [
-            "Sample Type", "Cell Inspection Type", "Cell Density Dilution", "Vessel ID",
-            "Batch ID", "Cell Type", "Chemistry Dilution Ratio", "Tray Location", "Operator",
-        ],
-        TEXT,
-    ),
-}  # fmt: skip
-CEDEX_FIND = [
-    "Cedex ID", "System name", "System description", "Default system", "Cedex ID (processed)",
-    "System name (processed)", "System description (processed)", "Default system (processed)",
-    "Workarea name", "Reactor identifer", "Sample identifer", "Data set name", "Comment",
-    "Dilution", "Sample volume", "Cell type name", "Sample draw Time", "Date finished",
-    "Username", "Avg Diameter", "Avg Area", "Avg Perimeter", "Avg Segm. Area",
-    "Avg Compactness", "Viable Cell Count", "Dead Cell Count", "Total Object Count",
-    "Viability", "Viable Cell Conc.", "Dead Cell Conc.", "Total Cell Conc.", "Std Dev.",
-    "Total Cell Count", "Aggregate Rate",
-]  # fmt: skip
-CEDEX_ROLES = {
-    "Reactor identifer": SERIES_KEY,
-    "Sample identifer": SAMPLE_CODE,
-    "Comment": COMMENT,
-    "Sample draw Time": timestamp("mm/dd/yyyy hh:mm:ss am/pm"),
-    "Avg Diameter": analyte("cell_diameter", "um"),
-    "Viability": analyte("viability_percent", "%"),
-    "Viable Cell Conc.": analyte("viable_cell_density", "cells/mL"),
-    **dict.fromkeys(
-        [
-            "System name", "System description", "Default system", "System name (processed)",
-            "System description (processed)", "Default system (processed)", "Workarea name",
-            "Data set name", "Cell type name", "Username",
-        ],
-        TEXT,
-    ),
-}  # fmt: skip
-
-
-def _layout(find, roles, **fields):
-    columns = [roles.get(name, OTHER) for name in find]
-    return document(find, columns, target="samples", **fields)
-
-
-VI_CELL = _layout(VI_CELL_FIND, VI_CELL_ROLES, encoding="utf-16")
-NOVA = _layout(NOVA_FIND, NOVA_ROLES)
-CEDEX = _layout(CEDEX_FIND, CEDEX_ROLES, units="none", series="G037D0901CHO")
-
 
 CANONICAL_UNITS = {
     "viable_cell_density": VCD,
@@ -136,27 +49,47 @@ CANONICAL_UNITS = {
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(CANONICAL_UNITS)
-    return api_key
+    return auth
 
 
-def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezone="UTC", data=None):
+def _upload(
+    client,
+    auth,
+    run_id,
+    name,
+    layout,
+    *,
+    file_kind="assay",
+    timezone="UTC",
+    data=None,
+    revision=None,
+):
+    selection = (
+        {"layout_profile": json.dumps(layout)}
+        if revision is None
+        else {"source_profile_revision_id": revision}
+    )
     return client.post(
         "/api/upload",
         data={
             "run_id": run_id,
             "timezone": timezone,
             "file_kind": file_kind,
-            "layout_profile": json.dumps(layout),
+            **selection,
         },
         files={"file": (name, data or (ANALYSERS / name).read_bytes(), "text/csv")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
-def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None, data=None) -> dict:
-    response = _upload(client, api_key, run_id, name, layout, timezone=timezone, data=data)
+def _ingest(
+    client, auth, run_id, name, layout, *, timezone, refusal=None, data=None, revision=None
+) -> dict:
+    response = _upload(
+        client, auth, run_id, name, layout, timezone=timezone, data=data, revision=revision
+    )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         worker = IngestionWorker(db, heartbeat_session_factory=None)
@@ -166,14 +99,25 @@ def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None, da
             with pytest.raises(Exception, match=refusal):
                 worker.run_once()
     detail = client.get(
-        f"/api/ingestions/{response.json()['job_id']}", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{response.json()['job_id']}", headers={"Authorization": auth}
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
 
 
-def _read_back(client, api_key, run_id) -> tuple[dict, dict]:
-    headers = {"X-Api-Key": api_key}
+def _ingest_entry(client, auth, run_id, entry_id, *, timezone, series=None):
+    filename = profile_library.entry(entry_id).entry.origin.file
+    data = (ANALYSERS / filename).read_bytes()
+    _, revision = approve_library_profile(
+        client, {"Authorization": auth}, entry_id, filename, data, timezone=timezone, series=series
+    )
+    return _ingest(
+        client, auth, run_id, filename, None, timezone=timezone, data=data, revision=revision
+    )
+
+
+def _read_back(client, auth, run_id) -> tuple[dict, dict]:
+    headers = {"Authorization": auth}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
     results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
     by_id = {sample["id"]: sample for sample in samples}
@@ -196,39 +140,38 @@ def test_a_vi_cell_blu_export_becomes_samples_with_their_density_viability_and_d
 ):
     run_id = create_run("vi-cell-blu")
 
-    detail = _ingest(client, ingest_env, run_id, VI_CELL_BLU, VI_CELL, timezone="Europe/Berlin")
+    detail = _ingest_entry(client, ingest_env, run_id, VI_CELL_BLU, timezone="Europe/Berlin")
 
     assert detail["status"] == "completed", detail
     times, values = _read_back(client, ingest_env, run_id)
     expected = {
-        "CLB001": (_at(2022, 3, 21, 15, 56), 0.75, 96.9, 18.51),
-        "CLB002": (_at(2022, 3, 23, 14, 15), 2.63, 96.81, 19.24),
-        "CLB003": (_at(2022, 3, 23, 15, 43), 0.53, 98.35, 17.22),
-        "CLB005": (_at(2022, 3, 24, 14, 10), 1.11, 98.18, 19.85),
-        "CLB006": (_at(2022, 3, 24, 8, 6), 0.84, 95.43, 17.95),
-        "CLB007": (_at(2022, 3, 24, 14, 16), 1.01, 97.33, 18.85),
-        "CLB008": (_at(2022, 3, 25, 10, 14), 2.45, 98.5, 19.29),
-        "CLB009": (_at(2022, 3, 25, 10, 16), 1.84, 98.3, 19.5),
-        "CLB010": (_at(2022, 3, 28, 8, 10), 3.31, 82.12, 17.46),
-        "CLB011": (_at(2022, 3, 28, 8, 12), 2.51, 72.06, 17.52),
+        "CLB001": (_at(2022, 3, 21, 15, 56), 0.75, 96.9, 18.51, 0.78),
+        "CLB002": (_at(2022, 3, 23, 14, 15), 2.63, 96.81, 19.24, 2.72),
+        "CLB003": (_at(2022, 3, 23, 15, 43), 0.53, 98.35, 17.22, 0.54),
+        "CLB005": (_at(2022, 3, 24, 14, 10), 1.11, 98.18, 19.85, 1.13),
+        "CLB006": (_at(2022, 3, 24, 8, 6), 0.84, 95.43, 17.95, 0.88),
+        "CLB007": (_at(2022, 3, 24, 14, 16), 1.01, 97.33, 18.85, 1.04),
+        "CLB008": (_at(2022, 3, 25, 10, 14), 2.45, 98.5, 19.29, 2.48),
+        "CLB009": (_at(2022, 3, 25, 10, 16), 1.84, 98.3, 19.5, 1.87),
+        "CLB010": (_at(2022, 3, 28, 8, 10), 3.31, 82.12, 17.46, 4.03),
+        "CLB011": (_at(2022, 3, 28, 8, 12), 2.51, 72.06, 17.52, 3.48),
     }
     assert times == {code: row[0] for code, row in expected.items()}
     assert values == {
         code: {
             "viable_cell_density": (density, VCD),
+            "total_cell_density": (total, VCD),
             "viability_percent": (viability, "%"),
             "cell_diameter": (diameter, "um"),
         }
-        for code, (_, density, viability, diameter) in expected.items()
+        for code, (_, density, viability, diameter, total) in expected.items()
     }
 
 
-def test_a_nova_flex2_export_reads_its_chemistry_in_the_units_the_profile_declares(
-    ingest_env, client
-):
+def test_a_nova_flex2_export_reads_chemistry_gases_and_total_cell_density(ingest_env, client):
     run_id = create_run("nova-flex2")
 
-    detail = _ingest(client, ingest_env, run_id, NOVA_FLEX2, NOVA, timezone="America/Chicago")
+    detail = _ingest_entry(client, ingest_env, run_id, NOVA_FLEX2, timezone="America/Chicago")
 
     assert detail["status"] == "completed", detail
     times, values = _read_back(client, ingest_env, run_id)
@@ -240,6 +183,15 @@ def test_a_nova_flex2_export_reads_its_chemistry_in_the_units_the_profile_declar
         "SAMPLE 0005": (_at(2021, 2, 18, 16, 43, 33), 0.80, 0.22, 0.67, 0.34, 7.252, None),
         "SAMPLE 0006": (_at(2021, 2, 18, 16, 46, 5), 0.47, 0.14, 0.59, 0.25, 7.278, None),
     }
+    gases = {
+        "SAMPLE 0001": (10.3, 197.1),
+        "SAMPLE 0002": (14.5, 211.9),
+        "SAMPLE 0003": (13.8, 182.0),
+        "SAMPLE 0004": (17.9, 154.6),
+        "SAMPLE 0005": (15.1, 158.3),
+        "SAMPLE 0006": (10.1, 176.2),
+    }
+    totals = {"SAMPLE 0001": 0.17, "SAMPLE 0002": 0.18}
     assert times == {code: row[0] for code, row in chemistry.items()}
     assert values == {
         code: {
@@ -250,6 +202,9 @@ def test_a_nova_flex2_export_reads_its_chemistry_in_the_units_the_profile_declar
             "ammonia_conc": (nh4, "mM"),
             "ph": (ph, "pH"),
             "temperature": (37.0, "C"),
+            "pco2": (gases[code][0], "mmHg"),
+            "po2": (gases[code][1], "mmHg"),
+            **({"total_cell_density": (totals[code], "10^5 cells/mL")} if code in totals else {}),
             **({} if osm is None else {"osmolality": (osm, "mOsm/kg")}),
         }
         for code, (_, gln, glu, gluc, nh4, ph, osm) in chemistry.items()
@@ -259,7 +214,9 @@ def test_a_nova_flex2_export_reads_its_chemistry_in_the_units_the_profile_declar
 def test_a_cedex_hires_export_reads_only_the_selected_reactor(ingest_env, client):
     run_id = create_run("cedex-hires")
 
-    detail = _ingest(client, ingest_env, run_id, CEDEX_HIRES, CEDEX, timezone="Europe/Zurich")
+    detail = _ingest_entry(
+        client, ingest_env, run_id, CEDEX_HIRES, timezone="Europe/Zurich", series="G037D0901CHO"
+    )
 
     assert detail["status"] == "completed", detail
     times, values = _read_back(client, ingest_env, run_id)
@@ -272,12 +229,23 @@ def test_a_cedex_hires_export_reads_only_the_selected_reactor(ingest_env, client
         "KV014": (_at(2018, 2, 27, 12, 27, 18), 13.63530922, 85.0, 5349392.5),
         "KV012": (_at(2018, 2, 27, 7, 53, 42), 13.61170387, 86.76470947, 6188512.5),
     }
+    densities = {
+        "Sample2": (2471583.847, 10592.5022),
+        "Camron_Tests": (6975188.0, 944010.4375),
+        "KV013": (6555628.0, 944010.4375),
+        "KV017": (5821397.5, 944010.4375),
+        "KV016": (6293403.0, 944010.4375),
+        "KV014": (6293403.0, 944010.4375),
+        "KV012": (7132523.0, 944010.4375),
+    }
     assert times == {code: row[0] for code, row in expected.items()}
     assert values == {
         code: {
             "cell_diameter": (diameter, "um"),
             "viability_percent": (viability, "%"),
             "viable_cell_density": (density, "cells/mL"),
+            "total_cell_density": (densities[code][0], "cells/mL"),
+            "dead_cell_density": (densities[code][1], "cells/mL"),
         }
         for code, (_, diameter, viability, density) in expected.items()
     }
@@ -318,10 +286,19 @@ def test_a_nova_cell_the_profile_cannot_read_fails_the_job_naming_it(
     ingest_env, client, roles, refusal, code, message
 ):
     run_id = create_run("nova-flex2-refused")
-    layout = _layout(NOVA_FIND, {**NOVA_ROLES, **roles})
+    entry = profile_library.entry(NOVA_FLEX2)
+    layout = entry.profile.layout.model_dump(mode="json")
+    for header, role in roles.items():
+        layout["columns"][layout["header"]["find"].index(header)] = role
 
     detail = _ingest(
-        client, ingest_env, run_id, NOVA_FLEX2, layout, timezone="America/Chicago", refusal=refusal
+        client,
+        ingest_env,
+        run_id,
+        entry.entry.origin.file,
+        layout,
+        timezone="America/Chicago",
+        refusal=refusal,
     )
 
     assert (detail["status"], detail["failure_kind"], detail["error_code"]) == (
@@ -348,7 +325,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     detail = _ingest(client, ingest_env, run_id, "samples.csv", layout, timezone="UTC", data=data)
 
     assert detail["status"] == "completed", detail
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
     codes = {sample["id"]: sample["sample_code"] for sample in samples}
     listed = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
@@ -371,7 +348,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     ]
     science = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "lactate_conc"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose", "lactate_conc"]},
         headers=headers,
     )
     assert science.status_code == 200, science.text
@@ -381,7 +358,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     ) == [("glucose", "result_censored", 2), ("lactate_conc", "result_censored", 2)]
     assert sorted(
         (row["metric_code"], row["canonical_value_numeric"])
-        for row in science.json()["assay_results"]
+        for row in decode_assay_groups(science.json()["assay_results"])
     ) == [("glucose", 350 / 1000), ("lactate_conc", 1.5)]
 
 
@@ -390,7 +367,15 @@ def test_a_samples_profile_on_a_timeseries_upload_is_refused_before_anything_is_
 ):
     run_id = create_run("samples-profile-timeseries")
 
-    response = _upload(client, ingest_env, run_id, CEDEX_HIRES, CEDEX, file_kind="timeseries")
+    entry = profile_library.entry(CEDEX_HIRES)
+    response = _upload(
+        client,
+        ingest_env,
+        run_id,
+        entry.entry.origin.file,
+        entry.profile.layout.model_dump(mode="json"),
+        file_kind="timeseries",
+    )
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "layout_profile_invalid"
@@ -434,7 +419,7 @@ def test_a_samples_workbook_becomes_samples_with_typed_times_values_and_storage(
     )
 
     assert detail["status"] == "completed", detail
-    read = client.get(f"/api/runs/{run_id}/samples", headers={"X-Api-Key": ingest_env})
+    read = client.get(f"/api/runs/{run_id}/samples", headers={"Authorization": ingest_env})
     first, second = read.json()["samples"]
     assert first["storage_condition"] == storage
     assert "storage_condition" not in second

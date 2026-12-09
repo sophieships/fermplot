@@ -20,6 +20,17 @@ def exact_time_distance(hours: float, target: Fraction) -> Fraction:
     return abs(Fraction(hours) - target)
 
 
+def event_match_bounds(
+    time_hours: float, tolerance_hours: float, selection: str
+) -> tuple[Fraction, Fraction]:
+    """Return exact inclusive bounds for an observation matched to an event."""
+    event, tolerance = Fraction(time_hours), Fraction(tolerance_hours)
+    return (
+        event if selection == "next" else event - tolerance,
+        event if selection == "prior" else event + tolerance,
+    )
+
+
 def elapsed_hours_sql(
     instant: SQLColumnExpression[datetime | None],
     origin: datetime,

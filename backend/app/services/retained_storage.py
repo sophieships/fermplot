@@ -624,11 +624,12 @@ def _plan_upload_reconciliation(
         )
     )
     if uploaded is not None:
-        stored = (
-            uploaded.file_path,
-            (uploaded.upload_metadata or {}).get("synthetic_truth_path"),
-        )
-        paths = tuple(storage_root / path for path in stored if path)
+        paths = ()
+        if uploaded.file_path is not None and uploaded.file_path != "":
+            paths = (storage_root / uploaded.file_path,)
+        truth_path = (uploaded.upload_metadata or {}).get("synthetic_truth_path")
+        if truth_path is not None and bool(truth_path):
+            paths += (storage_root / truth_path,)
         if not paths or not all(path.is_file() for path in paths):
             return "needs_operator", "retained_file_missing", (), ()
         staged = staged_copy_path(storage_root, reservation.request_id)

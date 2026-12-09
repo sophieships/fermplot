@@ -35,7 +35,7 @@ def _plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _summary(name: str, parts: list[dict]) -> str:
+def _summary(name: str, parts: Sequence[plan.PlanDocument]) -> str:
     runs = [run for part in parts for run in part["runs"]]
     mutants = {entry["id"] for part in parts for entry in part["mutants"]}
     tests = {run["test"] for run in runs}

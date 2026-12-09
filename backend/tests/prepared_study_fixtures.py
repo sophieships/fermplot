@@ -21,9 +21,9 @@ from app.schemas.prepared_study import (
     PreparedUnit,
 )
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
+from app.services.effects.fit.result import Scale
+from app.services.effects.retained.read import EffectsPlan, EffectsScale
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
-from app.services.study_effects import Scale
-from app.services.study_effects_read import EffectsPlan, EffectsScale
 
 EFFECTS_PLAN = EffectsPlan(
     1, 1, AnalysisConventionsV1(schema_version=1, confidence_level=0.95, power=0.80)
@@ -113,8 +113,8 @@ def _run(
         conditions += [
             _condition(factor, value, "recorded") for factor, value in (recorded or {}).items()
         ]
-        unit = PreparedUnit(
-            **{
+        unit = PreparedUnit.model_validate(
+            {
                 "id": uuid4(),
                 "label": None,
                 "position": 1,

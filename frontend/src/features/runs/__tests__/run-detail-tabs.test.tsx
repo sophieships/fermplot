@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
@@ -57,30 +58,12 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(hasData = true): RunDetail {
-  return {
-    description: null,
-    server_release: null,
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
-    organism: null,
-    operation_mode: null,
-    operation_mode_origin: null,
-    strain: null,
-    experiment_id: null,
+  return runDetailFixture({
     id: runId,
-    name: 'Run A',
+    description: null,
     status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,
     has_curated_generation: hasData,
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '0',
-    origin_ts_utc: null,
-    origin_kind: null,
-    created_at: '2026-08-17T00:00:00Z',
-    updated_at: '2026-08-17T00:00:00Z',
-    metadata: {},
-  };
+  });
 }
 
 function renderOverview() {
@@ -138,6 +121,27 @@ describe('run detail tab addressing', () => {
     expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
+  });
+
+  it('displays the dataset attribution on a public run', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      dataset_citation: {
+        authors: ['Ada Chen'],
+        title: 'Readings from a public experiment',
+        year: 2022,
+        publisher: 'Zenodo',
+        doi: '10.5281/zenodo.12345',
+        license: 'CC BY 4.0',
+      },
+    });
+    await renderPage(runUrl);
+
+    const link = await screen.findByRole('link', { name: '10.5281/zenodo.12345' });
+    expect(link).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.12345');
+    expect(link.closest('p')).toHaveTextContent(
+      'Ada Chen (2022). Readings from a public experiment. Zenodo. 10.5281/zenodo.12345. CC BY 4.0.'
+    );
   });
 
   it('opens a run without data on the overview', async () => {
@@ -485,7 +489,6 @@ describe('run detail overview corpus details', () => {
         operation_mode: 'fed_batch',
         seed: 1007,
         csv_sha256: 'c'.repeat(64),
-        anomaly_profile: 'pathology',
         expected_demo_tags: ['pathology', 'investigate'],
       },
     });
@@ -500,7 +503,6 @@ describe('run detail overview corpus details', () => {
     expect(provenance).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Generator revision')).toBeNull();
     expect(screen.queryByText('Seed')).toBeNull();
-    expect(screen.queryByText('Anomaly profile')).toBeNull();
     expect(screen.queryByText('Expected demo tags')).toBeNull();
     expect(screen.queryByText('c'.repeat(64))).toBeNull();
 
@@ -511,7 +513,6 @@ describe('run detail overview corpus details', () => {
         'Generator revision: v4-mechanistic-6',
         'Seed: 1,007',
         'Csv sha256: ' + 'c'.repeat(64),
-        'Anomaly profile: pathology',
         'Expected demo tags: pathology, investigate',
       ])
     );

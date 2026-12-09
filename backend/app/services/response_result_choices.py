@@ -1,9 +1,10 @@
 """Freeze choices for one published scalar in its scientific input snapshot."""
 
 from datetime import datetime
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
+from pydantic import JsonValue
 from sqlalchemy import DateTime, or_, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.orm import Session
@@ -30,11 +31,11 @@ from app.schemas.analysis_choice_records import (
 from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.retained_balance import BalanceSnapshotContext
 from app.schemas.retained_inputs import ScalarSnapshotContext
+from app.services.balance.evaluator import BalanceResult
 from app.services.response_spec_choices import version_choices
-from app.services.scientific_balance_results import BalanceResult
 
 
-def _run_person(origin: dict) -> PersonOrigin:
+def _run_person(origin: dict[str, Any]) -> PersonOrigin:
     return person_origin(
         origin["actor"], UUID(origin["principal_id"]), datetime.fromisoformat(origin["at"]), "run"
     )
@@ -218,7 +219,7 @@ def balance_result_choices(
 ) -> list[ChoiceRecord]:
     """Freeze authored balance choices and the per-input acquisition evidence."""
     choices = version_choices(db, version)
-    eligibility: dict = {
+    eligibility: dict[str, JsonValue] = {
         role: {
             "eligible_count": item.eligible_acquisition_count,
             "selected_id": str(item.acquisition.id) if item.acquisition else None,

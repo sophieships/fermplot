@@ -5,13 +5,23 @@ from pathlib import Path
 from typing import Any
 
 from app.db.corpus.loader import read_manifest
-from app.db.corpus.studies import StudiesSidecar
+from app.db.corpus.studies import STUDIES_SCHEMA_VERSION, StudiesSidecar
 from app.db.study_api import StudyApi
 
 
 def load_sidecar(path: Path) -> StudiesSidecar:
     """Validate a generated ``studies.json``."""
-    return StudiesSidecar.model_validate(json.loads(path.read_text()))
+    document = json.loads(path.read_text())
+    if isinstance(document, dict):
+        version = document.get("schema_version", STUDIES_SCHEMA_VERSION)
+        if version != STUDIES_SCHEMA_VERSION:
+            raise ValueError(
+                f"{path.name} schema version mismatch: found {version!r}, "
+                f"expected {STUDIES_SCHEMA_VERSION}. Regenerate from backend/ with `uv run python "
+                "-m scripts.synth_data.generate --campaign alpha_studies "
+                "--out generated-data/alpha_studies`."
+            )
+    return StudiesSidecar.model_validate(document)
 
 
 def load_catalog(api: StudyApi) -> dict[str, dict[str, str]]:

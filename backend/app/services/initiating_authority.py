@@ -7,9 +7,9 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
+from app.core.authorization import assert_live_workspace_authority
 from app.core.system_identity import system_principal
-from app.models.domain import Job, ServicePrincipal
+from app.models.domain import Job
 from app.schemas.auth import Principal, WorkspaceAccess
 
 INITIATING_AUTHORITY_FIELDS = (
@@ -19,7 +19,6 @@ INITIATING_AUTHORITY_FIELDS = (
     "credential_kind",
     "session_id",
     "credential_expires_at",
-    "api_key_fingerprint",
 )
 
 
@@ -32,34 +31,19 @@ def initiating_authority_fields(actor: Principal) -> dict[str, Any]:
         "credential_kind": actor.credential_type or "development",
         "session_id": actor.session_id,
         "credential_expires_at": actor.credential_expires_at,
-        "api_key_fingerprint": (
-            sha256_hex(actor.api_key_hash.encode()) if actor.api_key_hash is not None else None
-        ),
     }
 
 
-def restore_initiating_authority(
-    db: Session, *, workspace_id: UUID, fields: Mapping[str, Any]
-) -> Principal:
-    """Reconstruct credential identity; callers must lock and verify live authority next."""
+def restore_initiating_authority(*, workspace_id: UUID, fields: Mapping[str, Any]) -> Principal:
+    """Reconstruct credential identity for a current authority check."""
     kind = fields["credential_kind"]
     if kind == "system":
         actor = system_principal(workspace_id)
         if fields["principal_id"] != actor.id:
             raise HTTPException(401, detail={"code": "credential_revoked"})
         return actor
-    api_key_hash = None
-    if kind == "api_key":
-        api_key_hash = (
-            db.query(ServicePrincipal.api_key_hash)
-            .filter(ServicePrincipal.id == fields["principal_id"])
-            .scalar()
-        )
-        if (
-            api_key_hash is None
-            or sha256_hex(api_key_hash.encode()) != fields["api_key_fingerprint"]
-        ):
-            raise HTTPException(401, detail={"code": "credential_revoked"})
+    if kind not in ("session", "development", "delegated"):
+        raise HTTPException(401, detail={"code": "credential_revoked"})
     return Principal(
         id=fields["principal_id"],
         display_name=fields["actor_name"],
@@ -68,18 +52,25 @@ def restore_initiating_authority(
         credential_type=None if kind == "development" else kind,
         session_id=fields["session_id"],
         credential_expires_at=fields["credential_expires_at"],
-        api_key_hash=api_key_hash,
         active_workspace=WorkspaceAccess(id=workspace_id, slug="", name="", role="technician"),
     )
 
 
-def initiating_actor(db: Session, job: Job) -> Principal:
+def initiating_actor(job: Job) -> Principal:
     """Reconstruct the identity that asked for ``job``; callers verify its live authority next."""
     return restore_initiating_authority(
-        db,
         workspace_id=job.workspace_id,
         fields={name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS},
     )
+
+
+def initiating_workspace_is_authorized(db: Session, job: Job, minimum_role: str) -> bool:
+    """Return whether the initiating actor still has the required workspace role."""
+    try:
+        assert_live_workspace_authority(db, initiating_actor(job), minimum_role)
+    except HTTPException:
+        return False
+    return True
 
 
 def host_operator(actor_name: str, workspace_id: UUID) -> Principal:

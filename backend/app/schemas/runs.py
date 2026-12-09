@@ -12,7 +12,6 @@ from pydantic import (
     Strict,
     StringConstraints,
     ValidationInfo,
-    computed_field,
     field_validator,
     model_validator,
 )
@@ -44,21 +43,19 @@ from app.schemas.common import (
     allow_omitted_response_fields,
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
+from app.schemas.dataset_citation import DatasetCitation
 from app.schemas.organisms import OrganismCode
-from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
-from app.schemas.samples import AssayResultRead, SampleRead
+from app.schemas.run_series import LiveSeriesRepresentation, RunComparisonSeries, RunDataVariable
+from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import (
     EventAlignment,
     EventKindCode,
     EventOccurrence,
     ObservationOrigin,
     SeriesDescriptor,
-    SeriesGapReason,
-    SeriesRepresentation,
-    SeriesSummary,
-    TerminalGapReason,
 )
+from app.schemas.vessels import RunScaleDescriptors
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -68,7 +65,6 @@ RunComparisonMissingReason = Literal[
     "missing_absolute_timestamps",
     "ineligible_observations",
 ]
-RunComparisonSeriesFrame = Literal["anchor_relative", "run_relative", "absolute"]
 RunComparisonWarningCode = Literal[
     "unit_mismatch",
     "basis_mismatch",
@@ -123,7 +119,6 @@ class RunSummary(ResponseModel):
     product: Optional[DiscoveryText] = None
     model_key: Optional[DiscoveryText] = None
     operation_mode: Optional[DiscoveryText] = None
-    anomaly_profile: Optional[DiscoveryText] = None
     campaign: Optional[DiscoveryText] = None
     seed: Optional[int] = Field(default=None, ge=MIN_SEED, le=MAX_SEED)
     tags: Optional[list[DiscoveryText]] = None
@@ -138,7 +133,7 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v5"
+RUN_DETAIL_REPRESENTATION = "run-detail-v6"
 
 
 class OrganismRef(BaseModel):
@@ -156,9 +151,14 @@ class RunDetail(ResponseModel):
 
     id: str
     name: str
+    dataset_citation: DatasetCitation | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    vessel_id: UUID | None
+    scale_descriptors: RunScaleDescriptors
     catalog_fingerprint: str
     server_release: Optional[str] = None
     data_revision: DataRevision
@@ -274,7 +274,6 @@ class RunFacets(BaseModel):
     product: RunFacetField
     model_key: RunFacetField
     operation_mode: RunFacetField
-    anomaly_profile: RunFacetField
     campaign: RunFacetField
     seed: RunFacetField
     tags: RunFacetField
@@ -323,7 +322,7 @@ class RunComparisonRequest(ResponseModel):
     )
 
     series_representation: Annotated[
-        SeriesRepresentation, NotAChoice("Identifies the series wire format.")
+        LiveSeriesRepresentation, NotAChoice("Identifies the series wire format.")
     ]
     run_ids: list[str] = Field(..., min_length=1, max_length=12)
     expected_revisions: Optional[list[ExpectedRunRevision]] = None
@@ -415,66 +414,6 @@ class RunComparisonRequest(ResponseModel):
         return normalized
 
 
-class DescribedSeries(ResponseModel):
-    """A series whose identifiers come from its descriptor."""
-
-    descriptor: SeriesDescriptor
-    reading_notes: Annotated[
-        ReadingNotes, NotAChoice("Reports advisory evidence by returned point index.")
-    ] = Field(default_factory=dict, exclude_if=lambda notes: not notes)
-
-    @computed_field
-    @property
-    def series_id(self) -> str:
-        """Identify the acquisition and complete scientific view of this sequence."""
-        return self.descriptor.series_id()
-
-    @computed_field
-    @property
-    def acquisition_id(self) -> UUID:
-        """Expose the acquisition independently of its opaque series key."""
-        return self.descriptor.acquisition.id
-
-
-def _validate_series_columns(series: "RunDataVariable | RunComparisonSeries") -> None:
-    """Refuse columns of unequal length, unsorted times or counts that contradict them."""
-    length = len(series.times)
-    for name in ("observation_origins", "values", "qualities", "gap_after"):
-        if len(getattr(series, name)) != length:
-            raise ValueError(f"times and {name} must have the same length")
-    if series.times != sorted(series.times):
-        raise ValueError("times must be sorted in ascending order")
-    if series.original_point_count < length:
-        raise ValueError("original_point_count cannot be smaller than the returned points")
-    if series.downsampled != (series.original_point_count > length):
-        raise ValueError("downsampled must reflect original_point_count against times")
-
-
-class RunDataVariable(DescribedSeries):
-    """Sparse time series data for a single variable within a run."""
-
-    variable_name: str
-    variable_display_name: str
-    unit: Optional[str] = None
-    observation_origins: list[ObservationOrigin]
-    times: list[FiniteFloat]
-    values: list[Optional[FiniteFloat]]
-    qualities: list[MeasurementQuality]
-    median_interval_hours: Optional[FiniteFloat]
-    gap_after: list[bool]
-    gap_reasons: list[Optional[SeriesGapReason]]
-    terminal_gap_reason: Optional[TerminalGapReason] = None
-    original_point_count: int
-    downsampled: bool = False
-
-    @model_validator(mode="after")
-    def _validate_series_lengths(self) -> "RunDataVariable":
-        _validate_series_columns(self)
-        if [reason is not None for reason in self.gap_reasons] != self.gap_after:
-            raise ValueError("gap_reasons must name a reason exactly where gap_after is true")
-        return self
-
-
 class RunDataDuplicateTime(ResponseModel):
     """One metric's repeated relative time and the source rows that reported it."""
 
@@ -564,16 +503,35 @@ class ScientificMetricDefinition(BaseModel):
     measurement_category: Optional[MeasurementCategoryType]
 
 
+class RunAssayPlotGroup(ResponseModel):
+    """Columns for independent assay results sharing one plot descriptor."""
+
+    descriptor: SeriesDescriptor
+    acquisition_id: UUID
+    metric_code: str
+    metric_display_name: str
+    canonical_status: CanonicalStatus
+    unit_symbol: str | None
+    positions: list[int]
+    ids: list[UUID]
+    sample_ids: list[UUID]
+    observation_origins: list[ObservationOrigin | None]
+    reported_values: list[FiniteFloat | None]
+    canonical_values: list[FiniteFloat | None]
+    qualities: list[MeasurementQuality]
+    censoring: list[Literal["left", "right"] | None]
+
+
 class RunDataResponse(ResponseModel):
     """Run time-series response with global and per-variable time grids."""
 
-    series_representation: SeriesRepresentation
+    series_representation: LiveSeriesRepresentation
     run_id: str
     catalog_fingerprint: str
     metric_definitions: list[ScientificMetricDefinition]
     samples: list[SampleRead]
-    assay_results: list[AssayResultRead]
-    assay_censored_results: list[AssayResultRead] = Field(default_factory=list)
+    assay_results: list[RunAssayPlotGroup]
+    assay_censored_results: list[RunAssayPlotGroup] = Field(default_factory=list)
     sample_total: int
     assay_result_total: int
     assay_censored_total: int = Field(default=0, ge=0)
@@ -601,8 +559,10 @@ class RunDataResponse(ResponseModel):
 
         if not self.quality_filter:
             raise ValueError("quality_filter must name at least one quality value")
+        allowed = set(self.quality_filter)
         for variable in self.variables:
-            excluded = set(variable.qualities) - set(self.quality_filter)
+            qualities = variable.qualities
+            excluded = set(qualities if isinstance(qualities, list) else [qualities]) - allowed
             if excluded:
                 raise ValueError(
                     f"{variable.variable_name} carries qualities outside quality_filter: "
@@ -638,47 +598,6 @@ class RunComparisonAlignment(ResponseModel):
         expected_x_field = "timestamps" if self.mode == "absolute" else "times"
         if self.x_field != expected_x_field:
             raise ValueError(f"x_field must be {expected_x_field!r} when mode is {self.mode!r}")
-        return self
-
-
-class RunComparisonSeries(DescribedSeries):
-    """Sparse measurements for one run and one metric, in a single coordinate frame."""
-
-    run_id: str
-    variable_name: str
-    variable_display_name: str
-    unit: Optional[str] = None
-    observation_origins: list[ObservationOrigin]
-    times: list[FiniteFloat]
-    source_time_hours: list[FiniteFloat]
-    timestamps: list[Optional[datetime]]
-    values: list[FiniteFloat]
-    qualities: list[MeasurementQuality]
-    summary: SeriesSummary | None
-    median_interval_hours: Optional[FiniteFloat]
-    gap_after: list[bool]
-    original_point_count: int
-    downsampled: bool = False
-    frame: RunComparisonSeriesFrame
-    anchor_event_type: Optional[str] = None
-
-    @model_validator(mode="after")
-    def _validate_frame(self) -> "RunComparisonSeries":
-        if (
-            self.descriptor.view.frame != self.frame
-            or self.descriptor.view.anchor_event_type != self.anchor_event_type
-        ):
-            raise ValueError("Series frame fields must agree with its view descriptor")
-        if (self.frame == "anchor_relative") != (self.anchor_event_type is not None):
-            raise ValueError("anchor_event_type is set when and only when frame is anchor_relative")
-        return self
-
-    @model_validator(mode="after")
-    def _validate_columns(self) -> "RunComparisonSeries":
-        _validate_series_columns(self)
-        for name in ("timestamps", "source_time_hours"):
-            if len(getattr(self, name)) != len(self.times):
-                raise ValueError(f"times and {name} must have the same length")
         return self
 
 
@@ -737,7 +656,7 @@ class RunComparisonResponse(ResponseModel):
         )
     )
 
-    series_representation: SeriesRepresentation
+    series_representation: LiveSeriesRepresentation
     request: RunComparisonRequest
     fingerprint: str
     catalog_fingerprint: str

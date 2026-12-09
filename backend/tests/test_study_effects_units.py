@@ -6,18 +6,18 @@ from uuid import uuid4
 
 import pytest
 
-from app.services import study_effects_cell_means, study_effects_read
-from app.services.experiment_refusals import ExperimentRefused
-from app.services.study_effects import (
-    STUDY_MODEL_VERSION,
-    Scale,
-    StudyEffects,
-    StudyUnit,
+from app.services.effects.fit import cell_means as study_effects_cell_means
+from app.services.effects.fit.design import StudyUnit
+from app.services.effects.fit.model import (
+    INDEPENDENT_MODEL_VERSION,
     fit_study_effects,
 )
-from app.services.study_effects_ols import EffectsOLS
-from app.services.study_effects_prepared_design import ActiveFactor
-from app.services.study_effects_read import study_effects
+from app.services.effects.fit.ols import EffectsOLS
+from app.services.effects.fit.result import Scale, StudyEffects
+from app.services.effects.retained import read as study_effects_read
+from app.services.effects.retained.prepared_design import ActiveFactor
+from app.services.effects.retained.read import study_effects
+from app.services.experiment_refusals import ExperimentRefused
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 
@@ -490,7 +490,9 @@ def test_the_digest_names_the_factor_versions(prepared_studies, titer, blocked):
 
 def test_the_digest_names_the_model_version(prepared_studies, titer, blocked, monkeypatch):
     before = _digest(prepared_studies, titer, blocked)
-    monkeypatch.setattr(study_effects_read, "STUDY_MODEL_VERSION", STUDY_MODEL_VERSION + 1)
+    monkeypatch.setattr(
+        study_effects_read, "INDEPENDENT_MODEL_VERSION", INDEPENDENT_MODEL_VERSION + 1
+    )
 
     assert _digest(prepared_studies, titer, blocked) != before
 

@@ -49,6 +49,7 @@ LANES: dict[str, Lane] = {
         Lane("ci-security", cpu=1, expected=15),
         Lane("ci-backend-docstyle", deps=("backend-env",), expected=1),
         Lane("ci-backend-docs-validate", deps=("backend-env",), expected=2),
+        Lane("check-changed-api", deps=("backend-env",), expected=3),
         Lane("ci-backend-unit", deps=("backend-env",), cpu=4, expected=18),
         Lane("ci-integration", deps=("backend-env",),
              after=("test-integration",), cpu=4, expected=40),
@@ -68,7 +69,7 @@ LANES: dict[str, Lane] = {
 }
 
 # Run only by `make ci-pr`, which passes the test paths they need.
-PATH_SCOPED = {"test-unit", "test-integration", "test-frontend"}
+PATH_SCOPED = {"test-unit", "test-integration", "test-frontend", "check-changed-api"}
 # Hosted CI runs these in their own jobs; locally they run only when a selection names them.
 NAMED_ONLY = {"test-synth", "ci-scale"}
 
@@ -198,7 +199,7 @@ class Gate:
         env = dict(os.environ, CI_ENV_READY="1")
         run.started = time.monotonic()
         handle = run.log.open("w")
-        run.process = subprocess.Popen(
+        process = subprocess.Popen(
             ["make", "--no-print-directory", run.lane.name],
             cwd=REPO_ROOT,
             env=env,
@@ -206,18 +207,19 @@ class Gate:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+        run.process = process
         # A signal can arrive while Popen is creating the process, before cancel()
         # can see it in run.process. Do not let that child escape cancellation.
         if self.cancelled is not None:
             try:
-                os.killpg(run.process.pid, self.cancelled)
+                os.killpg(process.pid, self.cancelled)
             except ProcessLookupError:
                 pass
         handle.close()
         self.say(f"▶ {run.lane.name}")
 
         def wait() -> None:
-            code = run.process.wait()
+            code = process.wait()
             with self.lock:
                 run.exit_code = code
                 run.finished = time.monotonic()

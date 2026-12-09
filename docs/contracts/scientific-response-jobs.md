@@ -196,8 +196,8 @@ credential that the shared authority helper read. The database keeps all of thes
 
 System refresh accepts the same bounded run and spec version selection as explicit
 recompute, plus a cause identifying the triggering change. It runs under the
-experiment lock in planned, active and completed experiments. It skips archived and
-legacy experiments, archived runs, removed references and retired responses.
+experiment lock in planned, active and completed experiments. It skips archived
+experiments, archived runs, removed references and retired responses.
 
 The system queues only cells with a published result that is stale for
 `method_changed`, `resolver_changed`, `catalogue_changed`, `plan_changed` or
@@ -311,8 +311,8 @@ names the result that the table shows.
 
 The job commits the retained result, its success and the RUN and RESPONSE_JOB audit
 entries together. When the job can move the pointer, it commits that change in the same
-transaction. Before the commit it rechecks authority, session, run revision,
-catalog epoch and plan.
+transaction. Before the commit it checks current authority with plain reads and
+verifies the run revision, catalog epoch and plan.
 
 Before calculation the worker checks the pinned evaluator and any pinned resolver.
 A balance pins its own method digest and the balance resolver digest. It publishes a
@@ -378,7 +378,7 @@ Deferred work is a job that publishes after the request that queued it ends: a r
 job or an artifact request. Work that a browser session starts stores the session
 family's id in its credential snapshot.
 
-Before it publishes, the job checks the session family under a share lock. The family is
+Before it publishes, the job reads the current session family. The family is
 live while all three hold:
 
 - nobody revoked it;
@@ -391,8 +391,7 @@ The one session-liveness predicate (`session_live`, `app/core/auth.py`) decides 
 access token's own expiry does not decide it. Example: a job queued a minute before its
 access token expires publishes once the browser refreshes. A sign-out, password change,
 reuse detection or deactivation before the job publishes refuses both kinds of job with
-`authority_revoked`. For deferred work that used an API key, fermPlot checks its live
-hash. A delegated caller can prepare an artifact inline. Delegated credentials cannot
+`authority_revoked`. A delegated caller can prepare an artifact inline. Delegated credentials cannot
 queue an artifact, recompute or refresh.
 
 Refresh, reads, command admission and deferred work all use the same predicate. A family
@@ -400,8 +399,7 @@ past its lifetime refuses however recently it rotated. Each path gives its refus
 family past the refresh window:
 
 - refresh: `401 invalid_refresh_token`;
-- a read: the `401` of an expired access token;
-- a command: `401 credential_revoked`;
+- a request: the `401` of an invalid session token;
 - deferred work: revoked authority.
 
 A session lifetime shorter than the refresh lifetime ends each session at that age, because the shorter bound decides.
@@ -411,11 +409,8 @@ This includes rotation grace and the demo session cap. A late check refuses a fa
 that lapsed after the transaction began. Natural expiry makes the family unusable.
 The session purge deletes expired families.
 
-A command that commits in its admitting transaction decides liveness once, at admission.
-The session row stays share-locked until commit. A family that reaches the end of its
-refresh window or lifetime after admission does not undo the command. The command's own
-writes can still revoke its session: an administrator who sets their own password
-revokes their own session in the same change.
+A request-time command uses the session admitted for that request. An administrator who
+sets their own password revokes their own session in the same change.
 
 Revoking every family of an account changes only the families that nobody revoked yet. A
 family revoked earlier keeps its first `revoked_at` and `revoked_reason`. This includes a
@@ -806,7 +801,8 @@ The caller needs scientist authority and visibility of every
 nested object. The route resolves each run that the request or an acquisition, phase or
 event binding names, in the experiment and workspace, before any role detail. Each bound object
 must belong to its bound run. The plan is the server's active registration; the request
-cannot choose one.
+cannot choose one. Preview admission checks the approved catalog rows just as recompute
+does and gives the same `409 pilot_plan_stale` detail before dispatching work.
 
 ### Budget
 
@@ -845,8 +841,9 @@ including the selected run. A digest mismatch gives `preview_context_changed`.
 The worker uses the earlier of the caller's deadline and the claim's wall deadline.
 It measures the remaining time against the database clock.
 
-The body publishes in one transaction. It locks the job under the claim's lease token,
-stores the payload on the subject row and ends the job `succeeded`. A claim that lost its
+The body publishes in one transaction. It locks the job under the claim's lease token
+and checks current authority with plain reads. It stores the payload on the subject row
+and ends the job `succeeded`. A claim that lost its
 lease, ran out, passed its deadline or saw a cancellation stores nothing. The database
 accepts a payload only while the job is `running`, and keeps every other column of the
 subject row fixed.
@@ -880,8 +877,9 @@ and any payload. If a poll finds a prepared result after the stop time, the rout
 
 Release hands over a payload at most once. A committed release clears it even if release
 withholds it. A transaction timeout rolls back the clear. Release withholds the payload
-while the job has a backend registered. It checks the caller's live authority, the plan
-and the credential again. The caller
+while the job has a backend registered. It checks the caller's current authority with
+plain reads, the active registration and its approved catalog rows. A registration that
+became stale during the job gives `409 pilot_plan_stale`. The caller
 must be the principal that asked, in its workspace. Thus a revoked, expired, replanned or
 unproven request never receives private scientific output.
 

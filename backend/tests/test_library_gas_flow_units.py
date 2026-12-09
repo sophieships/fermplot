@@ -167,16 +167,16 @@ def test_dasgip_measured_flow_keeps_the_operator_reference_across_two_reprocesse
     assert mapping_for(run_id, setpoint).unit_resolution == "explicit_unresolved"
     assert mapping_for(run_id, measured).unit_resolution == "explicit_unresolved"
 
-    api_key = library_catalog.api_key()["X-Api-Key"]
+    auth = library_catalog.admin["Authorization"]
     choose_mapping_and_reprocess(
-        client, api_key, run_id, measured, source_id, {"unit_symbol": "SL/h 20°C 1 atm"}
+        client, auth, run_id, measured, source_id, {"unit_symbol": "SL/h 20°C 1 atm"}
     )
     units, flows = stored_unit_values(run_id, "airflow_lpm")
     assert units == {"mol/h"}
     assert flows[:2] == pytest.approx([0.29099837838820314, 0.29099837838820314], rel=1e-9)
     assert mapping_for(run_id, measured).unit_origin == "mapping"
 
-    reprocess_ingestion(client, api_key, source_id)
+    reprocess_ingestion(client, auth, source_id)
 
     units, flows = stored_unit_values(run_id, "airflow_lpm")
     assert units == {"mol/h"}

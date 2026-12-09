@@ -299,6 +299,11 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
             schema_version=document.schema_version,
             primary_question=document.primary_question,
             effects_model=document.effects_model,
+            factor_strata=[
+                item.model_copy(update={"factor_id": factor_map[item.factor_id]})
+                for item in document.factor_strata
+                if item.factor_id in factor_map
+            ],
             factor_codings=[
                 item.model_copy(update={"factor_id": factor_map[item.factor_id]})
                 for item in document.factor_codings

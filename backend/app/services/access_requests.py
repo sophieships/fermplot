@@ -118,7 +118,7 @@ def submit_access_request(
         identically so the form cannot reveal which addresses are known.
     """
     if _user_by_email(db, email) is not None:
-        logger.info("Access request ignored: %s already has an account", email)
+        logger.info("Access request ignored: an account already exists")
         return None
 
     request = AccessRequest(
@@ -136,7 +136,7 @@ def submit_access_request(
     except IntegrityError as exc:
         if _constraint(exc) != PENDING_EMAIL_INDEX:
             raise
-        logger.info("Access request ignored: %s already has a pending request", email)
+        logger.info("Access request ignored: a pending request already exists")
         return None
     return request
 
