@@ -167,8 +167,9 @@ class _Species:
         include_samples: bool = True,
     ) -> SpeciesBalance:
         assayed = self.sort is None
+        amount_start = opening.time_hours if opening is not None else start
         start_amount = (
-            self.amount(start if opening is None else opening.time_hours)
+            self.amount(amount_start)
             if assayed and (opening is None or opening.source == "measured")
             else 0.0
         )
@@ -177,7 +178,7 @@ class _Species:
             end_amount = (
                 self.amount(end) if harvest_volume is None else harvest_volume * self.in_broth(end)
             )
-        before, delivered = self.delivered(start, end)
+        before, delivered = self.delivered(amount_start, end)
         record = self.vessel.record
         charges = record.charges_g.get(self.species, ())
         check_steps(charges, Channel.DELIVERED, self.species)
@@ -186,12 +187,15 @@ class _Species:
             start_amount = before + math.fsum(grams for _, grams in charges)
         withdrawn = (
             self.withdrawn(
-                start, end, include_samples=include_samples, pre_harvest=harvest_volume is not None
+                amount_start,
+                end,
+                include_samples=include_samples,
+                pre_harvest=harvest_volume is not None,
             )
             if assayed
             else 0.0
         )
-        removed = self.removed_between(start, end)
+        removed = self.removed_between(amount_start, end)
         net = end_amount - start_amount - delivered + withdrawn + removed
         correction = self.vessel.volume_correction(end)
         return SpeciesBalance(

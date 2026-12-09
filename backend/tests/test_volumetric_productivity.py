@@ -33,6 +33,7 @@ PRODUCTION = {
 }
 INDUCTION_ID = UUID(int=20)
 HARVEST_ID = UUID(int=21)
+SAMPLED_VOLUME_ID = UUID(int=23)
 BATCH = (
     [
         (0, 1),
@@ -75,6 +76,10 @@ FED_BATCH = (
         (40, 14, 2.4, "final_harvest"),
     ],
 )
+LATE_OPENING = (
+    [(0, 2), (0.5, 2.1), (30, 2.4)],
+    [(0.5, 0.6, 0, "analytical_sample"), (30, 12, 2.4, "final_harvest")],
+)
 
 
 def _spec(metric, variant, *, matrix="broth"):
@@ -101,6 +106,7 @@ def _evaluate(
     liquid_fraction=None,
     matrix="broth",
     delivered=None,
+    sampled_volume=None,
     source="assay_results",
 ):
     volume, samples = case
@@ -112,19 +118,23 @@ def _evaluate(
             "metric_id": str(UUID(int=22)),
             "source_kind": "measurements",
         }
+    if sampled_volume is not None:
+        spec["inputs"]["sampled_volume"] = {
+            "metric_id": str(SAMPLED_VOLUME_ID),
+            "source_kind": "measurements",
+        }
+    sample_facts = tuple(
+        SampleFacts(uuid4(), str(i), t, litres * 1000, WithdrawalKind(kind))
+        for i, (t, _, litres, kind) in enumerate(samples)
+    )
     facts, channels = vessel_facts(
         RUN,
         UNIT,
         volume,
         opening=opening or OpeningContext(RUN, 0),
         operation_mode=operation_mode,
-        withdrawals=sample_withdrawals(
-            tuple(
-                SampleFacts(uuid4(), str(i), t, litres * 1000, WithdrawalKind(kind))
-                for i, (t, _, litres, kind) in enumerate(samples)
-            ),
-            has_sampled_volume=False,
-        ),
+        withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=False),
+        channel_withdrawals=sample_withdrawals(sample_facts, has_sampled_volume=True),
     )
     if liquid_fraction is not None:
         facts = replace(
@@ -143,12 +153,15 @@ def _evaluate(
     }
     if delivered is not None:
         inputs["delivered"] = run_input(delivered, instance=interval)
+    if sampled_volume is not None:
+        inputs["sampled_volume"] = run_input(sampled_volume, instance=interval)
     return evaluate_balance_spec(
         ScientificSpecV2.model_validate(spec),
         inputs,
         {
             UNIT: MetricIdentity("concentration", "product"),
             UUID(int=22): MetricIdentity("cumulative_amount_delivered", "product"),
+            SAMPLED_VOLUME_ID: MetricIdentity("cumulative_volume_withdrawn", None),
         },
         {},
         facts=facts,
@@ -182,16 +195,13 @@ def test_productivity_reference_values(case, variant, expected, sample_share):
 
 
 def test_opening_assay_supplies_amount_without_shortening_elapsed_time():
-    case = (
-        [(0, 2), (0.5, 2.1), (30, 2.4)],
-        [(0.5, 0.6, 0, "analytical_sample"), (30, 12, 2.4, "final_harvest")],
-    )
-    result = _evaluate(case)
+    result = _evaluate(LATE_OPENING)
     assert balance_value(result) == pytest.approx(0.382500, abs=5e-7)
     assert result.opening_amount.time_hours == 0.5
     assert result.actual_start_hours == 0
 
-    no_opening = (case[0], case[1][1:])
+    volume, samples = LATE_OPENING
+    no_opening = (volume, samples[1:])
     declaration = RunOpeningAmountRead(
         id=uuid4(),
         species="product",
@@ -204,6 +214,19 @@ def test_opening_assay_supplies_amount_without_shortening_elapsed_time():
     )
     assert balance_value(declared) == pytest.approx(0.400000, abs=5e-7)
     assert _evaluate(no_opening).reason == "opening_amount_missing"
+
+
+def test_late_opening_assay_accounts_for_the_product_already_fed():
+    result = _evaluate(LATE_OPENING, delivered=[(0, 0), (0.5, 0.3), (30, 1.3)])
+    assert balance_value(result) == pytest.approx(0.368611, abs=5e-7)
+    assert result.actual_start_hours == 0
+
+
+@pytest.mark.parametrize("sampled_volume", [None, [(0, 0), (30, 0)]], ids=["listed", "channel"])
+def test_culture_average_uses_the_late_opening_for_both_sampling_sources(sampled_volume):
+    result = _evaluate(LATE_OPENING, "culture_average", sampled_volume=sampled_volume)
+    assert balance_value(result) == pytest.approx(0.408605, abs=5e-7)
+    assert (result.actual_start_hours, result.actual_end_hours) == (0, 30)
 
 
 @pytest.mark.parametrize(

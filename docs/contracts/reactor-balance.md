@@ -198,7 +198,8 @@ itself contributes no mass to the numerator because the closing amount includes 
 | `production_phase` | Selected start event to final harvest | Earlier partial harvests within the interval | Final pre-harvest volume × elapsed hours |
 | `whole_cycle` | Inoculation to final harvest | Earlier partial harvests | Final pre-harvest volume × (elapsed hours + declared turnaround hours) |
 
-Each numerator subtracts the starting amount and product delivered in its interval.
+Each numerator subtracts the starting amount and product delivered from the time of
+that amount through harvest. Withdrawal mass is counted over the same span.
 A whole-run opening uses an admitted opening assay or a zero declaration with a
 reason. An opening assay after inoculation gives the amount at its draw time and
 the elapsed time still starts at inoculation. Without either source the balance gives
@@ -237,6 +238,10 @@ gives `liquid_fraction_missing`. Continuous and perfusion operation gives
   An opening assay of 0.60 g/L at 2.10 L and 0.5 h gives 0.382500 g/(L·h).
   A declared zero in the absence of that assay gives 0.400000 g/(L·h).
   With neither source the result gives `opening_amount_missing`.
+  With 0.30 g delivered by the opening assay and 1.30 g delivered by harvest,
+  the headline is 26.54/72 = 0.368611 g/(L·h). With recorded volumes of 2.00 L
+  at inoculation, 2.10 L at the opening assay, and 2.40 L at harvest, and no
+  deliveries or analytical withdrawals, culture average is 0.408605 g/(L·h).
 - A perfusion run gives `productivity_outflow_missing`.
 
 ### Substrate below the reporting limit
