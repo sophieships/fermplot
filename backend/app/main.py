@@ -332,7 +332,9 @@ app.add_middleware(
     expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
 )
 if development:
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=development_hosts(cors_origins))
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=development_hosts(cors_origins), www_redirect=False
+    )
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])

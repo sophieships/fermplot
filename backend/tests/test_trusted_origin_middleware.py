@@ -145,7 +145,8 @@ def test_host_policy_for_the_running_api(mode: str):
         "unknown.example:8100": 400,
         "127.0.0.1:8100": 200,
         "backend": 200,
-        "ui.example": 200,
+        "www.ui.example": 200,
+        "ui.example": 400,
         "[2001:db8::1]:8000": 200,
         "[2001:db8::2]:8000": 400,
     }
@@ -155,7 +156,7 @@ import sys
 from fastapi.testclient import TestClient
 from app.main import app
 
-client = TestClient(app)
+client = TestClient(app, follow_redirects=False)
 for host in sys.argv[1:]:
     response = client.get("/", headers={"Host": host})
     print(host, response.status_code)
@@ -166,7 +167,7 @@ for host in sys.argv[1:]:
             os.environ,
             ENV=mode,
             AUTH_MODE="jwt",
-            ALLOWED_ORIGINS="http://ui.example:3100,http://[2001:db8::1]:3100",
+            ALLOWED_ORIGINS="http://www.ui.example:3100,http://[2001:db8::1]:3100",
         ),
         check=True,
         capture_output=True,
