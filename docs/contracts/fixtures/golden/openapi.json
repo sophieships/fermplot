@@ -35440,18 +35440,8 @@
         "type": "object"
       },
       "RunScaleDescriptors": {
-        "description": "Ungassed estimates, gas-flow descriptors and the separate reported power reading.",
+        "description": "Ungassed estimates and gas-flow descriptors with their input evidence.",
         "properties": {
-          "measured_power": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScaleInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "power": {
             "$ref": "#/components/schemas/ScaleDescriptor"
           },
@@ -35477,8 +35467,7 @@
           "tip_speed",
           "vvm",
           "superficial_gas_velocity",
-          "reynolds_number",
-          "measured_power"
+          "reynolds_number"
         ],
         "title": "RunScaleDescriptors",
         "type": "object"
@@ -37952,9 +37941,9 @@
                   "no_vessel",
                   "no_agitation_channel",
                   "no_gas_flow_channel",
+                  "no_temperature_channel",
                   "no_power_number",
                   "no_working_volume",
-                  "no_liquid_density",
                   "nonfinite_result"
                 ],
                 "type": "string"

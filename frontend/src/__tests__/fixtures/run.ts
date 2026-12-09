@@ -61,7 +61,6 @@ export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail 
       vvm: missingScaleDescriptor('vvm'),
       superficial_gas_velocity: missingScaleDescriptor('m/s'),
       reynolds_number: missingScaleDescriptor('1'),
-      measured_power: null,
     },
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',

@@ -94,8 +94,15 @@ nonnegative reading from their single eligible acquisition after curation and de
 quality selection. Multiple eligible acquisitions or coincident latest readings make
 that input unavailable. Airflow reads the `airflow_lpm` metric. A volume flow converted
 to molar units at ingestion is expressed again at its recorded volumetric reference.
-A molar flow without a stated volume basis supplies neither gas descriptor. Values on
-a stated normal or standard basis retain that basis in the input evidence.
+A molar flow without a stated volume basis supplies neither gas descriptor. Vvm uses
+the reported flow basis. Superficial gas velocity uses the volumetric flow at vessel
+conditions. For a normal or standard volume basis it multiplies the reported flow by
+`(vessel temperature / reference temperature) × (reference pressure / vessel pressure)`,
+using kelvins and absolute pressures. An unqualified L/min reading is already on the
+vessel basis. The inputs show the recorded flow basis, the run's curated temperature
+at the airflow reading's elapsed hour, and the assumed vessel pressure of 1 atm
+absolute (101,325 Pa). Without a unique usable temperature reading at that hour,
+superficial gas velocity returns `no_temperature_channel`.
 
 P/V uses working volume at the agitation reading's elapsed hour. Vvm uses working
 volume at the airflow reading's elapsed hour. A fixed working volume on the run's gas
@@ -103,11 +110,9 @@ declaration takes precedence when present. Otherwise the run's volume declaratio
 supplies volume through the same reader used by off-gas rates. It takes positive
 readings, interpolates within each eligible acquisition and refuses extrapolation,
 gassed levels, and uncorrected reconstructed volume. Total vessel volume is equipment
-capacity. Liquid density comes from the run volume declaration, if it names a
-density, or the `broth_density` channel at the agitation reading. The undeclared
-density defaults to 1,000 kg/m³ when no channel reading is available. Dynamic viscosity
-uses the `broth_viscosity` channel at that time, with cP converted to Pa·s, or the
-water default of 0.001 Pa·s. The results identify these defaults explicitly.
+capacity. Power and Reynolds number use a liquid density of 1,000 kg/m³ and Reynolds
+number uses a dynamic viscosity of 0.001 Pa·s. The inputs identify these as water
+defaults.
 
 Let `N` be revolutions per second (RPM divided by 60), `D` the impeller diameter,
 `T` the inner tank diameter, `Np` the declared ungassed power number, `ρ` liquid density
@@ -119,18 +124,21 @@ and `μ` dynamic viscosity. `V` is working volume and `Q` is volumetric air flow
 | Power per working volume (W/m³) | `P / V`, with `V` in m³ | [Oldshue (1966)][oldshue] |
 | Impeller tip speed (m/s) | `π × N × D` | [Oldshue (1966)][oldshue] |
 | Vvm | `Q / V`, with `Q` in L/min and `V` in L | [Nienow (2006)][nienow] |
-| Superficial gas velocity (m/s) | `Q / (π × T² / 4)`, with `Q` in m³/s | [Nienow (2006)][nienow] |
+| Superficial gas velocity (m/s) | `Q / (π × T² / 4)`, with `Q` in m³/s at vessel conditions | [Garcia-Ochoa and Gomez (2009), *Biotechnology Advances* 27(2), 153–176][garcia-ochoa-gomez] |
 | Impeller Reynolds number | `ρ × N × D² / μ` | [Oldshue (1966)][oldshue] and [Nienow (2006)][nienow] |
 
 The stored power number applies to the declared configuration as a whole. The
-impeller count is recorded as equipment evidence. The latest value of an eligible
-`agitator_power` channel accompanies the estimates in its reported unit, even when
-there is no vessel link.
+impeller count is recorded as equipment evidence.
+
+At 37 °C and 1 atm, 2 NL/min referenced to 0 °C and 1 atm is 2.2709134 L/min
+at vessel conditions. In a tank with a 0.13 m inner diameter, the superficial gas
+velocity is 0.002851495824 m/s. With 2 L of working volume, vvm is 1.
 
 The reasons are `no_vessel`, `no_agitation_channel`, `no_gas_flow_channel`,
-`no_power_number`, `no_working_volume`, `no_liquid_density` and `nonfinite_result`.
+`no_temperature_channel`, `no_power_number`, `no_working_volume` and `nonfinite_result`.
 An unavailable input affects only the descriptors that require it. Each computed value
 includes the numbers consumed, with units and source evidence.
 
+[garcia-ochoa-gomez]: https://doi.org/10.1016/j.biotechadv.2008.10.006
 [oldshue]: https://doi.org/10.1002/bit.260080103
 [nienow]: https://doi.org/10.1007/s10616-006-9005-8

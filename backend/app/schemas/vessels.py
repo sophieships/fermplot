@@ -102,9 +102,9 @@ ScaleReason = Literal[
     "no_vessel",
     "no_agitation_channel",
     "no_gas_flow_channel",
+    "no_temperature_channel",
     "no_power_number",
     "no_working_volume",
-    "no_liquid_density",
     "nonfinite_result",
 ]
 
@@ -119,7 +119,7 @@ class ScaleDescriptor(ResponseModel):
 
 
 class RunScaleDescriptors(ResponseModel):
-    """Ungassed estimates, gas-flow descriptors and the separate reported power reading."""
+    """Ungassed estimates and gas-flow descriptors with their input evidence."""
 
     power: ScaleDescriptor
     power_per_volume: ScaleDescriptor
@@ -127,4 +127,3 @@ class RunScaleDescriptors(ResponseModel):
     vvm: ScaleDescriptor
     superficial_gas_velocity: ScaleDescriptor
     reynolds_number: ScaleDescriptor
-    measured_power: ScaleInput | None

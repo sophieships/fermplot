@@ -4,10 +4,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite, pi
 
+from app.core.gas_references import KELVIN_AT_ZERO_CELSIUS, STANDARD_ATMOSPHERE_PA, GasReference
 from app.schemas.vessels import RunScaleDescriptors, ScaleDescriptor, ScaleInput, ScaleReason
 
-WATER_DENSITY = ScaleInput(value=1000, unit="kg/m³", source="water_default")
-WATER_VISCOSITY = ScaleInput(value=0.001, unit="Pa·s", source="water_default")
+_WATER_DENSITY = ScaleInput(value=1000, unit="kg/m³", source="water_default")
+_WATER_VISCOSITY = ScaleInput(value=0.001, unit="Pa·s", source="water_default")
+_VESSEL_PRESSURE = ScaleInput(
+    value=STANDARD_ATMOSPHERE_PA, unit="Pa", source="assumed_atmospheric_pressure"
+)
 
 
 @dataclass(frozen=True)
@@ -34,18 +38,41 @@ def _descriptor(
     return ScaleDescriptor(unit=unit, value=value, inputs=resolved)
 
 
+def _superficial_gas_velocity(
+    diameter: ScaleInput,
+    airflow: ScaleInput | None,
+    temperature: ScaleInput | None,
+    reference: GasReference | None,
+) -> ScaleDescriptor:
+    def velocity(flow: float, diameter: float, temperature: float, pressure: float) -> float:
+        flow_m3_s = flow / 60_000
+        if reference is not None:
+            reference_kelvin = float(reference.celsius + KELVIN_AT_ZERO_CELSIUS)
+            flow_m3_s *= (temperature / reference_kelvin) * (float(reference.pascal) / pressure)
+        return flow_m3_s / (pi * diameter**2 / 4)
+
+    return _descriptor(
+        "m/s",
+        "no_gas_flow_channel" if airflow is None else "no_temperature_channel",
+        velocity,
+        flow=airflow,
+        diameter=diameter,
+        temperature=temperature,
+        pressure=_VESSEL_PRESSURE,
+    )
+
+
 def derive_scale_descriptors(
     geometry: VesselGeometry | None,
     *,
     agitation: ScaleInput | None = None,
     airflow: ScaleInput | None = None,
+    airflow_reference: GasReference | None = None,
+    temperature: ScaleInput | None = None,
     volume_at_agitation: ScaleInput | None = None,
     volume_at_airflow: ScaleInput | None = None,
-    density: ScaleInput | None = WATER_DENSITY,
-    viscosity: ScaleInput = WATER_VISCOSITY,
-    measured_power: ScaleInput | None = None,
 ) -> RunScaleDescriptors:
-    """Evaluate at the supplied RPM, L/min and contemporaneous working volumes in liters."""
+    """Evaluate from RPM, airflow in L/min, temperature in kelvins and working volumes in liters."""
     if geometry is None:
         return RunScaleDescriptors(
             power=ScaleDescriptor(unit="W", reason="no_vessel"),
@@ -54,27 +81,19 @@ def derive_scale_descriptors(
             vvm=ScaleDescriptor(unit="vvm", reason="no_vessel"),
             superficial_gas_velocity=ScaleDescriptor(unit="m/s", reason="no_vessel"),
             reynolds_number=ScaleDescriptor(unit="1", reason="no_vessel"),
-            measured_power=measured_power,
         )
     impeller = geometry.impeller_diameter
     power_number = geometry.power_number
-    power_reason: ScaleReason = (
-        "no_agitation_channel"
-        if agitation is None
-        else "no_power_number"
-        if power_number is None
-        else "no_liquid_density"
-    )
     power = _descriptor(
         "W",
-        power_reason,
+        "no_agitation_channel" if agitation is None else "no_power_number",
         lambda rpm, diameter, power_number, density: (
             power_number * density * (rpm / 60) ** 3 * diameter**5
         ),
         rpm=agitation,
         diameter=impeller,
         power_number=power_number,
-        density=density,
+        density=_WATER_DENSITY,
     )
     watts = power.value
     power_per_volume = ScaleDescriptor(unit="W/m³", reason=power.reason)
@@ -104,23 +123,18 @@ def derive_scale_descriptors(
             flow=airflow,
             volume=volume_at_airflow,
         ),
-        superficial_gas_velocity=_descriptor(
-            "m/s",
-            "no_gas_flow_channel",
-            lambda flow, diameter: (flow / 60_000) / (pi * diameter**2 / 4),
-            flow=airflow,
-            diameter=geometry.tank_diameter,
+        superficial_gas_velocity=_superficial_gas_velocity(
+            geometry.tank_diameter, airflow, temperature, airflow_reference
         ),
         reynolds_number=_descriptor(
             "1",
-            "no_agitation_channel" if agitation is None else "no_liquid_density",
+            "no_agitation_channel",
             lambda rpm, diameter, density, viscosity: (
                 density * (rpm / 60) * diameter**2 / viscosity
             ),
             rpm=agitation,
             diameter=impeller,
-            density=density,
-            viscosity=viscosity,
+            density=_WATER_DENSITY,
+            viscosity=_WATER_VISCOSITY,
         ),
-        measured_power=measured_power,
     )

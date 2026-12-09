@@ -16,6 +16,7 @@ def _reference(impeller, tank, rpm, liters):
         VesselGeometry(_input(impeller, "m"), _input(tank, "m"), _input(5.0, "1")),
         agitation=_input(rpm, "RPM"),
         airflow=_input(2.0, "L/min"),
+        temperature=_input(273.15, "K"),
         volume_at_agitation=volume,
         volume_at_airflow=volume,
     )
@@ -55,7 +56,9 @@ def test_missing_inputs_disable_only_dependent_descriptors():
     assert result.power_per_volume.reason == "no_power_number"
     assert result.tip_speed.value == result.reynolds_number.value == 0
     assert result.vvm.reason == result.superficial_gas_velocity.reason == "no_gas_flow_channel"
-    result = derive_scale_descriptors(geometry, airflow=_input(0, "L/min"))
+    result = derive_scale_descriptors(
+        geometry, airflow=_input(0, "L/min"), temperature=_input(273.15, "K")
+    )
     assert result.tip_speed.reason == result.power.reason == "no_agitation_channel"
     assert result.vvm.reason == "no_working_volume"
     assert result.superficial_gas_velocity.value == 0

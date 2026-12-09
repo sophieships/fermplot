@@ -41,8 +41,7 @@
       "unit": "1",
       "reason": "no_vessel",
       "inputs": {}
-    },
-    "measured_power": null
+    }
   },
   "catalog_fingerprint": "catalog-1",
   "server_release": null,

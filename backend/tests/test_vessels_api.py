@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, MeasurementType, Unit, Workspace
+from app.models.domain import AuditLog, MeasurementType, Workspace
 from tests.factories.users import commit_membership
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -59,24 +59,11 @@ def headers(gas_flow_ingest_env):
 
 
 def _configure_channels():
-    with SessionLocal() as db:
-        watt = Unit(symbol="W", name="watt", unit_type="power")
-        db.add(watt)
-        db.flush()
-        db.add(
-            MeasurementType(
-                code="agitator_power",
-                name="Agitator Power",
-                measurement_category="process_variable",
-                is_timeseries=True,
-                default_unit_id=watt.id,
-            )
-        )
-        db.commit()
     adopt_default_units(
         {
             "agitation": "RPM",
             "vessel_volume": "L",
+            "temperature": "C",
             "broth_viscosity": "cP",
             "broth_density": "g/L",
         }
@@ -84,22 +71,32 @@ def _configure_channels():
 
 
 def _declare_run(
-    client, headers, vessel, *, rpm, liters, label="Bench run", with_power=False, with_broth=False
+    client,
+    headers,
+    vessel,
+    *,
+    rpm,
+    liters,
+    label="Bench run",
+    with_broth=False,
+    temperature=0,
+    flow_unit="NL/min 0°C 1 atm",
+    flow=2,
 ):
     run = create_run(label)
-    columns = "Time (h),Agitation (RPM),Air Flow [NL/min 0°C 1 atm],Vessel Volume (L)"
-    row = f"{rpm},2,{liters}"
-    if with_power:
-        columns += ",Agitator Power (W)"
-        row += ",7.5"
+    columns = f"Time (h),Agitation (RPM),Air Flow [{flow_unit}],Vessel Volume (L),Temperature (C)"
+    row = f"{rpm},{flow},{liters}"
+    broth = ""
+    density = None
     if with_broth:
         columns += ",Broth Viscosity (cP),Broth Density (g/L)"
-        row += ",3,1000"
+        broth = ",3,1050"
+        density = {"form": "constant", "g_per_l": 1100, "source": "Measured density"}
     detail = ingest(
         client,
         headers["Authorization"],
         "scale.csv",
-        f"{columns}\n0,{row}\n1,{row}\n",
+        f"{columns}\n0,{row},20{broth}\n1,{row},{temperature}{broth}\n",
         run,
     )
     assert detail["status"] == "completed", detail
@@ -109,7 +106,12 @@ def _declare_run(
         )
     declaration = client.put(
         f"/api/runs/{run}/volume-source",
-        json={"source": "measured", "reading": "ungassed_volume", "metric_id": str(metric)},
+        json={
+            "source": "measured",
+            "reading": "ungassed_volume",
+            "metric_id": str(metric),
+            "density": density,
+        },
         headers=keyed(headers),
     )
     assert declaration.status_code == 200, declaration.text
@@ -130,7 +132,7 @@ def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers)
         impeller_diameter_m=0.30,
         tank_diameter_m=0.65,
     ).json()["result"]["id"]
-    bench = _declare_run(client, headers, small, rpm=800, liters=2, with_power=True)
+    bench = _declare_run(client, headers, small, rpm=800, liters=2)
     equal_pv = _declare_run(
         client, headers, large, rpm=273.5961514683, liters=250, label="Equal P/V"
     )
@@ -149,8 +151,6 @@ def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers)
     ):
         assert base[name]["value"] == pytest.approx(expected, abs=abs_tol), base[name]
         assert base[name]["reason"] is None
-    assert base["measured_power"]["value"] == 7.5
-    assert base["measured_power"]["unit"] == "W"
     assert base["power"]["inputs"]["density"]["source"] == "water_default"
     assert base["power"]["inputs"]["power_number"]["reference"] == "Vendor sheet, p. 2"
     assert base["vvm"]["inputs"]["flow"]["reference"] == "NL/min 0°C 1 atm"
@@ -168,14 +168,56 @@ def test_vessel_reference_and_oldshue_ratios_through_run_detail(client, headers)
         8.5499, abs=0.00005
     )
     tip = _read(client, headers, equal_tip)
-    assert tip["reynolds_number"]["value"] == pytest.approx(80_000)
-    assert tip["reynolds_number"]["inputs"]["viscosity"]["value"] == pytest.approx(0.003)
-    assert tip["reynolds_number"]["inputs"]["density"]["source"] == "broth_density"
+    assert tip["reynolds_number"]["value"] == pytest.approx(240_000)
+    assert tip["reynolds_number"]["inputs"]["viscosity"]["source"] == "water_default"
+    assert tip["reynolds_number"]["inputs"]["density"]["value"] == 1000
     assert tip["tip_speed"]["value"] == pytest.approx(base["tip_speed"]["value"])
     assert tip["tip_speed"]["inputs"]["rpm"]["value"] / 800 == pytest.approx(0.2000)
     assert tip["power_per_volume"]["value"] / base["power_per_volume"]["value"] == pytest.approx(
         0.2000
     )
+
+
+@pytest.mark.parametrize(
+    ("flow_unit", "flow", "temperature", "expected"),
+    [
+        ("NL/min 0°C 1 atm", 2, 37, 0.002851495824),
+        ("SL/h 20°C 100 kPa", 120, 37, 0.002622209786),
+        ("NL/min 0°C 1 atm", 2, "", None),
+    ],
+)
+def test_gas_velocity_uses_temperature_at_airflow_time(
+    client, headers, flow_unit, flow, temperature, expected
+):
+    _configure_channels()
+    vessel = _create(client, headers).json()["result"]["id"]
+    run = _declare_run(
+        client,
+        headers,
+        vessel,
+        rpm=800,
+        liters=2,
+        flow_unit=flow_unit,
+        flow=flow,
+        temperature=temperature,
+    )
+    descriptors = _read(client, headers, run)
+    assert descriptors["vvm"]["value"] == pytest.approx(1)
+    assert descriptors["vvm"]["inputs"]["flow"]["reference"] == flow_unit
+
+    velocity = descriptors["superficial_gas_velocity"]
+    if expected is None:
+        assert velocity["value"] is None
+        assert velocity["reason"] == "no_temperature_channel"
+        return
+    assert velocity["value"] == pytest.approx(expected, abs=1e-12)
+    assert velocity["reason"] is None
+    inputs = velocity["inputs"]
+    assert inputs["flow"]["reference"] == flow_unit
+    assert inputs["temperature"]["value"] == pytest.approx(310.15)
+    assert inputs["temperature"]["time_hours"] == 1
+    assert inputs["pressure"]["value"] == 101_325
+    assert inputs["pressure"]["source"] == "assumed_atmospheric_pressure"
 
 
 def test_scoped_crud_assignment_and_revision(client, headers):
@@ -190,7 +232,7 @@ def test_scoped_crud_assignment_and_revision(client, headers):
     vessel = f"/api/vessels/{vessel_id}"
 
     missing = _read(client, headers, run)
-    assert {entry["reason"] for entry in missing.values() if entry is not None} == {"no_vessel"}
+    assert {entry["reason"] for entry in missing.values()} == {"no_vessel"}
     assigned = _set(client, headers, run, vessel_id)
     assert assigned.json()["result"]["data_revision"] == "1"
     assert _set(client, headers, run, vessel_id).json()["result"]["data_revision"] == "1"
