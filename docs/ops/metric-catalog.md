@@ -1,13 +1,12 @@
 # Metric catalog
 
 The bioprocess metric catalog (`measurement_types`) is global reference data, identical
-in every environment. Ingestion resolves every CSV column against it, so an empty
-catalog is a fault, not a degraded mode: `MetricResolver` matches nothing, normalize
-skips every parsed row, curate writes nothing, and `POST /api/runs/compare` returns
-`series: []`.
+in every environment. Ingestion resolves every CSV column against it. An empty catalog
+is a fault. `MetricResolver` matches nothing. Normalization skips every parsed row and
+curation writes nothing. Then `POST /api/runs/compare` returns `series: []`.
 
-The container seeds the catalog on every start, through `MIGRATION_DATABASE_URL` when
-one is configured, before the readiness probe. The seed inserts only the seeded metrics
+The container seeds the catalog on every start before the readiness probe. It uses
+`MIGRATION_DATABASE_URL` when the operator sets it. The seed inserts only the seeded metrics
 that are missing and never changes an existing one. `app.db.workspace_readiness` refuses
 to boot on an empty catalog and prints the row count. The steps below are the recovery
 path for a database that took uploads against an empty catalog.
@@ -63,30 +62,30 @@ Re-verify with the count from step 1.
 
 ## 3. Re-ingest the uploads that produced nothing
 
-The uploaded CSVs are still on the `uploads` volume, so the data is recovered by
-re-running the pipeline. Preview first:
+The uploaded CSVs are still on the `uploads` volume. To recover the data, rerun the
+pipeline. Preview first:
 
 ```bash
 dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies --dry-run
 ```
 
-It lists every time-series data source in that workspace with no
-`measurement_channels` rows (assay sources are excluded; see the ingestion-worker
+The preview lists every time-series source in that workspace with no
+`measurement_channels` rows. It excludes assay sources (see the ingestion-worker
 contract). Drop `--dry-run` to write:
 
 ```bash
 dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies
 ```
 
-Each data source commits on its own and each line reports the curated row count, so one
-unreadable source does not discard the rest. The sweep is idempotent (a second run finds
-nothing) and refuses to run while the catalog is empty. Repeat for any other workspace
+The command commits each source separately and reports its curated row count on one
+line. One unreadable source does not discard the rest. The command finds nothing on
+a second run. It refuses to run while the catalog is empty. Repeat for any other workspace
 (`--workspace default`).
 
 Re-running the pipeline also refreshes `run_start_ts_utc` / `run_end_ts_utc`, so the
 Start and End columns on the run list populate.
 
-For a single data source with an operator signed in, the HTTP route does the same:
+For a single source with an operator signed in, the HTTP route does the same:
 
 ```
 POST /api/ingestions/{data_source_id}/reprocess
