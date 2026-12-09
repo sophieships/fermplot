@@ -2,15 +2,16 @@
 
 ## Supported Versions
 
-Security fixes go to the `main` branch, to a new `v0.4.x` release and to the hosted alpha
-at alpha.fermplot.com.
+Security fixes go to the `main` branch, to the next release and to the hosted alpha at
+alpha.fermplot.com. There are no release branches, so an older release gets no fix
+([docs/ops/releases.md](docs/ops/releases.md)).
 
 | Version            | Supported          |
 | ------------------ | ------------------ |
-| `v0.4.x`           | :white_check_mark: |
+| The latest release | :white_check_mark: |
 | `main`             | :white_check_mark: |
 | alpha.fermplot.com | :white_check_mark: |
-| Older versions     | :x:                |
+| Older releases     | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -22,7 +23,7 @@ Report them through GitHub's private vulnerability reporting instead: open the
 use GitHub's form, email sophie@fermplot.com.
 
 You should receive a response within 7 days. If the issue is confirmed, a fix will go to
-`main`, a new `v0.4.x` release and alpha.fermplot.com as soon as possible, and you will be
+`main`, the next release and alpha.fermplot.com as soon as possible, and you will be
 credited in the advisory unless you prefer not to be.
 
 Please include:
