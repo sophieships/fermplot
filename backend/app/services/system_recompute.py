@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
+from functools import partial
 from itertools import groupby
 from uuid import UUID
 
@@ -14,7 +15,7 @@ from app.core.clock import database_now
 from app.core.digests import signed_lock_key
 from app.core.job_status import JOB_LIVE
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID
+from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID, SYSTEM_REFRESH_OPERATION
 from app.models.domain import (
     Experiment,
     ExperimentReferenceRun,
@@ -33,6 +34,7 @@ from app.models.experiments import SYSTEM_REFRESH_STATUSES
 from app.schemas.catalogue_status import RecomputeGeneration, RecomputeStatus
 from app.schemas.experiment_responses import RESPONSE_SPEC, SystemRefreshRequest
 from app.services import retained_balance, retained_execution, scientific_methods
+from app.services.command_receipts import CommandOutcome, CommandRequest, run_system_command
 from app.services.command_transactions import CommandBusyError, execute_bounded_command
 from app.services.pilot_catalogue_plans import (
     active_plan_registration,
@@ -52,12 +54,15 @@ from app.services.response_dependencies import (
 )
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import ResponseInputDigests
-from app.services.response_jobs import system_job_eligible
+from app.services.response_jobs import (
+    check_recompute_visibility,
+    prepare_system_refresh,
+    system_job_eligible,
+)
 from app.services.response_spec_versions import latest_spec_versions
 from app.services.scientific_admission import system_queue_available
 from app.services.scientific_balance import BALANCE_METHODS
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
-from app.services.system_commands import execute_system_command
 
 WAKE_KIND = "system_recompute"
 _LOCK_KEY = signed_lock_key(b"system-recompute")
@@ -317,6 +322,28 @@ def _checkpoint(db: Session) -> dict[Scope, RunsBySpec]:
         state.swept_generation = payload
         state.sweeping_generation = None
     return requests
+
+
+def execute_system_command(
+    db: Session, *, workspace_id: UUID, experiment_id: UUID, refresh: SystemRefreshRequest
+) -> CommandOutcome:
+    """Refresh selected stale responses in the workspace that owns the experiment."""
+    body = refresh.model_dump(mode="json")
+    body["run_ids"].sort()
+    body["spec_version_ids"].sort()
+    request = CommandRequest(
+        operation=SYSTEM_REFRESH_OPERATION,
+        idempotency_key=None,
+        path={"experiment_id": str(experiment_id)},
+        body=body,
+    )
+    return run_system_command(
+        db,
+        workspace_id=workspace_id,
+        request=request,
+        prepare=partial(prepare_system_refresh, db, workspace_id, experiment_id, request),
+        check_visibility=partial(check_recompute_visibility, db, workspace_id, experiment_id, body),
+    )
 
 
 def _admit(db: Session, requests: dict[Scope, RunsBySpec], stopping: Callable[[], bool]) -> None:

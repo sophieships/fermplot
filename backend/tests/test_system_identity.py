@@ -36,7 +36,7 @@ from app.services import system_command_audit
 from app.services.command_receipts import CommandRequest, replay_command
 from app.services.command_transactions import CommandBusyError
 from app.services.platform_commands import execute_platform_command
-from app.services.system_commands import execute_system_command
+from app.services.system_recompute import execute_system_command
 from tests.response_fixtures import (
     _activate_plan,
     _put_responses,
