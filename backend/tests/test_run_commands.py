@@ -90,7 +90,7 @@ def test_run_data_sends_an_empty_censored_assay_list(requires_postgres, client, 
 
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
+        params={"series_representation": "acquisition-v2"},
         headers=_headers(auth),
     )
 

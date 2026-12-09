@@ -269,7 +269,7 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
 
     source = source_state(job_id)
     data = client.get(
-        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v1",
+        f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v2",
         headers=profiling.admin,
     ).json()
     warnings = {warning["code"]: warning.get("detail") for warning in data["warnings"]}

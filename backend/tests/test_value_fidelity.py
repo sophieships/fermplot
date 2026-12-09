@@ -100,7 +100,7 @@ def _assert_series_provenance(series, origins):
 
 def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
     expected = EXPECTED[filename]["run_data"]
-    assert actual["series_representation"] == "acquisition-v1"
+    assert actual["series_representation"] == "acquisition-v2"
     _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
     assert actual["assay_projection_count"] == 0
     assert actual["assay_eligibility_exclusions"] == actual["assay_quality_exclusions"] == []
@@ -198,7 +198,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
     assert sum(len(series["times"]) for series in actual["series"]) + sum(
         excluded["count"] for excluded in actual["eligibility_exclusions"]
     ) == len(EXPECTED[filename]["measurements"])
-    assert actual["series_representation"] == "acquisition-v1"
+    assert actual["series_representation"] == "acquisition-v2"
     _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
     assert [
         {key: value for key, value in row.items() if key != "descriptor"}
@@ -274,6 +274,46 @@ def _assert_comparison_matches_run_data(
             assert {series_key: series[column]} == {series_key: variable[column]}
 
 
+def _assert_retained_points_match_storage(observed):
+    for series in observed["comparison"]["series"]:
+        column = series["observation_origins"][0]["column_name"]
+        stored = sorted(
+            (row for row in observed["measurements"] if row["variable"] == column),
+            key=lambda row: (row["time_hours"], row["row_index"]),
+        )
+        assert [
+            (
+                origin,
+                time,
+                value,
+                quality,
+                datetime.fromisoformat(timestamp) if timestamp else None,
+            )
+            for origin, time, value, quality, timestamp in zip(
+                series["observation_origins"],
+                series["source_time_hours"],
+                series["values"],
+                series["qualities"],
+                series["timestamps"],
+                strict=True,
+            )
+        ] == [
+            (
+                {
+                    "kind": "source_cell",
+                    "data_source_id": observed["data_source_id"],
+                    "column_name": column,
+                    "row_index": row["row_index"],
+                },
+                row["time_hours"],
+                row["value_numeric"],
+                row["quality"],
+                datetime.fromisoformat(row["ts_utc"]) if row["ts_utc"] else None,
+            )
+            for row in stored
+        ]
+
+
 def _source_utc(raw: str, timezone_name: str) -> datetime:
     parsed = datetime.fromisoformat(raw)
     if parsed.tzinfo is None:
@@ -339,6 +379,7 @@ def test_comparison_series_match_the_fidelity_oracle_and_run_data(
     observed = observe_file(client, filename, ingest_auth)
 
     _assert_comparison(filename, observed["comparison"])
+    _assert_retained_points_match_storage(observed)
     _assert_comparison_matches_run_data(
         filename,
         observed["comparison"],

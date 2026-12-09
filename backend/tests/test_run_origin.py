@@ -183,7 +183,7 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
     _run_next_job()
 
     response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2&max_points=10000",
         headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text

@@ -35,7 +35,7 @@ The chart pairs `variable.times[i]` with `variable.values[i]`, never with
 
 | Parameter | Form | Default |
 | --- | --- | --- |
-| `series_representation` | `acquisition-v1`; required | none |
+| `series_representation` | `acquisition-v2`, required | none |
 | `max_points` | integer from 10 to 10000, the point budget of each series | 1000 |
 | `quality` | comma-separated quality values | `good,suspect` |
 | `metrics` | one exact public metric code; repeat the key for more | every metric |
@@ -161,14 +161,13 @@ no reading that is much longer than the cadence. The chart breaks its line at a 
   two points or no such interval.
 - The median interpolates as PostgreSQL's `percentile_cont` does, so an interval at the
   threshold stays on the same side.
-- `gap_after[i]` is true when a stored interval between kept point `i` and kept point
+- A break follows point `i` when a stored interval between kept point `i` and kept point
   `i + 1` is greater than four times `median_interval_hours`.
-- `gap_after[i]` is also true when an eligible unavailable observation of the series
+- A break also follows point `i` when an eligible unavailable observation of the series
   lies between kept points `i` and `i + 1`.
-- `gap_after` is false at the last kept point.
-- `gap_reasons` aligns with `times` and is null exactly where `gap_after` is false. Its
-  values are `cadence` and `source_unavailable`. When both apply, the reason is
-  `source_unavailable`.
+- `breaks` lists `[point_index, reason]` pairs in ascending index order. Indexes are
+  zero-based. The last point has no break. Reasons are `cadence` and
+  `source_unavailable`. When both apply, the reason is `source_unavailable`.
 - `terminal_gap_reason` is `source_unavailable` when an eligible unavailable observation
   follows the last kept point, else null.
 - `RunComparisonSeries` carries `median_interval_hours` and `gap_after`, without the
@@ -292,8 +291,14 @@ and the recorded `metric_version`.
 - `descriptor` carries those values and the catalog fingerprint.
 - `series_id` is `acquisition-v1:` and the SHA-256 of the canonical JSON of the
   descriptor. It leaves out the instrument, channel and technical replicate labels.
-- Each series names its acquisition. `observation_origins` aligns with `times`. Each
-  origin names the source, row and column of the cell in the uploaded file.
+- Each series names its acquisition. `observation_origins` aligns with `times`. When
+  all points come from one source and column, it carries `kind: source_cell`,
+  `data_source_id`, `column_name` and `row_steps`. The first step is the absolute
+  zero-based row index. Each later step is the signed difference from the preceding
+  returned row index. For other series, the field is an array with one origin per
+  point.
+- On run data, `qualities` is one value for a uniform series and an array aligned
+  with `times` for mixed qualities.
 - A generated row ID is never the only identity of an observation.
 - Equal times in two acquisitions stay in two series. Reduction, cadence, gaps and
   quality exclusions use the whole series identity.
@@ -799,12 +804,12 @@ gives the rule for changing its expectations.
 
 | Surface | Where | What it enforces |
 | --- | --- | --- |
-| Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | equal lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, `gap_reasons` exactly where `gap_after`, a non-empty `quality_filter` that holds each returned time-series quality |
+| Backend schema | `backend/app/schemas/run_series.py` (`RunDataVariable`), `backend/app/schemas/runs.py` (`RunDataResponse`) | equal column lengths, ascending `times`, sorted unique `unified_time` that holds each series time, counts and flags that agree, ordered break indexes, a non-empty `quality_filter` that holds each returned time-series quality |
 | Backend endpoint | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`, `get_run`) | parameter checks, the default quality set, cache pin checks, cache headers |
 | Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | channel rows only, overrides, eligibility and quality before counts and reduction |
 | Reduction | `backend/app/services/channel_decimation.py` (`decimate_series`) | the reduction, the cadence and the breaks |
 | Reference | `backend/tests/downsample_reference.py` (`downsample_series`) | an independent copy of the reduction for tests |
-| Frontend types | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataResponse`, `RunDataVariable`) | generated from the backend OpenAPI schema, with runtime validation in the backend |
+| Frontend adapter | `frontend/src/lib/api/endpoints/run-series.ts` | decodes the OpenAPI columns into point origins, qualities and gap flags and reasons, checking column lengths and row indexes |
 | Frontend parameters | `frontend/src/lib/api/endpoints/runs.ts` (`RunDataParams`) | the parameters of the route |
 | Chart | `frontend/src/components/charts/run-time-series-options.ts` | pairs `times[i]` with `values[i]` |
 | Run detail UI | `frontend/src/features/runs/components/data-tab.tsx` | the panel view gives both counts for each reduced series. The diagnostic label applies to both layouts |

@@ -347,7 +347,7 @@ def test_a_censored_analyte_cell_is_stored_as_its_converted_bound_and_withheld(i
     ]
     science = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "lactate_conc"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose", "lactate_conc"]},
         headers=headers,
     )
     assert science.status_code == 200, science.text

@@ -189,7 +189,7 @@ def test_channel_takes_precedence_over_eligible_assays_of_the_same_metric(client
     )
     data = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
+        params={"series_representation": "acquisition-v2"},
         headers={"Authorization": auth},
     )
     assert data.status_code == 200, data.text

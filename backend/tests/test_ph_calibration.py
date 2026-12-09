@@ -34,7 +34,7 @@ def run_probe(requires_postgres, monkeypatch, tmp_path, client):
 def _series(client, url, headers):
     response = client.get(
         f"{url}/data",
-        params={"series_representation": "acquisition-v1", "quality": "good"},
+        params={"series_representation": "acquisition-v2", "quality": "good"},
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -70,7 +70,7 @@ def test_run_calibration_marks_only_outside_ph_readings(client, run_probe):
     series = _series(client, url, headers)
     note = {"code": "outside_calibrated_span", "lower_ph": "4.01", "upper_ph": "10.01"}
     assert series["values"] == [11.2, 9.8, 10.01]
-    assert series["qualities"] == ["good", "good", "good"]
+    assert series["qualities"] == "good"
     assert series["reading_notes"] == {"0": [note]}
 
     outside, inside, boundary = _export(client, url, headers)

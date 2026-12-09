@@ -260,7 +260,7 @@ def seed_comparison_cohort(
 def compare_cohort(client: TestClient, run_ids: list[str], **overrides):
     """Request a comparison with the fixture metric and anchor as defaults."""
     body = {
-        "series_representation": "acquisition-v1",
+        "series_representation": "acquisition-v2",
         "run_ids": run_ids,
         "metrics": [METRIC_CODE],
         "event_anchor_kind": ANCHOR,

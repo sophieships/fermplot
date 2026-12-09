@@ -30,7 +30,7 @@ it('counts an eligible acquisition even when all its points are quality-excluded
     acquisition: { ...titerA.acquisition, id: ACQUISITION_B_ID },
   };
   const response: RunComparisonResponse = {
-    series_representation: 'acquisition-v1',
+    series_representation: 'acquisition-v2',
     fingerprint: 'b'.repeat(64),
     catalog_fingerprint: 'a'.repeat(64),
     request: comparisonRequestFixture({

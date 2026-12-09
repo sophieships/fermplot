@@ -116,7 +116,7 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     ]
     plotted = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "max_points": 100},
+        params={"series_representation": "acquisition-v2", "max_points": 100},
         headers=headers,
     )
     assert plotted.status_code == 200, plotted.text

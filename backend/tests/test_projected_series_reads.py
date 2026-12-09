@@ -51,7 +51,7 @@ def _curated_instants(run_id: UUID) -> list[str]:
 def _compare(ingest_auth, client, run_id: UUID, **selection) -> dict:
     response = client.post(
         "/api/runs/compare",
-        json={"series_representation": "acquisition-v1", "run_ids": [str(run_id)], **selection},
+        json={"series_representation": "acquisition-v2", "run_ids": [str(run_id)], **selection},
         headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text

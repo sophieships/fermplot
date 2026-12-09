@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react';
-import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';
 import { logError } from '@/lib/error-utils';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
@@ -10,13 +9,15 @@ import {
   downloadCohortPanelCsv,
 } from '../lib/compare-export';
 
+import type { LiveComparisonSnapshot } from '../lib/comparison-provenance';
+
 export interface CompareExportsInput {
   panels: readonly CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: readonly MetricPanelEventBand[];
   alignment: CompareAlignment;
   cohortName: string;
-  provenance?: ScientificProvenance;
+  provenance?: LiveComparisonSnapshot;
 }
 
 export interface CompareExports {
@@ -47,12 +48,17 @@ export function useCompareExports({
           setExportError(null);
           // Imported on demand: a static import would put the export module's ECharts instance in the page chunk.
           const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
+          const pngProvenance = provenance && {
+            series_representation: provenance.series_representation,
+            input_revisions: provenance.input_revisions,
+            catalog_fingerprint: provenance.catalog_fingerprint,
+            fingerprint: provenance.fingerprint,
+            series_descriptors: panel.series.map((entry) => entry.descriptor),
+          };
           exportMetricPanelChart({
             // Just `cohort`: the builder appends the metric, and passing it here filed the PNG as `cohort-x-x`.
             runName: 'cohort',
-            provenance: provenance
-              ? { ...provenance, series_descriptors: panel.series.map((entry) => entry.descriptor) }
-              : undefined,
+            provenance: pngProvenance,
             chart: {
               metricName: panel.name,
               unit: panel.unit,

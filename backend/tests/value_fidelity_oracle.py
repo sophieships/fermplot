@@ -10,6 +10,7 @@ import secrets
 import tempfile
 from datetime import UTC, datetime
 from fractions import Fraction
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -245,6 +246,28 @@ def ingest_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     return accepted
 
 
+def decode_origins(origins):
+    if isinstance(origins, list):
+        return origins
+    common = {key: value for key, value in origins.items() if key != "row_steps"}
+    return [{**common, "row_index": index} for index in accumulate(origins["row_steps"])]
+
+
+def decode_variable(variable):
+    variable = dict(variable)
+    reasons = [None] * len(variable["times"])
+    for index, reason in variable.pop("breaks"):
+        reasons[index] = reason
+    if isinstance(variable["qualities"], str):
+        variable["qualities"] = [variable["qualities"]] * len(reasons)
+    return {
+        **variable,
+        "observation_origins": decode_origins(variable["observation_origins"]),
+        "gap_after": [reason is not None for reason in reasons],
+        "gap_reasons": reasons,
+    }
+
+
 def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     """Ingest one fixture and observe every persisted and public representation."""
     accepted = ingest_file(client, filename, auth)
@@ -252,7 +275,7 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     spec = FILE_SPECS[filename]
 
     run_data_response = client.get(
-        f"/api/runs/{spec['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
+        f"/api/runs/{spec['run_id']}/data?series_representation=acquisition-v2&max_points=10000",
         headers={"Authorization": auth},
     )
     if run_data_response.status_code != 200:
@@ -260,7 +283,7 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     comparison_response = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [str(spec["run_id"])],
             "alignment": "relative",
             "max_points_per_series": 10000,
@@ -311,8 +334,12 @@ def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
         {key: value for key, value in metric.items() if key != "measurement_category"}
         for metric in comparison["metrics"]
     ]
+    run_data["variables"] = [decode_variable(variable) for variable in run_data["variables"]]
+    for series in comparison["series"]:
+        series["observation_origins"] = decode_origins(series["observation_origins"])
     return {
         **rows,
+        "data_source_id": accepted["data_source_id"],
         "comparison": comparison,
         "run_data": run_data,
         "timezone": spec["timezone"],

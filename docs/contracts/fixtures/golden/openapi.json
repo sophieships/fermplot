@@ -32988,7 +32988,7 @@
             "type": "array"
           },
           "series_representation": {
-            "const": "acquisition-v1",
+            "const": "acquisition-v2",
             "title": "Series Representation",
             "type": "string"
           }
@@ -33169,7 +33169,7 @@
             "type": "array"
           },
           "series_representation": {
-            "const": "acquisition-v1",
+            "const": "acquisition-v2",
             "title": "Series Representation",
             "type": "string"
           }
@@ -33331,7 +33331,7 @@
             "type": "array"
           },
           "series_representation": {
-            "const": "acquisition-v1",
+            "const": "acquisition-v2",
             "title": "Series Representation",
             "type": "string"
           },
@@ -33421,29 +33421,36 @@
             "title": "Median Interval Hours"
           },
           "observation_origins": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "assay_result": "#/components/schemas/AssayObservationOrigin",
-                  "manual_entry": "#/components/schemas/ManualObservationOrigin",
-                  "source_cell": "#/components/schemas/SourceCellOrigin"
-                },
-                "propertyName": "kind"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCellOriginColumn"
               },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/SourceCellOrigin"
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "assay_result": "#/components/schemas/AssayObservationOrigin",
+                      "manual_entry": "#/components/schemas/ManualObservationOrigin",
+                      "source_cell": "#/components/schemas/SourceCellOrigin"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceCellOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AssayObservationOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ManualObservationOrigin"
+                    }
+                  ]
                 },
-                {
-                  "$ref": "#/components/schemas/AssayObservationOrigin"
-                },
-                {
-                  "$ref": "#/components/schemas/ManualObservationOrigin"
-                }
-              ]
-            },
-            "title": "Observation Origins",
-            "type": "array"
+                "type": "array"
+              }
+            ],
+            "title": "Observation Origins"
           },
           "original_point_count": {
             "title": "Original Point Count",
@@ -33972,7 +33979,7 @@
             "type": "array"
           },
           "series_representation": {
-            "const": "acquisition-v1",
+            "const": "acquisition-v2",
             "title": "Series Representation",
             "type": "string"
           },
@@ -34247,6 +34254,27 @@
             "title": "Acquisition Id",
             "type": "string"
           },
+          "breaks": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "enum": [
+                    "cadence",
+                    "source_unavailable"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Breaks",
+            "type": "array"
+          },
           "descriptor": {
             "$ref": "#/components/schemas/SeriesDescriptor"
           },
@@ -34254,31 +34282,6 @@
             "default": false,
             "title": "Downsampled",
             "type": "boolean"
-          },
-          "gap_after": {
-            "items": {
-              "type": "boolean"
-            },
-            "title": "Gap After",
-            "type": "array"
-          },
-          "gap_reasons": {
-            "items": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "cadence",
-                    "source_unavailable"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "title": "Gap Reasons",
-            "type": "array"
           },
           "median_interval_hours": {
             "anyOf": [
@@ -34292,45 +34295,64 @@
             "title": "Median Interval Hours"
           },
           "observation_origins": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "assay_result": "#/components/schemas/AssayObservationOrigin",
-                  "manual_entry": "#/components/schemas/ManualObservationOrigin",
-                  "source_cell": "#/components/schemas/SourceCellOrigin"
-                },
-                "propertyName": "kind"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceCellOriginColumn"
               },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/SourceCellOrigin"
+              {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "assay_result": "#/components/schemas/AssayObservationOrigin",
+                      "manual_entry": "#/components/schemas/ManualObservationOrigin",
+                      "source_cell": "#/components/schemas/SourceCellOrigin"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceCellOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AssayObservationOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ManualObservationOrigin"
+                    }
+                  ]
                 },
-                {
-                  "$ref": "#/components/schemas/AssayObservationOrigin"
-                },
-                {
-                  "$ref": "#/components/schemas/ManualObservationOrigin"
-                }
-              ]
-            },
-            "title": "Observation Origins",
-            "type": "array"
+                "type": "array"
+              }
+            ],
+            "title": "Observation Origins"
           },
           "original_point_count": {
             "title": "Original Point Count",
             "type": "integer"
           },
           "qualities": {
-            "items": {
-              "enum": [
-                "good",
-                "suspect",
-                "bad"
-              ],
-              "type": "string"
-            },
-            "title": "Qualities",
-            "type": "array"
+            "anyOf": [
+              {
+                "enum": [
+                  "good",
+                  "suspect",
+                  "bad"
+                ],
+                "type": "string"
+              },
+              {
+                "items": {
+                  "enum": [
+                    "good",
+                    "suspect",
+                    "bad"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Qualities"
           },
           "reading_notes": {
             "additionalProperties": {
@@ -34411,8 +34433,7 @@
           "values",
           "qualities",
           "median_interval_hours",
-          "gap_after",
-          "gap_reasons",
+          "breaks",
           "terminal_gap_reason",
           "original_point_count",
           "downsampled",
@@ -40384,6 +40405,41 @@
           "column_name"
         ],
         "title": "SourceCellOrigin",
+        "type": "object"
+      },
+      "SourceCellOriginColumn": {
+        "description": "Source-cell origins with one source, one column and signed row steps.",
+        "properties": {
+          "column_name": {
+            "minLength": 1,
+            "title": "Column Name",
+            "type": "string"
+          },
+          "data_source_id": {
+            "format": "uuid",
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "source_cell",
+            "title": "Kind",
+            "type": "string"
+          },
+          "row_steps": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Row Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "data_source_id",
+          "column_name",
+          "row_steps"
+        ],
+        "title": "SourceCellOriginColumn",
         "type": "object"
       },
       "SourceCellRead": {
@@ -73779,7 +73835,7 @@
             "name": "series_representation",
             "required": true,
             "schema": {
-              "const": "acquisition-v1",
+              "const": "acquisition-v2",
               "title": "Series Representation",
               "type": "string"
             }

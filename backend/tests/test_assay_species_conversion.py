@@ -219,7 +219,7 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     )
     headers = {"Authorization": ingest_env}
     path = f"/api/runs/{run_id}/data"
-    selection = {"series_representation": "acquisition-v1"}
+    selection = {"series_representation": "acquisition-v2"}
     first = client.get(path, params=selection, headers=headers).json()
     address = selection | {
         "rev": first["data_revision"],

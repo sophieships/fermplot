@@ -2,13 +2,10 @@ import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import { DataRevisionSchema, DatetimeSchema, QualitySchema, UuidSchema } from './common.schema';
 import { OrganismCodeSchema } from './organisms.schema';
-import {
-  EventKindCodeSchema,
-  EventOccurrenceSchema,
-  SeriesRepresentationSchema,
-} from './series.schema';
+import { EventKindCodeSchema, EventOccurrenceSchema } from './series.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
+export const LIVE_SERIES_REPRESENTATION = 'acquisition-v2' as const;
 export const RunStatusSchema = z.nativeEnum(RunStatus);
 
 /** Anything else is a 422. */
@@ -59,7 +56,7 @@ export const MAX_COMPARISON_AT_TIMES = 32;
 export const COMPARISON_HOUR_LIMIT = 1_000_000;
 
 export const RunComparisonRequestSchema = z.object({
-  series_representation: SeriesRepresentationSchema,
+  series_representation: z.literal(LIVE_SERIES_REPRESENTATION),
   expected_revisions: z
     .array(z.object({ run_id: UuidSchema, expected_data_revision: DataRevisionSchema }))
     .nullish(),

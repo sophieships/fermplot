@@ -127,7 +127,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         db.commit()
 
     body = {
-        "series_representation": "acquisition-v1",
+        "series_representation": "acquisition-v2",
         "run_ids": [run_id],
         "at_times": [{"metric_code": "glucose", "requested_hours": 12}],
         "event_anchor_kind": None,
@@ -191,7 +191,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "alignment": mode,
                 "event_anchor_kind": "inoculation",
@@ -250,7 +250,7 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
 
     data = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "od_600"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose", "od_600"]},
         headers=headers,
     )
     assert data.status_code == 200, data.text
@@ -275,7 +275,7 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
     compared = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [str(run_id)],
             "at_times": [
                 {"metric_code": "glucose", "requested_hours": hours}
@@ -435,7 +435,7 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
     response = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [str(fixture.run_id)],
             "at_times": [{"metric_code": "glucose", "requested_hours": 0}],
         },

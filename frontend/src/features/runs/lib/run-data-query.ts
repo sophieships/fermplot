@@ -1,7 +1,7 @@
 import type { RunDataParams } from '@/lib/api/endpoints/runs';
 import { DIAGNOSTIC_QUALITY_FILTER, qualityParam } from '@/lib/quality';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
+import { LIVE_SERIES_REPRESENTATION } from '@/lib/validation/runs.schema';
 
 export const DEFAULT_RUN_DATA_MAX_POINTS = 1000;
 
@@ -18,7 +18,7 @@ export function runDataQueryKey(scopeKey: string, runId: string, selection: RunD
     runId,
     selection.rev,
     {
-      seriesRepresentation: SERIES_REPRESENTATION,
+      seriesRepresentation: LIVE_SERIES_REPRESENTATION,
       catalog: selection.catalog ?? null,
       release: selection.release ?? null,
       metrics: selection.metrics ? [...selection.metrics] : null,

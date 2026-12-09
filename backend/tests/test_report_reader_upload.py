@@ -313,7 +313,7 @@ def test_a_censored_result_is_stored_as_its_bound_and_withheld_from_run_reads(
     data = client.get(
         f"/api/runs/{run_id}/data",
         params={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "metrics": ["viability_percent", "viable_cell_density", "cell_diameter"],
         },
         headers=headers,

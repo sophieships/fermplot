@@ -23,7 +23,7 @@ RUN_ID = "00000000-0000-4000-8000-000000000001"
 PATHS = [
     "/api/runs",
     f"/api/runs/{RUN_ID}",
-    f"/api/runs/{RUN_ID}/data?series_representation=acquisition-v1",
+    f"/api/runs/{RUN_ID}/data?series_representation=acquisition-v2",
     f"/api/runs/{RUN_ID}/events",
     "/api/metrics",
     "/api/metrics/od600",

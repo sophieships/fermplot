@@ -197,7 +197,7 @@ def test_missing_series_of_one_acquisition_list_the_one_with_a_unit_first(
     response = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [payload["run_id"]],
             "metrics": ["glucose"],
             "quality": ["good"],

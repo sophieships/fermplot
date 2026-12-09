@@ -1,12 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { runDataWireFixture, runDetailFixture } from '@/__tests__/fixtures/run';
 import { dryAirGasSource, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { GasSourceDeclaration } from '@/lib/api/endpoints/run-gas';
+import type { components } from '@/lib/api/generated/openapi';
+import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { renderWithProviders } from './test-utils';
 
@@ -50,10 +52,26 @@ const metrics = [
   }),
 ];
 
-const channels = metrics.map((metric) => ({
-  acquisition_id: 'acq-1',
-  descriptor: { metric_id: metric.id, acquisition: { source_kind: 'timeseries', id: 'acq-1' } },
-}));
+const channels = metrics.map((metric): components['schemas']['RunDataVariable'] => {
+  const descriptor = fixtureDescriptor(run.id, { metric_id: metric.id });
+  return {
+    acquisition_id: 'acq-1',
+    descriptor: { ...descriptor, acquisition: { ...descriptor.acquisition, id: 'acq-1' } },
+    series_id: metric.code,
+    variable_name: metric.code,
+    variable_display_name: metric.display_name,
+    unit: null,
+    observation_origins: [],
+    times: [],
+    values: [],
+    qualities: [],
+    breaks: [],
+    median_interval_hours: null,
+    terminal_gap_reason: null,
+    original_point_count: 0,
+    downsampled: false,
+  };
+});
 const units = [
   unitFixture({
     id: 'unit-flow',
@@ -70,7 +88,7 @@ beforeEach(() => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/metrics')) return jsonResponse({ metrics, total: metrics.length });
     if (path.endsWith('/units')) return jsonResponse(units);
-    if (path.endsWith('/data')) return jsonResponse({ variables: channels });
+    if (path.endsWith('/data')) return jsonResponse(runDataWireFixture({ variables: channels }));
     if (path.endsWith('/gas-series')) return jsonResponse(GAS_SOURCE_MISSING, { status: 422 });
     if (path.endsWith('/gas-source') && init?.method === 'PUT')
       return jsonResponse(
