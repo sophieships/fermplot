@@ -57,7 +57,7 @@ CHECK, the enum and the request DTO alike, so no credential can carry a word tha
 nothing. Effective
 authority is the intersection of the bearer's current active membership and role with all
 of them, so a later promotion never raises an existing ceiling and a later demotion lowers
-it immediately. The command's final authority check compares the operation's minimum role
+it immediately. The request's admission check compares the operation's minimum role
 against `min(live membership, role_ceiling)`, so a command whose minimum role sits above the
 ceiling is refused even when the bearer's own role clears it.
 
@@ -397,6 +397,11 @@ This changes "Revocation and expiry", "Audit" and the holder-only revocation of 
 not suspended: restoring that authority later does not bring the credential back. A
 role change is not a loss of authority and revokes nothing, because the credential
 already works at `min(live membership, role_ceiling)`.
+
+Minting creates authority that can outlive the request. The mint share-locks the
+workspace and then the holder's account, and checks the session and current membership role.
+The locks stay until commit so a concurrent revocation sweep includes the new credential.
+If removal, deactivation or retirement commits first, the mint refuses issuance.
 
 Each writer that ends authority revokes, in its own transaction, every unrevoked
 credential that authority covered, and records why in `revoked_reason`:

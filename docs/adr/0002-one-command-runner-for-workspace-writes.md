@@ -21,6 +21,8 @@ cite").
   request. Workspaces are teams within one organization (ADR-0011), so an admitted
   request can finish even when the caller loses access while it runs. A worker checks
   current authority with plain reads because its job can run long after admission.
+- Credential issuance checks current membership and locks the workspace and holder
+  until commit so a concurrent revocation can account for the lasting grant.
 - The runner commits the handler's work and its receipt in one transaction. Some
   commands check for replay and prepare their inputs first. The runner's checks
   give these results:

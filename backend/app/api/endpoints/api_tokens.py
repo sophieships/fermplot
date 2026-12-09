@@ -38,6 +38,7 @@ from app.services.command_receipts import (
     command_budget,
 )
 from app.services.delegated_credentials import (
+    MINTING_ROLE,
     create_credential,
     list_credentials,
     revoke_credential,
@@ -47,7 +48,6 @@ from app.services.delegated_credentials import (
 router = APIRouter(route_class=no_store_route("invalid_credential_request"))
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
-MINTING_ROLE = "scientist"
 HOLDER_ROLE = "viewer"
 ADMIN_ROLE = "admin"
 REVOKE_OPERATION = "delegated_credential.revoke"
