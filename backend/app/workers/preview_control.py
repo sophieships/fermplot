@@ -134,10 +134,11 @@ def publish_preview(db: Session, claim: JobClaim, preview: ResponsePreview) -> N
         JobRefused: The lease is lost or has run out, a deadline has passed, cancellation
             was requested or the subject row is gone. The caller rolls back, so nothing
             is stored.
+        HTTPException: The initiating actor no longer has preview authority.
     """
     payload = preview.model_dump(mode="json")
     payload_bytes = len(preview.model_dump_json().encode())
-    job_queue.publishable(db, claim)
+    job = job_queue.publishable(db, claim)
     subject = db.execute(
         select(PreviewJob).where(PreviewJob.id == claim.job_id).with_for_update()
     ).scalar_one_or_none()
@@ -145,6 +146,7 @@ def publish_preview(db: Session, claim: JobClaim, preview: ResponsePreview) -> N
         raise JobRefused("preview_context_changed")
     if subject.deadline_at <= database_now(db):
         raise JobRefused("preview_deadline_exceeded")
+    assert_live_workspace_authority(db, initiating_actor(job), "scientist")
     subject.payload = payload
     subject.payload_bytes = payload_bytes
     db.flush()

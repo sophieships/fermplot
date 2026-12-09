@@ -96,7 +96,7 @@ def test_a_family_that_lapses_while_a_transaction_runs_is_not_live_after(
         _set_on_database_clock(db, family_id, column, bound() - timedelta(seconds=1))
         db.execute(text("SELECT pg_sleep(1.2)"))
 
-        assert not session_is_live(db, family_id, user_id, share_lock=True)
+        assert not session_is_live(db, family_id, user_id)
 
 
 def _rotated_once(client, user_id):

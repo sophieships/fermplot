@@ -17,7 +17,6 @@ from app.api.command_routes import BodyLimit, no_store_route
 from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.authorization import (
     active_workspace,
-    assert_live_workspace_authority,
     get_authorization_context,
     require_workspace_scientist,
 )
@@ -141,7 +140,7 @@ async def post_preview(
     workspace_id = active_workspace(actor).id
     if isinstance(body, BalancePreviewRequest):
         return await to_thread.run_sync(
-            lambda: _balance_preview(db, actor, workspace_id, experiment_id, body)
+            lambda: _balance_preview(db, workspace_id, experiment_id, body)
         )
     job_id, stop = await to_thread.run_sync(lambda: _admit(db, actor, experiment_id, body))
     reason = await _await_outcome(request, db, workspace_id, job_id, stop)
@@ -152,7 +151,6 @@ async def post_preview(
 
 def _balance_preview(
     db: Session,
-    actor: Principal,
     workspace_id: UUID,
     experiment_id: UUID,
     body: BalancePreviewRequest,
@@ -164,7 +162,6 @@ def _balance_preview(
         if monotonic() >= deadline:
             raise preview_refusal("preview_deadline_exceeded")
 
-    _read(db, lambda: assert_live_workspace_authority(db, actor, "scientist"))
     db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     with _bounded(db, timeout_ms=int(seconds * 1000)):
         db.execute(text("SET TRANSACTION READ ONLY"))
@@ -187,7 +184,6 @@ def _balance_preview(
         except RetainedStorageError as exc:
             raise preview_refusal(storage_refusal_code(exc)) from exc
         db.rollback()
-    _read(db, lambda: assert_live_workspace_authority(db, actor, "scientist"))
     return preview
 
 

@@ -26,18 +26,18 @@ through `run_scoped_command` (`app/api/command_routes.py`), directly or through
 `run_command` (run-scoped targets), `experiment_command_response`
 (`app/api/experiment_commands.py`) or `run_queue_command`
 (`app/api/ingestion_queue.py`). ADR-0002 holds the decision and
-`docs/agents/write-path.md` names the chain. The runner, `_execute_command`
+`docs/agents/write-path.md` names the chain. Admission resolves the credential, active
+workspace and role, including any delegated ceiling. The runner, `_execute_command`
 (`app/services/command_receipts.py`), in one transaction under the command budget:
 
 1. takes `pg_advisory_xact_lock` on (workspace, principal, operation, key);
-2. re-checks live workspace authority (`assert_live_workspace_authority`): the workspace
-   is active, the credential is live, the membership is active and meets the minimum role;
+2. checks the command's role against the admitted workspace context;
 3. runs the route's visibility check, which answers the generic `404`;
 4. refuses a disabled capability, unless the operation is in `UNGATED_OPERATIONS`;
 5. replays a committed receipt for the same key with `Command-Replayed: true`, or refuses
    the same key with a different request as `409 idempotency_key_mismatch`;
 6. runs the handler, which stages its rows and its strict audit row and never commits;
-7. writes the receipt, checks the credential is still current, and commits once.
+7. writes the receipt and commits once.
 
 The request a receipt is compared against is the path parameters, the `If-Match`
 precondition and the validated body with its defaults filled and aware datetimes in UTC
@@ -143,8 +143,8 @@ when it admits work.
 
 `execute_system_command` in `app/services/system_recompute.py` uses the workspace
 runner for `experiment.responses.system_refresh`. This operation alone accepts
-the system identity. The runner share-locks the active workspace and the active
-identity on admission and replay, and applies the regular visibility and responses
+the system identity. The runner checks the active workspace and the active
+identity with plain reads, and applies the regular visibility and responses
 capability checks. Workspace role checks and the platform runner refuse the identity.
 The database excludes it from memberships and platform role grants and limits its
 receipts to this operation.
@@ -166,22 +166,19 @@ Global writes (settings, units, metrics, organisms, species, user administration
 access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
 they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
 (`app/api/command_routes.py`), which applies the route's error translation after the
-rollback around `execute_platform_command` (`app/services/platform_commands.py`). In one
-transaction under the same command budget it:
+rollback around `execute_platform_command` (`app/services/platform_commands.py`).
+`require_platform_admin` supplies the admitted platform role. In one transaction under
+the same command budget the runner:
 
-- takes the serializer the route passes, if any, before any authority row is locked; the
-  serializer must take a transaction-scoped lock such as `pg_advisory_xact_lock`;
-- re-checks live platform-admin authority (`assert_live_platform_admin`): it share-locks
-  the caller's live credential and then the `admin` grant, and never locks the `roles`
-  row;
+- takes the serializer the route passes, if any. The serializer must take a
+  transaction-scoped lock such as `pg_advisory_xact_lock`.
 - runs the handler, which stages its changes and any global audit rows with `strict=True`,
-  then flushes, checks the credential is still current and commits once.
+  and commits once.
 
 It writes no receipt, so each audit row carries the caller's `principal_id` and a null
-`receipt_id`. A delegated, revoked, expired or deactivated credential answers
-`401 credential_revoked`, a missing grant `403 platform_admin_required`, and contention
-`409 command_busy` with `Retry-After: 1`. The runner's own refusals are never a `404`; a
-handler answers `404` for a catalogue code that does not exist.
+`receipt_id`. Admission refuses an invalid credential or a missing admin grant.
+Contention answers `409 command_busy` with `Retry-After: 1`. A catalogue handler
+answers `404` for a code that does not exist.
 
 Serializers in use:
 
@@ -236,9 +233,10 @@ that commit on their own:
   (`app/api/endpoints/response_preview.py`) must commit its admission and its `preview`
   job before the worker's preview loop can claim it, so admit, release and cancel are
   separate bounded transactions that each commit once. Admit enqueues the job through
-  `enqueue_unreceipted` (`app/services/jobs.py`), with a null `receipt_id`. Admit and
-  release re-check live workspace authority; none writes a receipt or audit row. Release clears the payload and commits
-  the clear with every refusal.
+  `enqueue_unreceipted` (`app/services/jobs.py`), with a null `receipt_id`, under the
+  authority resolved at admission. Release checks current authority with plain reads
+  because the route waited for a worker. It clears the payload and commits the clear
+  with every refusal. These transactions write no receipt or audit row.
 - **Staged source file expiry.** `sweep_expired_staged_files`
   (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
   reservation sweep (`app/services/reservation_sweep.py`), deletes every staged source
@@ -256,8 +254,8 @@ that commit on their own:
   through `transact` (`app/workers/job_queue.py`), which uses the bounded command runner.
   Every write names the attempt's claim token, so a superseded owner matches no row; the
   workspace comes from the claimed row; the worker restores the initiating authority
-  (`app/services/initiating_authority.py`) and re-checks it before reading science, and
-  again before it publishes a result.
+  (`app/services/initiating_authority.py`) and checks it with plain reads before
+  reading science and before publishing a result.
 
 ## Run data revisions
 

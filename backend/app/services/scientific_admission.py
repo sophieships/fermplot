@@ -145,7 +145,7 @@ def admit_preparation(
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
     # The per-principal limits span workspaces, so the principal is serialised before the
-    # workspace control row; the caller's live authority locks precede both.
+    # workspace control row.
     db.execute(
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": advisory_lock_key("scientific-preparation-principal", principal_id)},

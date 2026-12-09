@@ -680,32 +680,6 @@ def test_viewer_can_read_but_cannot_publish_an_edition(study):
     assert _publish(study, items).status_code == 403
 
 
-def test_revoked_membership_after_route_authorization_prevents_publication(study, monkeypatch):
-    from app.api.endpoints import report_publications as endpoint
-
-    artifact, head = _artifact(study, _timeseries_spec(study))
-    items = [_pin("chart", artifact, head)]
-    _place(study, items)
-    original = endpoint.run_scoped_command
-
-    def revoke_then_execute(*args, **kwargs):
-        with Session(study.engine) as db:
-            membership = db.scalar(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id == DEVELOPER_USER_ID,
-                    WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
-                )
-            )
-            membership.is_active = False
-            db.commit()
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(endpoint, "run_scoped_command", revoke_then_execute)
-    refused = _publish(study, items)
-    assert refused.status_code == 404, refused.text
-    assert _counts(study.engine) == (0, 0, 0)
-
-
 def test_an_artifact_archived_after_placement_stays_on_the_board_and_publication_names_it(study):
     items = _document(study)
     _place(study, items)

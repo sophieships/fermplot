@@ -57,7 +57,7 @@ CHECK, the enum and the request DTO alike, so no credential can carry a word tha
 nothing. Effective
 authority is the intersection of the bearer's current active membership and role with all
 of them, so a later promotion never raises an existing ceiling and a later demotion lowers
-it immediately. The command's final authority check compares the operation's minimum role
+it immediately. The request's admission check compares the operation's minimum role
 against `min(live membership, role_ceiling)`, so a command whose minimum role sits above the
 ceiling is refused even when the bearer's own role clears it.
 
@@ -284,14 +284,8 @@ workspace.
 
 ## Revocation and expiry
 
-Every instant a credential is judged against is the database's, not an application host's.
-Issuance stamps `now()` from the session that writes the row, dispatch compares `expires_at`
-against `now()` in the transaction that share-locks it, a command's final check reads the
-locked row against `now()` in its own transaction, and the settings status is derived the
-same way, so two application hosts cannot disagree about whether a credential is live and a
-host lagging the database cannot admit a lapsed one. The human-session path still compares
-its own expiry against the application host's clock; that is inherited and out of scope
-here.
+Delegated credential liveness uses the database clock. Issuance stamps the row with
+the transaction's `now()`. Dispatch and the response check use the statement clock.
 
 Both are checked live on every request; nothing about a credential is cached between
 requests. The edge reads the credential row `FOR SHARE` in its own session — not the
@@ -308,11 +302,9 @@ body is discarded unsent. Holding the share lock across the endpoint instead wou
 pool connection behind every slow read, which is why the lock is released and the response
 is re-authorized. The same rule applies to a command whose write already committed: the
 receipt is withheld, because the credential that would fetch it again is revoked. Both sides set `lock_timeout` and `statement_timeout`, and
-a wait past the ceiling is `503 delegated_authority_busy` with `Retry-After` rather than an
-unbounded queue. A delegated command re-reads and re-locks the credential inside its own
-transaction, at the same step of the document-01 lock order where a human session locks its
-session row, so a revocation racing a command waits for that commit instead of landing
-inside it. Revocation is idempotent and applies to every delegated path at once.
+a wait past the ceiling is `503 delegated_authority_busy` with `Retry-After`.
+A delegated command uses the authority resolved at admission. Revocation is idempotent
+and applies to every delegated path at once.
 
 ## Budgets
 
@@ -341,7 +333,7 @@ capability is off is `404 capability_unavailable` with `"capability": "agent_acc
 Listing is gated with minting and revocation because nothing a scientist may act on exists
 there until the capability is on. Minting runs through the shared command executor with
 `agent_access` as its capability, so the flag is checked again inside the command
-transaction, after live authority, before the receipt is read or written.
+transaction before the receipt is read or written.
 
 Dispatch consults the same flag before the credential table is read. While `agent_access`
 is off, a presented secret, live or not, is the shared `401 invalid_token` with the `Bearer`
@@ -364,10 +356,9 @@ boundary off no longer exist.
 ## Revocation through the command executor (2026-10-25)
 
 `POST /api/api-tokens/{token_id}/revoke` runs through the shared command executor, as
-minting does, with `agent_access` as its capability and the `scientist` floor. Admission is
-unchanged. Inside the command transaction the executor checks live authority and the flag
-again, then commits the revocation, its audit row and its receipt together; a membership
-removed after admission is the generic `404 not_found` and nothing is written.
+minting does, with `agent_access` as its capability and the `scientist` floor.
+The executor uses admission, checks the flag and commits the revocation, its audit row
+and its receipt together.
 
 The receipt is keyed by the credential id, so the route takes no `Idempotency-Key`. A repeat
 answers `200` with `Command-Replayed: true` and the same summary, read again from the
@@ -407,6 +398,11 @@ not suspended: restoring that authority later does not bring the credential back
 role change is not a loss of authority and revokes nothing, because the credential
 already works at `min(live membership, role_ceiling)`.
 
+Minting creates authority that can outlive the request. The mint share-locks the
+workspace and then the holder's account, and checks the session and current membership role.
+The locks stay until commit so a concurrent revocation sweep includes the new credential.
+If removal, deactivation or retirement commits first, the mint refuses issuance.
+
 Each writer that ends authority revokes, in its own transaction, every unrevoked
 credential that authority covered, and records why in `revoked_reason`:
 
@@ -445,32 +441,12 @@ workspace, with the actor that ended the authority, and its `after` payload also
 `revoked_reason`. Both admin routes are denied to every delegated credential.
 `GET /api/capabilities` does not project them.
 
-A delegated command, minting included, share-locks the workspace and the account before
-its credential and membership. Each authority writer first locks the workspace or the
-holder's account `FOR UPDATE`, which waits for a mint already past its authority check to
-commit and refuses any later one, then revokes, then changes the membership row. A
-credential minted while its authority is being removed is therefore revoked with the
-rest, and the revocation never deadlocks against a running command.
-
 ## One liveness predicate (2026-11-07)
 
-This changes "Revocation and expiry". Whether a delegated credential is live is decided by
-one SQL predicate, `delegated_credential_live()` in `app/core/delegated_credentials.py`:
-the row is unrevoked and its `expires_at` is after `statement_timestamp()`. Losing the
-authority a credential borrows revokes it, so an unrevoked row is also one whose holder and
-workspace still stand behind it. `delegated_credential_is_live()` applies the predicate to
-one credential, optionally bound to its holder and workspace and share-locked.
-
-Every check uses it: dispatch at the edge, the response recheck, the share-locked check
-inside a command, the final check before a command commits, the settings status, the
-live-first ordering of the list, and the active count that caps issuance. The final check
-reads the credential row on the database clock, not the expiry the edge copied onto the
-principal against the application host's clock.
-
-The instant is the statement's, not the transaction's `now()`, so the final check refuses
-a delegation that expired while its command ran: the command answers
-`401 credential_revoked` and commits nothing. Issuance and revocation still stamp the
-transaction's `now()`.
+A delegated credential is live when it is unrevoked and its `expires_at` is after
+`statement_timestamp()`. Dispatch, the response check, the settings list and the
+issuance cap use `delegated_credential_live()` in `app/core/delegated_credentials.py`.
+Dispatch also checks the holder's current access to the credential's workspace.
 
 ## Closed revocation reasons (2026-11-07)
 

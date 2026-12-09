@@ -12,12 +12,15 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
+    Artifact,
     ArtifactMaterialization,
     ArtifactMaterializationRequest,
     AuditLog,
     Job,
     ScientificPreparationAdmission,
+    WorkspaceMembership,
 )
 from app.services import artifact_requests
 from app.workers import artifact_control, job_backends, job_queue
@@ -124,6 +127,28 @@ def test_the_loop_runs_a_request_to_its_published_materialization(series_study):
     with Session(series_study.engine) as db:
         job = db.get_one(Job, request_id)
         assert (job.lease_token, job.backend_pid) == (None, None)
+
+
+def test_the_loop_refuses_a_request_after_its_actor_loses_membership(series_study):
+    artifact_id, request_id = _queued(series_study)
+    head = _detail(series_study, artifact_id)["head_materialization"]["id"]
+    with Session(series_study.engine) as db:
+        membership = db.get_one(
+            WorkspaceMembership, membership_id(series_study.actor.id, DEVELOPMENT_SANDBOX_ID)
+        )
+        membership.is_active = False
+        db.commit()
+
+    assert _loop(series_study).run_once() is True
+
+    with Session(series_study.engine) as db:
+        job = db.get_one(Job, request_id)
+        request = db.get_one(ArtifactMaterializationRequest, request_id)
+        artifact = db.get_one(Artifact, artifact_id)
+        assert (job.state, job.error_code) == ("failed", "authority_revoked")
+        assert request.materialization_id is None
+        assert str(artifact.head_materialization_id) == head
+    assert _slots(series_study.engine) == []
 
 
 @pytest.mark.parametrize(

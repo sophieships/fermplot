@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.authorization import (
     active_workspace,
-    assert_command_credential_current,
     assert_live_workspace_authority,
 )
 from app.core.clock import database_now
@@ -180,7 +179,6 @@ def admit_preview(
             active plan is absent, is stale or does not cover this specification.
     """
     workspace_id = active_workspace(actor).id
-    assert_live_workspace_authority(db, actor, "scientist")
     pointer = dimensionless_pointer(request.spec)
     if pointer is not None:
         raise Refusal(
@@ -336,7 +334,6 @@ def release_preview_payload(
         released = ResponsePreview.model_validate_json(json.dumps(payload))
     except ValidationError as exc:
         raise preview_refusal("preview_internal_error") from exc
-    assert_command_credential_current(db, actor)
     if locked_catalog_epoch(db) != epoch:
         return None, "preview_catalogue_changed"
     interval = rate_interval(released.snapshot.result)

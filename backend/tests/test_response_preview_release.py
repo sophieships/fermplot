@@ -14,9 +14,7 @@ from app.models.domain import MeasurementType
 from app.schemas.response_preview import ResponsePreview
 from app.services import response_preview as service
 from tests.preview_fixtures import (
-    HOLD_MEMBERSHIP,
     HOLD_PREVIEW_ROWS,
-    MEMBERSHIP,
     _assert_busy,
     _await_lock_waiter,
     _consume_on_first_poll,
@@ -37,6 +35,8 @@ from tests.response_fixtures import _activate_plan
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
+
+_HOLD_ACTIVE_PLAN = "SELECT id FROM active_pilot_catalogue_plan WHERE id = 1 FOR UPDATE"
 
 
 def test_release_behind_a_held_preview_row_is_a_retryable_busy_refusal(
@@ -115,18 +115,16 @@ def test_release_cannot_deliver_after_the_original_deadline(
 ):
     with ExitStack() as stack:
 
-        def hold_membership_across_the_deadline():
+        def hold_plan_across_the_deadline():
             left = (_only_preview(previewable.engine).deadline_at - utc_now()).total_seconds()
             sleep(max(left - 0.1, 0))
-            holder = stack.enter_context(
-                _holding(previewable.engine, HOLD_MEMBERSHIP, **MEMBERSHIP)
-            )
+            holder = stack.enter_context(_holding(previewable.engine, _HOLD_ACTIVE_PLAN))
             timer = threading.Timer(0.18, holder.commit)
             stack.callback(timer.join)
             timer.start()
 
         _consume_on_first_poll(
-            monkeypatch, previewable, tmp_path, then=hold_membership_across_the_deadline
+            monkeypatch, previewable, tmp_path, then=hold_plan_across_the_deadline
         )
         response = _post(previewable)
     assert response.status_code in {503, 504}, response.text
@@ -140,7 +138,7 @@ class _SlowDecode:
         return ResponsePreview.model_validate_json(data)
 
 
-@pytest.mark.parametrize("timeout", ["authority_lock", "decode_budget"])
+@pytest.mark.parametrize("timeout", ["plan_lock", "decode_budget"])
 def test_release_timeouts_after_the_clear_roll_it_back(previewable, monkeypatch, tmp_path, timeout):
     with ExitStack() as stack:
         if timeout == "decode_budget":
@@ -150,7 +148,7 @@ def test_release_timeouts_after_the_clear_roll_it_back(previewable, monkeypatch,
         else:
 
             def then():
-                stack.enter_context(_holding(previewable.engine, HOLD_MEMBERSHIP, **MEMBERSHIP))
+                stack.enter_context(_holding(previewable.engine, _HOLD_ACTIVE_PLAN))
 
         _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=then)
         response = _post(previewable)

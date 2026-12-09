@@ -1,4 +1,4 @@
-"""The preview route re-checks live authority in the transactions that admit and deliver."""
+"""A preview cannot deliver a worker's payload after authority is lost."""
 
 from datetime import timedelta
 from uuid import uuid4
@@ -11,10 +11,6 @@ from app.core.authorization import require_workspace_role, require_workspace_sci
 from app.core.clock import utc_now
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.models.domain import (
-    Job,
-    PreviewJob,
-    ScientificPreparationAdmission,
-    ScientificWorkspaceControl,
     UserSession,
 )
 from app.schemas.auth import Principal
@@ -23,7 +19,6 @@ from tests.preview_fixtures import (
     _consume_on_first_poll,
     _only_preview,
     _post,
-    _rows,
     _set_membership,
 )
 from tests.preview_fixtures import (
@@ -34,29 +29,11 @@ from tests.response_fixtures import responses as responses
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 _admitted = require_workspace_role("scientist")
-CONTROL_ROWS = (ScientificPreparationAdmission, Job, PreviewJob, ScientificWorkspaceControl)
 
 
 def _assert_hidden(response) -> None:
     assert response.status_code == 404, response.text
     assert response.json() == {"detail": {"code": "not_found"}}
-
-
-def test_admission_is_refused_when_membership_is_removed_before_commit(previewable, api_client):
-    def membership_removed_after_admission(actor: Principal = Depends(_admitted)) -> Principal:
-        _set_membership(previewable.engine, active=False)
-        return actor
-
-    before = {model: _rows(previewable.engine, model) for model in CONTROL_ROWS}
-    api_client(
-        overrides={require_workspace_scientist: membership_removed_after_admission},
-        client=previewable.client,
-    )
-    response = _post(previewable)
-
-    _assert_hidden(response)
-    assert response.headers["Cache-Control"] == "private, no-store"
-    assert {model: _rows(previewable.engine, model) for model in CONTROL_ROWS} == before
 
 
 def test_release_is_refused_when_membership_is_removed_after_the_child_prepared(

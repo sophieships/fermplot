@@ -76,6 +76,7 @@ class _CredentialIssuance:
 
 
 def test_an_issued_delegated_credential_stores_its_hash_and_fingerprint(monkeypatch):
+    monkeypatch.setattr(credential_service, "_lock_issuing_authority", lambda *args: None)
     monkeypatch.setattr(credential_service, "issue_secret", lambda: DELEGATED_SECRET)
     monkeypatch.setattr(credential_service, "transaction_now", lambda db: WHEN)
     monkeypatch.setattr(credential_service, "summarize", lambda db, credential: None)

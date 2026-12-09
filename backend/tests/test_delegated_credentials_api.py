@@ -62,7 +62,6 @@ from tests.delegated_fixtures import (
     _bearer,
     _mint,
     _sign_in,
-    borrowed_principal,
     seed_credential,
 )
 from tests.delegated_fixtures import (
@@ -970,21 +969,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
         assert_live_workspace_authority(db, restored, "technician")
     assert refused.value.detail == {"code": "credential_revoked"}
     assert payload["credential"]["status"] == "active"
-
-
-def test_the_commit_check_reads_the_ceiling_not_only_the_live_membership(delegated):
-    """A scientist's technician-ceiling credential cannot publish a scientist command."""
-    client, engine = delegated
-    _, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
-    borrowed = borrowed_principal(payload["credential"], DRAFT_SCOPES)
-
-    with Session(engine) as db:
-        assert_live_workspace_authority(db, borrowed, "technician")
-        with pytest.raises(HTTPException) as refused:
-            assert_live_workspace_authority(db, borrowed, "scientist")
-
-    assert refused.value.status_code == 403
-    assert refused.value.detail == {"code": "workspace_permission_denied"}
 
 
 def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):

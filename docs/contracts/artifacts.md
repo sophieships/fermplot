@@ -309,7 +309,7 @@ Every mutation is one scoped command with a receipt.
 2. Take one shared interactive preparation slot (`app/api/admission.py`), the same
    allowance the typed queries and the response preview contend for.
 3. Look up the command's receipt under its own gates (`run_prepared_command` in
-   `app/api/command_routes.py`): live workspace authority, visibility, capability gate.
+   `app/api/command_routes.py`): admitted workspace role, visibility and capability.
    A committed key is answered from its receipt here and nothing is prepared, so the
    repeat of a committed command is never refused by a preparation.
 4. Prepare in its own short read-only scientific snapshot, holding no publication lock,
@@ -317,7 +317,7 @@ Every mutation is one scoped command with a receipt.
 5. Close the snapshot and release the slot, both before the command transaction opens.
    The request session's own read is rolled back before preparation starts, so the
    snapshot and the command transaction never overlap.
-6. Enter `execute_command`: command-key advisory lock, live workspace authority,
+6. Enter the runner: command-key advisory lock, admitted workspace role,
    visibility, capability gate, then receipt replay.
 7. Only on first execution: assert `If-Match` against the artifact's current revision,
    re-read the frozen input vector under share locks taken in canonical identity order —
@@ -449,10 +449,10 @@ admission counts past its own expiry.
 
 **Publication.** One transaction locks the job, then the request, then the artifact. It
 refuses a claim that lost its lease, whose lease or wall deadline ran out or whose
-cancellation was requested, reauthorizes the initiating credential under those locks,
+cancellation was requested, checks the initiating actor's current authority with plain reads,
 requires the head the request observed to still be the current head, re-fences the input
-vector, inserts the evidence, ends the job `succeeded` and re-checks the credential's
-expiry immediately before the commit. Only a refused authorization is
+vector, inserts the evidence, ends the job `succeeded` and checks current authority
+again before committing. Only a refused authorization is
 `authority_revoked`; a lock timeout or a lost connection is `busy_contention` and is
 retried. The strict audit row of the publication carries the claim's lease token as its
 idempotency key.

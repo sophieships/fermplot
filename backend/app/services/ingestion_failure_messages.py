@@ -53,6 +53,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
         "time_inconsistent": "A sample's hours and timestamp disagree.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
+        "authority_revoked": ("The person who queued this job no longer has the required access."),
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
         ),

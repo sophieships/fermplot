@@ -1519,36 +1519,6 @@
         "startColumn": 11,
         "endColumn": 50,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 47,
-        "endColumn": 67,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 49,
-        "endColumn": 71,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 52,
-        "endColumn": 72,
-        "lineCount": 1
       }
     ],
     "tests/test_api_token_revocation.py": [
@@ -4034,14 +4004,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 83,
         "endColumn": 89,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_curation_live_authority.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 12,
-        "endColumn": 45,
         "lineCount": 1
       }
     ],
@@ -7105,26 +7067,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_metric_mapping_live_authority.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 12,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 12,
-        "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 12,
-        "endColumn": 30,
-        "lineCount": 1
-      }
-    ],
     "tests/test_metric_mapping_lock_timeout.py": [
       {
         "rule": "missing-union-attribute",
@@ -8086,12 +8028,6 @@
         "rule": "invalid-assignment",
         "startColumn": 8,
         "endColumn": 26,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 32,
         "lineCount": 1
       }
     ],
@@ -11827,14 +11763,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_settings_live_authority.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 12,
-        "endColumn": 59,
-        "lineCount": 1
-      }
-    ],
     "tests/test_settings_lock_timeout.py": [
       {
         "rule": "missing-union-attribute",
@@ -12681,30 +12609,6 @@
         "lineCount": 1
       },
       {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 23,
-        "lineCount": 3
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 96,
-        "lineCount": 1
-      },
-      {
         "rule": "missing-attribute",
         "startColumn": 15,
         "endColumn": 41,
@@ -12714,12 +12618,6 @@
         "rule": "missing-attribute",
         "startColumn": 15,
         "endColumn": 41,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 19,
-        "endColumn": 45,
         "lineCount": 1
       },
       {
@@ -15789,14 +15687,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_upload_live_authority.py": [
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 12,
-        "endColumn": 32,
-        "lineCount": 1
-      }
-    ],
     "tests/test_upload_queue.py": [
       {
         "rule": "missing-union-attribute",
@@ -15954,20 +15844,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 41,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_users_live_authority.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 31,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 40,
-        "endColumn": 53,
         "lineCount": 1
       }
     ],

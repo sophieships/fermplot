@@ -204,7 +204,7 @@ def run_scoped_command(
     minimum_role: str,
     capability: SwitchableCapability | None,
 ) -> CommandOutcome:
-    """Forward a command and request attribution to the scoped command runner.
+    """Run a scoped command with the actor and workspace role resolved at admission.
 
     A null capability is for the operations no capability switches off
     (``UNGATED_OPERATIONS`` in the runner).
@@ -334,7 +334,7 @@ def run_platform_command[ResultT](
     serializer: Callable[[], None] | None = None,
     errors: AbstractContextManager[object] = nullcontext(),
 ) -> ResultT:
-    """Run a platform command and translate its domain errors after the rollback.
+    """Run an admitted platform command and translate domain errors after rollback.
 
     ``errors`` wraps the whole command, so a translated refusal leaves nothing staged.
     """
