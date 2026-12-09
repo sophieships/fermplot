@@ -200,7 +200,7 @@ RUFF_CHECK := cd backend && UV_NO_SYNC=1 uv run ruff check
 RUFF_FORMAT := cd backend && UV_NO_SYNC=1 uv run ruff format
 TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
 # The fresh baseline goes to a temporary file, so the check never rewrites the committed one.
-TY_BASELINE_CHECK := dir=$$(mktemp -d) && (cd backend && UV_NO_SYNC=1 uv run ty check --baseline "$$dir/ty-baseline.json" --update-baseline >/dev/null) && python3 scripts/check_type_baseline.py --fresh "$$dir/ty-baseline.json"; status=$$?; rm -rf "$$dir"; exit $$status
+TY_BASELINE_CHECK := dir=$$(mktemp -d) && (cd backend && UV_NO_SYNC=1 uv run ty check --baseline "$$dir/ty-baseline.json" --update-baseline >/dev/null) && python3 scripts/check_type_baseline.py --fresh "$$dir/ty-baseline.json"; rc=$$?; rm -rf "$$dir"; exit $$rc
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	$(RUFF_CHECK) app/ tests/ scripts/ alembic/
