@@ -9,7 +9,8 @@ export function DatasetCitation({
 
   return (
     <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-      {citation.authors.join(', ')} ({citation.year}). <cite>{citation.title}</cite>. {citation.publisher}.{' '}
+      {citation.authors.join(', ')} ({citation.year}). <cite>{citation.title}</cite>.{' '}
+      {citation.publisher}.{' '}
       <a
         className="text-foreground underline underline-offset-4"
         href={`https://doi.org/${citation.doi}`}

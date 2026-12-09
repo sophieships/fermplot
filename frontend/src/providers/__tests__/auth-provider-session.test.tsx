@@ -189,6 +189,13 @@ describe('AuthProvider sessions', () => {
     expect(apiClient.getActiveWorkspace()).toBe(workspace.id);
   });
 
+  it('selects the demo workspace for a demo session without a stored choice', async () => {
+    vi.mocked(authAPI.me).mockResolvedValue({ ...firstRunPrincipal(), demo: true });
+    await renderProvider();
+    await screen.findByText('signed in as Ada');
+    expect(apiClient.getActiveWorkspace()).toBe(demoWorkspace.id);
+  });
+
   it.each([
     [
       'a selected demo',
@@ -207,7 +214,6 @@ describe('AuthProvider sessions', () => {
       null,
     ],
     ['no example membership', { example_workspace_id: null }, null],
-    ['a demo session', { demo: true }, null],
     [
       'a non-admin membership',
       { workspaces: [demoWorkspace, { ...workspace, role: 'viewer' }] },

@@ -70,7 +70,13 @@ def test_assign_membership_shows_up_in_that_users_auth_me(api_client, admin_clie
 
     assert response.status_code == 200, response.text
     assert response.json()["workspaces"] == [
-        {"id": str(workspace), "slug": "lab", "name": "Lab", "role": "scientist"}
+        {
+            "id": str(workspace),
+            "slug": "lab",
+            "name": "Lab",
+            "role": "scientist",
+            "dataset_citation": None,
+        }
     ]
 
 
