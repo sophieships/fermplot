@@ -39,10 +39,10 @@ _offsets = st.one_of(
 
 
 @st.composite
-def _trees(draw: st.DrawFn) -> list[Unit]:
-    """A root and derived units, each derived from an earlier unit of the tree."""
+def _trees(draw: st.DrawFn) -> list[tuple[Unit, Fraction, Fraction]]:
+    """A unit tree and the affine map from each unit to its root."""
     count = draw(st.integers(min_value=2, max_value=7))
-    units: list[Unit] = []
+    tree: list[tuple[Unit, Fraction, Fraction]] = []
     for index in range(count):
         kind = draw(st.sampled_from(("stored", "transient", "anonymous")))
         unit = Unit(
@@ -51,32 +51,40 @@ def _trees(draw: st.DrawFn) -> list[Unit]:
             name=f"unit {index}",
             unit_type="test",
         )
-        if units:
-            base = draw(st.sampled_from(units))
+        root_factor, root_offset = Fraction(1), Fraction(0)
+        if tree:
+            base, base_factor, base_offset = draw(st.sampled_from(tree))
+            factor, offset = draw(_factors), draw(_offsets)
             unit.base_unit_id = base.id
             unit.base_unit = base
-            unit.set_conversion_factor(draw(_factors))
-            unit.set_conversion_offset(draw(_offsets))
-        units.append(unit)
-    return units
+            unit.set_conversion_factor(factor)
+            unit.set_conversion_offset(offset)
+            root_factor = base_factor * factor
+            root_offset = base_factor * offset + base_offset
+        tree.append((unit, root_factor, root_offset))
+    return tree
 
 
-@given(units=_trees(), data=st.data())
+@given(tree=_trees(), data=st.data(), value=st.floats(min_value=-1e6, max_value=1e6))
 @_settings
-def test_exact_coefficients_of_a_and_b_compose_to_the_identity(units, data):
-    source = data.draw(st.sampled_from(units))
-    target = data.draw(st.sampled_from(units))
+def test_coefficients_and_values_match_the_drawn_unit_tree(tree, data, value):
+    source, source_factor, source_offset = data.draw(st.sampled_from(tree))
+    target, target_factor, target_offset = data.draw(st.sampled_from(tree))
+    expected_factor = source_factor / target_factor
+    expected_offset = (source_offset - target_offset) / target_factor
 
     factor, offset = conversion_coefficients(source, target)
     back_factor, back_offset = conversion_coefficients(target, source)
 
+    assert (factor, offset) == (expected_factor, expected_offset)
+    assert normalize_value(value, source, target) == float(
+        expected_factor * Fraction(value) + expected_offset
+    )
     assert factor * back_factor == 1
     assert back_factor * offset + back_offset == 0
 
 
-def _assert_round_trip(value: float, source: Unit, target: Unit) -> None:
-    factor, _ = conversion_coefficients(source, target)
-
+def _assert_round_trip(value: float, source: Unit, target: Unit, factor: Fraction) -> None:
     converted = normalize_value(value, source, target)
     returned = normalize_value(converted, target, source)
 
@@ -90,20 +98,20 @@ def _assert_round_trip(value: float, source: Unit, target: Unit) -> None:
 
 
 @given(
-    units=_trees(),
+    tree=_trees(),
     data=st.data(),
     value=st.floats(min_value=-1e6, max_value=1e6),
 )
 @_settings
 def test_a_value_converted_to_another_unit_and_back_is_unchanged_up_to_two_roundings(
-    units, data, value
+    tree, data, value
 ):
-    source = data.draw(st.sampled_from(units))
-    target = data.draw(st.sampled_from(units))
-    _assert_round_trip(value, source, target)
+    source, source_factor, _ = data.draw(st.sampled_from(tree))
+    target, target_factor, _ = data.draw(st.sampled_from(tree))
+    _assert_round_trip(value, source, target, source_factor / target_factor)
 
 
 def test_round_trip_bound_includes_subnormal_rounding():
     base = _make_unit("base")
     source = _make_unit("source", conversion_factor=Fraction(3, 4), base_unit=base)
-    _assert_round_trip(2 * math.ulp(0.0), source, base)
+    _assert_round_trip(2 * math.ulp(0.0), source, base, Fraction(3, 4))
