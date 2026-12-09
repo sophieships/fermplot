@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
@@ -221,7 +221,7 @@ export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: 
     queryFn: ({ signal }) => runsAPI.getData(run.id, channelSelection, { signal }),
   });
   const units = useUnitCatalogue();
-  const error = source.error ?? series.error ?? metrics.error ?? channels.error ?? units.error;
+  const error = source.error ?? metrics.error ?? channels.error ?? units.error;
 
   const options: Channel[] = [];
   for (const metric of metrics.data ?? []) {
@@ -257,17 +257,21 @@ export function RunGasSourceDialog({ run, onClose }: { run: RunDetail; onClose: 
             error={error}
             onRetry={() => {
               if (source.error) void source.refetch();
-              if (series.error) void series.refetch();
               if (metrics.error) void metrics.refetch();
               if (channels.error) void channels.refetch();
               if (units.error) units.refetch();
             }}
           />
-        ) : source.isSuccess && series.data && metrics.data && channels.data && !units.loading ? (
+        ) : source.isSuccess && metrics.data && channels.data && !units.loading ? (
           <GasSourceForm
             run={run}
             source={source.data}
-            refusal={readFieldRefusal(series.data.refusal?.error, 'gas_source_invalid')}
+            refusal={readFieldRefusal(series.data?.refusal?.error, 'gas_source_invalid')}
+            seriesNotice={
+              series.error && (
+                <LoadError error={series.error} onRetry={() => void series.refetch()} />
+              )
+            }
             metrics={metrics.data}
             options={options}
             molarFlowUnit={Array.from(units.symbols).find(([, symbol]) => symbol === 'mol/h')?.[0]}
@@ -285,6 +289,7 @@ function GasSourceForm({
   run,
   source,
   refusal,
+  seriesNotice,
   metrics,
   options,
   molarFlowUnit,
@@ -293,6 +298,7 @@ function GasSourceForm({
   run: RunDetail;
   source: GasSourceDeclaration | null;
   refusal: Issue | null;
+  seriesNotice: ReactNode;
   metrics: readonly MetricListItem[];
   options: readonly Channel[];
   molarFlowUnit?: string;
@@ -433,6 +439,7 @@ function GasSourceForm({
         save();
       }}
     >
+      {seriesNotice}
       <fieldset className="grid gap-3 sm:grid-cols-2" disabled={command.busy}>
         <legend className="mb-2 text-sm font-medium">Outlet</legend>
         {basis('outlet.fraction_basis', 'Outlet fraction basis')}

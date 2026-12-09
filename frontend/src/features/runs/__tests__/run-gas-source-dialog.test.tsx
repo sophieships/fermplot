@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
@@ -241,4 +241,24 @@ it('prefills a stored declaration and marks its removed acquisition on the outle
   await chooseOption(oxygen, 'Exhaust O₂ · acq-1', user);
   expect(oxygen).toHaveTextContent('Exhaust O₂ · acq-1');
   expect(oxygen).not.toHaveAttribute('aria-invalid');
+});
+
+it('opens a stored declaration and shows the gas series failure inside the form', async () => {
+  const request = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/gas-source')) return jsonResponse(dryAirGasSource);
+    if (String(url).endsWith('/gas-series'))
+      return jsonResponse({ detail: 'Gas series is unavailable.' }, { status: 500 });
+    return request(url, init);
+  });
+
+  await openGasSource();
+
+  const save = screen.getByRole('button', { name: 'Save' });
+  expect(screen.getByLabelText('Inlet name')).toHaveValue('Air');
+  expect(save).toBeEnabled();
+  expect(await within(save.closest('form')!).findByRole('alert')).toHaveTextContent(
+    'Gas series is unavailable.'
+  );
+  expect(save).toBeEnabled();
 });
