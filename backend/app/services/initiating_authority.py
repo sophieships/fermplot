@@ -5,7 +5,9 @@ from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
+from app.core.authorization import assert_live_workspace_authority
 from app.core.system_identity import system_principal
 from app.models.domain import Job
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -33,7 +35,7 @@ def initiating_authority_fields(actor: Principal) -> dict[str, Any]:
 
 
 def restore_initiating_authority(*, workspace_id: UUID, fields: Mapping[str, Any]) -> Principal:
-    """Reconstruct credential identity; callers must lock and verify live authority next."""
+    """Reconstruct credential identity for a current authority check."""
     kind = fields["credential_kind"]
     if kind == "system":
         actor = system_principal(workspace_id)
@@ -60,6 +62,15 @@ def initiating_actor(job: Job) -> Principal:
         workspace_id=job.workspace_id,
         fields={name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS},
     )
+
+
+def initiating_workspace_is_authorized(db: Session, job: Job, minimum_role: str) -> bool:
+    """Return whether the initiating actor still has the required workspace role."""
+    try:
+        assert_live_workspace_authority(db, initiating_actor(job), minimum_role)
+    except HTTPException:
+        return False
+    return True
 
 
 def host_operator(actor_name: str, workspace_id: UUID) -> Principal:

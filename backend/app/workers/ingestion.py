@@ -37,6 +37,7 @@ from app.core.release import running_release
 from app.core.state_machine import transition
 from app.models.domain import (
     AuditAction,
+    CommandReceipt,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -68,7 +69,8 @@ from app.services.curation_errors import (
 )
 from app.services.ingestion_artifacts import reopen_failed_upload
 from app.services.ingestion_failure_messages import safe_failure_message
-from app.services.ingestion_pipeline import IngestionPipeline
+from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
+from app.services.initiating_authority import initiating_workspace_is_authorized
 from app.services.jobs import NewJob, enqueue, enqueue_unreceipted
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
@@ -599,6 +601,8 @@ class IngestionWorker:
                 assert_upload_publication_authorized(self._db, prepared_destination.context.actor)
                 self._publish(job, claim, lease)
                 return result
+            if payload.kind in {"ingest", "assay", "reprocess"}:
+                self._assert_plain_upload_authority(job, payload)
         except LeaseLostError:
             self._rollback()
             raise
@@ -647,6 +651,23 @@ class IngestionWorker:
             self._publish_terminal_result(job, ctx)
         self._publish(job, claim, lease)
         return result
+
+    def _assert_plain_upload_authority(self, job: IngestionJob, payload: WorkerJobPayload) -> None:
+        queued = self._db.get_one(Job, job.id)
+        if queued.receipt_id is None:
+            return
+        if (
+            payload.kind == "reprocess"
+            and self._db.scalar(
+                select(CommandReceipt.operation).where(CommandReceipt.id == queued.receipt_id)
+            )
+            != "uploads.create"
+        ):
+            return
+        if not initiating_workspace_is_authorized(self._db, queued, "technician"):
+            code = "authority_revoked"
+            job.error_detail = None
+            raise CodedIngestionInputError(safe_failure_message(code, {}), code=code)
 
     def _hold(self, lease: AttemptLease) -> None:
         """Hold the claimed job row for the whole scientific transaction.

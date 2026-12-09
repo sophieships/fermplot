@@ -11,8 +11,20 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
 from app.core.request_logging import RequestIdFilter, configured_formatter
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID
-from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID, membership_id
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    IngestionJob,
+    Job,
+    Measurement,
+    MeasurementNormalized,
+    MeasurementRaw,
+    Run,
+    TargetType,
+    UploadedFile,
+    WorkspaceMembership,
+)
 from app.services import upload_storage
 from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, IngestionWorker, ingestion_loop
@@ -82,6 +94,34 @@ def test_new_upload_queues_durable_resources(uploads, tmp_path):
     response = _plain_upload(client, filename="queued.csv")
     _assert_queued(engine, tmp_path, response, filename="queued.csv", worker_kind="ingest")
     assert response.json()["interpretation"]["kind"] == "timeseries"
+
+
+@pytest.mark.core
+def test_plain_upload_worker_refuses_publication_after_the_uploader_loses_membership(uploads):
+    client, engine, actor = uploads
+    queued = _plain_upload(client)
+    assert queued.status_code == 202, queued.text
+    payload = queued.json()
+    job_id = UUID(payload["job_id"])
+    with Session(engine) as db, db.begin():
+        db.get_one(
+            WorkspaceMembership, membership_id(actor.id, DEVELOPMENT_SANDBOX_ID)
+        ).is_active = False
+
+    loop = ingestion_loop(engine)
+    assert loop.run_once()
+    assert not loop.run_once()
+
+    with Session(engine) as db:
+        job = db.get_one(Job, job_id)
+        assert (job.state, job.error_code) == ("failed", "authority_revoked")
+        generation = db.get_one(IngestionJob, job_id)
+        assert generation.status == "dead_letter"
+        assert db.get_one(UploadedFile, UUID(payload["file_id"])).status == "failed"
+        run = db.get_one(Run, UUID(payload["run_id"]))
+        assert (run.status, run.data_revision) == ("draft", 0)
+        for model in (MeasurementRaw, MeasurementNormalized, Measurement):
+            assert db.query(model).count() == 0
 
 
 def test_assay_upload_queues_an_assay_job(uploads, tmp_path):

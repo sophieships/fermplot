@@ -80,6 +80,11 @@ its successful outcome with the generation, scientific rows and run revision.
 Progress and final writes wait at most two seconds for locks and five seconds for
 statements. The final commit uses the scientific transaction's timeouts.
 
+Before publishing a plain upload, the worker checks the initiating actor's current
+technician authority with plain reads. If authority is gone, the worker rolls back
+the scientific transaction and ends the attempt with `authority_revoked`.
+An authorized user can start a fresh attempt through the retry command.
+
 A stale claim writes no result even if a new worker uses the same worker name.
 If the lease ran out, the worker rolls back the scientific transaction. It releases
 the job using the lease failure and raises `LeaseLostError`. An undeclared generation
