@@ -32531,6 +32531,179 @@
         "title": "RunAcquisitionPage",
         "type": "object"
       },
+      "RunAssayPlotGroup": {
+        "description": "Columns for independent assay results sharing one plot descriptor.",
+        "properties": {
+          "acquisition_id": {
+            "format": "uuid",
+            "title": "Acquisition Id",
+            "type": "string"
+          },
+          "canonical_status": {
+            "enum": [
+              "converted",
+              "canonical_unit_missing",
+              "unconvertible",
+              "no_value"
+            ],
+            "title": "Canonical Status",
+            "type": "string"
+          },
+          "canonical_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Canonical Values",
+            "type": "array"
+          },
+          "censoring": {
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "left",
+                    "right"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Censoring",
+            "type": "array"
+          },
+          "descriptor": {
+            "$ref": "#/components/schemas/SeriesDescriptor"
+          },
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "metric_code": {
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "metric_display_name": {
+            "title": "Metric Display Name",
+            "type": "string"
+          },
+          "observation_origins": {
+            "items": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "assay_result": "#/components/schemas/AssayObservationOrigin",
+                      "manual_entry": "#/components/schemas/ManualObservationOrigin",
+                      "source_cell": "#/components/schemas/SourceCellOrigin"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceCellOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AssayObservationOrigin"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ManualObservationOrigin"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Observation Origins",
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "qualities": {
+            "items": {
+              "enum": [
+                "good",
+                "suspect",
+                "bad"
+              ],
+              "type": "string"
+            },
+            "title": "Qualities",
+            "type": "array"
+          },
+          "reported_values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Reported Values",
+            "type": "array"
+          },
+          "sample_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Sample Ids",
+            "type": "array"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          }
+        },
+        "required": [
+          "descriptor",
+          "acquisition_id",
+          "metric_code",
+          "metric_display_name",
+          "canonical_status",
+          "unit_symbol",
+          "positions",
+          "ids",
+          "sample_ids",
+          "observation_origins",
+          "reported_values",
+          "canonical_values",
+          "qualities",
+          "censoring"
+        ],
+        "title": "RunAssayPlotGroup",
+        "type": "object"
+      },
       "RunCalibrationDeclare": {
         "additionalProperties": false,
         "description": "Factor for the named metric and a note stating where it comes from.",
@@ -33822,7 +33995,7 @@
         "properties": {
           "assay_censored_results": {
             "items": {
-              "$ref": "#/components/schemas/AssayResultRead"
+              "$ref": "#/components/schemas/RunAssayPlotGroup"
             },
             "title": "Assay Censored Results",
             "type": "array"
@@ -33859,7 +34032,7 @@
           },
           "assay_results": {
             "items": {
-              "$ref": "#/components/schemas/AssayResultRead"
+              "$ref": "#/components/schemas/RunAssayPlotGroup"
             },
             "title": "Assay Results",
             "type": "array"

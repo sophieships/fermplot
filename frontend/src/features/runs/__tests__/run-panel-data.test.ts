@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeSample, runPhaseFixture as phase } from '@/__tests__/fixtures/run';
 import { metricPanelLogOmissions } from '@/components/charts/metric-panel-option';
 import type { RunAssayResult, RunDataResponse, RunDataVariable } from '@/lib/api/endpoints/runs';
+import type { AssayResultRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
 import { acquisitionTitleSuffixes, seriesColorSlots } from '@/lib/series-identity';
 import {
@@ -143,7 +144,7 @@ describe('variableChartSeries', () => {
 
 describe('assaySeriesForSnapshot', () => {
   const sample = makeSample({ id: 's1', sample_time_hours: 6 });
-  function result(overrides: Partial<RunAssayResult> = {}): RunAssayResult {
+  function result(overrides: Partial<AssayResultRead> = {}): AssayResultRead {
     const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L' });
     descriptor.acquisition.source_kind = 'assay';
     descriptor.acquisition.native_origin = { schema_version: 1, kind: 'sample_collection' };
@@ -435,7 +436,7 @@ describe('manual assay entries (#1265)', () => {
     sampleId: string,
     value: number,
     method: string | null = null
-  ): RunAssayResult {
+  ): AssayResultRead {
     const descriptor = fixtureDescriptor('run-1', { unit_symbol: 'g/L', method });
     descriptor.acquisition.id = `323e4567-e89b-42d3-a456-4266141740${index}0`;
     descriptor.acquisition.source_kind = 'assay';

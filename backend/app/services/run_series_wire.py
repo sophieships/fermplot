@@ -1,5 +1,7 @@
 """Pack retained points for the live run readers."""
 
+from app.core.quality import validate_quality_value
+from app.services.run_companions import RunAssayPlotRecord
 from app.services.series_queries import PreparedSeries
 
 
@@ -72,3 +74,35 @@ def pack_comparison_series(item: PreparedSeries) -> dict[str, object]:
         frame=item.frame,
         anchor_event_type=item.anchor_event_type,
     )
+
+
+def pack_run_assay_groups(rows: list[RunAssayPlotRecord]) -> list[dict[str, object]]:
+    """Pack plotted assay records while retaining their positions in the lane."""
+    groups: dict[tuple[str, str, str | None], list[tuple[int, RunAssayPlotRecord]]] = {}
+    for position, row in enumerate(rows):
+        key = (row.descriptor.model_dump_json(), row.canonical_status, row.unit_symbol)
+        groups.setdefault(key, []).append((position, row))
+
+    packed: list[dict[str, object]] = []
+    for entries in groups.values():
+        common = entries[0][1]
+        assays = [row.assay for _, row in entries]
+        packed.append(
+            dict(
+                descriptor=common.descriptor,
+                acquisition_id=common.descriptor.acquisition.id,
+                metric_code=common.metric_code,
+                metric_display_name=common.metric_display_name,
+                canonical_status=common.canonical_status,
+                unit_symbol=common.unit_symbol,
+                positions=[position for position, _ in entries],
+                ids=[assay.id for assay in assays],
+                sample_ids=[assay.sample_id for assay in assays],
+                observation_origins=[assay.observation_origin for assay in assays],
+                reported_values=[assay.value_numeric for assay in assays],
+                canonical_values=[assay.canonical_value_numeric for assay in assays],
+                qualities=[validate_quality_value(assay.quality) for assay in assays],
+                censoring=[assay.censoring for assay in assays],
+            )
+        )
+    return packed

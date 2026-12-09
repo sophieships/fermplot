@@ -350,6 +350,11 @@ run in the same snapshot as the readings (`backend/app/services/run_companions.p
   marker.
 - The response holds at most 5,000 samples, 5,000 eligible assay results and 5,000
   censored ones, in UUID order.
+- Each assay lane groups results by descriptor, acquisition, metric, canonical status
+  and reported unit. A group gives those common values once. Parallel columns carry
+  the result and sample IDs, observation origins, reported and canonical numeric
+  values, qualities and censoring. Zero-based `positions` give each result its place
+  in the lane's UUID order. The assay endpoints return the full laboratory records.
 - `sample_total`, `assay_result_total` and `assay_censored_total` give the exact counts,
   so a cut list is visible.
 - The response holds every event, ordered by UTC timestamp with nulls first, then by
