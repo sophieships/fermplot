@@ -1,182 +1,241 @@
-"""Mass closure through a version 2 spec and its evaluator."""
+"""Mass closure through a version 2 spec and its run facts."""
 
 from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
 
+from app.core.sample_order import SampleOrder
+from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_mass import MassClosure
-from app.services.reactor_record import OpeningContext
-from app.services.run_balance_inputs import RunFacts
+from app.schemas.run_solutions import RunSolutionDeclare
+from app.schemas.run_volumes import RunVolumeSourceDeclare
+from app.services.reactor_inputs import SampleFacts
+from app.services.reactor_record import OpeningContext, Series
+from app.services.run_balance_inputs import RunFacts, SolutionFacts
 from app.services.scientific_mass import evaluate_mass_closure
-from app.services.scientific_methods import (
-    Observation,
-    ResolvedAcquisition,
-    RunEvaluationInput,
+from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
+from app.services.solution_strengths import Strengths
+
+RUN, SCALE, DRAW, FEED, EVAPORATION = (UUID(int=index) for index in range(1, 6))
+DENSITY = {"form": "constant", "g_per_l": 1000, "source": "Pycnometer"}
+VOLUME = RunVolumeSourceDeclare(
+    source="weight_over_density", metric_id=SCALE, broth_mass_tared=True, density=DENSITY
 )
-
-RUN, ACQUISITION, UNIT = (UUID(int=index) for index in range(1, 4))
-KINDS = {
-    "vessel_mass": MetricIdentity("vessel_mass", None),
-    "volume": MetricIdentity("volume", None),
-    "sampled_volume": MetricIdentity("cumulative_volume_withdrawn", None),
-    "mass_removed": MetricIdentity("cumulative_amount_removed", None),
-    "oxygen_uptake": MetricIdentity("cumulative_net_gas_exchange", "oxygen"),
-    "carbon_dioxide_release": MetricIdentity("cumulative_net_gas_exchange", "carbon_dioxide"),
-    "solutions.feed": MetricIdentity("cumulative_mass_delivered", None),
-    "solutions.base": MetricIdentity("cumulative_mass_delivered", None),
-}
-READINGS = {
-    "vessel_mass": (1250.0, 1653.2),
-    "sampled_volume": (0.0, 0.06),
-    "mass_removed": (0.0, 20.0),
-    "oxygen_uptake": (0.0, 40.0),
-    "carbon_dioxide_release": (0.0, 55.0),
-    "solutions.feed": (0.0, 450.0),
-    "solutions.base": (0.0, 50.0),
-}
-SCALE = {
-    "volume_source": "weight_over_density",
-    "tare_g": 250.0,
-    "density": {"constant": 1030.0, "source": "pycnometer"},
-}
+CHANNELS = {SCALE: Series((0, 10), (1000, 950))}
+STRENGTHS = Strengths({}, {}, None, (), {})
 
 
-def _evaluate(readings=None, parameters=SCALE, absent=(), gas_form=False):
-    readings = READINGS if readings is None else readings
-    ids = {role: UUID(int=index) for index, role in enumerate(readings, start=4)}
-    references = {
-        role: {"metric_id": metric_id, "source_kind": "measurements"}
-        for role, metric_id in ids.items()
-    }
-    inputs = {role: ref for role, ref in references.items() if not role.startswith("solutions.")}
-    gas = None
-    if gas_form:
-        gas = {"form": "totals"}
-        for role in ("oxygen_uptake", "carbon_dioxide_release"):
-            gas[role] = {"total": inputs.pop(role), "sign": "reversed"}
+def _sample(code, time, ml, kind=WithdrawalKind.ANALYTICAL_SAMPLE):
+    return SampleFacts(UUID(int=0), code, time, ml, kind)
+
+
+def _evaluate(
+    *,
+    volume=VOLUME,
+    channels=CHANNELS,
+    samples=(),
+    sample_order=None,
+    solutions=(),
+    sampled=None,
+    absent=("oxygen", "carbon_dioxide"),
+):
     spec = ScientificSpecV2.model_validate(
         {
             "schema_version": 2,
-            "inputs": inputs,
-            "solutions": {
-                role.removeprefix("solutions."): ref
-                for role, ref in references.items()
-                if role.startswith("solutions.")
-            },
-            "gas": gas,
+            "inputs": {}
+            if sampled is None
+            else {"sampled_volume": {"metric_id": DRAW, "source_kind": "measurements"}},
             "absent_gases": absent,
             "calculation": {
                 "method": "mass_closure:v1",
-                "parameters": {"max_bracket_gap_hours": 10, **parameters},
+                "parameters": {"max_bracket_gap_hours": 10},
             },
         }
     )
-    return evaluate_mass_closure(
-        spec,
-        {
-            f"gas.{role}.total" if gas is not None and role in gas else role: RunEvaluationInput(
+    inputs = (
+        {}
+        if sampled is None
+        else {
+            "sampled_volume": RunEvaluationInput(
                 run_id=RUN,
-                acquisition=ResolvedAcquisition(ACQUISITION),
-                values_unit_id=UNIT,
+                acquisition=ResolvedAcquisition(DRAW),
+                values_unit_id=DRAW,
                 observations=[
-                    Observation(str(time), ACQUISITION, "good", value, time)
-                    for time, value in zip((0.0, 10.0), values, strict=True)
+                    Observation(str(time), DRAW, "good", value, time) for time, value in sampled
                 ],
             )
-            for role, values in readings.items()
-        },
-        {metric_id: KINDS[role] for role, metric_id in ids.items()},
-        facts=RunFacts(OpeningContext(RUN)),
+        }
+    )
+    facts = RunFacts(
+        OpeningContext(RUN),
+        volume=volume,
+        samples=samples,
+        sample_order=sample_order,
+        solutions=solutions,
+    )
+    return evaluate_mass_closure(
+        spec,
+        inputs,
+        {DRAW: MetricIdentity("cumulative_volume_withdrawn", None)},
+        facts=facts,
+        channels=channels,
     )
 
 
 @pytest.mark.core
+def test_the_sampling_channel_replaces_listed_draws_and_keeps_partial_harvests():
+    result = _evaluate(
+        sampled=[(0, 0), (10, 0.025)],
+        samples=(
+            _sample("S0", 0, 90),
+            _sample("H5", 5, 25, WithdrawalKind.PARTIAL_HARVEST),
+            _sample("H10", 10, 75, WithdrawalKind.PARTIAL_HARVEST),
+        ),
+    )
+    assert result.value == pytest.approx(1)
+    assert result.mass_closure.sampled_g == pytest.approx(50)
+    assert result.mass_closure.withdrawal_source == "channel"
+
+
+def test_the_first_timed_final_harvest_ends_the_window():
+    result = _evaluate(
+        samples=(
+            _sample("S0", 0, 20),
+            _sample("H7", 7, 100, WithdrawalKind.FINAL_HARVEST),
+            _sample("H4", 4, None, WithdrawalKind.FINAL_HARVEST),
+        ),
+    )
+    assert result.actual_end_hours == 4
+    assert result.value == pytest.approx(1)
+
+
+def test_partial_harvests_follow_reading_after_sample_at_both_endpoints():
+    result = _evaluate(
+        sample_order=SampleOrder.AFTER,
+        samples=(
+            _sample("S0", 0, 50),
+            _sample("H0", 0, 50, WithdrawalKind.PARTIAL_HARVEST),
+            _sample("H10", 10, 20, WithdrawalKind.PARTIAL_HARVEST),
+        ),
+    )
+    assert result.mass_closure.sampled_g == pytest.approx(20)
+    assert result.mass_closure.calculated_end_mass_g == pytest.approx(980)
+
+
+@pytest.mark.parametrize(("time", "ml"), [(None, 25), (5, None)])
+def test_an_uncounted_partial_harvest_keeps_the_other_withdrawals(time, ml):
+    result = _evaluate(
+        samples=(
+            _sample("S0", 0, 20),
+            _sample("H2", 2, 30, WithdrawalKind.PARTIAL_HARVEST),
+            _sample("H5", time, ml, WithdrawalKind.PARTIAL_HARVEST),
+        ),
+    )
+    assert (result.outcome, result.reason, result.value) == ("missing", "partial_coverage", None)
+    assert result.mass_closure.missing_terms == ("partial_harvest",)
+    assert result.mass_closure.sampled_g == pytest.approx(50)
+
+
+@pytest.mark.parametrize("sample", [_sample("S0", None, 30), _sample("S1", 1, None)])
+def test_an_incomplete_analytical_list_is_not_supplied(sample):
+    result = _evaluate(samples=(sample, _sample("S2", 2, 80)))
+    assert result.value == pytest.approx(1.052632, abs=5e-7)
+    assert result.mass_closure.withdrawal_source == "not_supplied"
+
+
+def test_a_counted_harvest_keeps_an_incomplete_analytical_list_not_supplied():
+    result = _evaluate(
+        samples=(
+            _sample("S1", 1, None),
+            _sample("S2", 2, 30),
+            _sample("H5", 5, 20, WithdrawalKind.PARTIAL_HARVEST),
+        )
+    )
+    assert result.mass_closure.sampled_g == pytest.approx(20)
+    assert result.mass_closure.withdrawal_source == "not_supplied"
+
+
 @pytest.mark.parametrize(
-    ("changes", "omitted", "ratio", "unaccounted"),
+    ("source", "reading", "density", "channels", "reason", "outcome"),
     [
-        ({}, (), 1.0, 0.0),
-        ({}, ("mass_removed",), 1.014253, 20.0),
-        ({"solutions.feed": (0.0, 440.0)}, (), 0.992873, -10.0),
+        (None, None, None, CHANNELS, "no_volume_channel", "missing"),
+        ("measured", "ungassed_volume", None, {}, "no_volume_channel", "missing"),
+        ("measured", "ungassed_volume", None, CHANNELS, "broth_density_missing", "missing"),
+        ("measured", "gassed_level", DENSITY, CHANNELS, "gassed_level", "incompatible"),
+        ("controller", None, None, CHANNELS, "end_mass_not_independent", "incompatible"),
+        ("reconstructed", None, None, CHANNELS, "end_mass_not_independent", "incompatible"),
     ],
 )
-def test_the_scale_ledger_reports_the_ratio_and_signed_grams(changes, omitted, ratio, unaccounted):
-    readings = {role: values for role, values in READINGS.items() if role not in omitted}
-    result = _evaluate(readings | changes)
-    assert result.outcome == "value"
-    assert result.value == pytest.approx(ratio, abs=5e-7)
-    assert isinstance(result.mass_closure, MassClosure)
-    assert result.mass_closure.unaccounted_g == pytest.approx(unaccounted, abs=1e-9)
-    assert result.mass_closure.measured_end_mass_g == pytest.approx(1403.2)
-    assert result.mass_closure.sampled_g == pytest.approx(61.8)
-    assert result.accounting["vessel_mass"].included == 2
-    assert (result.actual_start_hours, result.actual_end_hours) == (0.0, 10.0)
-
-
-@pytest.mark.parametrize("source", ["controller", "reconstructed"])
-def test_a_ledger_derived_volume_is_an_incompatible_result(source):
-    readings = {role: values for role, values in READINGS.items() if role != "vessel_mass"}
-    result = _evaluate(readings | {"volume": (1.0, 1.4)}, {"volume_source": source})
+def test_the_run_must_supply_an_independent_mass_basis(
+    source, reading, density, channels, reason, outcome
+):
+    volume = (
+        None
+        if source is None
+        else RunVolumeSourceDeclare(
+            source=source,
+            metric_id=SCALE,
+            reading=reading,
+            density=density,
+            gas_and_evaporation="counted" if source == "reconstructed" else None,
+        )
+    )
+    result = _evaluate(volume=volume, channels=channels)
     assert (result.outcome, result.reason, result.role, result.value) == (
-        "incompatible",
-        "end_mass_not_independent",
-        "volume",
+        outcome,
+        reason,
+        "run.volume",
         None,
     )
 
 
-def test_an_independent_ungassed_volume_closes_with_a_measured_density():
-    readings = {role: values for role, values in READINGS.items() if role != "vessel_mass"}
-    result = _evaluate(
-        readings | {"volume": (0.970873786408, 1.362330097087)},
-        {
-            "volume_source": "measured",
-            "volume_reading": "ungassed_volume",
-            "density": {
-                "g_per_l": 1030,
-                "window": {"kind": "interval", "start_hours": 0, "end_hours": 10},
-            },
-        },
+@pytest.mark.parametrize(
+    "evaporation",
+    [
+        {"form": "constant", "g_per_h": 5, "source": "Water loss estimate"},
+        {"form": "series", "metric_id": EVAPORATION},
+    ],
+)
+def test_evaporation_counts_as_rate_or_series(evaporation):
+    volume = RunVolumeSourceDeclare.model_validate(
+        VOLUME.model_dump() | {"evaporation": evaporation}
     )
-    assert result.outcome == "value"
-    assert result.value == pytest.approx(1.0)
+    result = _evaluate(volume=volume, channels=CHANNELS | {EVAPORATION: Series((0, 10), (40, 90))})
+    assert result.value == pytest.approx(1)
+    assert result.mass_closure.removed_g == pytest.approx(50)
+
+
+@pytest.mark.parametrize("density", [None, DENSITY])
+def test_a_pumped_solution_uses_its_own_density(density):
+    solution = SolutionFacts(
+        FEED,
+        RunSolutionDeclare(name="Feed", lines=[], channel_metric_id=FEED, density=density),
+        STRENGTHS,
+        "cumulative_volume_delivered",
+    )
+    result = _evaluate(channels=CHANNELS | {FEED: Series((0, 10), (0, 0.2))}, solutions=(solution,))
+    if density is None:
+        assert (result.reason, result.role) == ("solution_density_missing", "solutions.Feed")
+    else:
+        assert result.mass_closure.delivered_g == {"solutions.Feed": pytest.approx(200)}
+        assert result.value == pytest.approx(1.263158, abs=5e-7)
+
+
+def test_stated_additions_count_inside_the_window():
+    solution = SolutionFacts(
+        FEED,
+        RunSolutionDeclare(name="Feed", lines=[]),
+        STRENGTHS,
+        addition_amounts=((0, 25, True), (5, 75, True), (10, 100, True)),
+    )
+    result = _evaluate(solutions=(solution,))
+    assert result.mass_closure.delivered_g == {"solutions.Feed": 100}
+    assert result.value == pytest.approx(1.157895, abs=5e-7)
 
 
 def test_an_undeclared_carbon_dioxide_term_keeps_evidence_with_no_value():
-    result = _evaluate(
-        {role: values for role, values in READINGS.items() if role != "carbon_dioxide_release"}
-    )
+    result = _evaluate(absent=("oxygen",))
     assert (result.outcome, result.reason, result.value) == ("missing", "partial_coverage", None)
-    assert isinstance(result.mass_closure, MassClosure)
-    assert result.mass_closure.closure == pytest.approx(1.039196, abs=5e-7)
-    assert result.mass_closure.calculated_end_mass_g == pytest.approx(1458.2)
+    assert result.mass_closure.calculated_end_mass_g == 1000
     assert result.mass_closure.missing_terms == ("carbon_dioxide",)
-
-
-def test_a_scale_requires_an_explicit_tare():
-    with pytest.raises(ValidationError, match="requires tare_g"):
-        _evaluate(parameters={key: value for key, value in SCALE.items() if key != "tare_g"})
-
-
-def test_an_overflowing_mass_difference_has_no_publishable_value():
-    result = _evaluate(
-        {
-            "vessel_mass": (1e308, 1.6e308),
-            "oxygen_uptake": (0.0, 0.0),
-            "carbon_dioxide_release": (0.0, 1e308),
-            "mass_removed": (0.0, 1.6e308),
-        }
-    )
-    assert (result.reason, result.value) == ("non_finite_value", None)
-
-
-def test_gas_form_totals_use_the_declared_signs_and_retain_gas_evidence():
-    result = _evaluate(
-        READINGS | {"oxygen_uptake": (0.0, -40.0), "carbon_dioxide_release": (0.0, -55.0)},
-        gas_form=True,
-    )
-    assert result.value == pytest.approx(1.0)
-    assert result.gas is not None
-    assert result.gas.net_oxygen_uptake_g.values[-1] == pytest.approx(40.0)

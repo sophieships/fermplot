@@ -168,3 +168,13 @@ channel deliveries of the same species. It counts additions in
 excluded from delivered mass. For an unassayed species the unassayed share includes
 its opening amount and the additions counted within the interval. Recorded charges and
 deliveries establish whether a substrate was [first supplied after inoculation](reactor-balance.md#opening-amount-for-run-formation).
+
+
+### Mass closure
+
+Mass closure counts the total solution mass using Doran,
+[*Bioprocess Engineering Principles*, 2nd ed., section 6.1](https://www.educate.elsevier.com/book/details/9780122208515).
+It reads the delivery channel in grams for weighed solutions and multiplies liters
+by the solution's declared density for pumped solutions. Stated additions in
+`[t0, t1)` use the same conversion. A volumetric amount without solution density
+gives `solution_density_missing`. Initial charges are part of the measured start mass.

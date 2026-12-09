@@ -116,7 +116,7 @@ export function windowDraft(window?: Window, parameters?: EventValueParameters):
   };
 }
 
-export function finiteNumber(value: string, message: string, errors: string[]): number | null {
+function finiteNumber(value: string, message: string, errors: string[]): number | null {
   const number = Number(value.trim());
   if (value.trim() === '' || !Number.isFinite(number)) {
     errors.push(message);
@@ -129,12 +129,7 @@ export function hours(value: string, label: string, errors: string[]): number | 
   return finiteNumber(value, `${label}: enter a finite number of hours.`, errors);
 }
 
-export function buildInterval(
-  startHours: string,
-  endHours: string,
-  errors: string[],
-  name = 'Window'
-) {
+function buildInterval(startHours: string, endHours: string, errors: string[], name = 'Window') {
   const start = hours(startHours, `${name} start`, errors);
   const end = hours(endHours, `${name} end`, errors);
   if (start === null || end === null) return;

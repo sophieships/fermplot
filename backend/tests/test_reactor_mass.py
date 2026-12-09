@@ -63,7 +63,7 @@ def _close(
         delivered_g={name: _ramp(*grams) for name, grams in solutions.items()},
         gas_exchange_g={name: exchange[name] for name in gas},
         absent=set(absent),
-        removed_g=_ramp(0.0, 20.0) if water else None,
+        evaporation=_ramp(0.0, 20.0) if water else 0.0,
         density=density,
         max_bracket_gap_hours=10,
     )

@@ -32,10 +32,7 @@ export function BalanceRoleField({
 }: {
   experimentId: string;
   id: string;
-  option:
-    | BalanceRoleOption
-    | EntryRoleOption
-    | { label: string; quantity_kind: BalanceRoleOption['quantity_kind'] };
+  option: BalanceRoleOption | EntryRoleOption;
   input?: ResponseInputDraft;
   metric?: SelectedMetric;
   species?: string;
@@ -47,12 +44,7 @@ export function BalanceRoleField({
 }) {
   const topLevel = 'required' in option;
   const delivered = topLevel && option.quantity_kind === 'cumulative_amount_delivered';
-  const label =
-    'label' in option
-      ? option.label
-      : topLevel
-        ? BALANCE_ROLE_LABELS[option.role]
-        : ENTRY_ROLE_LABELS[option.role];
+  const label = topLevel ? BALANCE_ROLE_LABELS[option.role] : ENTRY_ROLE_LABELS[option.role];
   return (
     <fieldset
       className={cn(

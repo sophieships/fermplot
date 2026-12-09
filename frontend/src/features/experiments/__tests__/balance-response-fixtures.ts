@@ -24,7 +24,6 @@ const sampledVolume = role('sampled_volume', 'cumulative_volume_withdrawn');
 
 export const balanceOptions: BalanceMethodsRead = {
   entry_roles: [],
-  solution_quantity_kind: 'cumulative_mass_delivered',
   methods: [
     {
       method: 'net_formation:v1',

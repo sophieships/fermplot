@@ -95,6 +95,7 @@ def _round_for_display(value: float) -> float:
 
 _REFUSAL_OUTCOME: Mapping[RefusalReason, Outcome] = {
     RefusalReason.NO_VOLUME_CHANNEL: Outcome.MISSING,
+    RefusalReason.BROTH_DENSITY_MISSING: Outcome.MISSING,
     RefusalReason.NO_ONLINE_BRACKET: Outcome.MISSING,
     RefusalReason.BRACKET_TOO_WIDE: Outcome.MISSING,
     RefusalReason.INSUFFICIENT_OBSERVATIONS: Outcome.MISSING,

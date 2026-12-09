@@ -397,12 +397,11 @@ method reads its own roles; a missing required role, or a role the method does n
 read, fails validation. The method fixes the result unit, so the spec has no `output`.
 Only `closure:v1` also reads a species list ("Closures" below).
 
-For methods other than `mass_closure:v1`, stored definitions take volume from the run
-and refuse `inputs.volume` with `422` and item code `volume_from_run`.
+Stored balance definitions take volume from the run and refuse `inputs.volume` with `422` and item code `volume_from_run`.
 `GET /api/balance-methods` lists the authorable methods, their output units and bases,
 and their required and optional metric roles. Role options give the quantity kind, any
 fixed or paired species, and the role an optical density input can replace. The route
-also lists the kinds for element closure entries and mass closure solutions.
+also lists the kinds for element closure entries.
 The method supplies the output symbol and any basis to the definition and its results.
 Net formation pins the catalog unit for g. A balance rate pins the catalog row for its
 symbol when available and can be stored without that row. A dimensionless balance has
@@ -416,12 +415,12 @@ no catalog unit.
 | `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
 | `closure:v1` | None | `sampled_volume` | mol/mol |
-| `mass_closure:v1` | `vessel_mass` for `weight_over_density` or `volume` for `measured`, plus `density` if no density is declared | `sampled_volume`, `mass_removed`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
+| `mass_closure:v1` | None | `sampled_volume`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
 
-The mass closure options for stored definitions list `weight_over_density` and
-`measured`. Each `volume_sources` entry lists its required input in `roles` and the
-input needed without a density declaration in `density_role`.
-Stored mass closures refuse ledger-derived sources with `end_mass_not_independent`.
+Mass closure follows the total-mass balance in Doran,
+[*Bioprocess Engineering Principles*, 2nd ed., section 6.1](https://www.educate.elsevier.com/book/details/9780122208515).
+The run supplies an independent mass basis, solution deliveries, evaporation, and
+harvests. See [Mass closure](reactor-closure.md#mass) for the ledger and refusals.
 
 A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
 (`schemas/balance_roles.py`) checks the catalog facts its caller passes in. Each role's metric
@@ -453,14 +452,14 @@ one `RunEvaluationInput` per role, the metric identities, the run facts and thei
 `load_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
 facts and the admitted channels. The run supplies the working volume, withdrawals, deliveries,
 initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
-withdrawals when present. `mass_closure:v1` has its own independent mass basis.
+withdrawals when present. The vessel step is shared by all balance methods.
 
 `response_implementation_digests` uses the method digest from `BALANCE_METHODS`
 and the balance resolver digest for balance freshness. An earlier method digest reports
 `method_changed`. An earlier balance resolver digest reports `resolver_changed`.
-Balance resolver version 2 converts gas inputs to their calculation units. The
-element and mass closure methods record the resulting change at implementation
-version 2. For a v2 regression response with the
+Balance resolver version 3 resolves the mass closure's run volume, density, evaporation,
+and solution channels, and retains each in-run addition's amount. Mass closure uses
+implementation version 3. For a v2 regression response with the
 same source data and specification, a change to the resolved inputs requires an increase
 to `BALANCE_RESOLVER_VERSION` in `services/retained_balance.py`. A change to the result
 requires an increase to that method's version in `services/scientific_balance.py`.

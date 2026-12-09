@@ -28,7 +28,7 @@ from app.services.reactor_record import (
 )
 
 
-def _declared_density(
+def declared_density(
     declaration: DensityDeclaration | None, channels: Mapping[UUID, Series]
 ) -> Density | None:
     """Resolve an optional density declaration against the run's canonical channels."""
@@ -41,6 +41,18 @@ def _declared_density(
         case DensityFromConstant(g_per_l=g_per_l, source=source):
             return DensityConstant(g_per_l, source)
     return None
+
+
+def declared_evaporation(
+    declaration: RunVolumeSourceDeclare, channels: Mapping[UUID, Series]
+) -> Series | float | None:
+    """Return declared cumulative grams or the rate in g/h."""
+    match declaration.evaporation:
+        case EvaporationFromSeries(metric_id=metric_id):
+            return channels.get(metric_id)
+        case EvaporationFromRate(g_per_h=g_per_h):
+            return g_per_h
+    return 0.0
 
 
 def _reconstructed_volume(
@@ -58,12 +70,6 @@ def _reconstructed_volume(
     counted = declaration.gas_and_evaporation
     if counted is None:
         raise ValueError("Reconstructed volume requires a gas and evaporation declaration")
-    evaporation: Series | float | None = 0.0
-    match declaration.evaporation:
-        case EvaporationFromSeries(metric_id=metric_id):
-            evaporation = channels.get(metric_id)
-        case EvaporationFromRate(g_per_h=g_per_h):
-            evaporation = g_per_h
     return ReconstructedVolume(
         litres,
         counted,
@@ -71,9 +77,9 @@ def _reconstructed_volume(
             gas_totals.net_carbon_dioxide_release_g if gas_totals is not None else None
         ),
         oxygen_in_g=gas_totals.net_oxygen_uptake_g if gas_totals is not None else None,
-        density=_declared_density(declaration.density, channels),
+        density=declared_density(declaration.density, channels),
         broth_density=DensitySeries(broth_density) if broth_density is not None else None,
-        evaporation=evaporation,
+        evaporation=declared_evaporation(declaration, channels),
     )
 
 
@@ -107,5 +113,5 @@ def working_volume(
             return ControllerVolume(series)
         case "reconstructed":
             return _reconstructed_volume(series, declaration, channels, gas_totals, broth_density)
-    density = _declared_density(declaration.density, channels)
+    density = declared_density(declaration.density, channels)
     return None if density is None else WeightOverDensity(series, density)

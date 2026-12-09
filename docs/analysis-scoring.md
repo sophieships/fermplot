@@ -72,18 +72,17 @@ with only refused runs inherits the `ALL` limits.
 The columns the spec reads miss most of each model's nitrogen, so nitrogen closure
 remains unscored (#244).
 
-The mass closure's spec reads `Vessel Weight (kg)` as `vessel_mass` in grams, with
-`volume_source` `weight_over_density` and `tare_g` 0, because the column holds broth mass
-with no vessel. Its density is the truth's `mass_closure.density_g_per_l`, declared as a
-constant with the source `generator`. `Feed Delivered (kg)` and `Base Weight (kg)` are two
-solutions' delivered grams, and `Sampled Volume (L)` is `sampled_volume`. The corpus has no
-evaporation column, so `mass_removed` is the truth's `removed_g`: zero at the first scale
-reading and the whole amount at the last. The gas form is the closures' rates form, and a
-run without both rate columns has none, so its mass closure is `partial_coverage`. The
-truth's `ratio` is calculated over measured end mass for a perfect reading of those columns.
-The generator weighs its volume at one broth density while each solution enters at its own,
-so the ratio is not 1 (#246). The limits come from
-`docs/evidence/2026-12-02-mass-closure-holdout.md`.
+Mass closure uses the total-mass balance in Doran,
+[*Bioprocess Engineering Principles*, 2nd ed., section 6.1](https://www.educate.elsevier.com/book/details/9780122208515).
+The scoring run declares `Vessel Weight (kg)` as a tared scale and takes its constant
+density from the truth's `mass_closure.density_g_per_l`. It declares `Feed Delivered (kg)`
+and `Base Weight (kg)` as weighed solutions, and supplies the truth's `removed_g` as an
+evaporation series spanning the scale readings. The spec reads `Sampled Volume (L)`
+and the closures' gas rates. A run without both gas rate columns yields
+`partial_coverage`. The truth's `ratio` is calculated over measured end mass for a
+perfect reading of those columns. The generator weighs broth and each delivered
+solution at their respective densities (#246). The limits come from the
+[mass closure holdout](evidence/2026-12-02-mass-closure-holdout.md).
 
 A ceiling is the most product a gram of glucose gives when every electron of the
 glucose ends in the product (`core/composition.py`, `yield_ceiling_g_per_g`). The biomass

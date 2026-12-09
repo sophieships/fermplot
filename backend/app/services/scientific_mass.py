@@ -1,9 +1,4 @@
-"""Evaluate a broth mass closure of an open reactor from a version 2 spec.
-
-The arithmetic is ``reactor_mass``'. This module builds the ledger's volume, density,
-solutions and gas from the admitted readings and turns a partial closure and every refusal
-into a no-result reason (``docs/contracts/reactor-closure.md``, "Balance method").
-"""
+"""Evaluate a run's mass closure from its declarations and admitted measurements."""
 
 from __future__ import annotations
 
@@ -13,33 +8,27 @@ from dataclasses import replace
 from typing import Literal
 from uuid import UUID
 
+from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.balance_roles import MetricIdentity, balance_role_problems
-from app.schemas.balance_specs import (
-    INDEPENDENT_VOLUME_SOURCES,
-    ClosureDensityConstant,
-    ClosureDensityValue,
-    MassClosureCalculation,
-    MassClosureParameters,
-    ScientificSpecV2,
-)
+from app.schemas.balance_specs import MassClosureCalculation, ScientificSpecV2
 from app.schemas.gas_specs import CompositionGas
+from app.schemas.run_solutions import SolutionNotBuilt
 from app.services.reactor_elements import CARBON_DIOXIDE, OXYGEN, Coverage
 from app.services.reactor_gas import GasFractionRefusal
 from app.services.reactor_gas_record import GasTotals
-from app.services.reactor_mass import MassClosure, mass_closure
+from app.services.reactor_inputs import BottleReversal
+from app.services.reactor_mass import MassClosure, independent_mass_basis, mass_closure
 from app.services.reactor_record import (
-    Density,
-    DensityConstant,
-    DensitySeries,
-    DensityValue,
     MeasuredVolume,
+    Pairs,
     ReactorRecord,
     Series,
-    VolumeReading,
     WeightOverDensity,
 )
 from app.services.reactor_refusals import Channel, Refusal, RefusalReason
-from app.services.run_balance_inputs import RunFacts
+from app.services.reactor_vessel import BalanceRefused
+from app.services.reactor_volume_inputs import declared_density, declared_evaporation
+from app.services.run_balance_inputs import RunFacts, apply_vessel_facts, solution_delivery
 from app.services.scientific_balance_admission import admit_inputs, one_run
 from app.services.scientific_balance_results import BalanceReason, BalanceResult, refused
 from app.services.scientific_gas import fraction_inputs, gas_totals, unused_gas_inputs
@@ -47,58 +36,105 @@ from app.services.scientific_methods import (
     REASON_OUTCOME,
     Outcome,
     ReasonCode,
+    ResolvedInterval,
     RunEvaluationInput,
 )
+from app.services.solution_strengths import SOLUTION_DENSITY_MISSING, SOLUTION_UNIT_NOT_AMOUNT
 
 
-def _density(parameters: MassClosureParameters, series: Mapping[str, Series]) -> Density:
-    density = parameters.density
-    if isinstance(density, ClosureDensityConstant):
-        return DensityConstant(density.constant, density.source)
-    if isinstance(density, ClosureDensityValue):
-        return DensityValue(density.g_per_l, density.window.start_hours, density.window.end_hours)
-    return DensitySeries(series["density"])
+def _grams(amount: float, weighed: bool, path: str, density: float | None) -> float:
+    if weighed:
+        return amount
+    if density is None:
+        raise BalanceRefused(Refusal(SOLUTION_DENSITY_MISSING, Channel.DELIVERED, solution=path))
+    return amount * density
 
 
-def _volume(
-    parameters: MassClosureParameters, series: Mapping[str, Series]
-) -> tuple[WeightOverDensity | MeasuredVolume, Density | None]:
-    if parameters.volume_source == "weight_over_density":
-        scale, tare = series["vessel_mass"], parameters.tare_g
-        assert tare is not None
-        mass = Series(scale.times_hours, [reading - tare for reading in scale.values])
-        return WeightOverDensity(mass, _density(parameters, series)), None
-    assert parameters.volume_reading is not None
-    volume = MeasuredVolume(series["volume"], VolumeReading(parameters.volume_reading))
-    return volume, _density(parameters, series)
+def _solution_mass(
+    facts: RunFacts,
+    record: ReactorRecord,
+    channels: Mapping[UUID, Series],
+    start: float,
+    end: float,
+    gap: float,
+) -> dict[str, Series | Pairs]:
+    delivered: dict[str, Series | Pairs] = {}
+    for solution in facts.solutions:
+        declaration = solution.declaration
+        path = f"solutions.{declaration.name}"
+        density = declaration.density
+
+        factor = density.g_per_l if density is not None else None
+        if solution.channel_kind is not None:
+            item = solution_delivery(solution, record, channels, gap)
+            delivered[path] = Series(
+                item.amount.times_hours,
+                [_grams(amount, item.weighed, path, factor) for amount in item.amount.values],
+            )
+        else:
+            if (
+                isinstance(solution.strengths, SolutionNotBuilt)
+                and solution.strengths.code == SOLUTION_UNIT_NOT_AMOUNT
+            ):
+                raise BalanceRefused(
+                    Refusal(SOLUTION_UNIT_NOT_AMOUNT, Channel.DELIVERED, solution=path)
+                )
+            pairs = tuple(
+                (time, _grams(amount, weighed, path, factor))
+                for time, amount, weighed in solution.addition_amounts
+                if start <= time < end
+            )
+            if pairs:
+                delivered[path] = pairs
+    return delivered
 
 
 def _reduce(
     spec: ScientificSpecV2,
-    parameters: MassClosureParameters,
     series: Mapping[str, Series],
     bounds: tuple[float, float],
     identities: Mapping[UUID, MetricIdentity],
-    operation_mode: str | None,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
 ) -> tuple[MassClosure | Refusal, GasTotals | Literal["gas"] | None]:
-    """Return the mass ledger and any gas form evidence over the selected window."""
-    if parameters.volume_source not in INDEPENDENT_VOLUME_SOURCES:
-        return Refusal(RefusalReason.END_MASS_NOT_INDEPENDENT, Channel.VOLUME), None
-    volume, density = _volume(parameters, series)
-    if isinstance(volume, MeasuredVolume) and volume.reading is VolumeReading.GASSED_LEVEL:
-        return Refusal(RefusalReason.GASSED_LEVEL, Channel.VOLUME), None
+    sampled_volume = series.get("sampled_volume")
+    withdrawals = facts.withdrawals_for(sampled_volume, require_complete_harvests=False)
+    record = apply_vessel_facts(
+        ReactorRecord(volume=None, concentrations_g_per_l={}, sampled_volume_l=sampled_volume),
+        facts,
+        channels,
+        withdrawals,
+    )
+    volume, declaration = record.volume, facts.volume
+    if volume is None or declaration is None:
+        return Refusal(RefusalReason.NO_VOLUME_CHANNEL, Channel.VOLUME), None
+    density = (
+        declared_density(declaration.density, channels)
+        if isinstance(volume, MeasuredVolume)
+        else None
+    )
+    try:
+        independent, _ = independent_mass_basis(volume, density)
+    except BalanceRefused as error:
+        return error.refusal, None
     clock = (
-        volume.broth_mass_g if isinstance(volume, WeightOverDensity) else volume.litres
+        independent.broth_mass_g
+        if isinstance(independent, WeightOverDensity)
+        else independent.litres
     ).times_hours
     if len(clock) < 2:
         return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, Channel.VOLUME), None
     start, end = (clock[0], clock[-1]) if bounds[0] == float("-inf") else bounds
+    if record.final_harvest_hours is not None:
+        end = min(end, record.final_harvest_hours)
+        if end <= start:
+            return Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS), None
     exchanges = {
         code: series[role]
         for code, role in ((OXYGEN, "oxygen_uptake"), (CARBON_DIOXIDE, "carbon_dioxide_release"))
         if role in series
     }
-    gap = parameters.max_bracket_gap_hours
+    gap = spec.calculation.parameters.max_bracket_gap_hours
     gas = None
     if spec.gas is not None:
         gas = gas_totals(
@@ -110,20 +146,37 @@ def _reduce(
             OXYGEN: gas.net_oxygen_uptake_g,
             CARBON_DIOXIDE: gas.net_carbon_dioxide_release_g,
         }
-    record = ReactorRecord(
-        volume=volume,
-        concentrations_g_per_l={},
-        sampled_volume_l=series.get("sampled_volume"),
-        operation_mode=operation_mode,
+    try:
+        delivered = _solution_mass(facts, record, channels, start, end, gap)
+    except BalanceRefused as error:
+        return error.refusal, gas
+    except BottleReversal as error:
+        return Refusal(
+            RefusalReason.BOTTLE_REVERSAL,
+            Channel.DELIVERED,
+            time_hours=error.time_hours,
+            solution=f"solutions.{error.solution}",
+            size_g=error.size_g,
+        ), gas
+    evaporation = declared_evaporation(declaration, channels)
+    if evaporation is None:
+        return Refusal(RefusalReason.NO_ONLINE_BRACKET, Channel.REMOVED), gas
+    unmeasured_harvests = tuple(
+        sample.sample_time_hours
+        for sample in facts.samples
+        if sample.withdrawal_kind == WithdrawalKind.PARTIAL_HARVEST
+        and (sample.sample_time_hours is None or sample.volume_ml is None)
     )
     closure = mass_closure(
         record,
         start,
         end,
-        delivered_g={f"solutions.{name}": series[f"solutions.{name}"] for name in spec.solutions},
+        delivered_g=delivered,
         gas_exchange_g=exchanges,
         absent=spec.absent_gases,
-        removed_g=series.get("mass_removed"),
+        evaporation=evaporation,
+        unmeasured_partial_harvests=unmeasured_harvests,
+        withdrawal_source=withdrawals.source,
         density=density,
         max_bracket_gap_hours=gap,
     )
@@ -131,11 +184,11 @@ def _reduce(
 
 
 def _refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
-    """Return the spec input responsible for a refusal from the mass ledger."""
+    """Return the input responsible for a refusal from the mass ledger."""
     if refusal.channel is Channel.VOLUME:
-        return "vessel_mass" if "vessel_mass" in spec.inputs else "volume"
+        return "run.volume"
     if refusal.channel is Channel.DENSITY:
-        return "density" if "density" in spec.inputs else None
+        return "run.density"
     if refusal.channel is Channel.SAMPLED_VOLUME:
         return "sampled_volume"
     if refusal.species in (OXYGEN, CARBON_DIOXIDE):
@@ -143,9 +196,9 @@ def _refusal_role(spec: ScientificSpecV2, refusal: Refusal) -> str | None:
             return "gas"
         return "oxygen_uptake" if refusal.species == OXYGEN else "carbon_dioxide_release"
     if refusal.channel is Channel.DELIVERED:
-        return refusal.species
+        return refusal.solution or refusal.species
     if refusal.channel is Channel.REMOVED:
-        return "mass_removed"
+        return "run.evaporation"
     return None
 
 
@@ -155,38 +208,31 @@ def evaluate_mass_closure(
     identities: Mapping[UUID, MetricIdentity],
     *,
     facts: RunFacts,
+    channels: Mapping[UUID, Series],
+    run_window: ResolvedInterval | None = None,
 ) -> BalanceResult:
-    """Evaluate one run's broth mass closure from the spec's roles, solutions and gas.
-
-    ``identities`` are the catalogue facts ``balance_role_problems`` reads. The inputs are
-    keyed as ``spec_inputs`` keys them, on one clock and in their basis, as for
-    ``evaluate_balance``. A closure that lacks a gas term is ``partial_coverage`` and keeps
-    its ledger. A refusal gives the reason and role of the input that decided it.
-
-    Raises:
-        ValueError: the spec is not a mass closure, a metric does not fit its input, or the
-            inputs contradict the spec or each other as for ``evaluate_balance``.
-        KeyError: the catalogue facts lack a metric the spec reads.
-    """
+    """Evaluate one run's broth mass closure and retain its ledger and input evidence."""
     calculation = spec.calculation
     if not isinstance(calculation, MassClosureCalculation):
         raise ValueError(f"{calculation.method} is not evaluated by evaluate_mass_closure")
     if problems := balance_role_problems(spec, identities):
         raise ValueError(f"the metrics do not fit the spec: {problems}")
     empty = BalanceResult(
-        one_run(spec, inputs),
+        one_run(spec, inputs, run_id=facts.opening.run_id),
         calculation.method,
         Outcome.MISSING,
         {},
         interval_withheld="not_propagated_through_balance",
         operation_mode=facts.operation_mode,
     )
-    facts.check_run(empty.run_id)
+    if facts.volume is None or facts.volume.metric_id not in channels:
+        return refused(empty, Refusal(RefusalReason.NO_VOLUME_CHANNEL), "run.volume")
     admitted = admit_inputs(
         empty,
         spec,
         inputs,
         offline=(),
+        run_window=run_window,
         unused=unused_gas_inputs(spec.gas) if isinstance(spec.gas, CompositionGas) else (),
         dimensionless=set() if spec.gas is None else fraction_inputs(spec.gas),
     )
@@ -194,11 +240,11 @@ def evaluate_mass_closure(
         return admitted
     closure, gas = _reduce(
         spec,
-        calculation.parameters,
         admitted.series,
         admitted.bounds,
         identities,
-        facts.operation_mode,
+        facts,
+        channels,
     )
     if isinstance(closure, GasFractionRefusal):
         return refused(admitted.result, closure, f"gas.{closure.path}")

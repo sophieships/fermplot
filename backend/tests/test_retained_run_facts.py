@@ -3,7 +3,9 @@
 import json
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.models.domain import MeasurementType
 from app.services.retained_balance_projection import retain_balance_result
 from tests.balance_response_fixtures import (
     _author_version,
@@ -79,6 +81,47 @@ def test_prepare_retains_volume_and_sample_order_after_the_declaration_changes(l
         "rule_id": "sample_order_default",
         "rule_version": 1,
     }
+
+
+def test_mass_closure_replays_density_and_evaporation_from_the_measured_source(lab):
+    with Session(lab.fixture.engine) as db, db.begin():
+        water = MeasurementType(
+            code="evaporated_water",
+            name="Evaporated water",
+            is_reviewed=True,
+            quantity_kind="cumulative_amount_removed",
+            species="water",
+            default_unit_id=lab.units["g"],
+        )
+        db.add(water)
+        db.flush()
+        lab.metrics[water.code] = (water.id, water.default_unit_id)
+    _online(
+        lab,
+        "mass-ledger.csv",
+        "0,2,1000,0\n10,2.2,900,20\n",
+        {
+            "Vessel Volume (L)": ("vessel_volume", "L"),
+            "Broth density (g/L)": ("broth_density", "g/L"),
+            "Evaporated water (g)": ("evaporated_water", "g"),
+        },
+    )
+    _declare_probe(
+        lab,
+        density={"form": "series", "metric_id": str(lab.metrics["broth_density"][0])},
+        evaporation={"form": "series", "metric_id": str(lab.metrics["evaporated_water"][0])},
+    )
+    spec = balance_spec("mass_closure:v1")
+    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    prepared = _prepared(lab, spec, _activate(lab))
+    _retain_graph(lab, prepared)
+    _declare_probe(lab)
+    _, _, replayed = _replay(lab, prepared)
+
+    assert replayed.value == pytest.approx(1)
+    assert replayed.mass_closure.measured_end_mass_g == pytest.approx(1980)
+    assert replayed.mass_closure.removed_g == pytest.approx(20)
 
 
 def test_prepare_refuses_overlapping_volume_acquisitions(lab):
@@ -303,18 +346,8 @@ def test_mass_closure_refuses_explicit_exchange_with_run_gas(
     gas_run, role, metric, absent, sources
 ):
     lab = gas_run
-    spec = balance_spec(
-        "mass_closure:v1",
-        vessel_mass=lab.metrics["vessel_weight"][0],
-        **{role: lab.metrics[metric][0]},
-    )
-    for given in spec["inputs"].values():
-        given["source_kind"] = "measurements"
+    spec = balance_spec("mass_closure:v1", **{role: lab.metrics[metric][0]})
+    spec["inputs"][role]["source_kind"] = "measurements"
     spec["absent_gases"] = absent
-    spec["calculation"]["parameters"].update(
-        volume_source="weight_over_density",
-        tare_g=0,
-        density={"constant": 1000, "source": "Pycnometer"},
-    )
     result = _prepared(lab, spec, _activate(lab)).result
     assert (result.reason, result.sources) == ("run_fact_gas_conflict", sources)

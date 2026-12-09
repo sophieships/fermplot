@@ -479,7 +479,6 @@ function ResponsesPanel({
                 onReload={reload}
                 balanceMethods={balanceMethods}
                 closureCatalog={closureCatalog}
-                solutionKind={balances.data?.solution_quantity_kind}
                 roleDiagnostics={command.roleDiagnostics}
               />
               <DesignCommandFeedback command={command} subject="responses">

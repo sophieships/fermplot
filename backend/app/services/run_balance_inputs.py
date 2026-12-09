@@ -46,8 +46,10 @@ from app.services.reactor_inputs import (
     AddedSpecies,
     BottleReversal,
     Delivery,
+    SampleFacts,
     Withdrawals,
     added_species,
+    addition_amount,
     delivered_species,
     delivery,
     sample_withdrawals,
@@ -92,6 +94,7 @@ class SolutionFacts:
     additions: AddedSpecies = field(default_factory=lambda: AddedSpecies({}, {}))
     failed_species: frozenset[str] = frozenset()
     declared_additions: tuple[AdditionDeclare, ...] = ()
+    addition_amounts: tuple[tuple[float, float, bool], ...] = ()
 
     @property
     def delivered_species(self) -> set[str]:
@@ -101,17 +104,6 @@ class SolutionFacts:
         if self.channel_kind is None:
             return set(self.additions.delivered_g)
         return self.strengths.per_gram.keys() | self.strengths.per_liter.keys()
-
-
-@dataclass(frozen=True, slots=True)
-class SampleFacts:
-    """The identity, timing and withdrawal of one recorded sample."""
-
-    id: UUID
-    sample_code: str
-    sample_time_hours: float | None
-    volume_ml: float | None
-    withdrawal_kind: WithdrawalKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,8 +134,16 @@ class RunFacts:
         if self.opening.run_id != run_id:
             raise ValueError("the run facts belong to another run")
 
-    def withdrawals_for(self, sampled_volume: Series | None) -> Withdrawals:
+    def withdrawals_for(
+        self, sampled_volume: Series | None, *, require_complete_harvests: bool = True
+    ) -> Withdrawals:
         """Return the withdrawal facts for the admitted sampling basis."""
+        if not require_complete_harvests and self.samples:
+            return sample_withdrawals(
+                self.samples,
+                has_sampled_volume=sampled_volume is not None,
+                require_complete_harvests=False,
+            )
         return self.withdrawals if sampled_volume is None else self.channel_withdrawals
 
 
@@ -179,20 +179,12 @@ def _load_solutions(db: Session, run_id: UUID) -> tuple[SolutionFacts, ...]:
             )
             for item in row.additions
         )
-        try:
-            solution = _build_solution(row, recipes, units, catalog, resolver, additions)
-        except (SolutionRefused, CatalogRefusal) as error:
-            solution = SolutionFacts(
-                row.id,
-                recipes[row.id],
-                solution_not_built(error),
-                failed_species=_recipe_species(db, row.id, recipes),
-            )
-        solutions.append(replace(solution, declared_additions=additions))
+        solutions.append(_build_solution(db, row, recipes, units, catalog, resolver, additions))
     return tuple(solutions)
 
 
 def _build_solution(
+    db: Session,
     row: RunSolution,
     recipes: Mapping[UUID, RunSolutionDeclare],
     units: Mapping[str, Unit],
@@ -202,20 +194,34 @@ def _build_solution(
 ) -> SolutionFacts:
     metric = row.channel
     kind = metric.quantity_kind if metric is not None else None
-    rate = FEED_RATES.get(kind) if kind is not None else None
     conversion = None
-    if rate is not None and metric is not None:
-        pair = rate_units(resolver, metric.default_unit_id, rate.unit)
-        if pair is None:
-            raise SolutionRefused(
-                "solution_rate_unit_invalid",
-                f"The rate channel for {row.name!r} needs a unit convertible to {rate.unit}",
-                solution=row.name,
-            )
-        conversion = conversion_coefficients(*pair)
-    strength = solution_strengths(row.id, recipes, units, catalog)
-    added = added_species({row.name: additions}, {row.name: strength}, units)
-    return SolutionFacts(row.id, recipes[row.id], strength, kind, conversion, added)
+    codes: frozenset[str] = frozenset()
+    added = AddedSpecies({}, {})
+    amounts: tuple[tuple[float, float, bool], ...] = ()
+    try:
+        amounts = tuple(
+            (item.time_hours, *addition_amount(row.name, item, units))
+            for item in additions
+            if item.effective_kind == "addition"
+        )
+        rate = FEED_RATES.get(kind) if kind is not None else None
+        if rate is not None and metric is not None:
+            pair = rate_units(resolver, metric.default_unit_id, rate.unit)
+            if pair is None:
+                raise SolutionRefused(
+                    "solution_rate_unit_invalid",
+                    f"The rate channel for {row.name!r} needs a unit convertible to {rate.unit}",
+                    solution=row.name,
+                )
+            conversion = conversion_coefficients(*pair)
+        strength = solution_strengths(row.id, recipes, units, catalog)
+        added = added_species({row.name: additions}, {row.name: strength}, units)
+    except (SolutionRefused, CatalogRefusal) as error:
+        strength = solution_not_built(error)
+        codes = _recipe_species(db, row.id, recipes)
+    return SolutionFacts(
+        row.id, recipes[row.id], strength, kind, conversion, added, codes, additions, amounts
+    )
 
 
 def _recipe_species(
@@ -238,6 +244,48 @@ def _recipe_species(
     return frozenset(species | {part for code in species for part, _ in parts_of(db, code)})
 
 
+def solution_delivery(
+    solution: SolutionFacts,
+    record: ReactorRecord,
+    channels: Mapping[UUID, Series],
+    gap: float,
+) -> Delivery:
+    """Resolve a declared solution's channel to cumulative grams or liters."""
+    declaration, kind = solution.declaration, solution.channel_kind
+    assert declaration.channel_metric_id is not None and kind is not None
+    series = channels.get(declaration.channel_metric_id)
+    if series is None or not series.times_hours:
+        raise BalanceRefused(
+            Refusal(
+                RefusalReason.NO_ONLINE_BRACKET,
+                Channel.DELIVERED,
+                solution=f"solutions.{declaration.name}",
+            )
+        )
+    if kind in FEED_RATES:
+        if solution.rate_conversion is None:
+            assert isinstance(solution.strengths, SolutionNotBuilt)
+            raise BalanceRefused(
+                Refusal(
+                    solution.strengths.code,
+                    Channel.DELIVERED,
+                    solution=f"solutions.{declaration.name}",
+                )
+            )
+        factor, offset = solution.rate_conversion
+        series = Series(
+            series.times_hours,
+            [float(Fraction(value) * factor + offset) for value in series.values],
+        )
+    return delivery(
+        declaration,
+        kind,
+        series,
+        record=record,
+        max_bracket_gap_hours=gap,
+    )
+
+
 def _solution_deliveries(
     solutions: tuple[SolutionFacts, ...],
     record: ReactorRecord,
@@ -257,29 +305,7 @@ def _solution_deliveries(
             or (codes and not codes & species)
         ):
             continue
-        assert declaration.channel_metric_id is not None
-        series = channels.get(declaration.channel_metric_id)
-        if series is None or not series.times_hours:
-            raise BalanceRefused(
-                Refusal(
-                    RefusalReason.NO_ONLINE_BRACKET,
-                    Channel.DELIVERED,
-                    solution=f"solutions.{declaration.name}",
-                )
-            )
-        if solution.rate_conversion is not None:
-            factor, offset = solution.rate_conversion
-            series = Series(
-                series.times_hours,
-                [float(Fraction(value) * factor + offset) for value in series.values],
-            )
-        item = delivery(
-            declaration,
-            kind,
-            series,
-            record=record,
-            max_bracket_gap_hours=gap,
-        )
+        item = solution_delivery(solution, record, channels, gap)
         deliveries.append(item)
         strengths[declaration.name] = replace(
             strength,
@@ -354,6 +380,47 @@ def read_run_facts(db: Session, run_id: UUID) -> RunFacts:
     )
 
 
+def apply_vessel_facts(
+    record: ReactorRecord,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
+    withdrawals: Withdrawals,
+    *,
+    gas_totals: GasTotals | None = None,
+) -> ReactorRecord:
+    """Apply the working volume, sampling basis, and harvest window shared by balances."""
+    declaration, order = facts.volume, facts.sample_order
+    density_id = facts.broth_density_metric_id
+    note = None
+    if (
+        order is None
+        and declaration is not None
+        and (series := channels.get(declaration.metric_id))
+    ):
+        if count := len(facts.sample_hours.intersection(series.times_hours)):
+            rule_id, rule_version = facts.sample_order_rule
+            note = SampleOrderAssumption(
+                coincident_sample_times=count,
+                rule_id=rule_id,
+                rule_version=rule_version,
+            )
+    return replace(
+        record,
+        volume=working_volume(
+            declaration,
+            channels,
+            gas_totals=gas_totals,
+            broth_density=channels.get(density_id) if density_id is not None else None,
+        ),
+        withdrawals=withdrawals.withdrawals,
+        harvested=withdrawals.harvested,
+        final_harvest_hours=withdrawals.final_harvest_hours,
+        sample_order=order or facts.sample_order_default,
+        sample_order_assumption=note,
+        operation_mode=facts.operation_mode,
+    )
+
+
 def apply_run_facts(
     record: ReactorRecord,
     facts: RunFacts,
@@ -376,22 +443,6 @@ def apply_run_facts(
     names = {key: key for key in keys} if species_by_role is None else species_by_role
     species = set(names.values())
     counted = species - (unused_species or set())
-    declaration, order = facts.volume, facts.sample_order
-    density_id = facts.broth_density_metric_id
-    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
-    note = None
-    if (
-        order is None
-        and declaration is not None
-        and (series := channels.get(declaration.metric_id))
-    ):
-        if count := len(facts.sample_hours.intersection(series.times_hours)):
-            rule_id, rule_version = facts.sample_order_rule
-            note = SampleOrderAssumption(
-                coincident_sample_times=count,
-                rule_id=rule_id,
-                rule_version=rule_version,
-            )
     sources: defaultdict[str, list[str]] = defaultdict(list)
     for solution in facts.solutions:
         path = f"solutions.{solution.declaration.name}"
@@ -425,19 +476,10 @@ def apply_run_facts(
         if initial:
             charges[key] = (*charges.get(key, ()), *initial)
     opening = facts.opening
+    withdrawals = facts.withdrawals_for(record.sampled_volume_l)
+    record = apply_vessel_facts(record, facts, channels, withdrawals, gas_totals=gas_totals)
     record = replace(
         record,
-        volume=working_volume(
-            declaration,
-            channels,
-            gas_totals=gas_totals,
-            broth_density=channels.get(density_id) if density_id is not None else None,
-        ),
-        withdrawals=withdrawals.withdrawals,
-        harvested=withdrawals.harvested,
-        final_harvest_hours=withdrawals.final_harvest_hours,
-        sample_order=order or facts.sample_order_default,
-        sample_order_assumption=note,
         opening=replace(
             opening,
             declarations={
@@ -451,7 +493,6 @@ def apply_run_facts(
         delivered_g=delivered,
         charges_g=charges,
         ignored_delivered_species=tuple(sorted(sources.keys() - species)),
-        operation_mode=facts.operation_mode,
     )
     try:
         deliveries = _solution_deliveries(

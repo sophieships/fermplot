@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from math import isfinite, isinf
 from operator import itemgetter
+from uuid import UUID
 
 from app.core.feed_rates import FEED_RATES, rate_basis_problem
 from app.core.quality import classify_reading
@@ -142,6 +143,17 @@ def biomass_from_optical_density(
 
 
 @dataclass(frozen=True, slots=True)
+class SampleFacts:
+    """The identity, timing and withdrawal of one recorded sample."""
+
+    id: UUID
+    sample_code: str
+    sample_time_hours: float | None
+    volume_ml: float | None
+    withdrawal_kind: WithdrawalKind
+
+
+@dataclass(frozen=True, slots=True)
 class Withdrawals:
     """The run's analytical draws, harvests, and withdrawals lacking time or volume.
 
@@ -162,7 +174,12 @@ class Withdrawals:
         return len(self.without_volume)
 
 
-def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -> Withdrawals:
+def sample_withdrawals(
+    samples: Sequence[Sample | SampleFacts],
+    *,
+    has_sampled_volume: bool,
+    require_complete_harvests: bool = True,
+) -> Withdrawals:
     """Return the balance's withdrawal input from a run's samples.
 
     A sampled volume channel replaces the analytical rows. Harvests come from the
@@ -180,6 +197,8 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
             continue
         if sample.withdrawal_kind == WithdrawalKind.FINAL_HARVEST and time is not None:
             final_times.append(time)
+        if harvest and not require_complete_harvests and (time is None or volume is None):
+            continue
         if time is None:
             without_time.append(sample.sample_code)
         if volume is None:
@@ -194,7 +213,9 @@ def sample_withdrawals(samples: Sequence[Sample], *, has_sampled_volume: bool) -
         tuple(sorted(sampled)) if source is WithdrawalSource.SAMPLES else None,
         tuple(without_time),
         tuple(without_volume),
-        tuple(sorted(harvested)) if source is not WithdrawalSource.NOT_SUPPLIED else (),
+        tuple(sorted(harvested))
+        if not require_complete_harvests or source is not WithdrawalSource.NOT_SUPPLIED
+        else (),
         min(final_times, default=None),
     )
 
@@ -366,6 +387,23 @@ def amount_basis(unit: Unit) -> bool | None:
     return {"kg": True, "L": False}.get(conversion_root(unit).symbol)
 
 
+def addition_amount(
+    solution: str, addition: AdditionDeclare, units: Mapping[str, Unit]
+) -> tuple[float, bool]:
+    """Convert a stated amount to grams when weighed or liters when volumetric."""
+    unit = units[addition.unit]
+    weighed = amount_basis(unit)
+    if weighed is None:
+        raise SolutionRefused(
+            SOLUTION_UNIT_NOT_AMOUNT,
+            f"{addition.unit!r} is not a unit of mass or volume",
+            solution=solution,
+        )
+    amount = normalize_value(addition.amount, unit, units["g" if weighed else "L"])
+    assert amount is not None
+    return amount, weighed
+
+
 @dataclass(frozen=True, slots=True)
 class AddedSpecies:
     """Species masses from stated deliveries, split by their declared kind."""
@@ -386,16 +424,7 @@ def added_species(
     }
     for solution, entries in additions.items():
         for addition in entries:
-            unit = units[addition.unit]
-            weighed = amount_basis(unit)
-            if weighed is None:
-                raise SolutionRefused(
-                    SOLUTION_UNIT_NOT_AMOUNT,
-                    f"{addition.unit!r} is not a unit of mass or volume",
-                    solution=solution,
-                )
-            amount = normalize_value(addition.amount, unit, units["g" if weighed else "L"])
-            assert amount is not None
+            amount, weighed = addition_amount(solution, addition, units)
             for species, strength in strengths_on_basis(
                 solution, weighed, strengths[solution]
             ).items():

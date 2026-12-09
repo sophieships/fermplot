@@ -42,24 +42,18 @@ def _seed_metrics(engine, roles):
     return ids
 
 
-def _check_method(client, engine, experiment, options, method, volume):
+def _check_method(client, engine, experiment, options, method):
     name = method["method"]
     family = method["family"]
     roles = list(method["roles"])
-    entry = solution = None
+    entry = None
     if family == "closure":
         entry = next(role for role in options["entry_roles"] if role["role"] == "concentration")
-    if volume is not None:
-        roles.extend(volume["roles"])
-        if volume["density_role"] is not None:
-            roles.append(volume["density_role"])
-        solution = {"role": "solution", "quantity_kind": options["solution_quantity_kind"]}
-
-    ids = _seed_metrics(engine, roles + [extra for extra in (entry, solution) if extra])
+    ids = _seed_metrics(engine, [*roles, entry] if entry else roles)
     required = {role["role"]: ids[role["role"]] for role in roles if role["required"]}
     draft = {"label": name, "position": 1, "is_primary": True}
 
-    def write(inputs, *, density=None, solution_metric=None):
+    def write(inputs):
         spec = balance_spec(name, **inputs)
         params = spec["calculation"]["parameters"]
         if family == "specific_rate":
@@ -68,17 +62,6 @@ def _check_method(client, engine, experiment, options, method, volume):
             params["element"] = "carbon"
             entry_spec = balance_spec(name, concentration=ids["concentration"])
             spec["species"] = [{"inputs": entry_spec["inputs"]}]
-        if volume is not None:
-            params["volume_source"] = volume["volume_source"]
-            if density is not None:
-                params["density"] = density
-            if volume["volume_source"] == "weight_over_density":
-                params["tare_g"] = 0
-            if volume["volume_source"] == "measured":
-                params["volume_reading"] = "ungassed_volume"
-            if solution_metric is not None:
-                solution_spec = balance_spec(name, feed=solution_metric)
-                spec["solutions"] = solution_spec["inputs"]
         return _put_responses(client, experiment, {"responses": [dict(draft, spec=spec)]})
 
     stored = write(required)
@@ -107,15 +90,6 @@ def _check_method(client, engine, experiment, options, method, volume):
             del inputs[option["stands_in_for"]]
             replaced = write(inputs)
             assert replaced.status_code == 200, (name, role, replaced.text)
-    if volume is not None:
-        with_solution = write(required, solution_metric=ids["solution"])
-        assert with_solution.status_code == 200, (name, with_solution.text)
-        if density_role := volume["density_role"]:
-            inputs = {
-                key: metric for key, metric in required.items() if key != density_role["role"]
-            }
-            declared = write(inputs, density={"constant": 1000, "source": "Pycnometer"})
-            assert declared.status_code == 200, (name, declared.text)
 
 
 @pytest.mark.core
@@ -126,8 +100,5 @@ def test_balance_methods_options_author_the_specs_they_describe(responses):
     options = reply.json()
     assert options["methods"]
     for method in options["methods"]:
-        volumes = method.get("volume_sources", [None])
-        assert volumes, method["method"]
-        for volume in volumes:
-            experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
-            _check_method(client, engine, experiment, options, method, volume)
+        experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
+        _check_method(client, engine, experiment, options, method)

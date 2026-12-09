@@ -3,17 +3,13 @@ import { LoadError } from '@/components/load-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
-import type {
-  BalanceMethodOption,
-  BalanceMethodsRead,
-  BalanceRoleOption,
-} from '@/lib/api/endpoints/balance-methods';
+import type { BalanceMethodOption, BalanceRoleOption } from '@/lib/api/endpoints/balance-methods';
 import type { BalanceRole } from '@/lib/balance-role-labels';
 import type { BalanceDraft } from '../lib/balance-drafts';
 import type { ClosureCatalog } from '../lib/closure-drafts';
+import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
 import { ClosureSpecFields } from './closure-spec-fields';
-import { MassClosureFields } from './mass-closure-fields';
 import { ResponseWindowFields } from './response-window-fields';
 
 export function BalanceSpecFields({
@@ -22,7 +18,6 @@ export function BalanceSpecFields({
   methodField,
   option,
   closureCatalog,
-  solutionKind,
   draft,
   disabled,
   previewOutcome,
@@ -34,13 +29,13 @@ export function BalanceSpecFields({
   methodField: ReactNode;
   option: BalanceMethodOption;
   closureCatalog?: ClosureCatalog;
-  solutionKind?: BalanceMethodsRead['solution_quantity_kind'];
   draft: BalanceDraft;
   disabled: boolean;
   previewOutcome: { role: BalanceRole; text: string } | null;
   roleErrors: readonly { role: string; message: string }[];
   onChange: (draft: BalanceDraft) => void;
 }) {
+  const mass = draft.massClosure;
   const metrics = useSelectedMetrics(
     Object.values(draft.inputs).flatMap((input) => (input ? [input.metricId] : []))
   );
@@ -118,20 +113,11 @@ export function BalanceSpecFields({
         onChange={(patch) => onChange({ ...draft, ...patch })}
       />
       {metrics.error && <LoadError error={metrics.error} onRetry={() => void metrics.refetch()} />}
-      {draft.massClosure && solutionKind && (
-        <MassClosureFields
-          experimentId={experimentId}
-          id={id}
-          option={option}
-          solutionKind={solutionKind}
-          draft={draft.massClosure}
-          inputs={draft.inputs}
+      {mass && (
+        <AbsentGasFields
+          draft={mass}
           disabled={disabled}
-          errorsFor={errorsFor}
-          renderRole={renderRole}
-          onChange={(massClosure, inputs = draft.inputs) =>
-            onChange({ ...draft, massClosure, inputs })
-          }
+          onChange={(absentGases) => onChange({ ...draft, massClosure: { ...mass, absentGases } })}
         />
       )}
       {roles

@@ -43,10 +43,7 @@ from app.schemas.scientific_specs import (
 def _spec_version(value: object) -> str | None:
     if isinstance(value, dict):
         version = value.get("schema_version")
-        if (
-            "schema_version" not in value
-            and not {"inputs", "species", "solutions", "gas"} & value.keys()
-        ):
+        if "schema_version" not in value and not {"inputs", "species", "gas"} & value.keys():
             version = 1
     else:
         version = getattr(value, "schema_version", None)
@@ -64,9 +61,9 @@ ResponseSpec = Annotated[
 RESPONSE_SPEC = TypeAdapter(ResponseSpec)
 
 
-def run_supplies(role: str, method: object) -> bool:
+def run_supplies(role: str) -> bool:
     """Identify inputs that stored response definitions take from the run."""
-    return role == "volume" and method != "mass_closure:v1"
+    return role == "volume"
 
 
 def _objective_decimal(value: str | None) -> str | None:
@@ -104,10 +101,8 @@ class ResponseUpsert(BaseModel):
         inputs = value.get("inputs")
         if not isinstance(inputs, dict):
             return value
-        calculation = value.get("calculation")
-        method = calculation.get("method") if isinstance(calculation, dict) else None
         for role, given in inputs.items():
-            if run_supplies(role, method):
+            if run_supplies(role):
                 raise ValidationError.from_exception_data(
                     cls.__name__,
                     [

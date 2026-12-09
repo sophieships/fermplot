@@ -6,6 +6,7 @@ from time import monotonic
 from types import SimpleNamespace
 from uuid import UUID
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     DataSource,
+    MeasurementType,
     RunSolution,
     SourceProfile,
     SourceProfileRevision,
@@ -28,10 +30,14 @@ from tests.balance_response_fixtures import (
     _define,
     _fed_run,
     _formation,
+    _inoculate,
     _measured_formation,
     _scale_formation,
+    _write,
+    balance_spec,
 )
-from tests.retained_balance_fixtures import _activate
+from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
+from tests.retained_balance_fixtures import _activate, _online, _upload
 from tests.retained_replay import _chunk_records, _load_retained_graph
 from tests.scientific_regression.records import (
     ComparableRecord,
@@ -47,10 +53,62 @@ def _fed_substrate(lab):
     return _formation(lab, "glucose")
 
 
+def _mass_harvest(lab):
+    with Session(lab.fixture.engine) as db, db.begin():
+        metric = db.scalars(
+            select(MeasurementType).where(MeasurementType.code == "feed_delivered")
+        ).one()
+        metric.default_unit_id = lab.units["g"]
+        metric.is_reviewed = True
+        lab.metrics[metric.code] = (metric.id, metric.default_unit_id)
+    weight, feed = (lab.metrics[code][0] for code in ("vessel_weight", "feed_delivered"))
+    _online(
+        lab,
+        "scale.csv",
+        "0,2000,0\n10,1759.6,300\n",
+        {"Broth Weight (g)": ("vessel_weight", "g"), "Feed (g)": ("feed_delivered", "g")},
+    )
+    _write(
+        lab,
+        "PUT",
+        "/volume-source",
+        200,
+        source="weight_over_density",
+        metric_id=str(weight),
+        broth_mass_tared=True,
+        density={"form": "constant", "g_per_l": 1020, "source": "Pycnometer"},
+    )
+    _write(lab, "POST", "/solutions", 201, name="Feed", channel_metric_id=str(feed), lines=[])
+    headers = ["Sample", "Time (h)", "Draw", "Kind", "Glucose"]
+    _upload(
+        lab,
+        "withdrawals.csv",
+        ",".join(headers) + "\nS0,0,0.02,,1\nH5,5,0.5,harvest,1\nS10,10,0.02,,1\n",
+        layout=profile(
+            headers,
+            [
+                SAMPLE_CODE,
+                HOURS,
+                {"role": "sample_volume", "unit": "L"},
+                {"role": "withdrawal_kind", "labels": {"harvest": "partial_harvest"}},
+                analyte("glucose", "g/L"),
+            ],
+            target="samples",
+            units="none",
+        ),
+    )
+    _inoculate(lab)
+    spec = balance_spec("mass_closure:v1")
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
+    spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
+    return spec
+
+
 CASES = {
     "balance-formation": _measured_formation,
     "balance-scale": _scale_formation,
     "balance-fed": _fed_substrate,
+    "balance-mass-harvest": _mass_harvest,
     "balance-growth": _amount_growth,
     "balance-bounded-yield": _bounded_yield,
 }
@@ -136,7 +194,13 @@ def collect_balance_case(lab, case):
             identities.add(revision.id, f"profile:{name}:{revision.revision_number}")
         for solution in db.scalars(select(RunSolution).where(RunSolution.run_id == lab.run)):
             identities.add(solution.id, f"solution:{solution.name}")
+    assert stored is not None
     assert cell["scalar"] == stored
+    if case.key == "balance-mass-harvest":
+        ledger = stored["mass_closure"]
+        assert ledger["calculated_end_mass_g"] == pytest.approx(1769.6)
+        assert ledger["unaccounted_g"] == pytest.approx(10)
+
     result = RetainedBalanceResult.model_validate_json(json.dumps(stored))
     observations = sorted(
         (

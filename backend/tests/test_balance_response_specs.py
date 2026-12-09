@@ -153,25 +153,24 @@ def test_authoring_refuses_a_volume_role_or_an_unfitting_quantity_kind(
     assert (issue["pointer"], issue["code"]) == (f"/responses/0/spec/inputs/{role}", code)
 
 
-@pytest.mark.parametrize("source", ["controller", "reconstructed"])
-def test_mass_closure_authoring_refuses_a_ledger_derived_volume(balance_study, source):
-    client, engine, _, experiment, _, _ = balance_study
-    with Session(engine) as db:
-        volume = db.scalar(
-            select(MeasurementType.id).where(MeasurementType.code == "vessel_volume")
-        )
-    spec = _spec("mass_closure:v1", volume=volume)
-    spec["inputs"]["volume"]["source_kind"] = "measurements"
-    spec["calculation"]["parameters"]["volume_source"] = source
+@pytest.mark.parametrize("field", ["solutions", "mass_removed"])
+def test_mass_closure_refuses_spec_owned_mass_inputs(balance_study, field):
+    client, _, _, experiment, _, metrics = balance_study
+    spec = _spec("mass_closure:v1")
+    given = _input(metrics["product"])
+    if field == "solutions":
+        spec[field] = {"Feed": given}
+        expected = {"pointer": "/responses/0/spec/solutions", "code": "extra_forbidden"}
+    else:
+        spec["inputs"][field] = given
+        expected = {
+            "pointer": "/responses/0/spec/inputs/mass_removed/[key]",
+            "code": "literal_error",
+        }
 
     refused = _write(client, experiment, spec)
     assert refused.status_code == 422, refused.text
-    assert refused.json()["detail"]["errors"] == [
-        {
-            "pointer": "/responses/0/spec/calculation/parameters/volume_source",
-            "code": "end_mass_not_independent",
-        }
-    ]
+    assert expected in refused.json()["detail"]["errors"]
 
 
 def test_closure_refuses_a_species_without_a_formula(balance_study):

@@ -3,13 +3,19 @@
 from copy import copy
 from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, Run, SpeciesPart, SystemRecomputeState
+from app.models.domain import (
+    AnalysisResult,
+    MeasurementType,
+    Run,
+    SpeciesPart,
+    SystemRecomputeState,
+)
 from app.services import scientific_balance
 from tests.balance_response_fixtures import (
     _addition,
@@ -29,11 +35,12 @@ from tests.balance_response_fixtures import (
     _scale,
     _scale_formation,
     _titer,
+    _write,
     balance_spec,
 )
 from tests.balance_response_fixtures import jobs_lab as jobs_lab
 from tests.response_fixtures import claim_response
-from tests.retained_balance_fixtures import _activate, _online, _probe
+from tests.retained_balance_fixtures import _activate, _declare_probe, _online, _probe
 from tests.retained_balance_fixtures import lab as lab
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_system_recompute import _status
@@ -120,25 +127,57 @@ def test_growth_uses_sample_corrected_amounts(jobs_lab):
     assert (result["unit"], result["withdrawal_source"]) == ("1/h", "samples")
 
 
-def test_mass_closure_publishes_a_value_from_the_authored_volume(jobs_lab):
+def test_mass_closure_publishes_a_value_from_the_declared_volume(jobs_lab):
     lab = jobs_lab
-    _online(lab, "probe.csv", "0,2\n10,1.6\n", {"Vessel Volume (L)": ("vessel_volume", "L")})
-    spec = balance_spec("mass_closure:v1", volume=lab.metrics["vessel_volume"][0])
-    spec["inputs"]["volume"]["source_kind"] = "measurements"
+    _probe(lab, readings="0,2\n10,2.1\n")
+    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
+    feed = _write(lab, "POST", "/solutions", 201, name="Feed", lines=[])["id"]
+    for time, amount, kind in [
+        (0, 200, "initial_charge"),
+        (5, 100, "addition"),
+        (10, 50, "addition"),
+    ]:
+        _write(
+            lab,
+            "POST",
+            f"/solutions/{feed}/additions",
+            201,
+            time_hours=time,
+            amount=amount,
+            unit="g",
+            kind=kind,
+        )
+    spec = balance_spec("mass_closure:v1")
     spec["absent_gases"] = ["oxygen", "carbon_dioxide"]
-    spec["calculation"]["parameters"].update(
-        volume_source="measured",
-        volume_reading="ungassed_volume",
-        density={"constant": 1000, "source": "Pycnometer"},
-        max_bracket_gap_hours=10,
-    )
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
     definitions = _define(lab, Closure=spec)
     _activate(lab)
     _compute(lab, definitions)
 
     result = _cells(lab, definitions)["Closure"]["scalar"]
     assert (result["outcome"], result["volume_source"]) == ("value", "measured")
-    assert result["value"] == pytest.approx(1.25)
+    assert result["value"] == pytest.approx(1)
+    assert result["mass_closure"]["delivered_g"] == {"solutions.Feed": 100}
+    assert result["mass_closure"]["start_mass_g"] == pytest.approx(2000)
+
+
+def test_mass_closure_stores_missing_broth_density(jobs_lab):
+    lab = jobs_lab
+    _probe(lab)
+    definitions = _define(lab, Closure=balance_spec("mass_closure:v1"))
+    _activate(lab)
+    (job,) = _compute(lab, definitions)
+    with Session(lab.fixture.engine) as db:
+        result = db.get_one(
+            AnalysisResult, UUID(job["result"]["analysis_result_id"])
+        ).scalar_outputs
+    assert result is not None
+    assert (result["outcome"], result["reason"], result["role"]) == (
+        "missing",
+        "broth_density_missing",
+        "run.volume",
+    )
+    assert _cells(lab, definitions)["Closure"]["scalar"]["reason"] == "broth_density_missing"
 
 
 def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
@@ -159,18 +198,12 @@ def test_mass_closure_converts_cumulative_gas_exchange_from_kilograms(jobs_lab):
             "Carbon dioxide release (kg)": ("co2_release_total", "kg"),
         },
     )
-    inputs = {"volume": lab.metrics["vessel_volume"][0]} | {
-        role: lab.metrics[code][0] for role, code in codes.items()
-    }
+    inputs = {role: lab.metrics[code][0] for role, code in codes.items()}
     spec = balance_spec("mass_closure:v1", **inputs)
     for given in spec["inputs"].values():
         given["source_kind"] = "measurements"
-    spec["calculation"]["parameters"].update(
-        volume_source="measured",
-        volume_reading="ungassed_volume",
-        density={"constant": 1000, "source": "Pycnometer"},
-        max_bracket_gap_hours=10,
-    )
+    _declare_probe(lab, density={"form": "constant", "g_per_l": 1000, "source": "Pycnometer"})
+    spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 10
     definitions = _define(lab, Closure=spec)
     _activate(lab)
     _compute(lab, definitions)

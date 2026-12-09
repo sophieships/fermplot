@@ -8,10 +8,18 @@ entry in ``QUANTITIES`` and, for a relative-error or coverage quantity, its limi
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
+from uuid import UUID
 
 from app.core.composition import Formula, yield_ceiling_g_per_g
 from app.schemas.balance_specs import ScientificSpecV2
+from app.schemas.run_solutions import RunSolutionDeclare
+from app.schemas.run_volumes import (
+    DensityFromConstant,
+    EvaporationFromSeries,
+    RunVolumeSourceDeclare,
+)
 from app.schemas.scientific_specs import (
     AllWindow,
     IntervalWindow,
@@ -23,8 +31,11 @@ from app.schemas.scientific_specs import (
     SpecSelection,
 )
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
+from app.services.reactor_record import Series
+from app.services.run_balance_inputs import SolutionFacts
 from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import Outcome, ScalarResult, evaluate
+from app.services.solution_strengths import Strengths
 from scripts.analysis_scoring.amounts import (
     evaluate_run_balance,
     growth_on_amounts,
@@ -235,21 +246,9 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
         {
             "schema_version": 2,
             "inputs": {
-                "vessel_mass": metrics.add("vessel_mass", None, scale, GRAMS_PER_KG),
                 "sampled_volume": metrics.add(
                     "cumulative_volume_withdrawn", None, run.channels.get(SAMPLED_VOLUME)
                 ),
-                "mass_removed": metrics.add(
-                    "cumulative_amount_removed",
-                    None,
-                    Readings((start, end), (0.0, truth["removed_g"])),
-                ),
-            },
-            "solutions": {
-                name: metrics.add(
-                    "cumulative_mass_delivered", None, run.channels.get(column), GRAMS_PER_KG
-                )
-                for name, column in (("feed", FEED_DELIVERED), ("base", BASE_DELIVERED))
             },
             "gas": None
             if OUR not in run.channels or CER not in run.channels
@@ -264,17 +263,50 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
             },
             "calculation": {
                 "method": "mass_closure:v1",
-                "parameters": {
-                    "max_bracket_gap_hours": MAX_BRACKET_GAP_HOURS,
-                    "volume_source": "weight_over_density",
-                    "tare_g": 0,
-                    "density": {"constant": truth["density_g_per_l"], "source": "generator"},
-                },
+                "parameters": {"max_bracket_gap_hours": MAX_BRACKET_GAP_HOURS},
             },
         }
     )
+    scale_id, evaporation_id, feed_id, base_id = (UUID(int=n) for n in range(1, 5))
+    density = DensityFromConstant(
+        form="constant", g_per_l=truth["density_g_per_l"], source="generator"
+    )
+    channels = {
+        scale_id: Series(scale.times_hours, [value * GRAMS_PER_KG for value in scale.values]),
+        evaporation_id: Series((start, end), (0.0, truth["removed_g"])),
+    }
+    solutions = []
+    for name, column, metric in (
+        ("feed", FEED_DELIVERED, feed_id),
+        ("base", BASE_DELIVERED, base_id),
+    ):
+        if readings := run.channels.get(column):
+            channels[metric] = Series(
+                readings.times_hours, [value * GRAMS_PER_KG for value in readings.values]
+            )
+        solutions.append(
+            SolutionFacts(
+                metric,
+                RunSolutionDeclare(name=name, channel_metric_id=metric, lines=[]),
+                Strengths({}, {}, None, (), {}),
+                "cumulative_mass_delivered",
+            )
+        )
     facts, _ = vessel_facts(run)
-    result = evaluate_mass_closure(spec, metrics.inputs(spec), metrics.identities, facts=facts)
+    facts = replace(
+        facts,
+        volume=RunVolumeSourceDeclare(
+            source="weight_over_density",
+            metric_id=scale_id,
+            broth_mass_tared=True,
+            density=density,
+            evaporation=EvaporationFromSeries(form="series", metric_id=evaporation_id),
+        ),
+        solutions=tuple(solutions),
+    )
+    result = evaluate_mass_closure(
+        spec, metrics.inputs(spec), metrics.identities, facts=facts, channels=channels
+    )
     if result.value is None:
         return Refused(str(result.reason))
     return Measured(result.value, truth["ratio"])

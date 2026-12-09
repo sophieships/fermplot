@@ -2152,6 +2152,13 @@
       ]
     },
     {
+      "key": "balance-mass-harvest",
+      "kind": "balance",
+      "responses": [
+        {"key": "closure", "method": "mass_closure:v1", "unit": "1", "basis": "g/g", "expected": 1.005683}
+      ]
+    },
+    {
       "key": "balance-growth",
       "kind": "balance",
       "responses": [

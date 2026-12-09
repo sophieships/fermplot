@@ -16,6 +16,7 @@ from tests.balance_response_fixtures import (
     _bounded_yield,
     _prepare_version,
     _prepared,
+    _scale,
     _yield_spec,
     balance_spec,
 )
@@ -247,23 +248,17 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
         "Time (h),Vessel Weight (g)\n0,2000\n5,1980\n5,1990\n10,1900\n",
         file_kind="timeseries",
     )
+    _scale(lab)
     plan = _activate(lab)
-    spec = balance_spec(
-        "mass_closure:v1",
-        vessel_mass=lab.metrics["vessel_weight"][0],
-        density=lab.metrics["broth_density"][0],
-    )
-    for given in spec["inputs"].values():
-        given["source_kind"] = "measurements"
-    spec["calculation"]["parameters"].update(volume_source="weight_over_density", tare_g=0)
-    before = _preview(lab, spec)["vessel_mass"]
+    spec = balance_spec("mass_closure:v1")
+    before = _preview(lab, spec)["run.volume"]
     assert (before["reason"], before["repeated_time_hours"]) == ("repeated_time", 5.0)
     prepared = _prepared(lab, spec, plan)
     _retain_graph(lab, prepared)
     context, inputs, result = _replay(lab, prepared)
-    assert context.inputs["vessel_mass"].repeated_time_hours == 5.0
-    assert (result.reason, result.role, result.time_hours) == ("repeated_time", "vessel_mass", 5.0)
-    assert tuple(inputs["vessel_mass"].observations) == ()
+    assert context.inputs["run.volume"].repeated_time_hours == 5.0
+    assert (result.reason, result.role, result.time_hours) == ("repeated_time", "run.volume", 5.0)
+    assert tuple(inputs["run.volume"].observations) == ()
     curated = lab.client.post(
         "/api/curation/measurements/mark-invalid",
         headers=keyed({}),
@@ -275,7 +270,7 @@ def test_duplicate_relative_broth_weight_withholds_until_curated(lab):
         },
     )
     assert curated.status_code == 200, curated.text
-    after = _preview(lab, spec)["vessel_mass"]
+    after = _preview(lab, spec)["run.volume"]
     assert after["reason"] is None
     assert after["selected_count"] == 4
 

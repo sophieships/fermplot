@@ -71,7 +71,6 @@ const diagnosticMessages: Record<string, string> = {
   unit_unknown: 'Choose a unit from the current catalog.',
   output_unit_missing: 'The catalog is missing the output unit for this calculation.',
   dimensionless_unsupported: DIMENSIONLESS_UNSUPPORTED,
-  end_mass_not_independent: 'Choose an independent measurement for the final mass.',
 };
 
 export type RoleDiagnostic = { label: string; role: string; message: string };

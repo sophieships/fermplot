@@ -11,8 +11,6 @@ from app.kernel.refusals import BatchRefusal
 from app.models.domain import MeasurementType, Unit
 from app.schemas.balance_roles import SpeciesIdentity, balance_role_problems
 from app.schemas.balance_specs import (
-    INDEPENDENT_VOLUME_SOURCES,
-    MassClosureCalculation,
     ScientificSpecV2,
     spec_inputs,
 )
@@ -28,14 +26,6 @@ from app.services.species_rules import composition
 
 def balance_response_metrics(db: Session, spec: ScientificSpecV2, pointer: str) -> dict[str, UUID]:
     """Validate and lock the catalog metrics that the new definition will pin."""
-    calculation = spec.calculation
-    if (
-        isinstance(calculation, MassClosureCalculation)
-        and calculation.parameters.volume_source not in INDEPENDENT_VOLUME_SOURCES
-    ):
-        _batch_error(
-            f"{pointer}/calculation/parameters/volume_source", ReasonCode.END_MASS_NOT_INDEPENDENT
-        )
     inputs = spec_inputs(spec)
     metrics = {
         metric.id: metric
