@@ -22,12 +22,12 @@ from app.schemas.retained_balance import (
 )
 from app.schemas.retained_inputs import ResolverReason, RetainedObservation
 from app.schemas.scientific_specs import SpecOutput
+from app.services.balance.evaluator.admission import classify_balance_observations
 from app.services.balance.evaluator.repeats import (
     BalanceEvaluationInput,
     BalanceObservation,
     reduce_assay_repeats,
 )
-from app.services.balance.run_facts.terms import classify_balance_observations
 from app.services.balance_clock import MICROSECONDS_PER_HOUR, time_key
 from app.services.retained_publication import _ChunkWriter
 from app.services.retained_records import _observation, resolved_window_instance

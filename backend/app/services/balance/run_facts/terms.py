@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-import logging
 from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from math import isfinite, isinf
+from math import isfinite
 from operator import itemgetter
 from uuid import UUID
 
 from app.core.feed_rates import FEED_RATES, rate_basis_problem
-from app.core.quality import classify_reading
 from app.core.withdrawal_kinds import HARVEST_KINDS, WithdrawalKind
 from app.kernel.refusals import CodedError
 from app.models.domain import Sample, Unit
-from app.schemas.run_calibrations import RunCalibrationRead
 from app.schemas.run_solutions import AdditionDeclare, AdditionKind, RunSolutionDeclare
-from app.services.balance.evaluator.repeats import AdmittedReading
-from app.services.balance.evaluator.results import BalanceInputAccounting, CensoredAssay
 from app.services.balance.kernel.reading import knots, linear
 from app.services.balance.kernel.record import (
     Pairs,
@@ -31,12 +26,7 @@ from app.services.balance.kernel.record import (
 )
 from app.services.balance.kernel.refusals import RefusalReason
 from app.services.balance.kernel.vessel import BalanceRefused, integrate_feed_rate
-from app.services.scientific_methods import (
-    ReasonCode,
-    ResolvedAcquisition,
-    RunEvaluationInput,
-    Unresolved,
-)
+from app.services.scientific_methods import ReasonCode
 from app.services.solution_strengths import (
     SOLUTION_DENSITY_MISSING,
     SOLUTION_UNIT_NOT_AMOUNT,
@@ -46,100 +36,6 @@ from app.services.solution_strengths import (
 from app.services.unit_conversion import conversion_root, normalize_value
 
 _ML_PER_L = 1000.0
-_logger = logging.getLogger(__name__)
-
-
-def classify_balance_observations(
-    run_input: RunEvaluationInput,
-    quality: frozenset[str],
-    bounds: tuple[float, float],
-    *,
-    online: bool,
-    logged: bool,
-    allow_left_censored: bool,
-) -> tuple[BalanceInputAccounting, list[AdmittedReading], tuple[CensoredAssay, ...]]:
-    """Bucket one input's observations and keep the provenance of admitted readings.
-
-    An online input keeps the readings that bracket the window's bounds as well as those
-    inside it. A logged input's points include those that are not positive, so the balance
-    can tell too few observations from too few positive ones.
-    """
-    acquisition = run_input.acquisition
-    assert isinstance(acquisition, ResolvedAcquisition), "checked by input_context_reason"
-    counts = dict.fromkeys(BalanceInputAccounting.__dataclass_fields__, 0)
-    timed: list[AdmittedReading] = []
-    for observation in run_input.observations:
-        if observation.acquisition_id != acquisition.acquisition_id:
-            raise ValueError(
-                f"observation {observation.origin_id} belongs to acquisition "
-                f"{observation.acquisition_id}, not the resolved {acquisition.acquisition_id}"
-            )
-        value, time = observation.value, observation.time_hours
-        if observation.quality not in quality:
-            counts["quality_excluded"] += 1
-        elif observation.censoring is not None and (
-            not allow_left_censored or observation.censoring != "left"
-        ):
-            counts["missing_value"] += 1
-        elif value is None or classify_reading(value) == "missing":
-            counts["missing_value"] += 1
-        elif time is None:
-            counts["untimed"] += 1
-        else:
-            timed.append((time, value, observation))
-    low, high = bounds
-    if online:
-        low = max((time for time, _, _ in timed if time <= low), default=low)
-        high = min((time for time, _, _ in timed if time >= high), default=high)
-    readings: list[AdmittedReading] = []
-    censored = []
-    for time, value, observation in timed:
-        if not low <= time <= high:
-            counts["outside_window"] += 1
-        elif isinf(value):
-            counts["non_finite"] += 1
-        elif observation.censoring is not None:
-            assay = CensoredAssay(observation.origin_id, time, value)
-            if value <= 0:
-                _logger.warning(
-                    "Assay %s reporting limit must be positive, got %g g/L",
-                    assay.assay_origin,
-                    value,
-                )
-                counts["missing_value"] += 1
-                continue
-            censored.append(assay)
-            counts["included"] += 1
-            readings.append((time, 0.0, observation))
-        else:
-            counts["nonpositive" if logged and value <= 0 else "included"] += 1
-            readings.append((time, value, observation))
-    return BalanceInputAccounting(**counts), readings, tuple(censored)
-
-
-def optical_density_stand_downs(
-    pairs: Mapping[str, str], inputs: Mapping[str, RunEvaluationInput]
-) -> frozenset[str]:
-    """Choose which named inputs to skip, preferring a dry weight acquisition."""
-    skipped: set[str] = set()
-    for optical_density, concentration in pairs.items():
-        if optical_density in inputs and concentration in inputs:
-            acquisition = inputs[concentration].acquisition
-            if (
-                isinstance(acquisition, Unresolved)
-                and acquisition.reason is ReasonCode.ACQUISITION_NONE_ELIGIBLE
-            ):
-                skipped.add(concentration)
-            else:
-                skipped.add(optical_density)
-    return frozenset(skipped)
-
-
-def biomass_from_optical_density(
-    points: Sequence[tuple[float, float]], calibration: RunCalibrationRead
-) -> list[tuple[float, float]]:
-    """Convert optical density to grams of dry weight per liter of broth."""
-    return [(time, value * calibration.g_per_l_per_unit) for time, value in points]
 
 
 @dataclass(frozen=True, slots=True)

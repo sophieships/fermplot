@@ -23,6 +23,7 @@ from app.schemas.run_solutions import SolutionNotBuilt
 from app.schemas.run_volumes import DensityFromSeries, EvaporationFromSeries
 from app.schemas.scientific_specs import SpecInput
 from app.schemas.series import AcquisitionRead, NativeOrigin
+from app.services.balance.evaluator.admission import classify_balance_observations
 from app.services.balance.evaluator.closure import (
     _entries,
     evaluate_closure,
@@ -42,7 +43,6 @@ from app.services.balance.kernel.refusals import Refusal, RefusalReason
 from app.services.balance.retained.definitions import balance_species_identities
 from app.services.balance.retained.observations import balance_input
 from app.services.balance.run_facts.facts import RunFacts
-from app.services.balance.run_facts.terms import classify_balance_observations
 from app.services.clock_alignment import alignment_evidence
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_records import resolved_window_instance
