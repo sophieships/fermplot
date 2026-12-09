@@ -9,21 +9,25 @@ from typing import IO
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS
-from app.core.layout_profile.grammar import WorkbookContainer
-from app.core.layout_profile.proposal import Proposal
-from app.core.layout_profile.proposer import propose_sheet
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
+    DELIMITED_EXTENSIONS,
     LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_SHEET_NOT_FOUND,
+    WORKBOOK_EXTENSIONS,
     LayoutRefusal,
+    Proposal,
+    Sheet,
+    SheetSurvey,
+    Survey,
+    WorkbookContainer,
+    column_letters,
     echo,
+    propose_sheet,
+    propose_workbook,
+    read_sheet,
+    survey_workbook,
 )
-from app.core.layout_profile.sniff import Sheet, read_sheet
-from app.core.layout_profile.workbook_proposer import propose_workbook
-from app.core.layout_profile.workbook_survey import SheetSurvey, Survey, survey_workbook
-from app.core.layout_profile.xlsx_sheet import column_letters
 from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (

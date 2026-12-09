@@ -22,7 +22,7 @@ from app.core.commands import (
     optional_idempotency_key,
     require_idempotency_key,
 )
-from app.core.layout_profile.grammar import LayoutProfile, profile_digest
+from app.core.layout_profile import LayoutProfile, profile_digest
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db

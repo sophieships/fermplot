@@ -26,8 +26,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
-from app.core.layout_profile.fingerprint import fingerprint
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutRefusal, fingerprint_layout
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
@@ -977,7 +976,7 @@ class IngestionPipeline:
         layout = result["metadata"].get("layout_signature")
         if layout is not None:
             data_source.layout_signature = layout
-            data_source.layout_fingerprint = fingerprint(layout)
+            data_source.layout_fingerprint = fingerprint_layout(layout)
 
         variables = result["metadata"].get("variables", [])
         self._record_step(

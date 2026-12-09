@@ -11,7 +11,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.core.layout_profile.refusal import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
+from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message

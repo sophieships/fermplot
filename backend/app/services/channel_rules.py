@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import UTF8_COMPACT, canonical_digest
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
     CHANNEL_RULE_SETPOINT_MISMATCH,
     LAYOUT_UNIT_CONFLICT,
     LayoutRefusal,

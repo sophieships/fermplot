@@ -9,15 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.grammar import LayoutProfile, profile_digest
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_UNIT_CONFLICT,
+    LayoutProfile,
     LayoutRefusal,
+    admit_name,
+    list_series,
+    preview_samples,
+    profile_digest,
 )
-from app.core.layout_profile.samples import preview_samples
-from app.core.layout_profile.series_listing import list_series
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import (
     ProfiledTableProducer,

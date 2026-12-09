@@ -3,7 +3,7 @@
 import pytest
 
 from app.core.layout_profile.executor import execute
-from app.core.layout_profile.fingerprint import fingerprint
+from app.core.layout_profile.fingerprint import fingerprint_layout
 from app.core.layout_profile.matching import Known
 from scripts.synth_data.layouts import Layout, answers, files, render
 from scripts.synth_data.run_table import RunTable
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.synth
 def _fingerprint(data: bytes, answer) -> str:
     result = execute(data, answer.profile, timezone=answer.timezone)
     assert result["success"], (result.get("error_code"), result.get("error"))
-    return fingerprint(result["metadata"]["layout_signature"])
+    return fingerprint_layout(result["metadata"]["layout_signature"])
 
 
 @pytest.mark.parametrize("layout", list(Layout))
@@ -33,7 +33,7 @@ def test_a_twin_file_shares_the_fingerprint_and_matches_only_exactly(
 
     assert _fingerprint(second, answer) == reviewed
     assert list(found.exact) == ["reviewed"]
-    assert fingerprint(found.exact["reviewed"]) == reviewed
+    assert fingerprint_layout(found.exact["reviewed"]) == reviewed
     assert found.partial == {}
 
 

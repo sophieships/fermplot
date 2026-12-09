@@ -488,8 +488,8 @@ also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_row
 ### Layout fingerprint
 
 A successful result's `metadata.layout_signature` is the readable signature of the
-table the profile found. `fingerprint(signature)` (`app.core.layout_profile.fingerprint`)
-is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSON
+table the profile found. `app.core.layout_profile.fingerprint_layout(signature)`
+returns `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSON
 (`ARTIFACT_V1`). Signature version 1 holds:
 
 - `container`: a delimited file's `kind`, `encoding` and `delimiter`, or a workbook's

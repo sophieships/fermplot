@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from app.core.assay_rows import ASSAY_REPEAT_FIELDS
-from app.core.layout_profile.refusal import echo
+from app.core.layout_profile import echo
 from app.services.assay_samples import CORRECTABLE_SAMPLE_FIELDS
 
 _NO_SPECIES = {

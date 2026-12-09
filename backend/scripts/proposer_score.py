@@ -18,9 +18,7 @@ from pathlib import Path
 # added by its absolute path instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.layout_profile.grammar import LayoutProfile
-from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.layout_profile.workbook_survey import survey_workbook
+from app.core.layout_profile import LayoutProfile, LayoutRefusal, survey_workbook
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.run_table import read_corpus
 from tests.layout_profile_fixtures import (

@@ -11,18 +11,22 @@ from pydantic import AfterValidator, Field, StringConstraints
 
 from app.core.assay_reader_options import MAX_ANALYTES, MetricCode, ReaderOptions, stored_options
 from app.core.assay_rows import AssayRead, ParsedAssayRow, ReaderKey
-from app.core.layout_profile.cells import CellRejected, read_result
-from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
-from app.core.layout_profile.executor import MAX_RECORDS
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SAMPLE_CODE_MISSING,
+    MAX_RECORDS,
+    NUL,
+    SAMPLE_CODE_CHARS,
+    CellRejected,
     LayoutRefusal,
     bound_refusal,
     cell_refusal,
+    decode,
     echo,
+    nul_refusal,
+    read_result,
+    split_lines,
 )
-from app.core.layout_profile.samples import SAMPLE_CODE_CHARS
 from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInterpretation
 from app.core.strict_timestamp import parse_iso, place_timestamp
 

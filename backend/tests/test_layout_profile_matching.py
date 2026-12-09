@@ -1,7 +1,7 @@
 """A file's layout fingerprint, and the reviewed layouts it matches exactly or in part."""
 
 from app.core.layout_profile.executor import execute
-from app.core.layout_profile.fingerprint import fingerprint
+from app.core.layout_profile.fingerprint import fingerprint_layout
 from app.core.layout_profile.grammar import LayoutProfile
 from app.core.layout_profile.matching import Known, Matches, match
 from app.core.layout_profile.proposer import propose_sheet
@@ -26,7 +26,7 @@ TIDY_FILE = b"Time (h),pH,DO (%)\n0,7.0,40\n1,7.1,38\n2,7.0,36\n3,6.9,35\n4,6.9,
 def _fingerprint(data: bytes, layout: LayoutProfile) -> str:
     result = execute(data, layout, timezone=None)
     assert result["success"], result.get("error")
-    return fingerprint(result["metadata"]["layout_signature"])
+    return fingerprint_layout(result["metadata"]["layout_signature"])
 
 
 def _known(key: str, example: bytes, layout: LayoutProfile) -> Known:
@@ -70,7 +70,7 @@ def test_a_file_of_a_reviewed_layout_matches_it_exactly() -> None:
 
     assert set(found.exact) == {"units"}
     assert found.partial == {}
-    assert fingerprint(found.exact["units"]) == _fingerprint(FIRST, UNITS_ROW)
+    assert fingerprint_layout(found.exact["units"]) == _fingerprint(FIRST, UNITS_ROW)
 
 
 def test_two_reviewed_layouts_that_read_a_file_exactly_are_both_reported() -> None:
