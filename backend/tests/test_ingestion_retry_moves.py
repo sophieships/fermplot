@@ -40,7 +40,7 @@ def auth(requires_postgres, monkeypatch, tmp_path):
 
 def _sibling(first_job_id: UUID, status: str, **fields) -> UUID:
     with SessionLocal() as db:
-        first = db.get(IngestionJob, first_job_id)
+        first = db.get_one(IngestionJob, first_job_id)
         sibling = IngestionJob(
             id=uuid4(),
             data_source_id=first.data_source_id,
@@ -61,7 +61,7 @@ def _run_worker() -> None:
 
 def _job(job_id: UUID) -> IngestionJob:
     with SessionLocal() as db:
-        job = db.get(IngestionJob, job_id)
+        job = db.get_one(IngestionJob, job_id)
         db.expunge(job)
         return job
 
@@ -141,8 +141,8 @@ def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(a
 def test_an_operator_retry_returns_a_failed_upload_to_processing(auth, client):
     _run_id, source_id, [job_id] = seed_failed_source("source_file_missing")
     with SessionLocal() as db:
-        upload_id = db.get(DataSource, source_id).uploaded_file_id
-        db.get(UploadedFile, upload_id).upload_metadata = {
+        upload_id = db.get_one(DataSource, source_id).uploaded_file_id
+        db.get_one(UploadedFile, upload_id).upload_metadata = {
             "ingestion_error": "gone",
             "ingestion_error_code": "source_file_missing",
         }
@@ -154,5 +154,5 @@ def test_an_operator_retry_returns_a_failed_upload_to_processing(auth, client):
 
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
-        upload = db.get(UploadedFile, upload_id)
+        upload = db.get_one(UploadedFile, upload_id)
         assert (upload.status, upload.upload_metadata) == ("processing", {})

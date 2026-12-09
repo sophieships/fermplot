@@ -116,7 +116,7 @@ def test_retry_through_the_api_resets_the_same_generation(client, technician):
     }
     assert (body["run_id"], body["data_source_id"]) == (run_id, str(source_id))
     with SessionLocal() as db:
-        job = db.get(IngestionJob, job_id)
+        job = db.get_one(IngestionJob, job_id)
         assert (job.job_attempt, job.error_detail) == (0, None)
         assert db.get_one(Job, job_id).state == "queued"
         assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 1
@@ -175,14 +175,14 @@ def test_reprocess_through_the_api_queues_without_opening_the_file(client, techn
     body = response.json()
     assert (body["status"], body["current_step"], body["run_id"]) == ("pending", "queued", run_id)
     with SessionLocal() as db:
-        job = db.get(IngestionJob, UUID(body["id"]))
+        job = db.get_one(IngestionJob, UUID(body["id"]))
         assert job.data_source_id == source_id
         assert job.step_details["worker"]["kind"] == "reprocess"
         assert job.step_details["worker"]["workspace_id"] == str(INGEST_WORKSPACE_ID)
         assert job.actor == db.scalar(
             select(User.display_name).where(User.id == session_user(technician["Authorization"]))
         )
-        uploaded = db.get(UploadedFile, db.get(DataSource, source_id).uploaded_file_id)
+        uploaded = db.get_one(UploadedFile, db.get_one(DataSource, source_id).uploaded_file_id)
         assert not Path(uploaded.file_path).exists()
     assert _receipts() == [("ingestion.reprocess", 202, "ingestion_job", job.id)]
     assert "Command-Receipt-ID" in response.headers
@@ -274,7 +274,7 @@ def test_a_repeated_write_replays_its_receipt_with_the_job_as_it_now_stands(
     first = _post(client, headers, write, target)
     assert first.status_code == 202, first.text
     with SessionLocal() as db:
-        db.get(IngestionJob, UUID(first.json()["id"])).current_step = "intake"
+        db.get_one(IngestionJob, UUID(first.json()["id"])).current_step = "intake"
         db.commit()
 
     again = _post(client, headers, write, target)

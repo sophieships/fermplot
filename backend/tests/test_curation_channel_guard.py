@@ -25,7 +25,7 @@ def ingested(requires_postgres, client, monkeypatch, tmp_path: Path):
 def _recorded_without_units(action_id: str) -> None:
     """Rewrite the action's snapshots as an action recorded before they held the unit."""
     with SessionLocal() as db:
-        action = db.get(CurationAction, UUID(action_id))
+        action = db.get_one(CurationAction, UUID(action_id))
         for state in ("before_state", "after_state"):
             setattr(
                 action,

@@ -51,7 +51,7 @@ def _split_glucose(run_id: str, *, bad_with_unit: bool = False) -> None:
             for row in rows
             if row.observation_origin["column_name"] == GLUCOSE and row.time_hours == 0
         )
-        normalized = db.get(MeasurementNormalized, first.normalized_measurement_id)
+        normalized = db.get_one(MeasurementNormalized, first.normalized_measurement_id)
         moved = shifted_column(db, first, normalized.original_unit_id)
         glucose = [moved] + [
             row
@@ -62,7 +62,7 @@ def _split_glucose(run_id: str, *, bad_with_unit: bool = False) -> None:
         for row in glucose:
             if row.acquisition_source_segment_id == unitless:
                 row.unit_id = None
-                db.get(MeasurementNormalized, row.normalized_measurement_id).unit_id = None
+                db.get_one(MeasurementNormalized, row.normalized_measurement_id).unit_id = None
             elif bad_with_unit:
                 row.quality = "bad"
         rewrite_run_channels(db, UUID(run_id))

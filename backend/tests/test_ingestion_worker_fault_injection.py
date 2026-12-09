@@ -412,7 +412,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
             # attempt's last step is visible while none of its rows are.
             assert interrupted.current_step == "curate"
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
 
         recovered = _recover_expired_job(guarded_database, job_id)
         assert recovered.status == "completed"
@@ -424,7 +424,7 @@ def test_process_kill_mid_write_recovers_without_partial_generation(
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
 
@@ -476,7 +476,7 @@ def _assert_replacement_is_canonical(
         _EXPECTED_ROW_COUNT,
         _EXPECTED_ROW_COUNT,
     )
-    assert db.get(Run, run_id).data_revision == 2
+    assert db.get_one(Run, run_id).data_revision == 2
 
 
 def test_kill_at_canonical_replacement_before_publication_converges_to_one_generation(
@@ -519,7 +519,7 @@ def test_kill_at_canonical_replacement_before_publication_converges_to_one_gener
                 _EXPECTED_ROW_COUNT,
             )
             assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
             guarded_database,
@@ -572,7 +572,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         # normalizes nothing and stops short of the replacement barrier.
         csv_path.write_text("Time (h),Zzyzx Flux (zz)\n0,1.0\n2,2.0\n")
         with Session(engine) as db:
-            db.get(DataSource, source_id).checksum = hashlib.sha256(
+            db.get_one(DataSource, source_id).checksum = hashlib.sha256(
                 csv_path.read_bytes()
             ).hexdigest()
             db.commit()
@@ -589,14 +589,14 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
         _kill_at_barrier(process, control, guarded_database.database_url)
 
         with Session(engine) as db:
-            assert db.get(IngestionJob, initial_job_id).status == "completed"
+            assert db.get_one(IngestionJob, initial_job_id).status == "completed"
             assert db.get_one(IngestionJob, replacement_job_id).live_status == "running"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
             guarded_database,
@@ -619,7 +619,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
                 _EXPECTED_ROW_COUNT,
             )
             assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
             assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
     finally:
         engine.dispose()
@@ -678,7 +678,7 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
                 _EXPECTED_ROW_COUNT,
             )
             assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
 
         recovered = _recover_expired_job(
             guarded_database,
@@ -821,7 +821,7 @@ def test_two_workers_racing_one_job_publish_exactly_once(
             # One revision increment is the publication count: the loser claimed
             # nothing, and a second publication of the same generation would bump it
             # again.
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
 
@@ -864,7 +864,7 @@ def test_a_stolen_lease_stops_a_real_worker_before_publication(
             assert (fenced.live_status, fenced.completed_at) == ("running", None)
             assert (held.lease_owner, held.lease_token) == ("successor-worker", successor_token)
             assert _generation_counts(db, job_id) == (0, 0, 0)
-            assert db.get(Run, run_id).data_revision == 0
+            assert db.get_one(Run, run_id).data_revision == 0
     finally:
         engine.dispose()
 
@@ -931,7 +931,7 @@ def test_a_heartbeat_advances_while_a_real_worker_holds_a_long_write(
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
             )
-            assert db.get(Run, run_id).data_revision == 1
+            assert db.get_one(Run, run_id).data_revision == 1
     finally:
         engine.dispose()
 
@@ -1000,7 +1000,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
     )
     try:
         with Session(engine) as db:
-            assert db.get(Run, run_id).data_revision == int(reprocess)
+            assert db.get_one(Run, run_id).data_revision == int(reprocess)
             assert (
                 db.query(result_model).filter(result_model.run_id == run_id).count()
                 == int(reprocess) * result_count
@@ -1037,7 +1037,7 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
                 ).scalar_one()
             _release_at_barrier(process, control, database_url, expect_failure=True)
         with Session(engine) as db:
-            assert db.get(Run, run_id).data_revision == int(reprocess)
+            assert db.get_one(Run, run_id).data_revision == int(reprocess)
             assert (
                 db.query(result_model).filter(result_model.run_id == run_id).count()
                 == int(reprocess) * result_count
@@ -1059,13 +1059,13 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
             make_ingestion_job_due(engine, job_id)
             with Session(engine) as db:
                 IngestionWorker(db).run_once()
-                recovered = db.get(IngestionJob, job_id)
+                recovered = db.get_one(IngestionJob, job_id)
         assert recovered.status == "completed"
         assert recovered.job_attempt == 2
         with Session(engine) as db:
-            assert db.get(Run, run_id).data_revision == int(reprocess) + 1
+            assert db.get_one(Run, run_id).data_revision == int(reprocess) + 1
             if reprocess:
-                assert db.get(IngestionJob, initial_job_id).status == "superseded"
+                assert db.get_one(IngestionJob, initial_job_id).status == "superseded"
                 assert _generation_counts(db, initial_job_id) == (0, 0, 0)
             results = db.query(result_model).filter(result_model.run_id == run_id).all()
             assert len(results) == result_count
@@ -1109,7 +1109,7 @@ def _run_worker_after_scientific_commit(database_url, job_id, control):
 
     def pause_after_commit(worker):
         original(worker)
-        if worker._db.get(IngestionJob, job_id).status == "completed":
+        if worker._db.get_one(IngestionJob, job_id).status == "completed":
             control.send({"event": "committed"})
             control.recv()
 
@@ -1156,8 +1156,8 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
             assert job_queue.reap(db) == 0
             db.commit()
             assert IngestionWorker(db).run_once() is None
-            assert db.get(IngestionJob, job_id).status == "completed"
-            assert db.get(Run, run_id).data_revision == int(reprocess) + 1
+            assert db.get_one(IngestionJob, job_id).status == "completed"
+            assert db.get_one(Run, run_id).data_revision == int(reprocess) + 1
             assert db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all() == samples
             assert (
                 db.scalars(select(result_model.id).where(result_model.run_id == run_id)).all()

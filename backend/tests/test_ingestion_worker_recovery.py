@@ -351,12 +351,12 @@ def test_an_exhausted_lease_dead_letters_with_its_code_on_both_surfaces(
             db.commit()
 
         with Session(engine) as db:
-            job = db.get(IngestionJob, job_id)
+            job = db.get_one(IngestionJob, job_id)
             assert job.status == "dead_letter"
             assert job.failure_kind == "exhausted"
             assert job.error_detail["code"] == "attempt_lease_expired"
             assert job.error_detail["step"] == "parse"
-            uploaded_file = db.get(UploadedFile, uploaded_file_id)
+            uploaded_file = db.get_one(UploadedFile, uploaded_file_id)
             assert uploaded_file.status == "failed"
             assert uploaded_file.upload_metadata["ingestion_error_code"] == (
                 "attempt_lease_expired"
@@ -387,10 +387,10 @@ def test_a_requeued_lease_leaves_the_upload_alone(guarded_database):
             db.commit()
 
         with Session(engine) as db:
-            job = db.get(IngestionJob, job_id)
+            job = db.get_one(IngestionJob, job_id)
             assert job.status == "pending"
             assert job.failure_kind == "expired_lease"
-            uploaded_file = db.get(UploadedFile, uploaded_file_id)
+            uploaded_file = db.get_one(UploadedFile, uploaded_file_id)
             assert uploaded_file.status == "processing"
             assert uploaded_file.upload_metadata is None
     finally:
@@ -411,6 +411,6 @@ def test_a_lease_past_its_database_deadline_is_reaped_while_the_application_cloc
             db.commit()
 
         with Session(engine) as db:
-            assert db.get(IngestionJob, job_id).status == "pending"
+            assert db.get_one(IngestionJob, job_id).status == "pending"
     finally:
         engine.dispose()

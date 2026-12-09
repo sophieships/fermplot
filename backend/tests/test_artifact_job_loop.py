@@ -331,7 +331,7 @@ def test_publication_starts_after_the_job_forgets_its_snapshot_backend(series_st
 
     def observed(db, claim, prepared):
         with Session(series_study.engine) as other:
-            job = other.get(Job, claim.job_id)
+            job = other.get_one(Job, claim.job_id)
             registered.append((job.backend_pid, job.backend_start, job.backend_application_name))
         return publish(db, claim, prepared)
 

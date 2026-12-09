@@ -824,7 +824,7 @@ def _configure_capacity(db, storage_root, *, minimum_free_bytes):
 
 def _pin_original_source(db, *, workspace, source, uploaded, storage_root):
     """Publish a minimal complete retained graph that pins this source's original upload."""
-    capacity = db.get(RetainedStorageCapacity, 1)
+    capacity = db.get_one(RetainedStorageCapacity, 1)
     reservation = ScientificStorageReservation(
         id=uuid4(),
         workspace_id=workspace.id,
@@ -978,7 +978,7 @@ def test_committed_source_releases_exactly_its_admission(requires_postgres, tmp_
         reservation = db.query(ScientificStorageReservation).one()
         source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         assay_source = db.query(DataSource).filter_by(source_kind="assay").one()
-        assay_upload = db.get(UploadedFile, assay_source.uploaded_file_id)
+        assay_upload = db.get_one(UploadedFile, assay_source.uploaded_file_id)
         retained = sorted((storage_root / str(source.id)).iterdir())
         assert [path.name for path in retained] == sorted(
             [
@@ -1100,7 +1100,7 @@ def test_pinned_source_is_reused_on_its_inode_and_never_replaced(requires_postgr
         )
         assert load().created == 1
         source = db.query(DataSource).filter_by(source_kind="timeseries").one()
-        uploaded = db.get(UploadedFile, source.uploaded_file_id)
+        uploaded = db.get_one(UploadedFile, source.uploaded_file_id)
         _pin_original_source(
             db, workspace=workspace, source=source, uploaded=uploaded, storage_root=storage_root
         )

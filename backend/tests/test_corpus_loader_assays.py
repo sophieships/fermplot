@@ -42,8 +42,8 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
         assays = db.query(AssayResult).filter(AssayResult.run_id == run.id).all()
         assert assays
         for assay in assays:
-            acquisition = db.get(Acquisition, assay.acquisition_id)
-            segment = db.get(AcquisitionSourceSegment, assay.acquisition_source_segment_id)
+            acquisition = db.get_one(Acquisition, assay.acquisition_id)
+            segment = db.get_one(AcquisitionSourceSegment, assay.acquisition_source_segment_id)
             assert (assay.data_source_id, assay.measurement_id) == (source.id, None)
             assert acquisition.source_kind == "assay"
             assert (segment.data_source_id, segment.channel_kind) == (source.id, "assay_results")
@@ -206,7 +206,7 @@ def test_resuming_a_loaded_run_restores_its_retained_assay_file(guarded_database
         manifest_path = _one_entry_manifest(tmp_path / "corpus")
         assert load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test").created
         source = db.query(DataSource).filter_by(source_kind="assay").one()
-        retained = resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path)
+        retained = resolve_upload_path(db.get_one(UploadedFile, source.uploaded_file_id).file_path)
         retained.write_bytes(b"damaged")
 
         again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")

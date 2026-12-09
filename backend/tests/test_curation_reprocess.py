@@ -189,7 +189,7 @@ def _replace_stored_source(
     """Store ``content`` as the source's file and record its checksum, as a new upload would."""
     _stored_path(source_id, filename).write_text(content)
     with SessionLocal() as db:
-        source = db.get(DataSource, UUID(str(source_id)))
+        source = db.get_one(DataSource, UUID(str(source_id)))
         source.checksum = hashlib.sha256(content.encode()).hexdigest()
         db.commit()
 
@@ -206,7 +206,7 @@ def _run_queued(job_id: UUID) -> CurationAction:
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     with SessionLocal() as db:
-        job = db.get(IngestionJob, job_id)
+        job = db.get_one(IngestionJob, job_id)
         assert job.status == "completed", job.error_detail
         return db.get(CurationAction, UUID(job.step_details["worker"]["curation_action_id"]))
 
@@ -320,7 +320,7 @@ def test_reprocess_replays_then_reverses_current_rows(
             column_name="pH",
             row_index=0,
         )
-        job = db.get(IngestionJob, replacement_job_id)
+        job = db.get_one(IngestionJob, replacement_job_id)
         replay_events = (
             db.query(AuditLog)
             .filter(
@@ -365,7 +365,7 @@ def test_reprocess_replays_then_reverses_current_rows(
         assert edit_reversal.target_identity == cell_target_identities([replayed_edit.cell])
         assert restored_invalid.quality == "good"
         assert restored_edit.value == 0.25
-        assert db.get(MeasurementType, remapped_third_column.measurement_type_id).code == (
+        assert db.get_one(MeasurementType, remapped_third_column.measurement_type_id).code == (
             "temperature"
         )
         assert job.step_details["curation_replay"] == {
@@ -388,7 +388,7 @@ def test_reprocess_refuses_a_stored_file_that_is_not_the_uploaded_file(
     run_id = UUID(payload["run_id"])
     with SessionLocal() as db:
         rows_before = _generation_rows(db, initial_job_id)
-        revision_before = db.get(Run, run_id).data_revision
+        revision_before = db.get_one(Run, run_id).data_revision
         assert len(rows_before) == 3
 
     changed = SOURCE_CSV.replace("13.0", "31.0")
@@ -397,7 +397,7 @@ def test_reprocess_refuses_a_stored_file_that_is_not_the_uploaded_file(
     _run_failing_reprocess()
 
     with SessionLocal() as db:
-        replacement = db.get(IngestionJob, replacement_job_id)
+        replacement = db.get_one(IngestionJob, replacement_job_id)
         assert replacement.status == "dead_letter"
         assert replacement.failure_kind == "permanent"
         assert replacement.error_detail["step"] == "parse"
@@ -412,9 +412,9 @@ def test_reprocess_refuses_a_stored_file_that_is_not_the_uploaded_file(
             == hashlib.sha256(changed.encode()).hexdigest()
         )
         assert _generation_rows(db, replacement_job_id) == []
-        assert db.get(IngestionJob, initial_job_id).status == "completed"
+        assert db.get_one(IngestionJob, initial_job_id).status == "completed"
         assert _generation_rows(db, initial_job_id) == rows_before
-        assert db.get(Run, run_id).data_revision == revision_before
+        assert db.get_one(Run, run_id).data_revision == revision_before
 
 
 @pytest.mark.integration
@@ -427,7 +427,7 @@ def test_reprocess_reads_a_stored_file_that_is_the_uploaded_file(
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        assert db.get(IngestionJob, UUID(payload["job_id"])).status == "completed"
+        assert db.get_one(IngestionJob, UUID(payload["job_id"])).status == "completed"
 
     replacement_job_id = _enqueue_reprocess(source_id)
     completed = _run_reprocess()
@@ -460,7 +460,7 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
     assert completed.status == "completed"
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, replacement_job_id)
+        job = db.get_one(IngestionJob, replacement_job_id)
         result = job.step_details["result"]
         orphan_events = (
             db.query(AuditLog)
@@ -542,10 +542,10 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
             .order_by(AcquisitionSourceSegment.id)
             .all()
         )
-        uploaded_before = db.get(UploadedFile, file_id)
+        uploaded_before = db.get_one(UploadedFile, file_id)
         upload_status_before = uploaded_before.status
         upload_metadata_before = dict(uploaded_before.upload_metadata or {})
-        run_before = db.get(Run, run_id)
+        run_before = db.get_one(Run, run_id)
         run_status_before = run_before.status
         revision_before = run_before.data_revision
         assert len(rows_before) == 3
@@ -555,7 +555,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
     _run_failing_reprocess()
 
     with SessionLocal() as db:
-        replacement = db.get(IngestionJob, replacement_job_id)
+        replacement = db.get_one(IngestionJob, replacement_job_id)
         assert (
             db.query(AcquisitionSourceSegment.id)
             .filter(
@@ -582,13 +582,13 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         assert _generation_rows(db, replacement_job_id) == []
 
         # The prior generation, its mapping lineage and its artifacts are untouched.
-        assert db.get(IngestionJob, initial_job_id).status == "completed"
+        assert db.get_one(IngestionJob, initial_job_id).status == "completed"
         assert _generation_rows(db, initial_job_id) == rows_before
         assert _mapping_rows(db, source_id) == mappings_before
-        uploaded_after = db.get(UploadedFile, file_id)
+        uploaded_after = db.get_one(UploadedFile, file_id)
         assert uploaded_after.status == upload_status_before
         assert dict(uploaded_after.upload_metadata or {}) == upload_metadata_before
-        run_after = db.get(Run, run_id)
+        run_after = db.get_one(Run, run_id)
         assert run_after.status == run_status_before
         assert run_after.data_revision == revision_before
 
@@ -626,14 +626,14 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
     remap_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
 
     with SessionLocal() as db:
-        assert db.get(IngestionJob, remap_job_id).status == "completed"
+        assert db.get_one(IngestionJob, remap_job_id).status == "completed"
         remapped = _measurement_for_source_cell(
             db,
             source_id=source_id,
             column_name="pH",
             row_index=0,
         )
-        assert db.get(MeasurementType, remapped.measurement_type_id).code == "temperature"
+        assert db.get_one(MeasurementType, remapped.measurement_type_id).code == "temperature"
 
 
 @pytest.mark.integration
@@ -728,7 +728,7 @@ def test_a_replay_whose_audit_fails_raises_the_database_error(
     monkeypatch.setenv("AUDIT_STRICT", strict)
 
     with SessionLocal() as db:
-        source = db.get(DataSource, UUID(payload["data_source_id"]))
+        source = db.get_one(DataSource, UUID(payload["data_source_id"]))
         job = db.query(IngestionJob).filter(IngestionJob.data_source_id == source.id).one()
         with pytest.raises(DBAPIError, match="forced audit failure"):
             replay_curation_actions(
@@ -955,7 +955,7 @@ def test_reprocess_keeps_the_applied_mark_after_reversing_an_earlier_mark(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        job = db.get(IngestionJob, replacement_job_id)
+        job = db.get_one(IngestionJob, replacement_job_id)
         assert replayed.quality == "suspect"
         assert job.step_details["curation_replay"] == {
             "replayed_action_ids": replayed_action_ids,
@@ -1073,7 +1073,7 @@ def test_correction_committed_before_replay_lock_is_replayed(
                 column_name="Glucose (g/L)",
                 row_index=0,
             )
-            job = verification_db.get(IngestionJob, replacement_job_id)
+            job = verification_db.get_one(IngestionJob, replacement_job_id)
             assert replayed.quality == "bad"
             assert job.step_details["curation_replay"] == {
                 "replayed_action_ids": [action_id],
@@ -1199,7 +1199,7 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
     }
 
     with SessionLocal() as db:
-        original = db.get(CurationAction, remap_id)
+        original = db.get_one(CurationAction, remap_id)
         restored = _measurement_for_source_cell(
             db,
             source_id=payload["data_source_id"],
@@ -1214,9 +1214,9 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             )
             .all()
         )
-        job = db.get(IngestionJob, reverse_job_id)
+        job = db.get_one(IngestionJob, reverse_job_id)
         assert original.status == "reversed"
-        assert db.get(MeasurementType, restored.measurement_type_id).code == "ph"
+        assert db.get_one(MeasurementType, restored.measurement_type_id).code == "ph"
         assert job.step_details["curation_replay"] == {
             "replayed_action_ids": [],
             "orphaned_action_ids": [],
@@ -1242,8 +1242,8 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
     payload = _upload_and_ingest(client, monkeypatch, tmp_path, content=content)
     with SessionLocal() as db:
         job = db.get_one(IngestionJob, UUID(payload["job_id"]))
-        run = db.get(Run, UUID(payload["run_id"]))
-        uploaded = db.get(UploadedFile, UUID(payload["file_id"]))
+        run = db.get_one(Run, UUID(payload["run_id"]))
+        uploaded = db.get_one(UploadedFile, UUID(payload["file_id"]))
         assert job.status == "dead_letter"
         assert db.get_one(Job, job.id).state == "failed"
         assert job.error_detail["code"] == "no_rows_parsed"
@@ -1348,7 +1348,7 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
     assert completed.status == "completed"
 
     with SessionLocal() as db:
-        job = db.get(IngestionJob, replacement_job_id)
+        job = db.get_one(IngestionJob, replacement_job_id)
         assert job.step_details["curation_replay"]["orphaned_action_ids"] == [action_id]
         orphan = (
             db.query(AuditLog)

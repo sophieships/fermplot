@@ -380,6 +380,6 @@ def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
             CurationAction.audit_target_metadata.contains({"run_ids": [run_id]})
         )
         assert [action.id for action in actions] == [UUID(first.json()["id"])]
-        assert db.get(Run, UUID(run_id)).data_revision == int(
+        assert db.get_one(Run, UUID(run_id)).data_revision == int(
             first.json()["run_data_revisions"][0]["data_revision"]
         )

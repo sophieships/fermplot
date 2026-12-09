@@ -146,7 +146,7 @@ def test_replay_orphans_an_action_whose_after_state_names_no_cell_and_says_so(
     assert response.json()["affected_count"] == 0
     assert _glucose_quality(source_id) == "good"
     with SessionLocal() as db:
-        assert db.get(CurationAction, action_id).status == "reversed"
+        assert db.get_one(CurationAction, action_id).status == "reversed"
 
 
 @pytest.mark.integration
@@ -166,7 +166,7 @@ def test_reversal_restores_the_point_of_an_action_whose_states_name_no_cell(
     assert response.json()["affected_count"] == 1
     assert _glucose_quality(source_id) == "good"
     with SessionLocal() as db:
-        assert db.get(CurationAction, action_id).status == "reversed"
+        assert db.get_one(CurationAction, action_id).status == "reversed"
 
 
 @pytest.mark.integration
@@ -266,7 +266,7 @@ def test_reversing_an_orphaned_remap_retires_it(
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     with SessionLocal() as db:
-        job = db.get(IngestionJob, response.json()["result"]["id"])
+        job = db.get_one(IngestionJob, response.json()["result"]["id"])
         assert job.status == "completed", job.error_detail
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], remap_id)
@@ -308,7 +308,7 @@ def test_reversing_a_multi_source_orphan_restores_the_other_source(
     assert response.json()["affected_count"] == 1
     assert _glucose_quality(source_b["data_source_id"], row_index=1) == original_quality
     with SessionLocal() as db:
-        assert db.get(CurationAction, action_id).status == "reversed"
+        assert db.get_one(CurationAction, action_id).status == "reversed"
 
 
 @pytest.mark.integration
