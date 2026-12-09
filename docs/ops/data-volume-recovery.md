@@ -2,7 +2,6 @@
 
 Alpha sends nightly and pre-migration PostgreSQL dumps to S3. The dumps exclude
 uploads and retained inputs. See [Backups and restore](deploy-production.md#i-backups-and-restore).
-If the S3 backup bucket's lifecycle rule changes, update the [privacy notice](https://fermplot.com/privacy).
 
 The encrypted data volume holds PostgreSQL, uploads and retained inputs. One EBS
 snapshot captures them together. Before admitting the first real user, enable daily
@@ -56,3 +55,12 @@ revision, and those results in the private operator record. Schedule retention a
 alarm checks after the first week. The scheduled copies share the production
 account's administration, so keep separately administered recovery as a distinct
 control.
+
+## SQL backup retention
+
+At the next rebuild, set the S3 lifecycle rule to expire current versions after 28 days.
+S3 adds a delete marker at expiration and keeps the dump as a noncurrent version.
+Set S3 to delete noncurrent versions after 7 more days. This schedules each dump for
+permanent deletion 35 days after upload. S3 rounds expiration dates up to midnight UTC
+and can take longer to delete a dump. See [S3 lifecycle timing](https://docs.aws.amazon.com/AmazonS3/latest/userguide/troubleshoot-lifecycle.html).
+If the rule changes, update the [privacy notice](https://fermplot.com/privacy).

@@ -94,7 +94,7 @@ Already on the box; do not redo:
 | Security group | `fermplot-alpha` |
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
-| S3 bucket | `s3://fermplot-backups-<aws-account-id>`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
+| S3 bucket | `s3://fermplot-backups-<aws-account-id>`, us-east-1, versioning on, SSE-S3, block public access. At the next rebuild, set the lifecycle to 28 days for current versions and 7 days for noncurrent versions. |
 | IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<alpha-origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
@@ -789,9 +789,10 @@ logging to `/var/log/fermplot-backup.log`. It builds the bucket name from the ac
 its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 `scripts/ops/pg-restore-rehearsal.sh` does the same. It needs no AWS keys: the instance profile
 `fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
-`s3:GetObject`. The S3 lifecycle rule expires current versions after 35 days. It deletes
-older versions 7 days after they become noncurrent. If the rule changes, update the
-[privacy notice](https://fermplot.com/privacy).
+`s3:GetObject`.
+
+See the [35-day S3 deletion schedule](data-volume-recovery.md#sql-backup-retention)
+for the next rebuild.
 
 Install (the script is synced to the box by (d)(2)). Use the
 [backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
