@@ -29,9 +29,10 @@ this deployment before running the commands. The import ID is the value of
      --query 'DeliveryOptions.TlsPolicy' --output text
    ```
 
-7. Verify delivery of an invite to a controlled mailbox.
-8. Verify delivery of a password reset to the same mailbox.
-9. Confirm that bounce notifications still reach the operator.
+7. Verify that the output is `REQUIRE`.
+8. Verify delivery of an invite to a controlled mailbox.
+9. Verify delivery of a password reset to the same mailbox.
+10. Confirm that bounce notifications still reach the operator.
 
 An API response accepting the request doesn't confirm email delivery.
 
