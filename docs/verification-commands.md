@@ -128,7 +128,9 @@ Ordinary pull requests run the bounded `make ci-pr` plan in two jobs.
 runner with Postgres. `Pull-request gate (static, selected tests, core set)` runs the
 remaining lanes. Both jobs use the same pull-request event diff, and `CI success`
 requires both to pass. Local `make ci-pr` and `make test-changed` run their bounded
-lanes together.
+lanes together. The hosted bounded gate installs the backend test and lint groups.
+Graphviz and the docs group are required for the ER diagram and Sphinx HTML build.
+The full backend job builds both on main and when a merge-train batch selects that job.
 
 The bounded plan runs static checks, the backend core set and import-selected tests,
 up to 30 backend and 25 frontend test files. When backend selection exceeds its cap
