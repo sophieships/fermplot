@@ -1,6 +1,7 @@
 """Allow density and evaporation inputs on measured and weighed run volumes.
 
-Alpha needs a corpus reload through the slot rebuild.
+Alpha needs a corpus reload through the slot rebuild because the upgrade refuses
+existing declarations with a density at or below zero.
 """
 
 import sqlalchemy as sa
@@ -39,8 +40,17 @@ def _replace_checks(density: str, evaporation: str) -> None:
 
 
 def upgrade() -> None:
-    """Allow optional inputs on independent volume sources."""
+    """Allow optional inputs and require positive declared density values."""
     op.execute("SET LOCAL lock_timeout = '5s'")
+    op.execute(f"LOCK TABLE {_TABLE} IN ACCESS EXCLUSIVE MODE")
+    incompatible = op.get_bind().scalar(
+        sa.text(f"SELECT EXISTS (SELECT 1 FROM {_TABLE} WHERE NOT ({_DENSITY_VALUE_CHECK}))")
+    )
+    if incompatible:
+        raise RuntimeError(
+            "Cannot upgrade 0166 while run volume sources declare a density at or below zero. "
+            "Correct those densities or reload from the corpus before upgrading."
+        )
     allowed = "source <> 'controller'"
     _replace_checks(
         _DENSITY_CHECK.format(allowed=allowed), _EVAPORATION_CHECK.format(allowed=allowed)
