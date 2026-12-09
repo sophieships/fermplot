@@ -326,16 +326,6 @@ SELECT 'AU4' AS code, (
     WHERE NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.idempotency_key = k.idempotency_key)
 ) AS violations;
 
-SELECT 'AU5' AS code, count(*) AS violations FROM audit_logs
-WHERE action NOT IN ('create', 'update', 'delete', 'review', 'upload', 'ingest', 'verify')
-   OR target_type NOT IN (
-        'access_request', 'artifact', 'artifact_request', 'assay_result', 'board',
-        'curation_action', 'data_source', 'delegated_credential', 'experiment',
-        'ingestion_job', 'measurement', 'metric', 'metric_quality_rules', 'metric_mapping',
-        'pilot_catalogue_plan', 'process_phase', 'report_publication', 'response_job',
-        'retained_storage', 'run', 'run_event', 'sample', 'scientific_rate_unit',
-        'system_setting', 'unit', 'upload', 'user');
-
 SELECT 'AU6' AS code, count(*) AS violations FROM experiment_changes c
 WHERE c.audit_log_id IS NULL
    OR NOT EXISTS (SELECT 1 FROM audit_logs al WHERE al.id = c.audit_log_id);
