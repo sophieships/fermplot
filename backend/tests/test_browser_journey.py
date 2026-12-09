@@ -1,6 +1,7 @@
 """Tests for stopping the browser journey's Playwright runner."""
 
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -57,8 +58,10 @@ def test_signal_stops_the_runners_detached_server(signum, whole_group):
         start_new_session=True,
     )
     assert wrapper.stdout is not None
-    server = int(wrapper.stdout.readline())
+    server = None
     try:
+        assert select.select([wrapper.stdout], [], [], 10)[0], "runner did not start"
+        server = int(wrapper.stdout.readline())
         if whole_group:
             os.killpg(wrapper.pid, signum)
         else:
@@ -69,7 +72,7 @@ def test_signal_stops_the_runners_detached_server(signum, whole_group):
             time.sleep(0.05)
         assert not _alive(server)
     finally:
-        if _alive(server):
+        if server is not None and _alive(server):
             os.killpg(server, signal.SIGKILL)
         wrapper.kill()
         wrapper.communicate()
