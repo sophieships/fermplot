@@ -1,26 +1,39 @@
 # Synthetic corpus — literature sources
 
-Parameter ranges and trajectory signatures for the six process families in the alpha designed corpus, with a
-citation per row. Owned by the literature lane (L1); simulator authors add a citation line next to each
-parameter they take from here.
+This document gives parameter ranges and trajectory signatures for the six process
+families in the alpha designed corpus. Each row has a citation. The literature lane
+(L1) owns this document. Simulator authors add a citation line next to each parameter
+they take from it.
 
-**How to read a row.** A number in a row is the value its cited source reports. A row that cites a source for a
-mechanism, a definition or a model structure takes no number from it. Rows tagged **EJ** are *engineering
-judgement*: plausible values that no source in this file supports. Treat EJ rows as tunable, not as facts. Where
-a source measured one strain, one clone or one scale, the row says so — a single measurement is not a universal
-constant.
+**How to read a row.** A number in a row is the value its cited source reports. A row
+that cites a source for a mechanism, a definition, or a model structure takes no number
+from it. Rows marked **EJ** give *engineering judgment*, or plausible values that no
+source in this file supports. Treat EJ values as adjustable assumptions.
 
-Abbreviations: DCW dry cell weight, WCW wet cell weight; VCD viable cell density; OUR oxygen uptake rate; CER
-carbon dioxide evolution rate; RQ respiratory quotient; qP specific productivity; IVCD/IVCC integral of viable
-cell density; DO dissolved oxygen; DPI days post-induction; TS temperature shift.
+A row identifies the scope if the source measured one strain, one clone, or one scale.
+A single measurement has only that scope.
+
+Abbreviations
+
+- DCW means dry cell weight.
+- WCW means wet cell weight.
+- VCD means viable cell density.
+- OUR means oxygen uptake rate.
+- CER means carbon dioxide evolution rate.
+- RQ means respiratory quotient.
+- qP means specific productivity.
+- IVCD/IVCC means integral of viable cell density.
+- DO means dissolved oxygen.
+- DPI means days post-induction.
+- TS means temperature shift.
 
 ## Gas exports
 
-Every generated process CSV records `Air Flow (NL/min 0°C 1 atm)`, the total dry
-inlet flow at the meter's reference conditions, and `Inlet O2 (%)`, the oxygen mole
-fraction expressed as a percent. The catalogue maps them to `airflow_lpm` (canonical
+Every generated process CSV records `Air Flow (NL/min 0°C 1 atm)`. This is the total dry
+inlet flow at the meter's reference conditions. The CSV also records `Inlet O2 (%)`, the
+oxygen mole fraction as a percent. The catalog maps them to `airflow_lpm` (canonical
 `mol/h`) and `inlet_o2_percent` (`%`). The inlet reading includes oxygen enrichment.
-The outlet analyser records `O2 (%)` and `CO2 (%)` on the same dry basis.
+The outlet analyzer records `O2 (%)` and `CO2 (%)` on the same dry basis.
 
 The manifest supplies the fixed inlet CO₂ mole fraction of 0.0004. On load, fermPlot
 declares one dry inlet and one dry outlet using the ingested channels. The gas balance
@@ -75,18 +88,25 @@ degree of reduction of each simulated compound.
 | OUR at high cell density; masked hypoxia | up to ~350 mmol O2/L/h; off-gas O2 below 10 % while DO still reads 30 % under cascade control | Moreno-Cid et al., Bionet | [bionet.com PDF](https://bionet.com/wp-content/uploads/2021/10/WHITE-PAPER_Microbial-respiration.pdf) |
 | kLa, 2 L bench / 250–2,000 L with O2 enrichment | 100–400 / 150–500 1/h | **EJ** — the range is not taken from a source; García-Ochoa & Gómez 2009 (Biotechnol Adv 27:153–176, [10.1016/j.biotechadv.2008.10.006](https://doi.org/10.1016/j.biotechadv.2008.10.006)) tabulates kLa by scale. Large-scale OTR being lower than bench is stated by Moreno-Cid et al. | — |
 
-**Trajectory signature.** A lag of half an hour to two hours, then clean exponential growth on batch glucose:
-log(DCW) straight, doubling near one hour at 37 C, DO falling steeply with the agitation cascade stepping up
-behind it. Glucose then runs out — slowly at first, vertically within two or three samples — and DO spikes back
-towards saturation, off-gas CO2 collapses, and batch acetate starts being re-consumed. That spike is the cue to
-start the feed. In the feed phase residual glucose sits near the detection limit, biomass climbs on a shallower
-log-linear slope set by the feed (mu 0.1–0.2 1/h, not mu_max), the pump trace shows exponential or stepped
-structure, base accumulates as a staircase, and OUR and CER track the feed with RQ pinned near 1.0. Induction
-adds a temperature ramp to 25–30 C, a DO dip and OUR bump, then growth flattening while product accumulates.
-Acetate is the tell-tale: climbing acetate during the feed means the feed is outrunning respiratory capacity,
-and the same plot shows RQ above 1.1 and growth slowing with no substrate limitation to explain it. At high IPTG
-the signature inverts — growth arrests almost at induction, OUR *falls*, and titer is lower than at a tenth of
-the inducer.
+**Trajectory signature.** Growth starts with a lag of half an hour to two hours. The
+culture then grows exponentially on batch glucose. The log(DCW) trace is straight, with
+a doubling time near one hour at 37 C. DO falls steeply, and the agitation cascade steps
+up in response.
+
+Glucose runs out slowly at first, then drops almost vertically within two or three
+samples. DO spikes back toward saturation. Off-gas CO2 falls sharply, and the culture
+starts consuming batch acetate again. That spike is the cue to start the feed.
+
+In the feed phase, residual glucose stays near the detection limit. Biomass rises along
+a shallower log-linear slope that reflects the feed (mu 0.1–0.2 1/h) instead of mu_max.
+The pump trace shows an exponential or stepped pattern. Base accumulates in steps.
+OUR and CER track the feed, and RQ stays near 1.0.
+
+At induction, temperature ramps to 25–30 C, DO dips, and OUR rises. Growth then flattens
+while product accumulates. Rising acetate during feeding shows that the feed exceeds
+respiratory capacity. The same plot shows RQ above 1.1 and slower growth without
+substrate limitation. At high IPTG, growth stops almost at induction, OUR falls, and
+titer is lower than at a tenth of the inducer.
 
 ---
 
@@ -117,21 +137,29 @@ the inducer.
 | qO2 | 5.14–5.77 pmol/cell/day (2.14–2.40 ×10⁻¹⁰ mmol/cell/h) at DO 50 %, pH 6.8, 36.5 C; qCO2 5.31–6.36; RQ 0.98–1.14 | Goudar et al. 2011, Biotechnol Prog 27(5) | [10.1002/btpr.646](https://doi.org/10.1002/btpr.646) |
 | IVCD / IVCC | trapezoidal integral of VCD over time; qP = slope of titer vs IVCD. Worked point: 180.71 ×10⁹ cell·day/L with 3.62 g/L and qP 24.16 pg/cell/day | Janoschek et al. 2019, Biotechnol Prog | [10.1002/btpr.2757](https://doi.org/10.1002/btpr.2757) |
 
-**Trajectory signature.** From a 0.3–0.5e6 seed, VCD rises log-linearly for four or five days at 0.55–0.72 1/day,
-then bends into a broad rounded peak of 15–25e6 between day 5 and day 9 — a shoulder, not a spike, because
-feeding and the temperature shift flatten growth before anything runs out. Viability stays above 95 % through
-the peak and does *not* turn over with VCD: it plateaus for two to four days, then breaks and falls roughly
-linearly to 55–80 % by day 14, so its inflection visibly lags the VCD maximum. Titer is flat for three days,
-then accumulates near-linearly from day 4 at slope qP × VCD, still climbing after VCD has turned over — that
-post-shift stretch is where half the product comes from. Lactate makes an unmistakable hump: fast rise to
-1.5–3 g/L around day 2–4, short plateau, then a clear decline to net consumption around day 4–5; a lactate trace
-still climbing at day 14 is the signature of a sick or CO2-stressed run. Glucose under bolus feeding is a
-sawtooth — vertical jumps at each feed, a concave 24-hour decay that steepens as cell mass grows, teeth taller
-and troughs tighter onto the 3 g/L floor; continuous feeding replaces it with a nearly flat line, the visual
-tell of feed mode. Ammonium climbs to 2–5 mM; osmolality ratchets up in *steps* synchronised with each feed.
-The temperature step to 31–33 C on day 3–6 must bring its correlates on the same plot: growth arrests within a
-day, the viability decline slows, lactate consumption starts at or just after the step, and the titer slope
-steepens rather than flattens.
+**Trajectory signature.** From a 0.3–0.5e6 seed, VCD rises log-linearly for four or five
+days at 0.55–0.72 1/day. It reaches a broad, rounded peak of 15–25e6 between day 5 and
+day 9. Feeding and the temperature shift flatten growth before anything runs out.
+
+Viability stays above 95 % through the VCD peak. It stays level for two to four days,
+then falls roughly linearly to 55–80 % by day 14. The change in slope visibly follows
+the VCD maximum. Titer stays flat for three days. From day 4 it rises nearly linearly
+at slope qP × VCD and keeps rising after VCD starts to fall. Half the product comes from
+that period after the temperature shift.
+
+Lactate rises quickly to 1.5–3 g/L around day 2–4 and levels off briefly. It then
+declines clearly as net consumption starts around day 4–5. Lactate that still rises at
+day 14 signals a sick or CO2-stressed run.
+
+Bolus feeding gives glucose a sawtooth pattern. Each feed causes a vertical jump,
+followed by a concave 24-hour decay that steepens as cell mass grows. The jumps grow
+taller, and the troughs tighten around the 3 g/L floor. Continuous feeding gives a
+nearly flat trace, which distinguishes that feed mode. Ammonium rises to 2–5 mM.
+Osmolality increases in steps with each feed.
+
+The same plot must show the changes that accompany the temperature step to 31–33 C on day 3–6.
+Growth stops within a day. The decline in viability slows. Lactate consumption starts at or
+just after the step. The titer slope steepens.
 
 ---
 
@@ -164,21 +192,33 @@ Page numbers are that PDF's.
 | **Lower induction temperature — effect** | 30 C methanol fed-batch: 1 g/L, heavily proteolysed. Temperature-limited fed-batch (down to 12 C): 2 g/L full-length, no proteolysis; dead cells 4 % vs 12 %; specific AOX activity 3.5× | Jahic et al. 2003, Microb Cell Fact 2:6 | [10.1186/1475-2859-2-6](https://doi.org/10.1186/1475-2859-2-6) |
 | pH and product integrity | yield rose over pH 3–7 but product at pH 7 was partly degraded; optimum pH 6 (255 mg/L intact). Lowering to pH 3.0 inhibits neutral proteases | Schipperus et al. 2009, Appl Microbiol Biotechnol 85:293–301; Invitrogen 2002, p.5 | [10.1007/s00253-009-2082-9](https://doi.org/10.1007/s00253-009-2082-9) |
 
-**Trajectory signature.** Through the glycerol batch the culture grows near mu_max — a three-hour doubling — and
-DO falls steadily from near 100 %, bottoming just above the 20 % floor. The defining event at 18–24 h is the
-glycerol crash: respiration collapses within minutes and DO snaps back toward 100 % in a near-vertical spike,
-the single most diagnostic feature on the plot, with biomass parked near 20 g DCW/L. The glycerol feed pulls DO
-straight back down and holds it flat for four hours while biomass climbs on a linear, feed-dictated ramp;
-product stays at exactly zero because AOX1 is still repressed. Switching to methanol gives the adaptation
-signature: two to three hours of erratic, noisy DO while methanol transiently accumulates, after which the trace
-goes quiet and spike-recovery drops under a minute — that settling, not the clock, is what says adaptation is
-done. Each feed step shows as a step down in DO and up in OUR, and RQ drops from ~0.63 on glycerol to ~0.52 on
-methanol and stays there; RQ climbing back toward 1 means methanol is accumulating past ~3.6 g/L into the
-inhibited regime. Biomass keeps rising but flattens as Yxs falls from 0.67 to 0.40 g/g. Product, invisible for
-fifty hours, appears a few hours after adaptation and then accumulates close to linearly — constant qP on
-near-constant biomass — so titer tracks integrated methanol far better than biomass. Titer rolling over while
-biomass is flat is proteolysis from dying cells; a DO sag that will not recover after a feed step means the
-transfer ceiling was hit and the feed, not the agitation, has to come back first.
+**Trajectory signature.** During the glycerol batch, the culture grows near mu_max and
+doubles in three hours. DO falls steadily from near 100 % to just above the 20 % floor.
+Glycerol depletion at 18–24 h is the defining event. Respiration falls sharply within
+minutes.
+
+DO returns toward 100 % in a near-vertical spike, the clearest sign on the plot.
+Biomass stays near 20 g DCW/L at that point.
+
+The glycerol feed drives DO straight back down and holds it flat for four hours.
+Biomass rises linearly at a rate set by the feed. AOX1 repression keeps product at
+exactly zero.
+
+The switch to methanol starts a two- to three-hour period of erratic, noisy DO. Methanol
+accumulates temporarily. When adaptation ends, the DO trace settles and recovery from a
+spike takes less than a minute. Use that settling as the sign of completed adaptation
+independent of elapsed time.
+
+Each feed step lowers DO and raises OUR. RQ drops from ~0.63 on glycerol to ~0.52 on
+methanol and stays there. If RQ rises toward 1, methanol is accumulating past ~3.6 g/L
+into the range that inhibits growth. Biomass keeps rising, but more slowly as Yxs falls
+from 0.67 to 0.40 g/g.
+
+Product remains undetectable for fifty hours. It appears a few hours after adaptation
+and then accumulates almost linearly. Constant qP on nearly constant biomass makes titer
+track integrated methanol much more closely than biomass. Falling titer with flat biomass
+indicates proteolysis from dying cells. A DO drop without recovery after a feed step shows
+that transfer reached its limit. Reduce feed before reducing agitation.
 
 ---
 
@@ -205,23 +245,34 @@ transfer ceiling was hit and the feed, not the agitation, has to come back first
 | Diauxic growth on ethanol after glucose exhaustion | 0.06–0.11 1/h second exponential phase | Ji et al. 2016, SpringerPlus | [10.1186/s40064-016-2151-3](https://doi.org/10.1186/s40064-016-2151-3) |
 | CER, peak volumetric | 40–120 mmol/L/h for a 20–50 g/L glucose aerobic batch at 5–10 g DCW/L | **EJ** — derive as RQ × OUR with OUR capped at the measured 12 mmol O2/g/h | — |
 
-**Caution for simulator authors.** Ji et al. 2016 report first-phase mu up to 0.98–0.99 1/h on 10–40 g/L glucose,
-far above the 0.35–0.42 1/h consensus from the Delft chemostat literature and almost certainly an OD artefact.
+**Caution for simulator authors.** On 10–40 g/L glucose, Ji et al. 2016 report first-phase
+mu up to 0.98–0.99 1/h. This is far above the Delft chemostat literature's consensus of
+0.35–0.42 1/h. The difference is almost certainly an OD artifact.
 Use the van Hoek / Perli / Otterstedt band for mu_max and take only the yield and diauxic numbers from Ji et al.
 
-**Trajectory signature.** Ethanol must start rising at the same instant glucose starts falling. There is no
-respiratory "induction" delay: overflow begins the moment specific glucose uptake exceeds ~2.5–2.8 mmol/g/h,
-which at 20–50 g/L glucose is satisfied from the first minute. RQ therefore jumps from ~1.0 to well above 1
-almost immediately and plateaus around 2–3.5 through the glucose phase; it does not creep up late. Biomass stays
-visibly flat-yielding at Yxs 0.15–0.20 g/g rather than the 0.49 g/g of respiratory growth, so the biomass curve
-is shallow while ethanol is steep at about 0.40 g/g. Glycerol accumulates monotonically and never falls while
-glucose remains. DO drops fast early then recovers sharply the moment glucose is exhausted, because the
-fermentative flux was driving the high uptake rate. If the vessel is genuinely aerobic and ethanol is below
-inhibitory levels, a diauxic break follows: a short lag, then a second, far slower exponential on ethanol at
-0.06–0.11 1/h, RQ falling back toward 1 and biomass resuming at high yield. Plots showing ethanol appearing only
-after glucose is half gone, RQ near 1 throughout, biomass yield near 0.5 g/g on high glucose, or glycerol
-plateauing then falling during the glucose phase, read as wrong. At VHG the diauxic phase should not appear at
-all: at 80–130 g/L ethanol growth is arrested and the run ends on residual sugar or a flat terminal plateau.
+**Trajectory signature.** Ethanol must start rising at the same instant glucose starts
+falling. There is no respiratory "induction" delay. Overflow begins when specific
+glucose uptake exceeds ~2.5–2.8 mmol/g/h. At 20–50 g/L glucose, uptake exceeds that
+threshold from the first minute.
+
+RQ therefore jumps from ~1.0 to well above 1 almost
+immediately. It plateaus around 2–3.5 through the glucose phase, with no delayed rise.
+
+At Yxs 0.15–0.20 g/g, biomass rises slowly. Respiratory growth yields 0.49 g/g. The
+ethanol curve rises steeply at about 0.40 g/g. Glycerol accumulates monotonically and
+never falls while glucose remains. DO drops quickly early on. It recovers sharply as
+soon as the cells use up the glucose, because fermentative flux drives the high uptake rate.
+
+If the vessel is genuinely aerobic and ethanol stays below inhibitory levels, a diauxic
+break follows. After a short lag, a second, much slower exponential growth phase on
+ethanol starts at 0.06–0.11 1/h. RQ falls back toward 1, and biomass growth resumes at
+high yield.
+
+Ethanol appearing only after half the glucose is gone indicates an incorrect plot.
+The same holds if RQ stays near 1, or biomass yield stays near 0.5 g/g on high glucose.
+A glycerol trace that levels off and then falls during the glucose phase also indicates
+an incorrect plot. At VHG the diauxic phase should not appear at all. At 80–130 g/L,
+ethanol stops growth, and the run ends with residual sugar or a flat terminal plateau.
 
 ---
 
@@ -251,19 +302,25 @@ all: at 80–130 g/L ethanol growth is arrested and the run ends on residual sug
 | Foam | surfactin-driven; foam centrifuge (2,960 rpm) plus antifoam dosed off an exhaust-gas foam sensor; 0.3 % v/v antifoam as needed | Klausmann et al. 2021; Rao et al. 2025 | [10.1007/s00253-021-11330-x](https://doi.org/10.1007/s00253-021-11330-x) |
 | Sporulation as end-of-run risk | HCD fed-batch used a sporulation-deficient *spo0A* frameshift derivative to reach 88 g/L DCW | Klausmann et al. 2021, Appl Microbiol Biotechnol | [10.1007/s00253-021-11330-x](https://doi.org/10.1007/s00253-021-11330-x) |
 
-**Trajectory signature.** The batch phase is short and violent: at mu_max ~0.67 1/h biomass doubles in about an
-hour, so DCW climbs near-vertically for the first 6–10 h while DO crashes to setpoint and agitation runs to its
-ceiling. On batch glucose the culture overflows — acetate and acetoin spike while glucose is still in excess,
-acetate reaching ~3 g/L whenever carbon supply outruns the mu ≈ 0.25–0.3 1/h uptake ceiling. Batch-end shows the
-classic exhaustion notch: a sharp DO spike and a pH bump. Acetoin is drawn back down under carbon limitation,
-but acetate re-consumption is sluggish and incomplete because *B. subtilis* has no glyoxylate shunt, so a small
-acetate shoulder persists rather than vanishing. Under exponential feed at mu_set 0.04–0.1 1/h the biomass curve
-bends into a slow, nearly linear climb and plateaus between 40 and 90 g/L. Product is the mirror image: flat
-through batch, accumulating through the feed phase, then — in a wild-type host — flattening and bending
-*downward* late as AprE/NprE and lysis-released AprX degrade it. The same run in WB600/WB800 gives a flat-topped
-rather than declining product trace, and that is the single most diagnostic difference between the two hosts on
-a plot. Each antifoam shot shows as a step in kLa and a matching DO dip; viscosity stays water-like, so the
-power draw tracks gas hold-up and foam, not rheology.
+**Trajectory signature.** The batch phase is short, with rapid growth. At mu_max ~0.67
+1/h, biomass doubles in about an hour. DCW rises almost vertically for the first 6–10 h.
+DO drops sharply to its setpoint, and agitation reaches its upper limit.
+
+In the batch, acetate and acetoin spike while glucose is still in excess. Acetate reaches ~3 g/L
+whenever carbon supply exceeds the uptake limit at mu ≈ 0.25–0.3 1/h.
+
+A sharp DO spike and a rise in pH mark glucose depletion at the end of the batch.
+Under carbon limitation, the culture takes up acetoin. *B. subtilis* lacks a glyoxylate
+shunt, so it consumes acetate again slowly and incompletely. The acetate trace keeps a
+small shoulder. Under exponential feed at mu_set 0.04–0.1 1/h, biomass rises slowly and
+nearly linearly. It plateaus between 40 and 90 g/L.
+
+Product stays flat during the batch and accumulates during feeding. Late in a wild-type
+run, product levels off and falls as AprE/NprE and AprX from lysis degrade it. With
+WB600/WB800, the same run gives a flat-topped product trace. This difference in product
+trace is the clearest way to distinguish the hosts on a plot. Each antifoam shot causes
+a step in kLa and a matching DO dip. Viscosity stays close to that of water, so power
+draw tracks gas hold-up and foam independently of rheology.
 
 ---
 
@@ -305,21 +362,31 @@ only.**
 | "Trophophase = 40–50 h" | reference batch shows growth essentially finished by ~48 h (mu < 0.008 1/h), operational feed cut at 24 h | **EJ** rounding, not a quoted value | — |
 | A DO setpoint of 20–40 % | IndPenSim has no DO controller; DO is a free variable driven by the aeration/pressure/agitation recipe | **EJ** — a modelling choice, not an IndPenSim parameter | — |
 
-**Trajectory signature.** Biomass is the tell: a steep exponential from ~0.5 g/L for the first day (mu 0.08–0.17
-1/h, doubling 4–9 h), a visible knee at 24 h when the sugar feed is cut from its 150 L/h peak to 30 L/h, then a
-long decelerating crawl to a plateau near 22–23 g DCW/L between 120 and 145 h — the trophophase is effectively
-over by two days even though the run has another eight to go. After the plateau the biomass line *turns down*,
-losing ~3 g/L over the last 90 h as hyphae vacuolate and autolyse; a penicillin plot whose biomass rises
-monotonically to harvest reads as wrong. Penicillin stays at zero for the first 24–36 h, then climbs almost
-ruler-straight at 0.10–0.19 g/L/h through the whole idiophase to 23–32 g/L, flattening in the final 20–30 h as
-first-order hydrolysis and the shrinking productive biomass match synthesis. Residual sugar collapses to about
-1 mg/L within the first day and stays pinned there — synthesis itself peaks at ~2 mg/L sugar, so feeding harder
-buys catabolite repression, not titer, and substrate needs a log axis or a feed-rate plot to be visible at all.
-Viscosity climbs from ~4 cP to a peak near 80 cP around 155 h then sags with lysis, and since kLa scales as
-viscosity^−0.38 the DO trace is its mirror image: a sharp crisis at peak growth, fought with a staircase of
-aeration and head pressure rather than a DO controller. Volume ramps toward 85 kL and then saw-tooths downward
-as 4,000 L/h discharge pulses pull broth off every ~20 h from 100 h, so volume, weight and any mass-basis yield
-show sharp notches that concentration plots do not.
+**Trajectory signature.** The biomass trace identifies the process. Biomass grows
+exponentially from ~0.5 g/L for the first day (mu 0.08–0.17 1/h, doubling in 4–9 h).
+At 24 h, the sugar feed drops from its 150 L/h peak to 30 L/h, creating a visible bend.
+Growth then slows toward a plateau near 22–23 g DCW/L between 120 and 145 h.
+
+The trophophase is effectively over by two days. The run continues for another eight days.
+
+After the plateau, biomass loses ~3 g/L over the last 90 h as hyphae vacuolate and
+autolyze. A penicillin plot with biomass rising monotonically through harvest indicates
+an error. Penicillin stays at zero for the first 24–36 h. It then rises almost linearly
+at 0.10–0.19 g/L/h through the idiophase to 23–32 g/L. It levels off in the final 20–30 h
+as first-order hydrolysis and shrinking productive biomass match synthesis.
+
+Residual sugar falls to about 1 mg/L within the first day and stays there. Synthesis peaks
+at ~2 mg/L sugar. Increasing the feed causes catabolite repression without raising titer.
+The substrate needs a log axis or a feed-rate plot to be visible.
+
+Viscosity rises from ~4 cP to near 80 cP around 155 h, then falls with lysis. Because
+kLa scales as viscosity^−0.38, DO varies inversely with viscosity and drops sharply at
+peak growth. Steps in aeration and head pressure counter that drop without a
+DO controller.
+
+Volume rises toward 85 kL, then falls in a sawtooth pattern. From 100 h, 4,000 L/h
+discharge pulses remove broth every ~20 h. Volume, weight, and any mass-basis yield
+show sharp notches. Concentration plots show none of these notches.
 
 ---
 
@@ -370,60 +437,74 @@ show sharp notches that concentration plots do not.
 | **DO probe fouling bias** | 0.6–0.8 mg/L in prior work, 1.0 mg/L in this study (individual procedures 1.7 and 0.35 mg/L); clean-sensor negative bias 0.27–0.51 mg/L; detection threshold 0.3 mg/L; optical more affected than electrochemical | Samuelsson, Björk, Zambrano & Carlsson 2018, Water Sci Technol 78(5):1034–1044 | [10.2166/wst.2018.350](https://doi.org/10.2166/wst.2018.350) |
 | Ready-made drift fixtures | IndPenSim ships a temperature-sensor drift fault (+0.4 K ramp) and a pH-sensor drift fault (+0.1 ramp) — see §6 | IndPenSim V2.02 source | [industrialpenicillinsimulation.com](https://www.industrialpenicillinsimulation.com/) |
 
-A pH **flatline** is the "stuck" fault in Saeed et al.'s taxonomy (S = α, a constant), and is the one pathology
-noise models will not produce by accident: it is the *absence* of the base-pulse sawteeth and the ±0.02
-controller wobble every healthy pH trace carries, so a flatline fixture must suppress those too, not merely hold
-the mean. A DO **spike** fixture should follow the patent's shape — a sub-20-second excursion at irregular
-intervals, large enough to drive the cascade — rather than Gaussian outliers; a DO **drift** fixture should be a
-slow ramp of order 0.3–1.0 mg/L over days, the fouling bias Samuelsson et al. measured, not a step.
+A pH **flatline** is the "stuck" fault in Saeed et al.'s taxonomy (S = α, a constant).
+It is the only pathology that noise models do not produce by accident. Every healthy
+pH trace has base-pulse sawteeth and ±0.02 controller wobble. A flatline fixture must
+hold the mean and suppress both of those features.
 
-### Implemented vessel and measurement assumptions (2026-09-18)
+A DO **spike** fixture should follow the patent's shape. It uses sub-20-second
+excursions at irregular intervals, large enough to drive the cascade. Gaussian outliers
+do not model this shape. A DO **drift** fixture should ramp slowly by about 0.3–1.0 mg/L
+over days. This gradual change represents the fouling bias that Samuelsson et al. measured.
 
-Recipe scale is vessel capacity. Microbial families start at 60% capacity; CHO starts
-at 50%, leaving room for the 7%/day feed arm through day 14. CHO nutrient
-percentages use the working volume captured once immediately before the first nutrient
-feed; subsequent nutrient doses do not compound with the expanding broth. The cumulative
-bolus percentage and its empirical osmolality term use this same fixed reference volume.
-Glucose correction independently targets broth concentration, including dilution by both
-nutrient stock and the glucose shot.
+### Implemented vessel and measurement assumptions
 
-Evaporation is an **engineering estimate**, 0.0001 of current working volume per hour
-(about 0.24% per day). It removes solvent only; nonvolatile masses remain in the vessel.
-This is not a humidity or heat-transfer model. The balance reports cumulative evaporated
-volume and the estimate used. Capacity checks and the reported transient maximum include
-instantaneous boluses and continuous feed/base additions before evaporation; simultaneous
-losses cannot conceal overflow.
+These assumptions date to 2026-09-18.
+
+Recipe scale is vessel capacity. Microbial families start at 60% capacity. CHO starts
+at 50%, leaving room for the 7%/day feed arm through day 14. The CHO model records working
+volume once, immediately before the first nutrient feed. It uses this volume for nutrient
+percentages, so later doses do not compound as the broth expands. The cumulative bolus
+percentage and its empirical osmolality term use the same fixed reference volume.
+
+Glucose correction targets broth concentration independently. It accounts for dilution
+by both nutrient stock and the glucose shot.
+
+Evaporation is an **engineering estimate** of 0.0001 of current working volume per hour
+(about 0.24% per day). It removes only solvent. Nonvolatile masses stay in the vessel.
+The model treats neither humidity nor heat transfer. The balance reports the cumulative
+volume that evaporates and the estimate it uses.
+
+Capacity checks and the reported transient maximum include instantaneous boluses and
+continuous feed and base additions before evaporation. Simultaneous losses cannot
+conceal overflow.
 
 The controlled DO, pH and temperature probes use `reading = true state + signed offset`.
 Feedback acts on that reading, so a displayed setpoint can coexist with an offset true
-state. Run offsets retain the seeded standard deviations: 0.8 percentage points of air
-saturation, 0.01 pH and 0.12 C respectively. Temperature follows the ramped command with
-first-order vessel response; no periodic command disturbance is added. Sampling removes
-broth and its carbon inventory, including the final harvest sample, without adding an
-artificial DO spike. B17's late pathology remains an observation-only offset.
+state. Run offsets retain the seeded standard deviations of 0.8 percentage points of air
+saturation, 0.01 pH, and 0.12 C, respectively. Temperature follows the ramped command with
+first-order vessel response. The model adds no periodic command disturbance.
 
-Online measurement uncertainty separates fixed accuracy, white noise, quantization and
+Sampling removes broth and its carbon inventory, including the final harvest sample.
+It adds no artificial DO spike. B17's late pathology remains an observation-only offset.
+
+Online measurement uncertainty separates fixed accuracy, white noise, quantization, and
 bounded random-walk drift. The drift walk changes by a normal increment with standard
-deviation `0.08 * sqrt(elapsed hours)` and is clipped to [-1, 1] before multiplying each
-metric's drift budget. It has no whole-run sinusoidal period. These are labeled engineering
-assumptions, not inferred vendor guarantees. DO errors are percentage points of **air
-saturation**; offgas O2/CO2 errors are percentage points of gas volume fraction. The
-Hamilton %-vol specification above is not a direct DO-air-saturation uncertainty budget.
+deviation `0.08 * sqrt(elapsed hours)`. The simulator clips it to [-1, 1] before it
+multiplies each metric's drift budget. The walk has no whole-run sinusoidal period.
+The document labels these settings as engineering assumptions, independent of vendor guarantees.
 
-`Sampled Volume (L)` is a precise cumulative withdrawal ledger, exported without sensor
-noise or scale-dependent quantization, with five decimal places available in CSV serialization.
-Its balance provenance explicitly distinguishes the modeled withdrawal record from the
-vessel-volume sensor. Vessel volume retains 0.02% relative white noise, up to 0.1% fixed
-relative accuracy error and scale-dependent resolution (1 L at 2,000 L capacity). A 0.05 L
-withdrawal is therefore visible in the cumulative ledger without claiming it is resolvable
-in the 2,000 L vessel-volume trace.
+DO errors use percentage points of **air saturation**. Off-gas O2 and CO2 errors use
+percentage points of gas volume fraction. The Hamilton %-vol specification above does
+not give a direct uncertainty budget for DO in air saturation.
 
-Pichia's DO cascade uses a 0.05 h probe filter and a 0.005/h downward output slew
-limit, retaining transfer capacity through starvation and methanol adaptation. These are
-engineering controller settings. Upward slew remains 0.3/h; minimum agitation and airflow
-are unchanged. On the two worst baseline physical-DO sentinel seeds, the shorter filter
-alone and slower unwind alone each failed the 5% requirement; together they removed time
-below 5%. The numerical/controller event clocks and biological rates are unchanged.
+`Sampled Volume (L)` is a precise cumulative record of withdrawals. The simulator
+exports it without sensor noise or scale-dependent quantization. CSV serialization
+provides five decimal places. The balance provenance explicitly distinguishes the
+modeled withdrawal record from the vessel-volume sensor.
+
+Vessel volume retains 0.02% relative white noise and up to 0.1% fixed relative accuracy
+error. It also retains scale-dependent resolution (1 L at 2,000 L capacity). The
+cumulative record therefore shows a 0.05 L withdrawal. It makes no claim about resolving
+that withdrawal in the 2,000 L vessel-volume trace.
+
+Pichia's DO cascade uses a 0.05 h probe filter and a 0.005/h downward output slew limit.
+These engineering controller settings retain transfer capacity through starvation and
+methanol adaptation. Upward slew remains 0.3/h. Minimum agitation and airflow stay the same.
+
+Tests used the two worst baseline physical-DO sentinel seeds. The shorter filter alone
+and slower unwind alone each failed the 5% requirement. Together they removed time below
+5%. The numerical and controller event clocks and biological rates stay the same.
 
 CHO's downward DO output slew is 0.003/h, retaining oxygen-transfer capacity during
 nutrient depletion before the next daily bolus. Its upward slew, filter and PI gains

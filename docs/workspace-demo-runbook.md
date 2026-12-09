@@ -22,8 +22,8 @@ aliases, and targets that match `DEVELOPMENT_DATABASE_URL` or
 
 ## Essential Local Acceptance
 
-Start PostgreSQL, install Bun, and export explicit disposable URLs. The default
-Docker development database is exposed on port 5532:
+Start PostgreSQL, install Bun, and export explicit disposable URLs. Docker exposes
+the default development database on port 5532.
 
 ```bash
 export TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplot_test'
@@ -31,21 +31,19 @@ export TEST_MIGRATION_DATABASE_URL="$TEST_DATABASE_URL"
 make acceptance
 ```
 
-The command:
+The command follows these steps internally.
 
-1. validates the database identity before connecting;
-2. creates runner-owned temporary upload storage;
-3. runs the curated backend workspace/persona profile and controlled frontend
-   workspace-switch tests;
-4. compares every public table count, the Alembic revision, sequence values,
-   and upload-directory contents with the freshly migrated baseline;
-5. repeats the complete pass once; and
-6. resets and migrates the disposable database on every exit path.
+1. Validate the database identity before connecting.
+2. Create temporary upload storage that the runner owns.
+3. Run the selected backend workspace and persona profile and the controlled frontend workspace-switch tests.
+4. Compare every public table count, the Alembic revision, sequence values, and upload directory contents with the freshly migrated baseline.
+5. Repeat the complete pass once.
+6. Reset and migrate the disposable database on every exit path.
 
-The backend profile covers all four workspace roles across two 51-run workspaces,
-hidden and mixed IDs, quarantine, upload and worker retry ownership, mappings,
-samples and assays, curation and reversal, analysis materialization, audit
-scoping/hash versions, facets, totals, comparison, and global mutation denial.
+The backend profile covers all four workspace roles across two 51-run workspaces. It
+checks hidden and mixed IDs, quarantine, upload and worker retry ownership, and mappings.
+It also checks samples and assays, curation and reversal, saving analysis outputs, audit
+scope and hash versions, facets, totals, comparison, and refusal of global mutations.
 The frontend profile covers workspace cache/state/URL clearing, request
 ownership and cancellation, late-response rejection, later-page comparison,
 and the 12-run comparison cap.
@@ -98,9 +96,9 @@ other platform-admin catalog preparation must finish before bootstrap.
 
 ## Reset and Rebuild Both Demo Workspaces
 
-All commands in this section require `ENV=development`. The demo CLI accepts
-only the two stable seeded workspace identities, requires them to be active,
-and fixes the sandbox and company profiles to their intended workspace.
+All commands in this section require `ENV=development`. The demo CLI accepts only the
+two stable workspace identities from the seed data. It requires active workspaces and
+restricts each of the sandbox and company profiles to its intended workspace.
 
 First inspect the exact deletion inventory:
 
@@ -125,7 +123,7 @@ uv run python -m scripts.synth_data.demo_data reset \
 ```
 
 Reset preserves workspace IDs, personas, memberships, roles, and audit rows. It
-removes workspace-owned corpus content, ledger rows, retained files, and
+removes workspace-owned corpus content, corpus load records, retained files, and
 recognized orphan directories.
 
 Validate each checked-in profile before writing, then load it:
@@ -153,12 +151,13 @@ uv run python -m scripts.synth_data.demo_data bootstrap \
 ```
 
 Use `--profile company-full` in the final two commands to generate/load the
-1,000-run history. When full artifacts are absent, its first `--dry-run`
-validates only the ignored output policy and reports that generation would be
-required; it cannot preflight files that do not exist. The following real
-bootstrap generates beneath the ignored
-`backend/generated-data/company_history_1k/` root and then performs loader
-preflight before database or durable retained-source writes. Once the artifacts exist, rerun
+1,000-run history. If the full artifacts are absent, the first `--dry-run` only checks
+the policy for ignored output and reports that generation is required. It cannot
+preflight files that do not exist.
+
+The following bootstrap generates files under the
+ignored `backend/generated-data/company_history_1k/` root. It then runs the loader's
+preflight before any database or durable retained-source writes. Once the artifacts exist, rerun
 `company-full --dry-run` for a fully read-only artifact and metric preflight.
 Preview and full share stable keys: preview then full ends at 1,000 runs, while
 full then preview is an idempotent no-op.
@@ -176,7 +175,7 @@ counts 410 assay results and their 161 samples separately from time-series measu
 
 For every successful load, require `failed=0`, confirm the printed corpus
 fingerprint/generator revision, and compare the post-load reset `--dry-run`
-inventory with the table above. For the full corpus, the ledger's expected
+inventory with the table above. For the full corpus, the load record's expected
 measurement count and the loader output must equal the generated manifest's totals;
 do not substitute an estimate.
 
@@ -228,7 +227,7 @@ explicit reassignment.
 ## Resume Loads and Recover Orphan Files
 
 If bootstrap stops, rerun the same profile, workspace, actor label, and manifest.
-The ledger resumes failed/incomplete entries, adopts matching stable keys, and
+The loader uses its records to resume failed or incomplete entries, adopt matching stable keys, and
 skips completed entries. Never edit artifact bytes beneath an existing stable
 key: a changed entry or corpus fingerprint must fail closed.
 
@@ -236,21 +235,22 @@ Retained-source directories contain `.fermplot-source.json`. A reset removes a
 directory only when the marker's workspace ID and data-source ID match the
 directory name. If reset reports a cleanup error:
 
-1. keep the error and dry-run inventory in the operator notes;
-2. inspect the marker and filesystem permissions without renaming or forging it;
-3. correct the external filesystem problem; and
-4. rerun the same confirmed reset. The orphan scan still recognizes the
-   workspace marker after its database row has been removed.
+1. Keep the error and dry-run inventory in the operator notes.
+2. Inspect the marker and filesystem permissions without renaming or forging it.
+3. Correct the external filesystem problem.
+4. Rerun the same confirmed reset.
+
+The orphan scan still recognizes the workspace marker after the reset removes its database row.
 
 Do not recursively delete the whole upload root; other workspaces may own
 adjacent directories.
 
 ## Baseline Rebuild, Not Downgrade
 
-The frozen baseline cannot be downgraded. A local database behind head migrates
-forward with `uv run alembic upgrade head`; one stamped with a revision the checkout
-does not know is refused. To start over, inventory or back up any state worth keeping,
-then use the guarded `make dev-db-rebuild` to recreate and reload the explicit local
+Alembic cannot downgrade the frozen baseline. Migrate a local database behind head
+with `uv run alembic upgrade head`. Alembic refuses a database whose revision the
+checkout does not know. To start over, inventory or back up any state worth keeping.
+Then use the guarded `make dev-db-rebuild` to recreate and reload the explicit local
 development target. Never use it against a shared or irreplaceable database.
 
 ## Full-Corpus Manual Gate

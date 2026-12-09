@@ -15,8 +15,6 @@ backend/tests/fixtures/pilot_fedbatch/README.md
 docker/README.md
 docs/agents/issue-tracker.md
 docs/agents/triage-labels.md
-docs/analysis-scoring.md
-docs/company-scale-synthetic-data.md
 docs/contracts/analysis-choices.md
 docs/contracts/analysis-plan.md
 docs/contracts/artifacts.md
@@ -73,7 +71,6 @@ docs/design/claude-design-pack/exports/run-detail/_ds/fermplot-design-system-1d2
 docs/design/claude-design-pack/exports/run-detail/spec.md
 docs/design/claude-design-pack/exports/runs-list/_ds/fermplot-design-system-1d2a063d-a011-4bcd-b0b5-8baa3e765cfb/readme.md
 docs/design/claude-design-pack/exports/runs-list/spec.md
-docs/intake-layouts.md
 docs/ops/alpha-release.md
 docs/ops/audit-partitions.md
 docs/ops/company-history-corpus.md
@@ -93,12 +90,6 @@ docs/ops/scientific-readiness.md
 docs/ops/scientific-workbench-rollout.md
 docs/ops/stuck-states.md
 docs/ops/workbench-capabilities.md
-docs/pre-v0-1-migration-policy.md
-docs/scientific-regression.md
-docs/synthetic-corpus-simulators.md
-docs/synthetic-corpus-sources.md
-docs/test-audit.md
 docs/testing-speed-lessons.md
 docs/verification-commands.md
-docs/workspace-demo-runbook.md
 infra/account-audit/README.md
