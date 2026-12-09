@@ -106,29 +106,29 @@ def _duration(start: datetime, end: datetime) -> str:
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
-def render(event: dict, zone_name: str = "UTC") -> tuple[str, str]:
-    """Return the email subject and body for one alarm state change."""
+def render(event: dict, zone_name: str = "UTC") -> tuple[str, str] | None:
+    """Return the email subject and body for one alarm state change, or None to send none."""
     data = event["alarmData"]
     name = data["alarmName"]
     state = data["state"]
+    if state["value"] == "OK" and data["previousState"]["value"] != "ALARM":
+        return None
     zone = _zone(zone_name)
     since = _parse(state["timestamp"])
     previous = _parse(data["previousState"]["timestamp"])
-    template = MESSAGES.get(name, {}).get(state["value"])
-    if template is None:
-        subject = f"fermPlot alarm: {name} is {state['value']}"
-        paragraphs = [
-            data.get("configuration", {}).get("description") or name,
-            "Since: {since}",
-        ]
-    else:
-        subject, paragraphs = template
     fields = {
         "since": _when(since, zone),
         "previous": _when(previous, zone),
         "duration": _duration(previous, since),
     }
-    body = "\n\n".join(paragraph.format(**fields) for paragraph in paragraphs)
+    template = MESSAGES.get(name, {}).get(state["value"])
+    if template is None:
+        subject = f"fermPlot alarm: {name} is {state['value']}"
+        description = data.get("configuration", {}).get("description") or name
+        body = f"{description}\n\nSince: {fields['since']}"
+    else:
+        subject, paragraphs = template
+        body = "\n\n".join(paragraph.format(**fields) for paragraph in paragraphs)
     return subject, f"{body}\n\nAWS reason: {state['reason']}\n"
 
 
@@ -137,12 +137,18 @@ def handler(event: dict, _context: object) -> None:
     import boto3
 
     try:
-        subject, body = render(event, os.environ.get("DISPLAY_TZ", "UTC"))
-    except (KeyError, TypeError, ValueError) as exc:
+        rendered = render(event, os.environ.get("DISPLAY_TZ", "UTC"))
+    except Exception as exc:  # noqa: BLE001 - any rendering failure still sends the raw event
         name = event.get("alarmData", {}).get("alarmName", "unknown alarm")
-        subject = f"fermPlot alarm: {name} (unformatted)"
         raw = json.dumps(event, indent=2)  # noqa: TID251 - an email body, not a digest
-        body = f"The alarm email could not be formatted ({exc!r}).\n\n{raw}"
+        rendered = (
+            f"fermPlot alarm: {name} (unformatted)",
+            f"The alarm email could not be formatted ({exc!r}).\n\n{raw}",
+        )
+    if rendered is None:
+        return
+    subject, body = rendered
+    printable = "".join(char if " " <= char <= "~" else " " for char in subject)
     boto3.client("sns").publish(
-        TopicArn=os.environ["TOPIC_ARN"], Subject=subject[:99], Message=body
+        TopicArn=os.environ["TOPIC_ARN"], Subject=printable[:99], Message=body
     )

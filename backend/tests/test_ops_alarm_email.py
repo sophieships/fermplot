@@ -20,13 +20,13 @@ def alarm_email():
     return module
 
 
-def _event(name, state, timestamp, previous_timestamp, description="An alarm"):
+def _event(name, state, timestamp, previous_timestamp, description="An alarm", previous="OK"):
     return {
         "source": "aws.cloudwatch",
         "alarmData": {
             "alarmName": name,
             "state": {"value": state, "reason": "Threshold Crossed", "timestamp": timestamp},
-            "previousState": {"value": "OK", "timestamp": previous_timestamp},
+            "previousState": {"value": previous, "timestamp": previous_timestamp},
             "configuration": {"description": description},
         },
     }
@@ -56,6 +56,7 @@ def test_a_recovery_states_how_long_the_check_was_down(alarm_email):
             "OK",
             "2026-12-08T23:38:34.963+0000",
             "2026-12-08T16:08:34.966+0000",
+            previous="ALARM",
         ),
         "America/Los_Angeles",
     )
@@ -74,28 +75,61 @@ def test_an_unknown_alarm_or_zone_still_renders(alarm_email):
             "ALARM",
             "2026-12-08T16:08:34.966+0000",
             "2026-12-08T15:00:00.000+0000",
-            description="Something to look at",
+            description="Something to look at {}",
         ),
         "Not/AZone",
     )
 
     assert subject == "fermPlot alarm: fermplot-other is ALARM"
-    assert body.startswith("Something to look at\n\nSince: Tue 8 Dec, 16:08 UTC")
+    assert body.startswith("Something to look at {}\n\nSince: Tue 8 Dec, 16:08 UTC")
 
 
-def test_an_event_that_cannot_be_rendered_is_published_raw(alarm_email, monkeypatch):
-    published = []
+@pytest.fixture()
+def published(monkeypatch):
+    sent = []
 
     class _Client:
         def publish(self, **message):
-            published.append(message)
+            sent.append(message)
 
     monkeypatch.setitem(
         sys.modules, "boto3", types.SimpleNamespace(client=lambda service: _Client())
     )
     monkeypatch.setenv("TOPIC_ARN", "arn:aws:sns:us-east-1:000000000000:alarms")
+    return sent
 
+
+def test_an_event_that_cannot_be_rendered_is_published_raw(alarm_email, published):
     alarm_email.handler({"alarmData": {"alarmName": "fermplot-stuck-states"}}, None)
 
     assert published[0]["Subject"] == "fermPlot alarm: fermplot-stuck-states (unformatted)"
     assert '"alarmName": "fermplot-stuck-states"' in published[0]["Message"]
+
+
+def test_a_first_ok_after_no_data_sends_no_recovery_email(alarm_email, published):
+    alarm_email.handler(
+        _event(
+            "fermplot-stuck-states-missed",
+            "OK",
+            "2026-12-08T23:38:34.963+0000",
+            "2026-12-08T23:30:00.000+0000",
+            previous="INSUFFICIENT_DATA",
+        ),
+        None,
+    )
+
+    assert published == []
+
+
+def test_a_subject_carries_no_line_break(alarm_email, published):
+    alarm_email.handler(
+        _event(
+            "fermplot-api\u2028east",
+            "ALARM",
+            "2026-12-08T16:08:34.966+0000",
+            "2026-12-08T15:00:00.000+0000",
+        ),
+        None,
+    )
+
+    assert published[0]["Subject"] == "fermPlot alarm: fermplot-api east is ALARM"
