@@ -3,8 +3,8 @@
 import pytest
 
 from app.schemas.balance_specs import BalanceRole
-from app.services.balance.kernel.record import WithdrawalSource
-from app.services.balance.run_facts.terms import Withdrawals
+from app.services.balance.kernel import WithdrawalSource
+from app.services.balance.run_facts import Withdrawals
 from app.services.scientific_methods import Observation
 from tests.scientific_balance_fixtures import ACQUISITION, balance_spec, evaluate_fixture, run_input
 from tests.scientific_balance_fixtures import balance_value as _value

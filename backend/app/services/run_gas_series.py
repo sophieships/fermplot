@@ -20,11 +20,9 @@ from app.schemas.gas_specs import GAS_INPUT_UNITS, CompositionGas, gas_inputs
 from app.schemas.run_gas import GasPoint, GasSeries, RunGasSeriesRead
 from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
 from app.schemas.scientific_specs import SpecInput
-from app.services.balance.evaluator.gas import resolve_composition, unused_gas_inputs
-from app.services.balance.kernel.gas import composition_rates
-from app.services.balance.kernel.gas_record import CompositionRate
-from app.services.balance.kernel.record import Series
-from app.services.balance.kernel.refusals import Refusal as ReactorRefusal
+from app.services.balance.evaluator import resolve_composition, unused_gas_inputs
+from app.services.balance.kernel import CompositionRate, Series, composition_rates
+from app.services.balance.kernel import Refusal as ReactorRefusal
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
 from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.off_gas_rates import (

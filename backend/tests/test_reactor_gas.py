@@ -7,11 +7,8 @@ of 1 mol/h, and an outlet with 3 % water. Units are mol/h, g and h.
 import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
-from app.services.balance.kernel.gas import (
-    gas_totals_from_composition,
-    respiratory_quotient,
-)
-from app.services.balance.kernel.gas_record import (
+from app.services.balance.kernel import (
+    Channel,
     FlowSource,
     GasBasis,
     GasForm,
@@ -20,9 +17,12 @@ from app.services.balance.kernel.gas_record import (
     InletLine,
     Outlet,
     OutletFlowMethod,
+    Refusal,
+    RefusalReason,
+    Series,
+    gas_totals_from_composition,
+    respiratory_quotient,
 )
-from app.services.balance.kernel.record import Series
-from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
 
 DRY, WET = GasBasis.DRY, GasBasis.WET
 OXYGEN_G_PER_MOL = molar_mass(read_formula("O2", FormulaKind.MOLECULAR))

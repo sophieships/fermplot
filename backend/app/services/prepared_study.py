@@ -51,7 +51,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import ResponseValueChange
 from app.services import prepared_cells
-from app.services.balance.retained import prepared as prepared_balance
+from app.services.balance.retained import retained_evidence
 from app.services.cohort import resolve_cohort
 from app.services.experiment_conditions import current_condition_assignment
 from app.services.experiment_refusals import ExperimentRefused
@@ -268,7 +268,7 @@ def _retained(
         select(
             pointer,
             AnalysisResult.scalar_outputs.label("scalar"),
-            prepared_balance.retained_evidence(context).label("evidence"),
+            retained_evidence(context).label("evidence"),
             context["run_id"].astext.label("manifest_run_id"),
             context["run_revision"].astext.label("manifest_revision"),
             context["catalogue_epoch"].astext.label("manifest_epoch"),

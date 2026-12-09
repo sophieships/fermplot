@@ -11,7 +11,7 @@ from app.schemas.balance_specs import (
     SpecificRateParameters,
 )
 from app.schemas.scientific_specs import AllWindow, IntervalWindow, SpecInput
-from app.services.balance.evaluator.methods import evaluate_balance
+from app.services.balance.evaluator import evaluate_balance
 from scripts.analysis_scoring.columns import (
     DRY_CELL_WEIGHT,
     ETHANOL,

@@ -14,26 +14,24 @@ from app.schemas.run_solutions import (
     SpeciesLineDeclaration,
     StockLineDeclaration,
 )
-from app.services.balance.kernel.balance import species_balance
-from app.services.balance.kernel.balance_results import SpeciesBalance
-from app.services.balance.kernel.elements import (
+from app.services.balance.kernel import (
+    Channel,
     ClosureEntry,
-    Element,
-    ElementClosure,
-    UsedByCells,
-    element_closure,
-)
-from app.services.balance.kernel.record import (
     ControllerVolume,
     DensityConstant,
+    Element,
+    ElementClosure,
     ReactorRecord,
+    Refusal,
+    RefusalReason,
     Series,
+    SpeciesBalance,
     SpeciesSort,
+    UsedByCells,
+    element_closure,
+    species_balance,
 )
-from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.run_facts.terms import (
-    added_species,
-)
+from app.services.balance.run_facts import added_species
 from app.services.solution_strengths import SolutionRefused, Strengths, solution_strengths
 from app.services.species import SpeciesNumbers
 

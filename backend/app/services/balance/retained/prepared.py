@@ -17,7 +17,7 @@ from app.schemas.common import ClosedStrict, Digest
 from app.schemas.prepared_study import PreparedSpec
 from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import ResolverReason
-from app.services.balance.evaluator.results import BalanceInputAccounting
+from app.services.balance.evaluator import BalanceInputAccounting
 
 
 class _InputPin(ClosedStrict):

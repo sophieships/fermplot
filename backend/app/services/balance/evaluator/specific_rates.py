@@ -4,10 +4,13 @@ import math
 
 from app.schemas.balance_specs import BalanceParameters, SpecificRateParameters
 from app.services.balance.evaluator.results import BalanceReduction
-from app.services.balance.kernel.balance import MIN_GROWTH_OBSERVATIONS
-from app.services.balance.kernel.record import ReactorRecord
-from app.services.balance.kernel.refusals import Refusal, RefusalReason
-from app.services.balance.kernel.specific_rates import specific_rate_terms
+from app.services.balance.kernel import (
+    MIN_GROWTH_OBSERVATIONS,
+    ReactorRecord,
+    Refusal,
+    RefusalReason,
+    specific_rate_terms,
+)
 from app.services.scientific_methods import Outcome, RateFit, ReasonCode
 
 

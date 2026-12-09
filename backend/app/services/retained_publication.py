@@ -51,8 +51,7 @@ from app.schemas.retained_inputs import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import AnalysisWarning, AnalysisWarningCode
-from app.services.balance.evaluator.projection import retain_balance_result
-from app.services.balance.evaluator.results import BalanceResult
+from app.services.balance.evaluator import BalanceResult, retain_balance_result
 from app.services.response_input_digests import (
     ResponseCatalogue,
     ResponseInputDigests,

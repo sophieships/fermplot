@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.schemas.rate_interval import slope_interval
-from app.services.balance.evaluator.results import BalanceResult
+from app.services.balance.evaluator import BalanceResult
 from app.services.scientific_methods import Outcome, RateScalarResult, ScalarResult
 from scripts.analysis_scoring.corpus import CorpusRun
 

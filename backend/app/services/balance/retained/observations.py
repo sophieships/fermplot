@@ -22,10 +22,10 @@ from app.schemas.retained_balance import (
 )
 from app.schemas.retained_inputs import ResolverReason, RetainedObservation
 from app.schemas.scientific_specs import SpecOutput
-from app.services.balance.evaluator.admission import classify_balance_observations
-from app.services.balance.evaluator.repeats import (
+from app.services.balance.evaluator import (
     BalanceEvaluationInput,
     BalanceObservation,
+    classify_balance_observations,
     reduce_assay_repeats,
 )
 from app.services.balance_clock import MICROSECONDS_PER_HOUR, time_key

@@ -2,9 +2,14 @@
 
 import pytest
 
-from app.services.balance.kernel.gas import composition_rates
-from app.services.balance.kernel.gas_record import FlowSource, GasBasis, InletLine, Outlet
-from app.services.balance.kernel.record import Series
+from app.services.balance.kernel import (
+    FlowSource,
+    GasBasis,
+    InletLine,
+    Outlet,
+    Series,
+    composition_rates,
+)
 from app.services.off_gas_rates import derived_gas_series, reported_mass_basis
 
 

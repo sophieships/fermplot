@@ -50,7 +50,7 @@ from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.balance.retained.preparation import prepare_retained_balance
+from app.services.balance.retained import prepare_retained_balance
 from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_implementations import response_implementation_digests

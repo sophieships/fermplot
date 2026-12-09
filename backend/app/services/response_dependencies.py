@@ -31,8 +31,8 @@ from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
-from app.services.balance.evaluator.methods import BALANCE_METHODS
-from app.services.balance.retained.plan_admission import (
+from app.services.balance.evaluator import BALANCE_METHODS
+from app.services.balance.retained import (
     BalanceRunInputs,
     ResponsePlanAdmission,
     balance_approvals,

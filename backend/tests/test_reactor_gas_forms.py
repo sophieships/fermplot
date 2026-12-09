@@ -7,13 +7,8 @@ import pytest
 
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.balance.kernel.gas import (
-    gas_totals_from_composition,
-    gas_totals_from_rates,
-    gas_totals_from_totals,
-    respiratory_quotient,
-)
-from app.services.balance.kernel.gas_record import (
+from app.services.balance.kernel import (
+    Channel,
     ControllerRate,
     ControllerTotal,
     FlowSource,
@@ -23,10 +18,15 @@ from app.services.balance.kernel.gas_record import (
     InletLine,
     NegativeSpan,
     Outlet,
+    Refusal,
+    RefusalReason,
+    Series,
     Sign,
+    gas_totals_from_composition,
+    gas_totals_from_rates,
+    gas_totals_from_totals,
+    respiratory_quotient,
 )
-from app.services.balance.kernel.record import Series
-from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
 from app.services.scientific_methods import Outcome
 from tests import scientific_closure_fixtures as closure
 from tests.scientific_closure_fixtures import evaluate_fixture as evaluate_closure_fixture

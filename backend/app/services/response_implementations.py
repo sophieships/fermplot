@@ -4,8 +4,8 @@ from typing import cast
 
 from app.schemas.scientific_specs import BalanceMethod
 from app.services import retained_execution, scientific_methods
-from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
-from app.services.balance.retained import resolve as retained_balance
+from app.services.balance.evaluator import BALANCE_METHODS, method_implementation_digest
+from app.services.balance.retained import balance_resolver_digest
 
 
 def response_implementation_digests(method: str | None) -> tuple[str, str]:
@@ -13,7 +13,7 @@ def response_implementation_digests(method: str | None) -> tuple[str, str]:
     if method in BALANCE_METHODS:
         return (
             method_implementation_digest(cast(BalanceMethod, method)),
-            retained_balance.balance_resolver_digest(),
+            balance_resolver_digest(),
         )
     return (
         scientific_methods.IMPLEMENTATION_DIGEST,

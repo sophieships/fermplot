@@ -23,26 +23,25 @@ from app.schemas.run_solutions import SolutionNotBuilt
 from app.schemas.run_volumes import DensityFromSeries, EvaporationFromSeries
 from app.schemas.scientific_specs import SpecInput
 from app.schemas.series import AcquisitionRead, NativeOrigin
-from app.services.balance.evaluator.admission import classify_balance_observations
-from app.services.balance.evaluator.closure import (
-    _entries,
-    evaluate_closure,
-    unused_closure_species,
-)
-from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
-from app.services.balance.evaluator.mass import evaluate_mass_closure
-from app.services.balance.evaluator.methods import (
+from app.services.balance.evaluator import (
     BALANCE_METHODS,
+    BalanceInputAccounting,
+    BalanceResult,
+    classify_balance_observations,
+    closure_entries,
     evaluate_balance,
+    evaluate_closure,
+    evaluate_mass_closure,
+    gas_totals,
     method_implementation_digest,
+    refused,
+    unused_closure_species,
+    unused_gas_inputs,
 )
-from app.services.balance.evaluator.results import BalanceInputAccounting, BalanceResult, refused
-from app.services.balance.kernel.elements import Element
-from app.services.balance.kernel.record import Series
-from app.services.balance.kernel.refusals import Refusal, RefusalReason
+from app.services.balance.kernel import Element, Refusal, RefusalReason, Series
 from app.services.balance.retained.definitions import balance_species_identities
 from app.services.balance.retained.observations import balance_input
-from app.services.balance.run_facts.facts import RunFacts
+from app.services.balance.run_facts import RunFacts
 from app.services.clock_alignment import alignment_evidence
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_records import resolved_window_instance
@@ -199,7 +198,7 @@ def run_fact_channels(
             and all(item.metric_id in identities for item in spec_inputs(spec).values())
             and not balance_role_problems(spec, identities, species)
         ):
-            entries = _entries(spec, identities, species)
+            entries = closure_entries(spec, identities, species)
             codes = entries.keys() - unused_closure_species(
                 entries, Element(spec.calculation.parameters.element)
             )

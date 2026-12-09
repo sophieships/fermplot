@@ -28,7 +28,7 @@ from app.services.balance.evaluator.results import (
     BalanceResult,
     CensoredAssay,
 )
-from app.services.balance.kernel.record import Series
+from app.services.balance.kernel import Series
 from app.services.scientific_methods import (
     REASON_OUTCOME,
     UNIT_REASONS,

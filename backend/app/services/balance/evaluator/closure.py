@@ -23,28 +23,28 @@ from app.services.balance.evaluator.results import (
     account_for_record,
     refused,
 )
-from app.services.balance.kernel.balance import MIN_BALANCE_OBSERVATIONS
-from app.services.balance.kernel.elements import (
+from app.services.balance.kernel import (
     CARBON_DIOXIDE,
+    MIN_BALANCE_OBSERVATIONS,
     OXYGEN,
     REQUIRED_GAS,
+    Channel,
     ClosureEntry,
     Coverage,
     Element,
+    GasFractionRefusal,
+    GasTotals,
+    ReactorRecord,
+    Refusal,
+    RefusalReason,
+    Series,
+    SpeciesSort,
     UsedByCells,
     closure_assay_times,
     element_closure,
     element_weight,
 )
-from app.services.balance.kernel.gas import GasFractionRefusal
-from app.services.balance.kernel.gas_record import GasTotals
-from app.services.balance.kernel.record import (
-    ReactorRecord,
-    Series,
-    SpeciesSort,
-)
-from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.run_facts.facts import RunFacts, apply_run_facts
+from app.services.balance.run_facts import RunFacts, apply_run_facts
 from app.services.scientific_methods import Outcome, RunEvaluationInput
 
 _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
@@ -53,11 +53,12 @@ _CHANNEL_ROLES: Mapping[Channel, EntryRole] = {
 }
 
 
-def _entries(
+def closure_entries(
     spec: ScientificSpecV2,
     identities: Mapping[UUID, MetricIdentity],
     species: Mapping[str, SpeciesIdentity],
 ) -> dict[str, ClosureEntry]:
+    """Return the composition and cell-use disposition of each closure species."""
     entries: dict[str, ClosureEntry] = {}
     for entry in spec.species:
         code = identities[next(iter(entry.inputs.values())).metric_id].species
@@ -153,7 +154,7 @@ def evaluate_closure(
     problems = balance_role_problems(spec, identities, species)
     if problems:
         raise ValueError(f"the metrics do not fit the spec: {problems}")
-    entries = _entries(spec, identities, species)
+    entries = closure_entries(spec, identities, species)
     codes = list(entries)
     empty = BalanceResult(
         run_id=one_run(spec, inputs),

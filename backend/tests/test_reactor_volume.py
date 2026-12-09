@@ -8,12 +8,8 @@ from dataclasses import replace
 
 import pytest
 
-from app.services.balance.kernel.balance import (
-    corrected_log_amounts,
-    species_balance,
-)
-from app.services.balance.kernel.balance_results import SpeciesBalance
-from app.services.balance.kernel.record import (
+from app.services.balance.kernel import (
+    Channel,
     ControllerVolume,
     DensityConstant,
     DensitySeries,
@@ -21,13 +17,17 @@ from app.services.balance.kernel.record import (
     MeasuredVolume,
     ReactorRecord,
     ReconstructedVolume,
+    Refusal,
+    RefusalReason,
     Series,
+    SpeciesBalance,
     VolumeReading,
     VolumeSource,
     WeightOverDensity,
+    corrected_log_amounts,
+    density_at,
+    species_balance,
 )
-from app.services.balance.kernel.refusals import Channel, Refusal, RefusalReason
-from app.services.balance.kernel.vessel import density_at
 
 UNGASSED = VolumeReading.UNGASSED_VOLUME
 FLAT = {"x": Series([0, 10], [1.0, 1.0])}

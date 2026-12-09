@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Species, SpeciesPart
-from app.services.balance.retained.preparation import prepare_retained_balance
+from app.services.balance.retained import prepare_retained_balance
 from app.services.retained_reservation import ScalarReservation
 from tests.layout_profile_fixtures import HOURS, SAMPLE_CODE, analyte, profile
 from tests.response_fixtures import (

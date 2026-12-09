@@ -157,3 +157,37 @@ forbidden_modules =
     app.models
     app.workers
     sqlalchemy
+
+[importlinter:contract:balance-kernel-public]
+name = only app.services.balance.kernel imports its submodules
+type = protected
+protected_modules = app.services.balance.kernel.*
+allowed_importers = app.services.balance.kernel
+
+[importlinter:contract:balance-run-facts-public]
+name = only app.services.balance.run_facts imports its submodules
+type = protected
+protected_modules = app.services.balance.run_facts.*
+allowed_importers = app.services.balance.run_facts
+
+[importlinter:contract:balance-evaluator-public]
+name = only app.services.balance.evaluator imports its submodules
+type = protected
+protected_modules = app.services.balance.evaluator.*
+allowed_importers = app.services.balance.evaluator
+
+[importlinter:contract:balance-retained-public]
+name = only app.services.balance.retained imports its submodules
+type = protected
+protected_modules = app.services.balance.retained.*
+allowed_importers = app.services.balance.retained
+
+[importlinter:contract:balance-layers]
+name = retained balance, evaluator, run facts and kernel depend in that order
+type = layers
+containers = app.services.balance
+layers =
+    retained
+    evaluator
+    run_facts
+    kernel

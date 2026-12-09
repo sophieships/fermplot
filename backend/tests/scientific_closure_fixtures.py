@@ -6,7 +6,7 @@ from uuid import UUID
 from app.core.composition import FormulaKind, molar_mass, read_formula
 from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import ScientificSpecV2, entry_key
-from app.services.balance.evaluator.closure import evaluate_closure
+from app.services.balance.evaluator import evaluate_closure
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from scripts.analysis_scoring import columns
 from scripts.analysis_scoring.corpus import CorpusRun, Readings

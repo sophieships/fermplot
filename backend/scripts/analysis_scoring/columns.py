@@ -9,8 +9,8 @@ from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import RateSpec
 from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.schemas.scientific_specs import SpecInput
-from app.services.balance.kernel.record import OpeningContext, Series
-from app.services.balance.run_facts.facts import RunFacts
+from app.services.balance.kernel import OpeningContext, Series
+from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 

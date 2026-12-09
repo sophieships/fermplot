@@ -20,7 +20,7 @@ from app.schemas.run_gas import RunGasSourceDeclare
 from app.schemas.scientific_specs import SpecInput
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.balance.evaluator.gas import unused_gas_inputs
+from app.services.balance.evaluator import unused_gas_inputs
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions

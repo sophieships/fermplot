@@ -35,7 +35,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.retained_balance import BalanceResponsePreview
-from app.services.balance.retained.resolve import preview_balance
+from app.services.balance.retained import preview_balance
 from app.services.pilot_catalogue_plans import active_plan
 from app.services.response_preview import (
     PreviewBusy,

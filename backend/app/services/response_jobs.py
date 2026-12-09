@@ -31,7 +31,7 @@ from app.models.domain import (
 from app.models.experiments import experiment_allows_system_refresh
 from app.schemas.experiment_responses import RESPONSE_SPEC
 from app.services.audit import stage_required_audit
-from app.services.balance.retained.plan_admission import ResponsePlanAdmission
+from app.services.balance.retained import ResponsePlanAdmission
 from app.services.command_receipts import (
     CommandContext,
     CommandHandler,
