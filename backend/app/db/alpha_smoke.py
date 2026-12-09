@@ -229,7 +229,7 @@ class Smoke:
         studies = self._demo_study_ids(set(expected) | productivity.keys())
         for study, (expected_count, labels) in expected.items():
             with suppress(SmokeFailed):
-                counts = self._eligible_counts(studies.get(study))
+                counts = self._eligible_counts(studies.get(study), labels)
                 for label in labels:
                     count = counts.get(label, 0)
                     self.results.append(
@@ -259,17 +259,7 @@ class Smoke:
 
     def _productivity_count(self, study_id: str, label: str) -> int:
         path = f"/api/experiments/{study_id}"
-        definitions = self.call(
-            "GET /api/experiments/{id}/responses", "GET", path + "/responses"
-        ).json()["responses"]
-        response_id = next(
-            (
-                row["id"]
-                for row in definitions
-                if row["label"] == label and row["retired_at"] is None
-            ),
-            None,
-        )
+        response_id = self._active_response_ids(study_id).get(label)
         if response_id is None:
             return 0
         matrix = self.call(
@@ -371,12 +361,29 @@ class Smoke:
             if studies.keys() == wanted or offset >= page["total"] or not page["experiments"]:
                 return studies
 
-    def _eligible_counts(self, study_id: str | None) -> dict[str, int]:
+    def _active_response_ids(self, study_id: str) -> dict[str, str]:
+        definitions = self.call(
+            "GET /api/experiments/{id}/responses",
+            "GET",
+            f"/api/experiments/{study_id}/responses",
+        ).json()["responses"]
+        return {row["label"]: row["id"] for row in definitions if row["retired_at"] is None}
+
+    def _eligible_counts(self, study_id: str | None, labels: list[str]) -> dict[str, int]:
         if study_id is None:
             return {}
+        ids = self._active_response_ids(study_id)
+        selected = [ids[label] for label in labels if label in ids]
+        if not selected:
+            return {}
+        summary = self.call(
+            "GET /api/experiments/{id}/summary",
+            "GET",
+            f"/api/experiments/{study_id}/summary",
+            params={"limit": 50, "offset": 0, "response_ids": selected},
+        ).json()
         return {
-            entry["response"]["label"]: entry["eligible_count"]
-            for entry in self._study_summary(study_id).json()["responses"]
+            entry["response"]["label"]: entry["eligible_count"] for entry in summary["responses"]
         }
 
     def _pilot_plan(self, state: str | None) -> None:

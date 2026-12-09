@@ -88,7 +88,18 @@ class _FakeTransport:
         self.now += self.seconds.get(path, 0.1)
         if path == self.failing:
             raise requests.ConnectionError("connection refused")
-        return self.routes[(method, path)]
+        response = self.routes[(method, path)]
+        if path.endswith("/summary") and "responses" in (response.body or {}):
+            return _summary_page(response, kwargs.get("params") or {})
+        return response
+
+
+def _summary_page(response: _Response, params: dict[str, Any]) -> _Response:
+    """Read the requested responses, or the first four by position, as the API does."""
+    entries = response.body["responses"]
+    selected = params.get("response_ids")
+    kept = [e for e in entries if e["response"]["id"] in selected] if selected else entries[:4]
+    return _Response(response.status_code, {**response.body, "responses": kept})
 
 
 def _run(transport: _FakeTransport) -> list:
@@ -289,12 +300,26 @@ def _demo_deployment() -> dict[tuple[str, str], _Response]:
         )
     study_list["total"] = len(study_list["experiments"])
     for key, (_, count, labels) in studies.items():
+        definitions = [
+            {"id": f"{key}-{position}", "label": label, "retired_at": None}
+            for position, label in enumerate(labels)
+        ]
+        definitions.insert(
+            3, {"id": "productivity", "label": PRODUCTIVITY_LABEL, "retired_at": None}
+        )
+        routes["GET", f"/api/experiments/{key}/responses"] = _Response(
+            200, {"responses": definitions}
+        )
         routes["GET", f"/api/experiments/{key}/summary"] = _Response(
             200,
             {
                 "responses": [
-                    {"response": {"label": label}, "eligible_count": count, "members": []}
-                    for label in labels
+                    {
+                        "response": {"id": row["id"], "label": row["label"]},
+                        "eligible_count": count,
+                        "members": [],
+                    }
+                    for row in definitions
                 ]
             },
         )
