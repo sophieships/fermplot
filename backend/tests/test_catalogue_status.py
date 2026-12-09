@@ -20,7 +20,7 @@ def test_an_active_plan_of_an_earlier_schema_reads_stale(responses, monkeypatch)
     client, engine, _, catalogue = responses
     _activate_plan(engine, catalogue)
 
-    monkeypatch.setattr("app.services.pilot_catalogue_plans.PLAN_SCHEMA_VERSION", 3)
+    monkeypatch.setattr("app.services.pilot_plan_selection.PLAN_SCHEMA_VERSION", 3)
 
     assert _pilot_plan(client) == "stale"
 

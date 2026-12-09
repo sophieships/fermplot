@@ -166,6 +166,7 @@ from app.services.run_summaries import (
 )
 from app.services.scientific_catalog import (
     read_catalog_epoch,
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
     scientific_metric_definitions,
 )
@@ -669,7 +670,7 @@ def get_run(
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    catalog_fingerprint = run_data_catalog_fingerprint(db)
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
@@ -687,7 +688,7 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, run)
+    return run_detail_read(db, run, catalog_fingerprint=catalog_fingerprint)
 
 
 @router.patch(
@@ -811,7 +812,10 @@ def get_run_data(
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
 
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    catalog_rows_fingerprint = scientific_catalog_fingerprint(db)
+    catalog_fingerprint = run_data_catalog_fingerprint(
+        db, catalog_rows_fingerprint=catalog_rows_fingerprint
+    )
     if (catalog is not None and catalog != catalog_fingerprint) or (
         release is not None and release != running_release()
     ):
@@ -872,6 +876,7 @@ def get_run_data(
             SeriesScope(
                 runs=(run,),
                 catalog_fingerprint=catalog_fingerprint,
+                catalog_rows_fingerprint=catalog_rows_fingerprint,
                 catalogue_epoch=read_catalog_epoch(db),
             ),
             SeriesSelection(
@@ -955,7 +960,7 @@ def get_run_data(
                 db,
                 run.id,
                 run=run,
-                catalog_fingerprint=catalog_fingerprint,
+                catalog_fingerprint=catalog_rows_fingerprint,
                 metric_codes=selected_metrics,
                 qualities=allowed_qualities,
                 start_hours=start_hours,

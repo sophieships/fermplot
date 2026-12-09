@@ -26,7 +26,7 @@ from app.schemas.prepared_study import PreparedSelection, PreparedStudy
 from app.services.command_transactions import InputsChanged
 from app.services.effects_captures import PreparedEffects, capture_effects
 from app.services.experiment_refusals import ExperimentRefused
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.prepared_matrix_values import current_value
 from app.services.prepared_study import prepare_study
 from app.services.scientific_catalog import CatalogueEpochChanged, fence_catalog_epoch

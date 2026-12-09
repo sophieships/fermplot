@@ -506,10 +506,16 @@ server release.
 - Those responses vary on `Authorization`, `Cookie` and `X-Workspace-ID`. No shared
   proxy may cache them.
 
-`catalog` is the SHA-256 of the metric, unit and species rows of the catalog, in
-primary-key order with sorted keys (`scientific_catalog_fingerprint`). It covers the
-identity, labels and symbols of the catalog, the canonical units, the conversions and
-the species formulas that affect assay admission.
+`catalog` starts with the SHA-256 of the metric, unit and species rows of the catalog,
+in primary-key order with sorted keys. `run_data_catalog_fingerprint` hashes that digest
+together with the active registration ID when the registration uses the supported schema.
+The rows cover the catalog labels, canonical units, conversions and species formulas
+that affect assay admission. The registration covers the active plan's
+[absent-unit approvals](scientific-unit-evidence.md#absent-units-adopt-the-canonical-unit-only-by-plan-2026-10-28).
+Activating a different registration changes the address even when the run revision and
+catalog rows are the same. Registering a plan without activating it leaves the address
+unchanged. Series descriptors use the catalog row fingerprint so their IDs match across
+Run Data, comparisons and exports.
 
 The owners of a response field are the inputs that can change its value.
 

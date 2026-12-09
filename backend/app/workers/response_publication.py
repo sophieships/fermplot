@@ -45,7 +45,7 @@ from app.schemas.retained_balance_results import RetainedBalanceResult
 from app.schemas.retained_inputs import RetainedScalarResult, ValueChangeCause
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.pilot_catalogue_plans import active_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.response_dependencies import (
     CurrentCellInputs,
     consumed_dependencies,

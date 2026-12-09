@@ -6,13 +6,13 @@ from app.core.release import running_release
 from app.models.domain import Run
 from app.schemas.runs import OrganismRef, RunDetail
 from app.services.run_status_moves import has_curated_generation
-from app.services.scientific_catalog import scientific_catalog_fingerprint
+from app.services.scientific_catalog import run_data_catalog_fingerprint
 
 
-def run_detail_read(db: Session, run: Run) -> RunDetail:
+def run_detail_read(db: Session, run: Run, *, catalog_fingerprint: str | None = None) -> RunDetail:
     """Project one run's detail record, the shape the API and the export bundle both serve."""
     return RunDetail(
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
+        catalog_fingerprint=catalog_fingerprint or run_data_catalog_fingerprint(db),
         server_release=running_release(),
         id=str(run.id),
         name=run.name,

@@ -2,6 +2,7 @@
 
 import json
 import math
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -171,12 +172,15 @@ class _Rows:
     def all(self):
         return self._rows
 
-    def scalar_one_or_none(self):
-        return self._rows[0] if self._rows else None
+    def one(self):
+        (row,) = self._rows
+        return row
 
 
 class _Snapshot:
     """Answers each catalogue read in order with fixed rows."""
+
+    no_autoflush = nullcontext()
 
     def __init__(self, *results):
         self._results = list(results)
@@ -354,7 +358,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
                 "base_unit_id": root,
             },
         ],
-        [],
+        [(None, 0)],
     )
     assert unit_evidence_fingerprints(snapshot) == {
         "7": "3f95f0469148f79b9bc5a0fd9172a333ed12976123e4f5c0905d18bb826c77b2"

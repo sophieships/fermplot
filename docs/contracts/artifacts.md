@@ -108,8 +108,10 @@ version. Saving again starts from the current comparison.
 Refreshes and new versions resolve anchors from the current inputs. Each
 event-aligned materialization records the run revisions, catalog fingerprint,
 rule and resolutions it used in `compare_capture` in its payload and manifest
-selection. Earlier materializations retain their original decisions. Every
-publication checks the usual artifact input fence.
+selection. The capture uses the [comparison catalog pin](run-comparison.md#pinned-scientific-inputs-and-freshness).
+The series payload and its descriptors record the catalog row fingerprint for report
+publication. Earlier materializations retain their original decisions. Every publication
+checks the usual artifact input fence.
 
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
