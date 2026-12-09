@@ -82,8 +82,8 @@ def test_the_generator_and_its_scoring_select_the_synthetic_data_tests(path, syn
     assert ("test-synth" in lanes.make_targets().split()) == synth
 
 
-def test_repository_prose_selects_no_lane():
-    lanes, unknown = ci_changed.classify_paths(["docs/verification-commands.md"])
+def test_an_unchecked_document_selects_no_lane():
+    lanes, unknown = ci_changed.classify_paths(["docs/performance/README.md"])
 
     assert unknown == []
     assert lanes.make_targets() == ""
@@ -91,7 +91,13 @@ def test_repository_prose_selects_no_lane():
 
 @pytest.mark.parametrize(
     "path",
-    ["docs/adr/0042-one-vessel.md", "docs/contracts/run-data.md", "frontend/README.md"],
+    [
+        "docs/adr/0042-one-vessel.md",
+        "docs/contracts/run-data.md",
+        "docs/verification-commands.md",
+        "frontend/README.md",
+        "scripts/doc-style-exempt.txt",
+    ],
 )
 def test_a_checked_document_selects_the_plain_language_check(path):
     result = subprocess.run(
@@ -191,6 +197,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".gitleaks.toml",
         ".coderabbit.yaml",
         ".repo-gates.toml",
+        "scripts/doc-style-exempt.txt",
         "LICENSE",
         ".env.example",
         "README.md",

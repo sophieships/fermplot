@@ -45,9 +45,10 @@ COMMIT;
 \q
 ```
 
-The JSON contains the account, access requests, sessions, platform roles, workspace
-memberships, workspace names and slugs generated from the requester's name, delegated
-credentials with their grants and last-use records, and the matching audit rows. It
+The JSON contains the account, access requests, sessions, platform roles and workspace
+memberships. It also holds delegated credentials with their grants and last-use records.
+It also holds the workspace names and slugs generated from the requester's name, and
+the matching audit rows. It
 excludes password and credential hashes and refresh token identifiers. Review the
 file before sending it. Remove other people's details and workspace content the
 requester cannot see. Deliver the file over a verified private channel, then remove

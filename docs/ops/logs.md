@@ -24,10 +24,10 @@ With `LOG_FORMAT=json`, the backend and worker write one JSON object per line. T
 fields are `time` in UTC, `level`, `logger`, `message`, and `request_id`. An exception
 adds `traceback` as a single field. An HTTP request line also has `method`, `path`,
 `status`, and `duration_ms`. The path is the route template, or `<unmatched>` when no
-route was selected. The duration runs from request entry to the final response body send.
+route matches. The duration runs from request entry to the final response body send.
 
-The nginx access log holds the visitor's IP address and browser name. nginx removes
-the token from invite and password-reset links before it writes a line. Never log a
+The nginx access log holds the visitor's IP address and browser name. Before it writes
+a line, nginx removes the token from invite and password-reset links. Never log a
 request body, a password, a cookie, a token, or an email address.
 
 ## Read the logs

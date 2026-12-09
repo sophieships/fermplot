@@ -1,38 +1,28 @@
 #!/usr/bin/env python3
 """Check the documents written in plain technical English (docs/README.md).
 
-Usage: check_doc_style.py [--root DIR] [FILE ...]. With no file it checks every file
-that ``CHECKED`` matches. It prints one line per fault and exits 1 when it finds one.
-Add a contract to ``CHECKED`` in the pull request that converts it.
+Usage: check_doc_style.py [--root DIR] [--staged | --prune] [FILE ...]
+
+With FILE, it checks those files. Without, it checks every Markdown file that git tracks
+or would add, except ``NOT_CHECKED`` and the files that ``EXEMPT`` lists. A listed file
+that passes must leave the list. ``--staged`` checks the staged Markdown files against
+the staged list. ``--prune`` removes each listed file that passes or that the check
+skips. It prints one line per fault and exits 1 when it finds one.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 import sys
-from pathlib import Path
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-CHECKED = (
-    "GLOSSARY.md",
-    "SECURITY.md",
-    "docs/README.md",
-    "docs/adr/*.md",
-    "docs/agents/domain.md",
-    "docs/agents/write-path.md",
-    "docs/architecture.md",
-    "docs/contracts/analysis-choices.md",
-    "docs/contracts/ingestion-worker.md",
-    "docs/contracts/measurement-rw.md",
-    "docs/contracts/metric-identity.md",
-    "docs/contracts/run-data.md",
-    "docs/contracts/scientific-response-jobs.md",
-    "docs/glossary/*.md",
-    "docs/ops/releases.md",
-    "docs/run-bundle-pandas.md",
-    "frontend/README.md",
-)
+EXEMPT = "scripts/doc-style-exempt.txt"
+# Adopted text and dated records: neither is rewritten.
+NOT_CHECKED = ("CODE_OF_CONDUCT.md", "docs/evidence/*", "docs/performance/*")
 
 MAX_SENTENCE_WORDS = 25
 MAX_ADR_WORDS = 700
@@ -160,27 +150,114 @@ def _adr_faults(text: str) -> list[tuple[int, str]]:
     return faults
 
 
-def check(path: Path) -> list[tuple[int, str]]:
+def check(name: str, text: str) -> list[tuple[int, str]]:
     """Return the faults of one document as (line, message)."""
-    text = path.read_text(encoding="utf-8")
     faults = _prose_faults(text)
+    path = PurePosixPath(name)
     if re.fullmatch(r"\d{4}-.*\.md", path.name) and path.parent.name == "adr":
         faults += _adr_faults(text)
     return sorted(faults)
 
 
+def _git(root: Path, *args: str) -> str | None:
+    result = subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, check=False, text=True, encoding="utf-8"
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def is_checked(name: str) -> bool:
+    """Return whether the style check reads the Markdown file at this repository path."""
+    return name.endswith(".md") and not any(fnmatch(name, pattern) for pattern in NOT_CHECKED)
+
+
+def _read_exempt(text: str | None) -> set[str]:
+    return {line for line in (text or "").splitlines() if line and not line.startswith("#")}
+
+
+def _report(documents: dict[str, str], exempt: set[str]) -> int:
+    total = 0
+    for name, text in sorted(documents.items()):
+        faults = check(name, text)
+        if name not in exempt:
+            for line, message in faults:
+                print(f"{name}:{line}: {message}")
+            total += len(faults)
+        elif not faults:
+            print(f"{name}: passes, so it leaves {EXEMPT}; run `make doc-style-prune`")
+            total += 1
+    return total
+
+
+def _prune(path: Path, documents: dict[str, str], exempt: set[str]) -> int:
+    if not path.is_file():
+        return 0
+    lines = _read(path).splitlines()
+    kept = [
+        line
+        for line in lines
+        if line not in exempt or (line in documents and check(line, documents[line]))
+    ]
+    path.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    print(f"{EXEMPT}: removed {len(lines) - len(kept)} files")
+    return 0
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _named(root: Path, args: list[str]) -> dict[str, str]:
+    documents = {}
+    for arg in args:
+        path = Path(arg).resolve()
+        name = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+        documents[name] = _read(path)
+    return documents
+
+
+def _staged(root: Path) -> dict[str, str]:
+    names = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z") or ""
+    return {
+        name: _git(root, "show", f":{name}") or ""
+        for name in names.split("\0")
+        if is_checked(name)
+    }
+
+
+def _tree(root: Path) -> dict[str, str] | None:
+    names = _git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md")
+    if names is None:
+        return None
+    return {
+        name: _read(root / name)
+        for name in names.split("\0")
+        if is_checked(name) and (root / name).is_file()
+    }
+
+
 def main(argv: list[str]) -> int:
-    """Check the named files, or every checked file, and print the faults."""
+    """Check the named files, the staged files or every checked file, and print the faults."""
     root = REPO_ROOT
     if argv[:1] == ["--root"]:
         root, argv = Path(argv[1]).resolve(), argv[2:]
-    paths = [Path(arg).resolve() for arg in argv]
-    if not paths:
-        paths = sorted(path for pattern in CHECKED for path in root.glob(pattern))
-    total = 0
-    for path in paths:
-        for line, message in check(path):
-            print(f"{path.relative_to(root)}:{line}: {message}")
+    mode = argv.pop(0) if argv[:1] in (["--staged"], ["--prune"]) else None
+    exempt_path = root / EXEMPT
+    if argv:
+        total = _report(_named(root, argv), set())
+    elif mode == "--staged":
+        total = _report(_staged(root), _read_exempt(_git(root, "show", f":{EXEMPT}")))
+    else:
+        documents = _tree(root)
+        if documents is None:
+            print(f"check_doc_style: {root} is not a git work tree")
+            return 1
+        exempt = _read_exempt(_read(exempt_path) if exempt_path.is_file() else None)
+        if mode == "--prune":
+            return _prune(exempt_path, documents, exempt)
+        total = _report(documents, exempt)
+        for name in sorted(exempt - documents.keys()):
+            print(f"{name}: {EXEMPT} lists it, but the check skips it; run `make doc-style-prune`")
             total += 1
     if total:
         print(f"{total} faults. The rules are in docs/README.md, 'How to write a document'.")
