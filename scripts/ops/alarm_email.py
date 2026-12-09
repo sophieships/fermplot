@@ -51,6 +51,14 @@ MESSAGES = {
                 "Nothing to do.",
             ],
         ),
+        "OK_AFTER_NO_DATA": (
+            "fermPlot alpha: the stuck-work check is reporting",
+            [
+                "Alpha's stuck-work check is reporting.",
+                "The alarm had no data from {previous} until {since}, as when it is new.",
+                "Nothing to do.",
+            ],
+        ),
     },
     "fermplot-stuck-states": {
         "ALARM": (
@@ -74,6 +82,18 @@ MESSAGES = {
             [
                 "Alpha has no stuck work any more.",
                 "Work was stuck from {previous} until {since}, for {duration}.",
+                "Nothing to do.",
+            ],
+        ),
+        "OK_AFTER_NO_DATA": (
+            "fermPlot alpha: nothing is stuck",
+            [
+                "Alpha has no stuck work.",
+                (
+                    "The alarm had no data from {previous} until {since}, because the "
+                    "stuck-work check did not report or the alarm was just created. If you had "
+                    "a stuck-work email before that, the work is no longer stuck."
+                ),
                 "Nothing to do.",
             ],
         ),
@@ -106,13 +126,11 @@ def _duration(start: datetime, end: datetime) -> str:
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
-def render(event: dict, zone_name: str = "UTC") -> tuple[str, str] | None:
-    """Return the email subject and body for one alarm state change, or None to send none."""
+def render(event: dict, zone_name: str = "UTC") -> tuple[str, str]:
+    """Return the email subject and body for one alarm state change."""
     data = event["alarmData"]
     name = data["alarmName"]
     state = data["state"]
-    if state["value"] == "OK" and data["previousState"]["value"] != "ALARM":
-        return None
     zone = _zone(zone_name)
     since = _parse(state["timestamp"])
     previous = _parse(data["previousState"]["timestamp"])
@@ -121,7 +139,10 @@ def render(event: dict, zone_name: str = "UTC") -> tuple[str, str] | None:
         "previous": _when(previous, zone),
         "duration": _duration(previous, since),
     }
-    template = MESSAGES.get(name, {}).get(state["value"])
+    key = state["value"]
+    if key == "OK" and data["previousState"]["value"] != "ALARM":
+        key = "OK_AFTER_NO_DATA"
+    template = MESSAGES.get(name, {}).get(key)
     if template is None:
         subject = f"fermPlot alarm: {name} is {state['value']}"
         description = data.get("configuration", {}).get("description") or name
@@ -139,14 +160,13 @@ def handler(event: dict, _context: object) -> None:
     try:
         rendered = render(event, os.environ.get("DISPLAY_TZ", "UTC"))
     except Exception as exc:  # noqa: BLE001 - any rendering failure still sends the raw event
-        name = event.get("alarmData", {}).get("alarmName", "unknown alarm")
+        data = event.get("alarmData") if isinstance(event, dict) else None
+        name = data.get("alarmName", "unknown alarm") if isinstance(data, dict) else "unknown alarm"
         raw = json.dumps(event, indent=2)  # noqa: TID251 - an email body, not a digest
         rendered = (
             f"fermPlot alarm: {name} (unformatted)",
             f"The alarm email could not be formatted ({exc!r}).\n\n{raw}",
         )
-    if rendered is None:
-        return
     subject, body = rendered
     printable = "".join(char if " " <= char <= "~" else " " for char in subject)
     boto3.client("sns").publish(

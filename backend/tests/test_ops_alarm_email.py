@@ -107,19 +107,26 @@ def test_an_event_that_cannot_be_rendered_is_published_raw(alarm_email, publishe
     assert '"alarmName": "fermplot-stuck-states"' in published[0]["Message"]
 
 
-def test_a_first_ok_after_no_data_sends_no_recovery_email(alarm_email, published):
-    alarm_email.handler(
+def test_an_ok_after_no_data_claims_no_outage(alarm_email):
+    subject, body = alarm_email.render(
         _event(
-            "fermplot-stuck-states-missed",
+            "fermplot-stuck-states",
             "OK",
             "2026-12-08T23:38:34.963+0000",
             "2026-12-08T23:30:00.000+0000",
             previous="INSUFFICIENT_DATA",
         ),
-        None,
     )
 
-    assert published == []
+    assert subject == "fermPlot alpha: nothing is stuck"
+    assert "no data from Tue 8 Dec, 23:30 UTC until Tue 8 Dec, 23:38 UTC" in body
+    assert "Work was stuck" not in body
+
+
+def test_an_event_without_alarm_data_is_published_raw(alarm_email, published):
+    alarm_email.handler({"alarmData": None}, None)
+
+    assert published[0]["Subject"] == "fermPlot alarm: unknown alarm (unformatted)"
 
 
 def test_a_subject_carries_no_line_break(alarm_email, published):

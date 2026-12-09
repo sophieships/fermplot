@@ -87,7 +87,7 @@ aws iam attach-role-policy --role-name fermplot-alarm-email \
 aws iam put-role-policy --role-name fermplot-alarm-email --policy-name publish-alarm-email \
   --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events"}]}'
 (cd scripts/ops && zip -q /tmp/alarm_email.zip alarm_email.py)
-sleep 10   # a new role takes a few seconds before Lambda can assume it
+sleep 10   # a new role takes seconds to become assumable; rerun create-function if it says so
 aws lambda create-function --region us-east-1 --function-name fermplot-alarm-email \
   --runtime python3.12 --handler alarm_email.handler --timeout 15 \
   --role arn:aws:iam::<aws-account-id>:role/fermplot-alarm-email --zip-file fileb:///tmp/alarm_email.zip \
@@ -133,7 +133,7 @@ After a change to `alarm_email.py`, zip it again and run `aws lambda update-func
 To see an email while the alarm is `OK`, run `aws cloudwatch set-alarm-state --region us-east-1 --alarm-name
 fermplot-stuck-states-missed --state-value ALARM --state-reason test`; the next evaluation
 restores the computed state and sends the recovery email. A change from `INSUFFICIENT_DATA`
-to `OK`, as when an alarm is created, sends no email.
+to `OK`, as when an alarm is created, sends a short email that names the period without data.
 
 Two periods let a row stuck only across a deploy's restart clear before it alarms. A
 replaced instance has a new id: update both alarms.
