@@ -30,7 +30,7 @@ def test_remap_clears_a_unitless_airflow_to_unit_review(gas_flow_ingest_env, cli
         client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id
     )["data_source_id"]
     before = mapping_for(run_id, header)
-    headers = {"X-Api-Key": gas_flow_ingest_env}
+    headers = {"Authorization": gas_flow_ingest_env}
     response = client.post(
         f"/api/curation/data-sources/{source_id}/columns/remap-metric",
         json={
@@ -112,7 +112,7 @@ def test_remap_refuses_a_measured_setpoint_or_a_rejected_catalog_uuid_before_que
     response = client.post(
         f"/api/curation/data-sources/{source_id}/columns/remap-metric",
         json=body,
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
 
     assert response.status_code == status, response.text

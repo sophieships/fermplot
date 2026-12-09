@@ -126,11 +126,11 @@ def test_hourly_flow_review_offers_only_admissible_units(gas_flow_ingest_env, cl
     ingest(client, gas_flow_ingest_env, "flow.csv", f"Time (h),{header},pH\n0,1.0,7.0\n", run_id)
 
     mappings = client.get(
-        f"/api/runs/{run_id}/metric-mappings", headers=keyed({"X-Api-Key": gas_flow_ingest_env})
+        f"/api/runs/{run_id}/metric-mappings", headers=keyed({"Authorization": gas_flow_ingest_env})
     )
     assert mappings.status_code == 200, mappings.text
     rows = {row["original_column"]: row for row in mappings.json()["mappings"]}
-    units = client.get("/api/units", headers={"X-Api-Key": gas_flow_ingest_env})
+    units = client.get("/api/units", headers={"Authorization": gas_flow_ingest_env})
     assert units.status_code == 200, units.text
     symbols = {unit["id"]: unit["symbol"] for unit in units.json()}
     assert rows[header]["unit_resolution"] == "explicit_unresolved"

@@ -22,6 +22,7 @@ from sqlalchemy.sql import text
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.models.base import Base
+from app.models.responses import INITIATING_AUTHORITY_CHECK
 
 
 class RetainedStorageCapacity(Base):
@@ -201,11 +202,10 @@ class IngestionUploadDestination(Base):
         principal_id: Server-derived initiating identity.
         principal_type: Human or service identity discriminator.
         actor_name: Initiating display name retained for authored history.
-        credential_kind: Session, API key, or registered development authentication.
+        credential_kind: Stored credential kind for attribution.
         session_id: Session family to recheck, when session-authenticated.
         credential_expires_at: Signed expiry; publication rechecks it for a delegation
             and the live family for a session.
-        api_key_fingerprint: SHA-256 of the verifier, never a token or verifier itself.
         created_at: Database queue-intent creation timestamp.
     """
 
@@ -221,13 +221,7 @@ class IngestionUploadDestination(Base):
             name="chk_ingestion_upload_destinations_principal",
         ),
         CheckConstraint(
-            "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
-            "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
-            "(credential_kind = 'api_key' AND principal_type = 'service' AND session_id IS NULL "
-            "AND credential_expires_at IS NULL AND api_key_fingerprint IS NOT NULL "
-            "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
-            "(credential_kind = 'development' AND session_id IS NULL "
-            "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)",
+            INITIATING_AUTHORITY_CHECK,
             name="chk_ingestion_upload_destinations_authority",
         ),
         ForeignKeyConstraint(
@@ -294,7 +288,6 @@ class IngestionUploadDestination(Base):
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,

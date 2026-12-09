@@ -143,7 +143,7 @@ def test_a_scan_past_its_deadline_keeps_matches_and_resumes(
         )
         enqueue_unreceipted(
             db,
-            initiating_actor(db, job),
+            initiating_actor(job),
             NewJob(job.kind, job.max_attempts, payload=job.payload, dedupe_key=job.dedupe_key),
         )
         db.commit()

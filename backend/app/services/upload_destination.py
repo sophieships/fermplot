@@ -203,7 +203,7 @@ def prepare_upload_destination(
     destination = UploadDestination(experiment_id=intent.experiment_id, unit_id=intent.unit_id)
     fields = {name: getattr(intent, name) for name in INITIATING_AUTHORITY_FIELDS}
     try:
-        actor = restore_initiating_authority(db, workspace_id=intent.workspace_id, fields=fields)
+        actor = restore_initiating_authority(workspace_id=intent.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "technician")
         precondition = versioned_etag(
             "experiment",

@@ -161,12 +161,12 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     worker_env = _environment(worker)
     db_env = _environment(config["services"]["db"])
     assert "JWT_SECRET" in api_env, "the API needs the production session signing key"
-    worker_credentials = {"JWT_SECRET", "API_KEY_HASH", "MIGRATION_DATABASE_URL", "POSTGRES_PASSWORD"}
+    worker_credentials = {"JWT_SECRET", "MIGRATION_DATABASE_URL", "POSTGRES_PASSWORD"}
     assert worker_credentials.isdisjoint(worker_env), (
         "the worker received API or database owner credentials"
     )
     assert "IMAGE_TAG" in worker_env, "the worker records IMAGE_TAG as job provenance"
-    db_credentials = {"JWT_SECRET", "API_KEY_HASH", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
+    db_credentials = {"JWT_SECRET", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
     assert db_credentials.isdisjoint(db_env), (
         "the database received API or application connection credentials"
     )

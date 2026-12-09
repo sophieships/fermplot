@@ -15,10 +15,10 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_platform_command
 from app.db.transaction_budget import TransactionBudgetExceeded
 from app.kernel.refusals import Refusal
-from app.models.domain import ServicePrincipalRole, User, UserRole, UserSession
+from app.models.domain import User, UserRole, UserSession
 from app.schemas.auth import DelegatedGrant
 from app.services.users import lock_user
-from tests.factories.platform_admins import create_platform_admin, create_platform_admin_service
+from tests.factories.platform_admins import create_platform_admin
 from tests.factories.users import lapse_family
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -88,28 +88,6 @@ def test_platform_command_commits_the_handler_and_returns_its_result(platform):
     assert _name(engine, second.id) == "renamed"
 
 
-def test_service_principal_admin_commits_through_its_own_grant(platform):
-    engine, _, second = platform
-    with Session(engine) as db:
-        service = create_platform_admin_service(db, "automation")
-        db.commit()
-    with Session(engine) as db:
-        assert _outcome(db, service, lambda deadline: _rename(db, second.id, "by-service")) == (
-            _COMMITTED
-        )
-    assert _name(engine, second.id) == "by-service"
-
-    _write(
-        engine,
-        delete(ServicePrincipalRole).where(ServicePrincipalRole.service_principal_id == service.id),
-    )
-    with Session(engine) as db:
-        assert _outcome(db, service, lambda deadline: _rename(db, second.id, "stale")) == (
-            _ADMIN_REQUIRED
-        )
-    assert _name(engine, second.id) == "by-service"
-
-
 def test_actor_who_lost_the_grant_after_admission_is_refused_and_writes_nothing(platform):
     engine, first, second = platform
     _write(engine, delete(UserRole).where(UserRole.user_id == first.id))
@@ -177,7 +155,7 @@ def test_development_principal_without_a_credential_keeps_the_disabled_auth_bran
 ):
     engine, first, second = platform
     unauthenticated = first.model_copy(update={"credential_type": None, "session_id": None})
-    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
     with Session(engine) as db:
         assert _outcome(db, unauthenticated, lambda deadline: None) == _REVOKED
     monkeypatch.setenv("ENV", "development")

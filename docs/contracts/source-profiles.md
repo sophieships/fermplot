@@ -164,10 +164,9 @@ every 20 seconds and a 10-minute wall deadline. Database errors, other attempt e
 worker stops, lapsed leases and wall deadlines retry up to three total attempts, with
 delays of one and two seconds.
 
-Only a person on their own session approves: a principal that is not a user on a session
-credential is `403 session_credential_required`, whatever its role, checked before the
-preview and again inside the command. The one null credential is the development persona
-of `AUTH_MODE=disabled`. The proposer may approve their own revision.
+Approval requires a human session or the development persona under `AUTH_MODE=disabled`.
+The preview and the command both check this requirement and answer
+`403 session_credential_required` if it fails. The proposer may approve their own revision.
 
 Rejection takes no digest. A decided revision refuses a second decision with `409
 source_profile_revision_decided` and its state. A retired profile takes no decision.

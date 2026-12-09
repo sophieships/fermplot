@@ -4,24 +4,21 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import (
     CommandReceipt,
     DataSource,
     Run,
-    ServicePrincipal,
     SourceProfile,
     SourceProfileRevision,
     Workspace,
 )
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, session_user
 from tests.upload_fixtures import (
-    OTHER_KEY,
     PLAIN_CSV,
     PROFILE_LAYOUT,
     _approved_revision,
@@ -29,6 +26,7 @@ from tests.upload_fixtures import (
     _profile,
     _propose,
     _staged,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -54,9 +52,7 @@ def test_another_workspaces_profile_is_not_found_on_every_route(profiling, clien
     before = [_profile(client, owner, pid) for pid in (approved_profile, profile_id)]
 
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     own = _staged(client, stranger, "own.csv", PLAIN_CSV)
     profile = f"/api/source-profiles/{profile_id}"
     hidden = [
@@ -106,11 +102,9 @@ def test_a_revision_sources_list_hides_foreign_and_mismatched_revisions(
         f"/api/source-profiles/{other_profile}/revisions/{revision}/sources", headers=owner
     )
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
     hidden = client.get(
         f"/api/source-profiles/{profile}/revisions/{revision}/sources",
-        headers={"X-Api-Key": OTHER_KEY},
+        headers=other_session(),
     )
 
     assert [(row.status_code, row.json()) for row in (mismatched, hidden)] == [NOT_FOUND] * 2
@@ -144,9 +138,7 @@ def test_another_workspaces_revision_and_batch_are_not_found_to_list_count_plan_
     batch_id = batch.json()["result"]["id"]
 
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     own = _staged(client, stranger, "own.csv", PLAIN_CSV)
     hidden = [
         client.get(
@@ -192,16 +184,15 @@ def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(profiling, cl
     )
 
     other = other_workspace()
+    stranger = other_session()
     with Session(engine) as db:
-        stranger_id = db.scalar(
-            select(ServicePrincipal.id).where(ServicePrincipal.name == "profiles-other")
-        )
+        stranger_id = session_user(stranger["Authorization"])
         for operation in ("source_profiles.propose_revision", "source_profiles.approve_revision"):
             db.add(
                 CommandReceipt(
                     workspace_id=other,
                     principal_id=stranger_id,
-                    principal_type="service",
+                    principal_type="user",
                     operation=operation,
                     idempotency_key="stranger-key",
                     request_hash="0" * 64,
@@ -211,9 +202,7 @@ def test_a_key_reused_on_a_hidden_profile_or_revision_is_not_found(profiling, cl
                 )
             )
         db.commit()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = keyed({"X-Api-Key": OTHER_KEY}, "stranger-key")
+    stranger = keyed(stranger, "stranger-key")
     hidden = [
         client.post(
             approvals,

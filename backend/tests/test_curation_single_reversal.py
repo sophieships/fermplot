@@ -17,11 +17,11 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str, str]:
     """Mark one point invalid; return the headers, source id, run id and action id."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Single reversal")
     source_id = ingest(
-        client, api_key, "single-reversal.csv", "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id
+        client, auth, "single-reversal.csv", "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n", run_id
     )["data_source_id"]
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
     stored = listing.json()["measurements"][0]

@@ -14,7 +14,8 @@ from tests.layout_profile_fixtures import HOURS, document, value
 from tests.planning_fixtures import planning as planning
 from tests.source_file_split_fixtures import _drain
 from tests.source_file_split_fixtures import splitting as splitting
-from tests.test_unavailable_observations import API_KEY, _ingest
+from tests.test_unavailable_observations import _ingest
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import _approved_revision, _stage
 from tests.workbook_fixtures import Sheet, workbook
@@ -46,9 +47,13 @@ def _with_changed_byte(bundle: bytes, member: str) -> bytes:
 
 
 @pytest.mark.integration
-def test_guide_reads_each_channel_with_its_unit_and_source_digest(client, monkeypatch, tmp_path):
-    accepted = _ingest(client, monkeypatch, SOURCE)
-    exported = client.get(f"/api/runs/{accepted['run_id']}/export", headers={"X-Api-Key": API_KEY})
+def test_guide_reads_each_channel_with_its_unit_and_source_digest(
+    client, monkeypatch, tmp_path, ingest_auth
+):
+    accepted = _ingest(client, ingest_auth, SOURCE)
+    exported = client.get(
+        f"/api/runs/{accepted['run_id']}/export", headers={"Authorization": ingest_auth}
+    )
     assert exported.status_code == 200, exported.text
     monkeypatch.chdir(tmp_path)
 

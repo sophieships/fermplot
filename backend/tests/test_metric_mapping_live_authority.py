@@ -24,7 +24,7 @@ def _change_membership_after_admission(change: str):
         with SessionLocal() as db:
             membership = db.query(WorkspaceMembership).filter(
                 WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
-                WorkspaceMembership.service_principal_id == actor.id,
+                WorkspaceMembership.user_id == actor.id,
             )
             if change == "removed":
                 membership.update({"is_active": False})
@@ -60,7 +60,7 @@ def _committed_state(mapping_id) -> tuple:
 def test_metric_mapping_write_is_refused_when_membership_changes_before_commit(
     requires_postgres, client, api_client, monkeypatch, tmp_path, write, change, status, detail
 ):
-    headers = keyed({"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)})
+    headers = keyed({"Authorization": prepare_ingest_env(monkeypatch, tmp_path)})
     mapping_id = seed_mapping()
     before = _committed_state(mapping_id)
     api_client(

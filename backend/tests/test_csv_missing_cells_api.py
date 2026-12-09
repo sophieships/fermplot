@@ -26,11 +26,11 @@ def _stored(run_id):
 def test_upload_stores_only_the_number_and_reads_missing_markers_as_absent(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("missing cells")
     rows = "".join(f"{hour},{cell}\n" for hour, cell in enumerate(["1.0", *MISSING]))
 
-    detail = ingest(client, api_key, "missing-cells.csv", f"Time (h),od600\n{rows}", run_id)
+    detail = ingest(client, auth, "missing-cells.csv", f"Time (h),od600\n{rows}", run_id)
 
     assert detail["status"] == "completed"
     assert detail["step_details"]["parse"]["rows_parsed"] == 1
@@ -40,17 +40,17 @@ def test_upload_stores_only_the_number_and_reads_missing_markers_as_absent(
 def test_upload_refuses_a_file_with_text_in_a_value_column_and_names_the_cell(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     run_id = create_run("text cell")
     response = upload(
-        client, api_key, "text-cell.csv", "Time (h),od600\n0,1.0\n1,<0.5\n2,1.2\n", run_id
+        client, auth, "text-cell.csv", "Time (h),od600\n0,1.0\n1,<0.5\n2,1.2\n", run_id
     )
     assert response.status_code == 202, response.text
 
     with SessionLocal() as db, pytest.raises(CodedIngestionInputError):
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
     detail = client.get(
-        f"/api/ingestions/{response.json()['job_id']}", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{response.json()['job_id']}", headers={"Authorization": auth}
     ).json()
 
     assert detail["status"] == "dead_letter"

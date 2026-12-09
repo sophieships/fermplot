@@ -30,7 +30,7 @@ DECLINE = "/api/access-requests/{}/decline"
 @pytest.fixture
 def admin(requires_postgres) -> Principal:
     """Commit a human platform administrator with a live session."""
-    return commit_platform_admin("Platform Admin", human=True)
+    return commit_platform_admin("Platform Admin")
 
 
 @pytest.fixture

@@ -107,7 +107,7 @@ def test_unresolved_unit_symbol_is_kept_out_of_the_curated_rows(ingest_env, clie
 
     data = client.get(
         f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-        headers={"X-Api-Key": ingest_env},
+        headers={"Authorization": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
     assert warning["count"] == 2
@@ -280,7 +280,7 @@ def test_a_known_unit_of_another_dimension_is_never_converted(ingest_env, client
 
     data = client.get(
         f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-        headers={"X-Api-Key": ingest_env},
+        headers={"Authorization": ingest_env},
     ).json()
     warning = next(w for w in data["warnings"] if w["code"] == "unit_unresolved")
     assert warning["detail"] == [
@@ -324,7 +324,7 @@ def test_a_reading_too_large_for_the_metric_unit_fails_the_job_naming_the_cell(i
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
     job_id = response.json()["job_id"]
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
     assert (detail["status"], detail["job_attempt"], detail["error_code"]) == (
         "dead_letter",
         1,
@@ -365,7 +365,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
 
     response = client.post(
         f"/api/ingestions/{data_source_id}/reprocess",
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:

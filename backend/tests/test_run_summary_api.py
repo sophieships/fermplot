@@ -30,7 +30,7 @@ from tests.downsample_reference import downsample_series
 from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
-from tests.unit_resolution_support import authorize_ingest_api_key, prepare_catalog
+from tests.unit_resolution_support import ingest_session, prepare_catalog
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
@@ -832,8 +832,7 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
 
 
 def _glucose_summary(client, monkeypatch, run_id: str) -> dict:
-    api_key = f"summary-reader-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key, role="viewer")
+    auth = ingest_session("viewer")
     response = client.get(
         "/api/runs/summary",
         params=[
@@ -842,7 +841,7 @@ def _glucose_summary(client, monkeypatch, run_id: str) -> dict:
             ("columns", "metric:glucose:last"),
             ("sparkline", "glucose"),
         ],
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return response.json()["runs"][0]

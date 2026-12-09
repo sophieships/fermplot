@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.value_fidelity_oracle import FILE_SPECS, FIXTURE_DIR, observe_file
 
 pytestmark = pytest.mark.core
@@ -316,9 +317,9 @@ def test_values_round_trip_through_storage_and_run_data(
     filename: str,
     requires_postgres,
     client,
-    monkeypatch: pytest.MonkeyPatch,
+    ingest_auth,
 ) -> None:
-    observed = observe_file(client, filename, setenv=monkeypatch.setenv)
+    observed = observe_file(client, filename, ingest_auth)
 
     _assert_rows(filename, "measurements_raw", observed["measurements_raw"])
     _assert_rows(filename, "measurements_normalized", observed["measurements_normalized"])
@@ -333,9 +334,9 @@ def test_comparison_series_match_the_fidelity_oracle_and_run_data(
     filename: str,
     requires_postgres,
     client,
-    monkeypatch: pytest.MonkeyPatch,
+    ingest_auth,
 ) -> None:
-    observed = observe_file(client, filename, setenv=monkeypatch.setenv)
+    observed = observe_file(client, filename, ingest_auth)
 
     _assert_comparison(filename, observed["comparison"])
     _assert_comparison_matches_run_data(

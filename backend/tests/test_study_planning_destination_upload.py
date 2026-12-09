@@ -34,12 +34,10 @@ from app.models.domain import (
     Run,
     Sample,
     ScientificStorageReservation,
-    ServicePrincipal,
     UploadedFile,
     UserSession,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal
 from app.services import experiments
 from app.services.curation_errors import CurationValidationError
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -189,7 +187,7 @@ def test_destination_upload_publishes_binding_with_science(
     detail = client.get(f"/api/ingestions/{job_id}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["result"]["destination"]["record_revision"] == "4"
-    assert "api_key_fingerprint" not in detail.text and "destination_intent_id" not in detail.text
+    assert "destination_intent_id" not in detail.text
     replay = _destination_upload(
         client,
         experiment_id,
@@ -345,51 +343,23 @@ def test_destination_upload_is_new_run_only_and_private(planning, monkeypatch, t
     assert _destination_upload(client, experiment_id, unit_id).status_code == 403
 
 
-@pytest.mark.parametrize("credential", ["revoked_session", "lapsed_session", "rotated_key"])
+@pytest.mark.parametrize("credential", ["revoked_session", "lapsed_session"])
 def test_destination_upload_rechecks_original_credential(
-    planning, monkeypatch, tmp_path, credential, api_client
+    planning, monkeypatch, tmp_path, credential
 ):
 
     client, engine, actor, experiment_id, unit_id = _destination_fixture(
         planning, monkeypatch, tmp_path
     )
-    if credential == "rotated_key":
-        service_id = uuid4()
-        with Session(engine) as db:
-            db.add(ServicePrincipal(id=service_id, name="Uploader", api_key_hash="f" * 64))
-            db.flush()
-            db.add(
-                WorkspaceMembership(
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    service_principal_id=service_id,
-                    role_id=db.query(Role.id).filter_by(name="technician").scalar(),
-                )
-            )
-            db.commit()
-        actor = Principal(
-            id=service_id,
-            display_name="Uploader",
-            principal_type="service",
-            roles=[],
-            credential_type="api_key",
-            api_key_hash="f" * 64,
-            active_workspace=actor.active_workspace,
-        )
-        api_client(principal=actor, client=client)
-    else:
-        with Session(engine) as db:
-            actor.session_id = uuid4()
-            db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
-            db.commit()
-        actor.credential_type = "session"
-        actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(seconds=60)
+    with Session(engine) as db:
+        actor.session_id = uuid4()
+        db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
+        db.commit()
+    actor.credential_type = "session"
+    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(seconds=60)
     queued = _destination_upload(client, experiment_id, unit_id)
     assert queued.status_code == 202, queued.text
-    if credential == "rotated_key":
-        with Session(engine) as db:
-            db.get(ServicePrincipal, actor.id).api_key_hash = "e" * 64
-            db.commit()
-    elif credential == "revoked_session":
+    if credential == "revoked_session":
         with Session(engine) as db:
             revoke_family(db, actor.session_id)
             db.commit()

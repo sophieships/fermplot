@@ -34,7 +34,7 @@ FAILURE = {
 
 
 @pytest.fixture
-def api_key(requires_postgres, monkeypatch, tmp_path):
+def auth(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
 
 
@@ -79,16 +79,16 @@ def _supersede_audits(job_id: UUID) -> list[AuditLog]:
         )
 
 
-def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure(api_key, client):
+def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure(auth, client):
     run_id = create_run("supersede")
-    first = UUID(ingest(client, api_key, "ph.csv", CSV, run_id)["id"])
+    first = UUID(ingest(client, auth, "ph.csv", CSV, run_id)["id"])
     dead = _sibling(first, "dead_letter", current_step="intake", **FAILURE)
     superseded = _sibling(first, "superseded", current_step="deduplicated")
     untouched = _job(superseded).updated_at
 
     source_id = _job(first).data_source_id
     response = client.post(
-        f"/api/ingestions/{source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+        f"/api/ingestions/{source_id}/reprocess", headers=keyed({"Authorization": auth})
     )
     assert response.status_code == 202, response.text
     _run_worker()
@@ -117,12 +117,12 @@ def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure
     )
 
 
-def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(api_key, client):
+def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(auth, client):
     run_id = create_run("retry beside completed")
-    first = UUID(ingest(client, api_key, "ph.csv", CSV, run_id)["id"])
+    first = UUID(ingest(client, auth, "ph.csv", CSV, run_id)["id"])
     dead = _sibling(first, "dead_letter", current_step="intake", **FAILURE)
 
-    response = client.post(f"/api/ingestions/{dead}/retry", headers=keyed({"X-Api-Key": api_key}))
+    response = client.post(f"/api/ingestions/{dead}/retry", headers=keyed({"Authorization": auth}))
     assert response.status_code == 202, response.text
     _run_worker()
 
@@ -138,7 +138,7 @@ def test_an_operator_retry_of_a_dead_letter_runs_beside_a_completed_generation(a
     assert generations == [dead, dead]
 
 
-def test_an_operator_retry_returns_a_failed_upload_to_processing(api_key, client):
+def test_an_operator_retry_returns_a_failed_upload_to_processing(auth, client):
     _run_id, source_id, [job_id] = seed_failed_source("source_file_missing")
     with SessionLocal() as db:
         upload_id = db.get(DataSource, source_id).uploaded_file_id
@@ -148,7 +148,9 @@ def test_an_operator_retry_returns_a_failed_upload_to_processing(api_key, client
         }
         db.commit()
 
-    response = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed({"X-Api-Key": api_key}))
+    response = client.post(
+        f"/api/ingestions/{job_id}/retry", headers=keyed({"Authorization": auth})
+    )
 
     assert response.status_code == 202, response.text
     with SessionLocal() as db:

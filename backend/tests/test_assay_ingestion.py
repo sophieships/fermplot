@@ -29,8 +29,8 @@ from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.unit_resolution_support import (
     create_run,
+    ingest_session,
     keyed,
-    register_ingest_principal,
 )
 
 
@@ -414,20 +414,13 @@ def test_replaced_assay_source_fails_with_stable_checksum_code(monkeypatch, writ
     assert job.error_detail["actual_checksum"] != expected_checksum
 
 
-def _set_api_key(monkeypatch, api_key: str) -> None:
-    import hashlib
-
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key)
-
-
-def _post_assay_upload(client, api_key, filename, csv_content, run_id):
+def _post_assay_upload(client, auth, filename, csv_content, run_id):
     files = {"file": (filename, io.BytesIO(csv_content.encode("utf-8")), "text/csv")}
     return client.post(
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
         files=files,
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
@@ -438,8 +431,7 @@ def test_assay_upload_creates_linked_samples_and_results(
     from app.db.database import SessionLocal
     from app.models.domain import AuditLog, MeasurementType, Unit
 
-    api_key = "test-assay-roundtrip-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -458,7 +450,7 @@ def test_assay_upload_creates_linked_samples_and_results(
         "S-2,24,,glucose,3.1,g/L,HPLC,filtered supernatant,2,,good\n"
     )
 
-    response = _post_assay_upload(client, api_key, "assay.csv", csv_content, run_id)
+    response = _post_assay_upload(client, auth, "assay.csv", csv_content, run_id)
     assert response.status_code == 202, response.text
     payload = response.json()
     assert payload["run_id"] == run_id
@@ -469,13 +461,13 @@ def test_assay_upload_creates_linked_samples_and_results(
 
     detail = client.get(
         f"/api/ingestions/{payload['job_id']}",
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["result"]["rows_processed"] == 3
     assert detail.json()["result"]["data_revision"] == "1"
 
-    headers = {"X-Api-Key": api_key}
+    headers = {"Authorization": auth}
     samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()
     assert samples["total"] == 2
     sample_by_code = {s["sample_code"]: s for s in samples["samples"]}
@@ -545,8 +537,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
         UploadedFile,
     )
 
-    api_key = "test-assay-atomic-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -557,7 +548,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
         "S-2,24,not_a_real_metric,3.1,g/L\n"
     )
 
-    response = _post_assay_upload(client, api_key, "assay-atomic.csv", csv_content, run_id)
+    response = _post_assay_upload(client, auth, "assay-atomic.csv", csv_content, run_id)
     assert response.status_code == 202, response.text
     payload = response.json()
     with SessionLocal() as db:
@@ -566,7 +557,7 @@ def test_assay_upload_partial_failure_is_atomic(requires_postgres, client, monke
 
     detail = client.get(
         f"/api/ingestions/{payload['job_id']}",
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert detail.status_code == 200, detail.text
     assert detail.json()["status"] == "dead_letter"
@@ -602,8 +593,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
 
-    api_key = "test-assay-catalog-retry-key"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
 
@@ -611,7 +601,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     csv_content = (
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,gramsPerLitre\n"
     )
-    response = _post_assay_upload(client, api_key, "assay-catalog-retry.csv", csv_content, run_id)
+    response = _post_assay_upload(client, auth, "assay-catalog-retry.csv", csv_content, run_id)
     assert response.status_code == 202, response.text
     job_id = response.json()["job_id"]
 
@@ -619,7 +609,7 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         with pytest.raises(AssayRowResolutionError, match="unknown unit"):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth}).json()
     assert detail["status"] == "dead_letter"
     assert detail["error_code"] == "unknown_unit"
     assert detail["current_step"] == "assay_ingest"
@@ -631,14 +621,16 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         db.add(UnitAlias(unit_id=gram_per_litre.id, alias="gramsPerLitre"))
         db.commit()
 
-    accepted = client.post(f"/api/ingestions/{job_id}/retry", headers=keyed({"X-Api-Key": api_key}))
+    accepted = client.post(
+        f"/api/ingestions/{job_id}/retry", headers=keyed({"Authorization": auth})
+    )
     assert accepted.status_code == 202, accepted.text
     assert accepted.json()["status"] == "pending"
 
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth}).json()
     assert detail["status"] == "completed"
     with SessionLocal() as db:
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
@@ -653,8 +645,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
     from app.db.database import SessionLocal
     from app.models.domain import AuditLog, Sample
 
-    api_key = "timestamp-assay-projection"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = create_run("timestamp CSV reconciliation")
     with SessionLocal() as db:
@@ -665,7 +656,7 @@ def test_timestamp_only_csv_projects_new_and_reconciled_samples(
         db.commit()
     response = _post_assay_upload(
         client,
-        api_key,
+        auth,
         "timestamp-only.csv",
         "sample_code,sample_timestamp,analyte,value,unit\n"
         "existing,2025-01-01T02:00:00Z,glucose,7,g/L\n"
@@ -708,13 +699,12 @@ def test_a_rejected_generation_audit_row_fails_the_generation_and_commits_nothin
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Sample
 
-    api_key = "assay-generation-audit-required"
-    _set_api_key(monkeypatch, api_key)
+    auth = ingest_session()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     run_id = create_run("assay generation audit refused")
     response = _post_assay_upload(
         client,
-        api_key,
+        auth,
         "audit-refused.csv",
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,4.2,g/L\n",
         run_id,

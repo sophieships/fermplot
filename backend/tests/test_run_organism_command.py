@@ -7,18 +7,16 @@ from sqlalchemy import update
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Organism, Run, Workspace
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run
+from tests.unit_resolution_support import create_run, ingest_session
 
 pytestmark = pytest.mark.integration
 
-API_KEY = "run-organism-command"
 
-
-def _patch(client, run_id, body):
+def _patch(auth, client, run_id, body):
     return client.patch(
         f"/api/runs/{run_id}",
         json=body,
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"organism-{uuid4()}"},
+        headers={"Authorization": auth, "Idempotency-Key": f"organism-{uuid4()}"},
     )
 
 
@@ -53,16 +51,20 @@ def _declare(run_id, organism_code: str | None, strain: str | None) -> None:
 
 
 @pytest.fixture
-def run_id(requires_postgres, monkeypatch) -> UUID:
-    authorize_ingest_api_key(monkeypatch, API_KEY, role="scientist")
+def auth(requires_postgres):
+    return ingest_session("scientist")
+
+
+@pytest.fixture
+def run_id(auth) -> UUID:
     return UUID(create_run("Organism command"))
 
 
-def test_setting_the_organism_moves_the_revision_once_and_audits_both_fields(client, run_id):
+def test_setting_the_organism_moves_the_revision_once_and_audits_both_fields(auth, client, run_id):
     body = {"organism_code": "escherichia_coli", "strain": "K-12"}
 
-    first = _patch(client, run_id, body)
-    again = _patch(client, run_id, body)
+    first = _patch(auth, client, run_id, body)
+    again = _patch(auth, client, run_id, body)
 
     assert first.status_code == 200, first.text
     assert first.json()["result"]["data_revision"] == "1"
@@ -75,13 +77,16 @@ def test_setting_the_organism_moves_the_revision_once_and_audits_both_fields(cli
         "escherichia_coli",
         "K-12",
     )
-    detail = client.get(f"/api/runs/{run_id}", headers={"X-Api-Key": API_KEY}).json()
+    detail = client.get(f"/api/runs/{run_id}", headers={"Authorization": auth}).json()
     assert detail["organism"]["scientific_name"] == "Escherichia coli"
     assert (detail["strain"], detail["data_revision"]) == ("K-12", "1")
 
 
-def test_one_command_that_renames_and_moves_the_organism_and_origin_bumps_once(client, run_id):
+def test_one_command_that_renames_and_moves_the_organism_and_origin_bumps_once(
+    auth, client, run_id
+):
     changed = _patch(
+        auth,
         client,
         run_id,
         {
@@ -97,10 +102,10 @@ def test_one_command_that_renames_and_moves_the_organism_and_origin_bumps_once(c
     assert len(_audits(run_id)) == 1
 
 
-def test_a_rename_alone_moves_no_revision(client, run_id):
+def test_a_rename_alone_moves_no_revision(auth, client, run_id):
     _declare(run_id, "escherichia_coli", "K-12")
 
-    renamed = _patch(client, run_id, {"name": "Only the name"})
+    renamed = _patch(auth, client, run_id, {"name": "Only the name"})
 
     assert renamed.status_code == 200, renamed.text
     assert _stored(run_id) == ("escherichia_coli", "K-12", 0)
@@ -119,10 +124,10 @@ def test_a_rename_alone_moves_no_revision(client, run_id):
         ({"description": "no organism field"}, ("escherichia_coli", "K-12", 0)),
     ],
 )
-def test_an_absent_field_stays_and_a_null_or_blank_one_clears(client, run_id, sent, stored):
+def test_an_absent_field_stays_and_a_null_or_blank_one_clears(auth, client, run_id, sent, stored):
     _declare(run_id, "escherichia_coli", "K-12")
 
-    response = _patch(client, run_id, sent)
+    response = _patch(auth, client, run_id, sent)
 
     assert response.status_code == 200, response.text
     assert _stored(run_id) == stored
@@ -162,12 +167,12 @@ def test_an_absent_field_stays_and_a_null_or_blank_one_clears(client, run_id, se
     ],
 )
 def test_a_refused_organism_answers_its_code_and_changes_nothing(
-    client, run_id, before, sent, detail
+    auth, client, run_id, before, sent, detail
 ):
     _deactivate("homo_sapiens")
     _declare(run_id, *before)
 
-    refused = _patch(client, run_id, {"name": "Not applied", **sent})
+    refused = _patch(auth, client, run_id, {"name": "Not applied", **sent})
 
     assert (refused.status_code, refused.json()) == (422, {"detail": detail})
     assert _stored(run_id) == (*before, 0)
@@ -176,11 +181,11 @@ def test_a_refused_organism_answers_its_code_and_changes_nothing(
         assert db.get(Run, run_id).name == "Organism command"
 
 
-def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(client, run_id):
+def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(auth, client, run_id):
     _declare(run_id, "homo_sapiens", "HEK293")
     _deactivate("homo_sapiens")
 
-    edited = _patch(client, run_id, {"organism_code": "homo_sapiens", "strain": "HEK293T"})
+    edited = _patch(auth, client, run_id, {"organism_code": "homo_sapiens", "strain": "HEK293T"})
 
     assert edited.status_code == 200, edited.text
     assert _stored(run_id) == ("homo_sapiens", "HEK293T", 1)
@@ -196,22 +201,22 @@ def test_a_strain_edit_keeps_a_current_organism_that_is_now_inactive(client, run
         {"strain": "x" * 201},
     ],
 )
-def test_a_malformed_organism_field_is_a_422(client, run_id, sent):
+def test_a_malformed_organism_field_is_a_422(auth, client, run_id, sent):
     _declare(run_id, "escherichia_coli", None)
 
-    refused = _patch(client, run_id, sent)
+    refused = _patch(auth, client, run_id, sent)
 
     assert refused.status_code == 422, refused.text
     assert isinstance(refused.json()["detail"], list)
     assert _stored(run_id) == ("escherichia_coli", None, 0)
 
 
-def test_an_archived_run_takes_the_command(client, run_id):
+def test_an_archived_run_takes_the_command(auth, client, run_id):
     with SessionLocal() as db:
         db.execute(update(Run).where(Run.id == run_id).values(status="archived"))
         db.commit()
 
-    set_ = _patch(client, run_id, {"organism_code": "cricetulus_griseus", "strain": "CHO-K1"})
+    set_ = _patch(auth, client, run_id, {"organism_code": "cricetulus_griseus", "strain": "CHO-K1"})
 
     assert set_.status_code == 200, set_.text
     assert _stored(run_id) == ("cricetulus_griseus", "CHO-K1", 1)
@@ -223,17 +228,17 @@ def test_an_archived_run_takes_the_command(client, run_id):
 def test_a_viewer_or_technician_is_refused_on_a_visible_run(
     requires_postgres, client, monkeypatch, role
 ):
-    authorize_ingest_api_key(monkeypatch, API_KEY, role=role)
+    auth = ingest_session(role)
     run_id = UUID(create_run("Read only"))
 
-    refused = _patch(client, run_id, {"organism_code": "escherichia_coli"})
+    refused = _patch(auth, client, run_id, {"organism_code": "escherichia_coli"})
 
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"]["code"] == "workspace_permission_denied"
     assert _stored(run_id) == (None, None, 0)
 
 
-def test_a_run_in_another_workspace_is_not_found(client, run_id):
+def test_a_run_in_another_workspace_is_not_found(auth, client, run_id):
     with SessionLocal() as db:
         other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
         db.add(other)
@@ -243,7 +248,7 @@ def test_a_run_in_another_workspace_is_not_found(client, run_id):
         db.commit()
         hidden_id = hidden.id
 
-    refused = _patch(client, hidden_id, {"organism_code": "escherichia_coli"})
+    refused = _patch(auth, client, hidden_id, {"organism_code": "escherichia_coli"})
 
     assert (refused.status_code, refused.json()) == (404, {"detail": {"code": "not_found"}})
     assert _stored(hidden_id) == (None, None, 0)

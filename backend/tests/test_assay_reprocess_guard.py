@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 from datetime import datetime, timezone
 
@@ -10,7 +9,7 @@ import pytest
 
 from app.models.domain import DataSource, IngestionJob, Run
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, ingest_session, keyed
 
 ASSAY_CSV = (
     "sample_code,sample_time_hours,analyte,value,unit\n"
@@ -19,10 +18,8 @@ ASSAY_CSV = (
 )
 
 
-def _api_key(monkeypatch, api_key: str) -> dict[str, str]:
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key)
-    return {"X-Api-Key": api_key}
+def _session_headers() -> dict[str, str]:
+    return {"Authorization": ingest_session()}
 
 
 def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, csv=ASSAY_CSV):
@@ -64,7 +61,7 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, MeasurementType, Sample, SampleImport, Unit
 
-    headers = _api_key(monkeypatch, "test-assay-reprocess-key")
+    headers = _session_headers()
     run_id, source_id, first_job = _ingest_assay_upload(
         client, headers, monkeypatch, tmp_path, "assay-reprocess-run"
     )
@@ -121,7 +118,7 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
     from app.models.domain import AssayResult, Sample
     from app.services.ingestion_pipeline import AssayRowResolutionError
 
-    headers = _api_key(monkeypatch, "test-assay-sample-key")
+    headers = _session_headers()
     run_id, source_id, _ = _ingest_assay_upload(
         client, headers, monkeypatch, tmp_path, "assay-sample-run"
     )
@@ -226,7 +223,7 @@ def test_source_kind_and_sample_import_lineage_are_database_enforced(
     from app.db.database import SessionLocal
     from app.models.domain import SampleImport
 
-    headers = _api_key(monkeypatch, "assay-lineage-key")
+    headers = _session_headers()
     _, source_id, _ = _ingest_assay_upload(client, headers, monkeypatch, tmp_path, "lineage")
     _, other_source, other_job = _ingest_assay_upload(
         client, headers, monkeypatch, tmp_path, "other"
@@ -254,7 +251,7 @@ def test_reprocessing_preserves_manual_results(requires_postgres, client, monkey
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Sample
 
-    headers = _api_key(monkeypatch, "assay-manual-key")
+    headers = _session_headers()
     run_id, source_id, _ = _ingest_assay_upload(client, headers, monkeypatch, tmp_path, "manual")
     with SessionLocal() as db:
         sample = db.query(Sample).filter(Sample.run_id == run_id).first()
@@ -289,7 +286,7 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
     from app.models.domain import AssayResult, Sample
     from app.services.ingestion_pipeline import AssayRowResolutionError
 
-    headers = _api_key(monkeypatch, "assay-rebase-key")
+    headers = _session_headers()
     header = "sample_code,sample_time_hours,sample_timestamp,analyte,value,unit\n"
     original_csv = header + "S-1,8,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
     run_id, source_id, _ = _ingest_assay_upload(
@@ -340,7 +337,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, MeasurementType, Sample
 
-    headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
+    headers = _session_headers()
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     response = client.post(
         "/api/upload",

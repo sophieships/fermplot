@@ -22,8 +22,6 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - MIGRATION_DATABASE_URL=${MIGRATION_DATABASE_URL:-}
       - ENV=${ENV:-production}
-      # jwt, not api_key: api_key needs an API_KEY_HASH nothing here supplies, so a deploy
-      # that forgets `--env-file` must land on jwt.
       - AUTH_MODE=${AUTH_MODE:-jwt}
       - UPLOAD_STORAGE_DIR=${UPLOAD_STORAGE_DIR:-/app/storage/uploads}
       - POOL_SIZE=${API_DB_POOL_SIZE:-5}

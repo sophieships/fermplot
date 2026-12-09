@@ -323,7 +323,7 @@ def test_a_signed_in_reader_without_a_workspace_gets_the_complete_register(
 
 
 def test_the_register_requires_sign_in(api_client, monkeypatch):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
     client = api_client(lifespan=False)
 
     response = client.get("/api/analysis-choices")

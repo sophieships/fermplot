@@ -7,7 +7,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from threading import Thread
 from time import monotonic, sleep
-from uuid import uuid4
 
 import pytest
 from fastapi import Depends
@@ -17,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.db.database import SessionLocal, engine
-from app.models.domain import ServicePrincipal, ServicePrincipalRole, User, UserRole, UserSession
+from app.models.domain import User, UserRole, UserSession
 from app.schemas.auth import Principal
 
 BUSY = (409, "command_busy")
@@ -27,18 +26,12 @@ ADMIN_REQUIRED = (403, "platform_admin_required")
 
 def revocation(kind: str, actor: Principal):
     """Return the statement that takes ``kind`` of platform authority from ``actor``."""
-    human = actor.principal_type == "user"
-    identity, grant = (User, UserRole) if human else (ServicePrincipal, ServicePrincipalRole)
-    grant_owner = UserRole.user_id if human else ServicePrincipalRole.service_principal_id
     return {
-        "deactivated": update(identity).where(identity.id == actor.id).values(is_active=False),
+        "deactivated": update(User).where(User.id == actor.id).values(is_active=False),
         "session_revoked": update(UserSession)
         .where(UserSession.id == actor.session_id)
         .values(revoked_at=datetime.now(timezone.utc), revoked_reason="logout"),
-        "grant_removed": delete(grant).where(grant_owner == actor.id),
-        "key_rotated": update(ServicePrincipal)
-        .where(ServicePrincipal.id == actor.id)
-        .values(api_key_hash=uuid4().hex * 2),
+        "grant_removed": delete(UserRole).where(UserRole.user_id == actor.id),
     }[kind]
 
 

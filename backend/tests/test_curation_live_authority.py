@@ -49,12 +49,12 @@ def _applied_remap_id(client, headers, path: str, body: dict) -> str:
 def test_curation_write_is_refused_when_membership_is_removed_before_commit(
     requires_postgres, client, api_client, monkeypatch, tmp_path, write
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"Authorization": auth}
     run_id = create_run("Curation live authority")
     source_id = ingest(
         client,
-        api_key,
+        auth,
         "live-authority.csv",
         "Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n",
         run_id,

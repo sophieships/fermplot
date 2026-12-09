@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -18,7 +18,7 @@ from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
-    authorize_ingest_api_key,
+    ingest_session,
     prepare_catalog,
 )
 
@@ -192,8 +192,7 @@ def test_missing_series_of_one_acquisition_list_the_one_with_a_unit_first(
 ):
     payload, _curation = ingested
     _split_glucose(payload["run_id"], bad_with_unit=True)
-    api_key = f"channel-series-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key)
+    auth = ingest_session()
 
     response = client.post(
         "/api/runs/compare",
@@ -203,7 +202,7 @@ def test_missing_series_of_one_acquisition_list_the_one_with_a_unit_first(
             "metrics": ["glucose"],
             "quality": ["good"],
         },
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
 
     assert response.status_code == 200, response.text

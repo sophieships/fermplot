@@ -39,14 +39,14 @@ _INSERT_PUBLICATION = text(
         manifest, manifest_bytes, manifest_hash, renderer_profile,
         acknowledged_narrative, acknowledged_sources, acknowledged_warnings, acknowledged_pins,
         principal_id, principal_type, actor_name, credential_kind, session_id,
-        credential_expires_at, api_key_fingerprint, receipt_id, published_at
+        credential_expires_at, receipt_id, published_at
     ) VALUES (
         :id, :workspace_id, :board_id, 3, :edition, 'Synthetic edition',
         1, 1, 3, 0,
         '{"schema_version": 1}', 21, :manifest_hash, 'publication-v1',
         true, true, true, :acknowledged_pins,
-        :principal_id, :principal_type, 'Synthetic publisher', :credential_kind, NULL,
-        NULL, :fingerprint, :receipt_id, now()
+        :principal_id, :principal_type, 'Synthetic publisher', 'development', NULL,
+        NULL, :receipt_id, now()
     )
     """
 )
@@ -92,8 +92,6 @@ def _write_edition(
     *,
     edition=1,
     principal_type="user",
-    credential_kind="development",
-    fingerprint=None,
     acknowledged_pins=True,
     board_workspace_id=None,
 ):
@@ -133,8 +131,6 @@ def _write_edition(
             "acknowledged_pins": acknowledged_pins,
             "principal_id": graph.principal_id,
             "principal_type": principal_type,
-            "credential_kind": credential_kind,
-            "fingerprint": fingerprint,
             "receipt_id": published.receipt_id,
         },
     )
@@ -241,7 +237,6 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(migrated_e
         )
         connection.execute(_INSERT_CITATION, citation)
 
-    # Only a human publishes: a service API key and an unacknowledged review are refused.
     state, constraint = _refused_write(
         engine,
         lambda connection: _write_edition(
@@ -249,8 +244,6 @@ def test_direct_sql_refuses_wrong_pin_chains_and_non_human_publishers(migrated_e
             graph,
             edition=2,
             principal_type="service",
-            credential_kind="api_key",
-            fingerprint=DIGEST,
         ),
     )
     assert (state, constraint) == ("23514", "chk_report_publications_publisher")

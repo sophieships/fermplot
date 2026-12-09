@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select, text
@@ -18,8 +18,8 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Job,
-    ServicePrincipal,
     UploadedFile,
+    User,
 )
 from app.services import command_receipts
 from app.services.initiating_authority import host_operator
@@ -27,18 +27,18 @@ from app.workers import job_queue
 from app.workers.ingestion import INGESTION_KIND, enqueue_reprocess_job
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
-    authorize_ingest_api_key,
+    ingest_session,
     keyed,
     seed_failed_source,
+    session_user,
 )
 
 pytestmark = pytest.mark.integration
 
 
 def _authorize(monkeypatch, role: str) -> dict[str, str]:
-    api_key = f"ingestion-{role}-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key, role=role)
-    return {"X-Api-Key": api_key}
+    auth = ingest_session(role)
+    return {"Authorization": auth}
 
 
 @pytest.fixture
@@ -181,7 +181,7 @@ def test_reprocess_through_the_api_queues_without_opening_the_file(client, techn
         assert job.step_details["worker"]["kind"] == "reprocess"
         assert job.step_details["worker"]["workspace_id"] == str(INGEST_WORKSPACE_ID)
         assert job.actor == db.scalar(
-            select(ServicePrincipal.name).where(ServicePrincipal.kind == "integration")
+            select(User.display_name).where(User.id == session_user(technician["Authorization"]))
         )
         uploaded = db.get(UploadedFile, db.get(DataSource, source_id).uploaded_file_id)
         assert not Path(uploaded.file_path).exists()

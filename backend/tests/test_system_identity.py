@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.core.auth import _resolve_service_principal
 from app.core.authorization import assert_live_workspace_authority, require_workspace_role
 from app.core.system_identity import system_principal
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -26,7 +25,6 @@ from app.models.domain import (
     Role,
     Run,
     ScientificStorageBudget,
-    ServicePrincipal,
     ServicePrincipalRole,
     Workspace,
     WorkspaceMembership,
@@ -297,29 +295,6 @@ def test_database_confines_system_memberships_receipts_jobs_and_batches(retained
                 db.execute(statement)
             assert isinstance(refused.value.orig, CheckViolation)
             assert refused.value.orig.diag.constraint_name == constraint
-
-
-def test_api_key_resolution_excludes_the_system_identity(responses):
-    _, engine, _, _ = responses
-    with Session(engine) as db:
-        for empty_hash in ("", None):
-            with pytest.raises(HTTPException) as refused:
-                _resolve_service_principal(db, empty_hash)
-            assert refused.value.status_code == 401
-        key_hash = "a" * 64
-        with pytest.raises(IntegrityError), db.begin_nested():
-            db.execute(
-                update(ServicePrincipal)
-                .where(ServicePrincipal.id == SYSTEM_PRINCIPAL_ID)
-                .values(
-                    api_key_hash=key_hash,
-                )
-            )
-        integration = ServicePrincipal(name="Bench integration", api_key_hash=key_hash)
-        db.add(integration)
-        db.flush()
-        resolved = _resolve_service_principal(db, key_hash)
-        assert resolved.id == integration.id and resolved.display_name == "Bench integration"
 
 
 def test_platform_runner_refuses_the_system_identity(responses):

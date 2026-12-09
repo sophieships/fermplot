@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api import channel_rules_commands
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import (
     AuditLog,
@@ -44,7 +43,6 @@ from tests.unit_resolution_support import (
     unit_evidence,
 )
 from tests.upload_fixtures import (
-    OTHER_KEY,
     _approved_revision,
     _ingest,
     _plain_upload,
@@ -52,6 +50,7 @@ from tests.upload_fixtures import (
     _propose,
     _staged,
     metric_rule,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -247,9 +246,7 @@ def test_another_workspaces_source_or_revision_is_not_found_when_applying_rules(
         db.commit()
 
     foreign_revision = apply(client, owner, source_id, foreign)
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    foreign_source = apply(client, {"X-Api-Key": OTHER_KEY}, source_id, second)
+    foreign_source = apply(client, other_session(), source_id, second)
 
     assert [
         (row.status_code, row.json()["detail"]) for row in (foreign_revision, foreign_source)

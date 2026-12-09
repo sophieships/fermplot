@@ -496,8 +496,7 @@ A caller's own value mapping (readiness evidence, experiment context values, a m
 dump) runs before encoding and stays with the caller. `sha256_hex` hashes bytes,
 `Sha256Stream` hashes content read in chunks, `short_fingerprint` is the first 16
 hex characters, and `signed_lock_key` is the one PostgreSQL advisory lock key
-derivation; `api_key_fingerprint` and stored API key and delegated secret hashes stay
-64 hex.
+derivation. Stored delegated secret hashes use 64 hex characters.
 
 Two checks hold the boundary, and each allowlist only shrinks:
 

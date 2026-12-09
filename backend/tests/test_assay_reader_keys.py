@@ -27,7 +27,7 @@ READ = {
 
 @pytest.fixture
 def staging(requires_postgres, monkeypatch, tmp_path):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     adopt_default_units({"od_600": "AU", "viability_percent": "%"})
     _upload_capacity(engine, tmp_path)
     return headers

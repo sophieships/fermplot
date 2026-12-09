@@ -23,12 +23,12 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def run_probe(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units({"ph": "pH"})
     run_id = create_run("pH buffer evidence")
-    job = ingest(client, api_key, "probe.csv", "Time (h),pH (pH)\n0,11.2\n1,9.8\n2,10.01\n", run_id)
+    job = ingest(client, auth, "probe.csv", "Time (h),pH (pH)\n0,11.2\n1,9.8\n2,10.01\n", run_id)
     assert job["status"] == "completed", job
-    return f"/api/runs/{run_id}", {"X-Api-Key": api_key}, run_id
+    return f"/api/runs/{run_id}", {"Authorization": auth}, run_id
 
 
 def _series(client, url, headers):

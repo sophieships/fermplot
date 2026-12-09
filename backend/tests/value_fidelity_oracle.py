@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import math
 import os
+import secrets
 import tempfile
-from collections.abc import Callable
 from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
@@ -18,8 +17,6 @@ from uuid import UUID, uuid4
 FIXTURE_DIR = (
     Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "value-fidelity"
 )
-SetEnv = Callable[[str, str], object] | None
-API_KEY = "value-fidelity-oracle"
 CREATED_AT = datetime(2026, 9, 2, tzinfo=UTC)
 UPLOAD_ANCHOR = datetime(2025, 1, 1, 8, tzinfo=UTC)
 FAHRENHEIT_ID = UUID("68600000-0000-4000-8000-0000000000f1")
@@ -133,14 +130,14 @@ def _create_run(filename: str) -> None:
         db.commit()
 
 
-def _post_upload(client: Any, filename: str) -> dict[str, Any]:
+def _post_upload(auth: str, client: Any, filename: str) -> dict[str, Any]:
     spec = FILE_SPECS[filename]
     content = (FIXTURE_DIR / filename).read_bytes()
     response = client.post(
         "/api/upload",
         data={"run_id": str(spec["run_id"]), "timezone": str(spec["timezone"])},
         files={"file": (filename, io.BytesIO(content), "text/csv")},
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": str(uuid4())},
+        headers={"Authorization": auth, "Idempotency-Key": str(uuid4())},
     )
     if response.status_code != 202:
         raise RuntimeError(f"Upload failed for {filename}: {response.text}")
@@ -238,30 +235,25 @@ def _observed_rows(data_source_id: str) -> dict[str, list[dict[str, object]]]:
         }
 
 
-def ingest_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[str, Any]:
+def ingest_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     """Upload one fixture through the HTTP endpoint and run its ingestion to completion."""
-    if setenv is not None:
-        setenv("API_KEY_HASH", hashlib.sha256(API_KEY.encode()).hexdigest())
-    from tests.unit_resolution_support import register_ingest_principal
-
     _configure_catalog()
-    register_ingest_principal(API_KEY)
     _create_run(filename)
-    accepted = _post_upload(client, filename)
+    accepted = _post_upload(auth, client, filename)
     _set_upload_anchor(accepted["data_source_id"])
     _run_next_ingestion()
     return accepted
 
 
-def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[str, Any]:
+def observe_file(client: Any, filename: str, auth: str) -> dict[str, Any]:
     """Ingest one fixture and observe every persisted and public representation."""
-    accepted = ingest_file(client, filename, setenv=setenv)
+    accepted = ingest_file(client, filename, auth)
     rows = _observed_rows(accepted["data_source_id"])
     spec = FILE_SPECS[filename]
 
     run_data_response = client.get(
         f"/api/runs/{spec['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     if run_data_response.status_code != 200:
         raise RuntimeError(f"Run-data read failed for {filename}: {run_data_response.text}")
@@ -273,7 +265,7 @@ def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[s
             "alignment": "relative",
             "max_points_per_series": 10000,
         },
-        headers={"X-Api-Key": API_KEY},
+        headers={"Authorization": auth},
     )
     if comparison_response.status_code != 200:
         raise RuntimeError(f"Comparison read failed for {filename}: {comparison_response.text}")
@@ -330,10 +322,12 @@ def observe_file(client: Any, filename: str, *, setenv: SetEnv = None) -> dict[s
 def main() -> None:
     """Regenerate expected.json through the shared production observation path."""
     from app.db.test_database import own_test_database, validate_test_database_environment
+    from tests.unit_resolution_support import ingest_session
 
     config = validate_test_database_environment()
     os.environ["DATABASE_URL"] = config.database_url
-    os.environ["API_KEY_HASH"] = hashlib.sha256(API_KEY.encode()).hexdigest()
+    os.environ["AUTH_MODE"] = "jwt"
+    os.environ.setdefault("JWT_SECRET", secrets.token_urlsafe(32))
     os.environ.setdefault("RATE_LIMIT_UPLOAD", "100/minute")
 
     with (
@@ -354,7 +348,10 @@ def main() -> None:
         limiter.enabled = False
         with TestClient(app) as client:
             expected = {
-                "files": {filename: observe_file(client, filename) for filename in FILE_SPECS},
+                "files": {
+                    filename: observe_file(client, filename, ingest_session())
+                    for filename in FILE_SPECS
+                },
                 "format_version": 1,
             }
 

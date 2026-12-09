@@ -34,7 +34,7 @@ written on its own connection, at most once per `DELEGATED_LAST_USE_INTERVAL_SEC
 
 Creation, listing and revocation require a human session — `credential_type == "session"` —
 holding at least the `scientist` role in the active workspace. A viewer or technician is
-`403 workspace_permission_denied`; a service key, another delegated credential, and the
+`403 workspace_permission_denied`; another delegated credential and the
 development persona `AUTH_MODE=disabled` resolves are `403 human_session_required`, because
 none of them is a person who can be held to the delegation. Minting is delegating authority,
 not reading it, so it is not a viewer's act.
@@ -273,7 +273,7 @@ These experiment operations stay denied to every delegated credential, whatever 
 
 `command_receipts.delegated_credential_id` names the credential the principal acted
 through, for every command the shared executor commits: experiment drafts, artifacts, boards
-and template instantiation alike. It is null for a session or a service key. The foreign
+and template instantiation alike. It is null when no delegated credential ran the command. The foreign
 key includes the workspace, so a receipt names only a credential of its own workspace, and
 it is `ON DELETE RESTRICT`: a credential is revoked, never deleted. An experiment change row
 names its receipt (`experiment_changes.receipt_id`).
@@ -336,7 +336,7 @@ the others and unreachable on a deployment until `FEATURE_AGENT_ACCESS_ENABLED=t
 Management — `GET /api/api-tokens`, `POST /api/api-tokens` and
 `POST /api/api-tokens/{token_id}/revoke` — checks the capability after authorization, in
 the order the artifact command routes use: a viewer is still `403 workspace_permission_denied`
-and a service key still `403 human_session_required`; a scientist on a deployment where the
+still `403 human_session_required`; a scientist on a deployment where the
 capability is off is `404 capability_unavailable` with `"capability": "agent_access"`.
 Listing is gated with minting and revocation because nothing a scientist may act on exists
 there until the capability is on. Minting runs through the shared command executor with
@@ -387,8 +387,7 @@ This changes the floor in "Who may mint" and in the capability gate amendment fo
 and revocation only. `GET /api/api-tokens` and `POST /api/api-tokens/{token_id}/revoke`
 admit a human session holding any role in the active workspace, and the revocation command
 runs with the `viewer` floor. Minting keeps the `scientist` floor: a viewer or technician is
-`403 workspace_permission_denied` on `POST /api/api-tokens`. A service key, another
-delegated credential and the development persona are still `403 human_session_required` on
+`403 workspace_permission_denied` on `POST /api/api-tokens`. A delegated credential or a development persona receives `403 human_session_required` on
 all three routes.
 
 Both routes act only on the caller's own credentials, so the lower floor exposes or removes

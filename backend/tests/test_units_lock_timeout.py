@@ -114,7 +114,7 @@ def test_unit_update_never_commits_without_its_audit_row(unit, api_client, owner
 
 def test_unit_update_never_locks_the_roles_row(unit, api_client, owner, monkeypatch):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
-    admin = commit_platform_admin("Platform Admin", human=True)
+    admin = commit_platform_admin("Platform Admin")
     client = api_client(principal=admin)
     hold_role = text("SELECT id FROM roles WHERE name = 'admin' FOR UPDATE")
 

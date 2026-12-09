@@ -45,7 +45,7 @@ class CommandReceipt(Base):
         experiment_id: Same-workspace experiment result, so the receipt lives as long as it.
         result_experiment_ids: Immutable original parent IDs of a multi-experiment result.
         delegated_credential_id: Same-workspace delegated credential the principal acted
-            through; null when a session or service key ran the command.
+            through; null for commands without a delegated credential.
         committed_at: Database commit time of the original command.
     """
 

@@ -34,9 +34,8 @@ Pins are relational, not advisory.
   in turn keeps every run, acquisition, source and execution the edition consumed.
 - Triggers refuse every `UPDATE`, `DELETE` and `TRUNCATE` on all three tables. There is
   no archive state: an edition that is wrong is superseded by the next edition.
-- A check constraint admits only a human publisher: `principal_type = 'user'` with a
-  session credential or the registered development identity. A service principal's API
-  key cannot satisfy it even where the route is reachable.
+- The publisher check requires `principal_type = 'user'` with a session credential
+  or a development persona.
 - The four acknowledgements are columns each checked `= true`; an unacknowledged review
   is unrepresentable.
 

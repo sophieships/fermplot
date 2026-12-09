@@ -53,24 +53,17 @@ def _send(client, write: str, metric):
 
 @pytest.mark.parametrize("write", list(_WRITES))
 @pytest.mark.parametrize(
-    "human, kind, expected",
+    "kind, expected",
     [
-        (False, "grant_removed", ADMIN_REQUIRED),
-        (False, "deactivated", REVOKED),
-        (False, "key_rotated", REVOKED),
-        (True, "session_revoked", REVOKED),
-    ],
-    ids=[
-        "service-grant_removed",
-        "service-deactivated",
-        "service-key_rotated",
-        "human-session_revoked",
+        ("grant_removed", ADMIN_REQUIRED),
+        ("deactivated", REVOKED),
+        ("session_revoked", REVOKED),
     ],
 )
 def test_metric_write_is_refused_when_platform_admin_is_revoked_before_commit(
-    metric, api_client, write, human, kind, expected
+    metric, api_client, write, kind, expected
 ):
-    admin = commit_platform_admin("Catalog Admin", human=human)
+    admin = commit_platform_admin("Catalog Admin")
     client = api_client(
         principal=admin, overrides={require_platform_admin: admit_then_revoke(kind)}
     )
@@ -88,7 +81,7 @@ def test_metric_write_is_refused_when_platform_admin_is_revoked_before_commit(
     ids=["identity", "session", "grant"],
 )
 def test_metric_write_holds_live_authority_until_commit(metric, api_client, monkeypatch, kind):
-    admin = commit_platform_admin("Catalog Admin", human=True)
+    admin = commit_platform_admin("Catalog Admin")
     race = Race(
         revocation(kind, admin),
         lambda db: db.scalar(
@@ -105,7 +98,7 @@ def test_metric_write_holds_live_authority_until_commit(metric, api_client, monk
 
 
 def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(metric, api_client):
-    admin = commit_platform_admin("Catalog Admin", human=True)
+    admin = commit_platform_admin("Catalog Admin")
     before = catalog_state()
 
     signed_out = _send(

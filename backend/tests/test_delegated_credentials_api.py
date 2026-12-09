@@ -953,7 +953,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
     secret, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
     assert client.get("/api/artifacts", headers=_bearer(secret)).status_code == 200
     restored = restore_initiating_authority(
-        Session(engine),
         workspace_id=DEVELOPMENT_SANDBOX_ID,
         fields={
             "principal_id": DEVELOPER_USER_ID,
@@ -962,7 +961,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
             "credential_kind": "delegated",
             "session_id": None,
             "credential_expires_at": datetime.now(UTC) + timedelta(days=1),
-            "api_key_fingerprint": None,
         },
     )
 
@@ -1177,7 +1175,7 @@ def test_a_human_and_the_credentials_it_issued_share_one_budget(delegated):
             resolve_delegated_request(request)
         else:
             with Session(engine) as db:
-                require_auth(request=request, x_api_key=None, authorization=None, db=db)
+                require_auth(request=request, authorization=None, db=db)
         return _request_budget_key(request)
 
     session = "; ".join(f"{name}={value}" for name, value in client.cookies.items())

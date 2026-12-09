@@ -128,7 +128,7 @@ def test_a_file_under_approved_rules_binds_every_channel_by_its_rule_and_ignores
         [],
         {SETPOINT: "setpoint"},
     )
-    key = profiling.api_key()["X-Api-Key"]
+    key = profiling.admin["Authorization"]
     values, exclusions = run_data_admission(client, key, source["run_id"])
     assert ({name: len(rows) for name, rows in values.items()}, exclusions) == ({"glucose": 2}, [])
 
@@ -270,7 +270,7 @@ def test_a_unit_the_reader_cuts_binds_no_unit_and_its_readings_are_withheld_with
     source = source_state(job_id)
     data = client.get(
         f"/api/runs/{source['run_id']}/data?series_representation=acquisition-v1",
-        headers=profiling.api_key(),
+        headers=profiling.admin,
     ).json()
     warnings = {warning["code"]: warning.get("detail") for warning in data["warnings"]}
     binding = series["binding"]

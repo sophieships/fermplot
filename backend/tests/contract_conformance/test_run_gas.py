@@ -23,9 +23,9 @@ from app.services.scientific_gas import gas_totals
 from tests.contract_conformance._harness import check_case, registered, schema
 from tests.unit_resolution_support import (
     adopt_default_units,
-    authorize_ingest_api_key,
     create_run,
     ingest,
+    ingest_session,
     keyed,
 )
 from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest_env
@@ -122,7 +122,7 @@ def gas_run(client, gas_flow_ingest_env):
         "0,5,19.80,1.10,20.95,2,1.242\n1,5,19.80,1.10,20.95,3,0.95\n",
     )
     body = {"gas": _dry_source(channels), "volume_l": 2}
-    return run, {"X-Api-Key": key}, body, channels
+    return run, {"Authorization": key}, body, channels
 
 
 @pytest.mark.parametrize(
@@ -251,8 +251,8 @@ def test_viewer_reads_declaration_after_channel_removal(client, gas_run, monkeyp
         )
         stored = db.get_one(RunGasSource, UUID(run)).declaration
         db.commit()
-    authorize_ingest_api_key(monkeypatch, "gas-viewer", role="viewer")
-    viewer = {"X-Api-Key": "gas-viewer"}
+    auth = ingest_session("viewer")
+    viewer = {"Authorization": auth}
     source = client.get(_url(SOURCE, run), headers=viewer)
     assert source.status_code == 200, source.text
     assert source.json() == stored
@@ -289,8 +289,8 @@ def test_source_routes_are_scoped_to_the_run_and_its_channels(client, gas_run, m
     hidden_read = client.get(_url(SOURCE, hidden_id), headers=headers)
     assert hidden_read.status_code == 404, hidden_read.text
     assert hidden_read.json() == {"detail": {"code": "not_found"}}
-    authorize_ingest_api_key(monkeypatch, "gas-viewer", role="viewer")
-    viewer = client.put(_url(SOURCE, run), headers=keyed({"X-Api-Key": "gas-viewer"}), json=body)
+    auth = ingest_session("viewer")
+    viewer = client.put(_url(SOURCE, run), headers=keyed({"Authorization": auth}), json=body)
     assert viewer.status_code == 403, viewer.text
 
 
@@ -300,7 +300,7 @@ def test_registered_volumetric_flow_is_converted_to_molar(client, gas_flow_inges
     channels = _ingest_gas(
         client, key, run, "Air Flow (NL/h 0°C 1 atm)", "0,112.069848,19.80,1.10,20.95,2,1.242\n"
     )
-    headers = {"X-Api-Key": key}
+    headers = {"Authorization": key}
     put = client.put(
         _url(SOURCE, run),
         headers=keyed(headers),
@@ -326,7 +326,7 @@ def test_gas_series_derives_per_liter_rates_from_kilograms_and_density(client, g
         "0,1,20,10,30,2,1,2\n1,1,20,10,30,4,1,4\n",
         ",Vessel Weight (kg)",
     )
-    headers = {"X-Api-Key": key}
+    headers = {"Authorization": key}
     volume = client.put(
         f"/api/runs/{run}/volume-source",
         headers=keyed(headers),
@@ -383,7 +383,7 @@ def test_gas_series_agrees_with_closure_composition(client, gas_flow_ingest_env,
             "carbon_dioxide": {"constant": 0},
         }
         values["gas.lines.enrichment.flow"] = 1
-    headers = {"X-Api-Key": key}
+    headers = {"Authorization": key}
     put = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})
     assert put.status_code == 200, put.text
     read = client.get(_url(SERIES, run), headers=headers)
@@ -433,7 +433,7 @@ def test_measured_outlet_uses_its_flow_and_converts_fractions(client, gas_flow_i
         water=channels["h2o_percent"],
         flow={"flow": channels["off_gas_flow"], "basis": "dry"},
     )
-    headers = {"X-Api-Key": key}
+    headers = {"Authorization": key}
     put = client.put(_url(SOURCE, run), headers=keyed(headers), json={"gas": gas})
     assert put.status_code == 200, put.text
     read = client.get(_url(SERIES, run), headers=headers)

@@ -21,7 +21,6 @@ from tests.factories.access_requests import (
 from tests.factories.access_requests import (
     mail as mail,
 )
-from tests.factories.platform_admins import commit_platform_admin
 from tests.platform_route_support import (
     ADMIN_REQUIRED,
     REVOKED,
@@ -96,18 +95,3 @@ def test_a_sign_out_waits_for_the_decision_to_commit(
 
     assert response.status_code == 200, response.text
     assert race.observed == {APPROVE: "approved", DECLINE: "declined"}[decision]
-
-
-@DECISIONS
-def test_a_service_principal_cannot_decide_an_access_request(
-    requires_postgres, api_client, mail, decision
-):
-    service = commit_platform_admin("Platform Service")
-    request_id = commit_access_request()
-    before = decision_state(request_id)
-
-    response = api_client(principal=service).post(decision.format(request_id))
-
-    assert refusal(response) == ADMIN_REQUIRED
-    assert decision_state(request_id) == before
-    mail.assert_not_called()

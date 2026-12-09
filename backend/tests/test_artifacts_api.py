@@ -1225,7 +1225,7 @@ def test_a_delegated_agent_publishes_an_attributed_definition(series_study, api_
         assert version.credential_kind == "delegated"
         assert version.principal_type == "user"
         assert version.actor_name == "Developer via agent"
-        assert version.session_id is None and version.api_key_fingerprint is None
+        assert version.session_id is None
         assert version.credential_expires_at is not None
 
 

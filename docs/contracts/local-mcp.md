@@ -29,7 +29,7 @@ it starts with only three environment variables:
 | `FERMPLOT_APP_ORIGIN` | Optional origin for human links; defaults to the API origin |
 | `FERMPLOT_API_TIMEOUT_SECONDS` | Optional request timeout; default 60 |
 
-A value that is not an `fp_` secret — a session JWT, a cookie value, a legacy API key —
+A value that is not an `fp_` secret
 is refused at startup, before any request is built. The adapter never reads a cookie jar,
 never sends `Cookie`, never follows a redirect (a 3xx is a refusal), and never fetches a
 URL a response names: the human link is built from `FERMPLOT_APP_ORIGIN` and the board
@@ -200,10 +200,7 @@ Recorded factor edits require an open execution binding and a scientist's sessio
 active experiment. The drafting scope can author planned factor values.
 
 The artifact and board authority checks admit `credential_kind = 'delegated' AND
-principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL
-AND api_key_fingerprint IS NULL`. Those branches are defined in
-`0029_artifact_graph.py` and `0030_editable_boards.py`; `0031_delegated_credentials.py`
-creates credential storage, not those authority branches.
+principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL`.
 A draft is attributed to the human who minted the credential: `creator` and `author`
 carry that human's `principal_id`, `principal_type: "user"` and
 `credential_kind: "delegated"`. Under [boards](boards.md), `authorship` is `human`

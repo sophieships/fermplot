@@ -8,12 +8,10 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Experiment, MeasurementType, Run, RunCalibration, Workspace
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
+from tests.unit_resolution_support import create_run, ingest_session, keyed
 
 pytestmark = pytest.mark.integration
 
-API_KEY = "run-calibration-command"
-HEADERS = {"X-Api-Key": API_KEY}
 PATH = "/api/runs/{}/calibrations"
 
 
@@ -22,15 +20,15 @@ def _metric(code):
         return db.scalars(select(MeasurementType.id).where(MeasurementType.code == code)).one()
 
 
-def _put(client, run_id, metric_id, *, factor=0.35, note="  Lab curve  ", key=None):
+def _put(auth, client, run_id, metric_id, *, factor=0.35, note="  Lab curve  ", key=None):
     return client.put(
         f"{PATH.format(run_id)}/{metric_id}",
         json={"g_per_l_per_unit": factor, "note": note},
-        headers=keyed(HEADERS, key),
+        headers=keyed({"Authorization": auth}, key),
     )
 
 
-def _delete(client, run_id, metric_id, headers=HEADERS):
+def _delete(client, run_id, metric_id, headers):
     return client.delete(f"{PATH.format(run_id)}/{metric_id}", headers=keyed(headers))
 
 
@@ -56,19 +54,25 @@ def _revision(run_id):
 
 
 @pytest.fixture
-def run_id(requires_postgres, monkeypatch):
-    authorize_ingest_api_key(monkeypatch, API_KEY, role="scientist")
+def auth(requires_postgres):
+    return ingest_session("scientist")
+
+
+@pytest.fixture
+def run_id(auth):
     return UUID(create_run("Calibration command"))
 
 
 @pytest.mark.core
-def test_declare_stores_one_calibration_and_identical_declarations_preserve_it(client, run_id):
+def test_declare_stores_one_calibration_and_identical_declarations_preserve_it(
+    auth, client, run_id
+):
     metric_id = _metric("od_600")
     key = str(uuid4())
-    first = _put(client, run_id, metric_id, key=key)
-    replay = _put(client, run_id, metric_id, key=key)
-    again = _put(client, run_id, metric_id)
-    read = client.get(PATH.format(run_id), headers=HEADERS)
+    first = _put(auth, client, run_id, metric_id, key=key)
+    replay = _put(auth, client, run_id, metric_id, key=key)
+    again = _put(auth, client, run_id, metric_id)
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth})
 
     assert (first.status_code, replay.status_code, again.status_code, read.status_code) == (
         200,
@@ -102,12 +106,12 @@ def test_declare_stores_one_calibration_and_identical_declarations_preserve_it(c
     )
 
 
-def test_a_changed_factor_replaces_the_row_and_remove_leaves_no_calibration(client, run_id):
+def test_a_changed_factor_replaces_the_row_and_remove_leaves_no_calibration(auth, client, run_id):
     metric_id = _metric("od_600")
-    assert _put(client, run_id, metric_id).status_code == 200
+    assert _put(auth, client, run_id, metric_id).status_code == 200
     (first,) = _rows(run_id)
 
-    change = _put(client, run_id, metric_id, factor=0.40)
+    change = _put(auth, client, run_id, metric_id, factor=0.40)
     assert change.status_code == 200, change.text
     assert change.json()["result"]["data_revision"] == "2"
     assert _revision(run_id) == 2
@@ -127,9 +131,9 @@ def test_a_changed_factor_replaces_the_row_and_remove_leaves_no_calibration(clie
         0.40,
     )
 
-    removed = _delete(client, run_id, metric_id)
-    missing = _delete(client, run_id, metric_id)
-    unknown = _delete(client, run_id, uuid4())
+    removed = _delete(client, run_id, metric_id, {"Authorization": auth})
+    missing = _delete(client, run_id, metric_id, {"Authorization": auth})
+    unknown = _delete(client, run_id, uuid4(), {"Authorization": auth})
 
     assert removed.status_code == 200, removed.text
     assert removed.json()["result"]["data_revision"] == "3"
@@ -139,7 +143,9 @@ def test_a_changed_factor_replaces_the_row_and_remove_leaves_no_calibration(clie
     ]
     assert _revision(run_id) == 3
     assert _rows(run_id) == []
-    assert client.get(PATH.format(run_id), headers=HEADERS).json() == {"calibrations": []}
+    assert client.get(PATH.format(run_id), headers={"Authorization": auth}).json() == {
+        "calibrations": []
+    }
     audits = _audits()
     assert len(audits) == 3
     assert (audits[2].action, audits[2].target_id) == ("delete", str(replacement.id))
@@ -157,9 +163,11 @@ def test_a_changed_factor_replaces_the_row_and_remove_leaves_no_calibration(clie
     ids=["wrong-kind", "unknown-metric", "zero", "negative", "blank-note"],
 )
 def test_refusal_names_the_field_and_leaves_the_run_unchanged(
-    client, run_id, code, factor, note, field
+    auth, client, run_id, code, factor, note, field
 ):
-    response = _put(client, run_id, _metric(code) if code else uuid4(), factor=factor, note=note)
+    response = _put(
+        auth, client, run_id, _metric(code) if code else uuid4(), factor=factor, note=note
+    )
 
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
@@ -169,12 +177,11 @@ def test_refusal_names_the_field_and_leaves_the_run_unchanged(
     assert _audits() == []
 
 
-def test_a_viewer_can_read_but_cannot_declare_or_remove(client, run_id, monkeypatch):
+def test_a_viewer_can_read_but_cannot_declare_or_remove(auth, client, run_id, monkeypatch):
     metric_id = _metric("od_600")
-    assert _put(client, run_id, metric_id).status_code == 200
-    viewer = "run-calibration-viewer"
-    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
-    headers = {"X-Api-Key": viewer}
+    assert _put(auth, client, run_id, metric_id).status_code == 200
+    viewer = ingest_session("viewer")
+    headers = {"Authorization": viewer}
 
     read = client.get(PATH.format(run_id), headers=headers)
     put = client.put(
@@ -194,7 +201,7 @@ def test_a_viewer_can_read_but_cannot_declare_or_remove(client, run_id, monkeypa
     assert len(_rows(run_id)) == 1
 
 
-def test_another_workspaces_run_is_not_found_on_all_three_routes(client, run_id):
+def test_another_workspaces_run_is_not_found_on_all_three_routes(auth, client, run_id):
     with SessionLocal() as db, db.begin():
         other = Workspace(id=uuid4(), slug="other-calibration-workspace", name="Other")
         db.add(other)
@@ -204,9 +211,9 @@ def test_another_workspaces_run_is_not_found_on_all_three_routes(client, run_id)
     metric_id = _metric("od_600")
 
     responses = [
-        client.get(PATH.format(hidden_id), headers=HEADERS),
-        _put(client, hidden_id, metric_id),
-        _delete(client, hidden_id, metric_id),
+        client.get(PATH.format(hidden_id), headers={"Authorization": auth}),
+        _put(auth, client, hidden_id, metric_id),
+        _delete(client, hidden_id, metric_id, {"Authorization": auth}),
     ]
 
     assert [(response.status_code, response.json()) for response in responses] == [
@@ -216,7 +223,7 @@ def test_another_workspaces_run_is_not_found_on_all_three_routes(client, run_id)
     assert _revision(hidden_id) == 0
 
 
-def test_each_run_lists_only_its_own_calibrations_in_metric_code_order(client, run_id):
+def test_each_run_lists_only_its_own_calibrations_in_metric_code_order(auth, client, run_id):
     other_id = UUID(create_run("Other calibration run"))
     metric_id = _metric("od_600")
     with SessionLocal() as db, db.begin():
@@ -235,9 +242,9 @@ def test_each_run_lists_only_its_own_calibrations_in_metric_code_order(client, r
         db.get_one(Run, other_id).experiment_id = experiment.id
         extra_id = extra.id
 
-    assert _put(client, run_id, metric_id).status_code == 200
-    assert _put(client, run_id, extra_id, factor=0.25).status_code == 200
-    assert _put(client, other_id, metric_id, factor=0.40).status_code == 200
+    assert _put(auth, client, run_id, metric_id).status_code == 200
+    assert _put(auth, client, run_id, extra_id, factor=0.25).status_code == 200
+    assert _put(auth, client, other_id, metric_id, factor=0.40).status_code == 200
 
     def factors(response):
         assert response.status_code == 200, response.text
@@ -246,8 +253,10 @@ def test_each_run_lists_only_its_own_calibrations_in_metric_code_order(client, r
             for row in response.json()["calibrations"]
         ]
 
-    assert factors(client.get(PATH.format(run_id), headers=HEADERS)) == [
+    assert factors(client.get(PATH.format(run_id), headers={"Authorization": auth})) == [
         ("od_550", 0.25),
         ("od_600", 0.35),
     ]
-    assert factors(client.get(PATH.format(other_id), headers=HEADERS)) == [("od_600", 0.40)]
+    assert factors(client.get(PATH.format(other_id), headers={"Authorization": auth})) == [
+        ("od_600", 0.40)
+    ]

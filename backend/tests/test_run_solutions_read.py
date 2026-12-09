@@ -17,21 +17,23 @@ from app.models.domain import (
     Unit,
     Workspace,
 )
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run
+from tests.unit_resolution_support import create_run, ingest_session
 
 pytestmark = pytest.mark.integration
 
-API_KEY = "run-solutions-read"
+
+@pytest.fixture
+def auth(requires_postgres):
+    return ingest_session("viewer")
 
 
 @pytest.fixture
-def run_id(requires_postgres, monkeypatch):
-    authorize_ingest_api_key(monkeypatch, API_KEY, role="viewer")
+def run_id(auth):
     return UUID(create_run("Run solutions"))
 
 
-def _get(client, run_id):
-    return client.get(f"/api/runs/{run_id}/solutions", headers={"X-Api-Key": API_KEY})
+def _get(auth, client, run_id):
+    return client.get(f"/api/runs/{run_id}/solutions", headers={"Authorization": auth})
 
 
 def _solution(db, run, name, **fields):
@@ -64,8 +66,8 @@ def _line(db, solution, *, value, symbol, position=0, **fields):
     )
 
 
-def test_a_run_without_solutions_lists_none(client, run_id):
-    response = _get(client, run_id)
+def test_a_run_without_solutions_lists_none(auth, client, run_id):
+    response = _get(auth, client, run_id)
 
     assert (response.status_code, response.json()) == (
         200,
@@ -73,7 +75,7 @@ def test_a_run_without_solutions_lists_none(client, run_id):
     )
 
 
-def test_the_read_shows_what_a_medium_holds(client, run_id):
+def test_the_read_shows_what_a_medium_holds(auth, client, run_id):
     with SessionLocal() as db:
         run = db.get_one(Run, run_id)
         channel = db.scalars(
@@ -98,7 +100,7 @@ def test_the_read_shows_what_a_medium_holds(client, run_id):
         medium_id, stock_id, unknown_id = medium.id, stock.id, unknown.id
         db.commit()
 
-    response = _get(client, run_id)
+    response = _get(auth, client, run_id)
 
     assert response.status_code == 200, response.text
     medium, stock, unknown = response.json()["solutions"]
@@ -131,7 +133,7 @@ def test_the_read_shows_what_a_medium_holds(client, run_id):
     assert medium["declared_at"] == "2026-01-01T00:00:00Z"
 
 
-def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
+def test_the_read_lists_a_solutions_additions_in_time_order(auth, client, run_id):
     with SessionLocal() as db:
         run = db.get_one(Run, run_id)
         medium = _solution(db, run, "Batch medium")
@@ -158,7 +160,7 @@ def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
             )
         db.commit()
 
-    response = _get(client, run_id)
+    response = _get(auth, client, run_id)
 
     assert response.status_code == 200, response.text
     (medium,) = response.json()["solutions"]
@@ -188,7 +190,9 @@ def test_the_read_lists_a_solutions_additions_in_time_order(client, run_id):
         ("d_glucose_monohydrate", None, "solution_species_numbers_invalid", "part glucose"),
     ],
 )
-def test_a_solution_that_no_longer_builds_says_why(client, run_id, species, formula, code, message):
+def test_a_solution_that_no_longer_builds_says_why(
+    auth, client, run_id, species, formula, code, message
+):
     with SessionLocal() as db:
         run = db.get_one(Run, run_id)
         solution = _solution(db, run, "Feed")
@@ -201,7 +205,7 @@ def test_a_solution_that_no_longer_builds_says_why(client, run_id, species, form
             glucose.formula_kind = None
         db.commit()
 
-    response = _get(client, run_id)
+    response = _get(auth, client, run_id)
 
     assert response.status_code == 200, response.text
     broken, independent = response.json()["solutions"]
@@ -213,7 +217,7 @@ def test_a_solution_that_no_longer_builds_says_why(client, run_id, species, form
     assert independent["not_built"] is None
 
 
-def test_another_workspaces_run_is_not_found(client, run_id):
+def test_another_workspaces_run_is_not_found(auth, client, run_id):
     with SessionLocal() as db:
         other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
         db.add(other)
@@ -225,6 +229,6 @@ def test_another_workspaces_run_is_not_found(client, run_id):
         hidden_id = hidden.id
         db.commit()
 
-    response = _get(client, hidden_id)
+    response = _get(auth, client, hidden_id)
 
     assert (response.status_code, response.json()) == (404, {"detail": {"code": "not_found"}})

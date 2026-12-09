@@ -31,12 +31,7 @@ def get_authorization_context(
 
 
 def _active_workspace(principal: Principal) -> WorkspaceAccess:
-    """Require a registered principal with one validated active workspace."""
-    if not principal.registered:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "workspace_not_found"},
-        )
+    """Require one validated active workspace."""
     if principal.context_required:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -84,7 +79,7 @@ def require_platform_admin(
 ) -> Principal:
     """Require the platform-admin role."""
     reject_system_principal(principal)
-    if not principal.registered or "admin" not in principal.platform_roles:
+    if "admin" not in principal.platform_roles:
         raise _platform_admin_required()
     return principal
 
@@ -155,17 +150,10 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     if principal.credential_type == "session":
         _assert_session_live(db, principal)
-    elif principal.credential_type == "api_key":
-        if (
-            principal.principal_type != "service"
-            or principal.api_key_hash in (None, "")
-            or identity.api_key_hash != principal.api_key_hash
-        ):
-            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif principal.credential_type == "delegated":
         if not _delegation_live(db, principal, workspace_id, share_lock=True):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-    elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
+    elif get_auth_mode() != AuthMode.DISABLED:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
 

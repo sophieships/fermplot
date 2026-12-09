@@ -11,7 +11,7 @@ from app.models.domain import Run
 from tests import test_runs_api as runs_api
 from tests.test_curation_reprocess import _point, _upload_and_ingest
 from tests.test_point_override_writes import GLUCOSE, Curation
-from tests.unit_resolution_support import authorize_ingest_api_key
+from tests.unit_resolution_support import ingest_session
 
 OUT_OF_RANGE_TEMP_CSV = (
     "Time (h),Glucose (g/L),OD 600,Temperature (C)\n0,13.0,0.10,20\n2,15.0,0.25,-300\n"
@@ -19,12 +19,11 @@ OUT_OF_RANGE_TEMP_CSV = (
 
 
 def _flagged(client, monkeypatch, *run_ids: str) -> set[str]:
-    api_key = f"flagged-reader-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key, role="viewer")
+    auth = ingest_session("viewer")
     response = client.get(
         "/api/runs",
         params=[("flagged", "true"), *(("ids", run_id) for run_id in run_ids)],
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return {run["id"] for run in response.json()["runs"]}

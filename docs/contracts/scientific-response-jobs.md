@@ -391,8 +391,7 @@ The one session-liveness predicate (`session_live`, `app/core/auth.py`) decides 
 access token's own expiry does not decide it. Example: a job queued a minute before its
 access token expires publishes once the browser refreshes. A sign-out, password change,
 reuse detection or deactivation before the job publishes refuses both kinds of job with
-`authority_revoked`. For deferred work that used an API key, fermPlot checks its live
-hash. A delegated caller can prepare an artifact inline. Delegated credentials cannot
+`authority_revoked`. A delegated caller can prepare an artifact inline. Delegated credentials cannot
 queue an artifact, recompute or refresh.
 
 Refresh, reads, command admission and deferred work all use the same predicate. A family

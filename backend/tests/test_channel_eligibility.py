@@ -33,14 +33,14 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def run_id(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     with SessionLocal() as db:
         db.query(MeasurementType).filter_by(code="glucose").one().is_reviewed = True
         db.commit()
     run_id = UUID(create_run("channel-eligibility"))
     detail = ingest(
         client,
-        api_key,
+        auth,
         "eligibility.csv",
         "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n2,3000\n",
         str(run_id),
@@ -167,14 +167,14 @@ def test_an_adopted_metric_default_is_admitted_from_the_channel_as_from_its_rows
 def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows(
     requires_postgres, monkeypatch, tmp_path, client
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     with SessionLocal() as db:
         ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
         ph.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "pH"))
         ph.is_reviewed = True
         db.commit()
     run = create_run("assumed-unit")
-    detail = ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
+    detail = ingest(client, auth, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
     assert detail["status"] == "completed", detail
     run_id = UUID(run)
     with SessionLocal() as db:
@@ -199,15 +199,15 @@ def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows
 def test_reprocess_records_a_new_default_for_a_confirmed_unitless_mapping(
     requires_postgres, monkeypatch, tmp_path, client
 ):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     with SessionLocal() as db:
         ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
         ph.default_unit_id = None
         ph.is_reviewed = True
         db.commit()
     run = create_run("adopted-after-confirmation")
-    detail = ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
-    headers = {"X-Api-Key": api_key}
+    detail = ingest(client, auth, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
+    headers = {"Authorization": auth}
     mapping = mapping_for(run, "pH")
     response = client.patch(
         f"/api/metric-mappings/{mapping.id}", json={"confirm": True}, headers=keyed(headers)

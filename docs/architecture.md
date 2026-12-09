@@ -19,10 +19,9 @@ Run data readers and workspace commands answer two questions.
 Read `GLOSSARY.md` for terms such as run, observation, acquisition, and audit trail.
 The terms below describe the architecture and appear in the ADRs.
 
-- **Principal.** Whoever acts: a signed-in user, or a service principal that holds an API
-  key. The local MCP adapter acts as the user who issued its delegated credential. A
-  principal becomes a member of a workspace with one **role**: viewer, technician,
-  scientist or admin.
+- **Principal.** An authenticated user or the system service principal that recomputes
+  responses. The local MCP adapter acts as the user who issued its delegated credential.
+  A workspace membership gives a user one **role**: viewer, technician, scientist or admin.
 - **Platform.** The part of the system no workspace owns: metrics, units, organisms,
   roles, settings and user accounts. Platform data is global to the deployment.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment serves

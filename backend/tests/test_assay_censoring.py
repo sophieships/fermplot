@@ -72,7 +72,7 @@ def _manual_sample(client, headers, run_id) -> str:
 
 
 def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest_env, client):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample_id = _manual_sample(client, headers, create_run("censoring-check"))
     numeric = _manual_result(
         client,
@@ -105,7 +105,7 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
 
 
 def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, client):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("at-time-chart-filter")
     ingestion = ingest(
         client, ingest_env, "readings.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
@@ -152,7 +152,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
 def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category(
     ingest_env, client
 ):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("at-time-sample-frame")
     origin = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
     with SessionLocal() as db:
@@ -211,7 +211,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
 def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_censored(
     ingest_env, client
 ):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("censored-run-reads")
     ingestion = ingest(
         client,

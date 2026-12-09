@@ -204,7 +204,7 @@ revision, or server-setting change is made here.
 The repository retains no private identifiers, raw curl output, raw timing logs,
 literal compiled SQL, or full JSON plans. Reset, migration, seeds, and corpus load
 were all run through `app.db.test_database` against explicit identical test DSNs.
-The instrumented app used that same guard. An explicit logger handler made the
+The instrumented app used that same guard and the development persona. An explicit logger handler made the
 sanitized performance records visible without changing product logging:
 
 ```bash

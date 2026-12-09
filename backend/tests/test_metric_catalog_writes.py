@@ -6,7 +6,7 @@ import pytest
 
 from tests.factories.catalogue_metrics import catalog_state, create_metric, link_sub_metric
 from tests.factories.catalogue_units import create_unit
-from tests.factories.platform_admins import commit_platform_admin, commit_service_memberships
+from tests.factories.platform_admins import commit_admin_memberships, commit_platform_admin
 
 pytestmark = pytest.mark.integration
 
@@ -426,7 +426,7 @@ def test_detail_omits_inactive_sub_metrics(client):
 def test_platform_admin_without_workspace_context_can_edit_the_catalog(
     admin, api_client, memberships
 ):
-    principal = commit_service_memberships(admin, memberships)
+    principal = commit_admin_memberships(admin, memberships)
     client = api_client(principal=principal)
 
     created = client.post("/api/metrics", json={"display_name": "Cw Free"})

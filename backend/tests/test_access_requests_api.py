@@ -288,8 +288,8 @@ def test_get_invite_refuses_a_bad_token(api_client):
 
 
 def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", "0" * 64)
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
     user = make_user()
     client = api_client(db=FakeIdentityDB(users=[user]))
     invite = issue_invite(user)

@@ -15,6 +15,7 @@ from tests.unit_resolution_support import (
     ingest,
     keyed,
     prepare_ingest_env,
+    session_user,
     upload,
 )
 
@@ -38,7 +39,7 @@ def test_assay_csv_stores_the_canonical_value_exactly(ingest_env, client):
 
     results = client.get(
         f"/api/runs/{run_id}/assay-results",
-        headers={"X-Api-Key": ingest_env},
+        headers={"Authorization": ingest_env},
     ).json()["assay_results"]
     assert len(results) == 1
     assert results[0]["value_numeric"] == 1000.0
@@ -78,7 +79,7 @@ def test_assay_csv_with_a_wrong_dimension_unit_writes_nothing(ingest_env, client
 
     detail = client.get(
         f"/api/ingestions/{job_id}",
-        headers={"X-Api-Key": ingest_env},
+        headers={"Authorization": ingest_env},
     ).json()
     assert detail["status"] == "dead_letter"
     assert detail["error_code"] == "assay_unit_incompatible"
@@ -113,7 +114,7 @@ def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
         with pytest.raises(CodedIngestionInputError, match="g/L is too large to convert to mg/L"):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
     assert (detail["status"], detail["job_attempt"], detail["error_code"]) == (
         "dead_letter",
         1,
@@ -130,7 +131,7 @@ def test_assay_csv_with_a_value_too_large_for_the_canonical_unit_writes_nothing(
 @pytest.mark.integration
 def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
     run_id = create_run("manual-assay-run")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},
@@ -175,7 +176,7 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
 @pytest.mark.parametrize("change", ["text", "bad_quality", "catalogue", "identity", "legacy"])
 def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client, change):
     run_id = create_run(f"assay-evidence-{change}")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},
@@ -267,7 +268,7 @@ def test_catalogue_change_during_unit_evidence_rolls_back_the_generation(
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
     detail = client.get(
         f"/api/ingestions/{uploaded.json()['job_id']}",
-        headers={"X-Api-Key": ingest_env},
+        headers={"Authorization": ingest_env},
     ).json()
     assert detail["error_code"] == "scientific_catalogue_changed"
     with SessionLocal() as db:
@@ -286,7 +287,7 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     from app.models.domain import MeasurementType, Unit
 
     run_id = create_run("distinct-assay-observations")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     ingestion = ingest(
         client, ingest_env, "glucose-probe.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
     )
@@ -380,7 +381,7 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
     import zipfile
 
     run_id = create_run("assay-without-canonical-unit")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 12},
@@ -433,17 +434,15 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
 def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default_changes(
     ingest_env, client
 ):
-    from app.core.digests import sha256_hex
     from app.models.domain import (
         MeasurementType,
         Role,
-        ServicePrincipal,
-        ServicePrincipalRole,
         Unit,
+        UserRole,
     )
 
     run_id = create_run("assay-unit-after-default-change")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 4},
@@ -460,12 +459,8 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
     with SessionLocal() as db:
         milligrams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "mg/L"))
         db.add(
-            ServicePrincipalRole(
-                service_principal_id=db.scalar(
-                    select(ServicePrincipal.id).where(
-                        ServicePrincipal.api_key_hash == sha256_hex(ingest_env.encode())
-                    )
-                ),
+            UserRole(
+                user_id=session_user(ingest_env),
                 role_id=db.scalar(select(Role.id).where(Role.name == "admin")),
             )
         )

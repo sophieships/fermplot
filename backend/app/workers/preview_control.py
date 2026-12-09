@@ -112,7 +112,7 @@ def _resolve(
         if remaining <= 0:
             raise JobRefused("preview_deadline_exceeded")
         deadline = monotonic() + remaining
-        actor = initiating_actor(db, job)
+        actor = initiating_actor(job)
         assert_live_workspace_authority(db, actor, "scientist")
         request = ResponsePreviewRequest.model_validate(preview.request)
         if request_digest(request) != preview.request_digest:

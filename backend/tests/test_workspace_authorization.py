@@ -75,7 +75,6 @@ def _principal(
         platform_roles=platform_roles or [],
         active_workspace=workspace,
         context_required=context_required,
-        registered=registered,
     )
 
 
@@ -122,7 +121,6 @@ def test_workspace_role_hierarchy(
             "workspace_context_required",
         ),
         (_principal(None), 404, "workspace_not_found"),
-        (_principal(None, registered=False), 404, "workspace_not_found"),
     ],
 )
 def test_workspace_context_failures_are_stable(

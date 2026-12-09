@@ -24,7 +24,7 @@ Configuration is environment variables; `../.env.example` lists them all. The on
 change most often:
 
 - `DATABASE_URL`, `MIGRATION_DATABASE_URL` — application and owner DSNs.
-- `AUTH_MODE` (`disabled` | `api_key` | `jwt`), `JWT_*` TTLs, `EMAIL_BACKEND`
+- `AUTH_MODE` (`jwt` by default, `disabled` in development), `JWT_*` TTLs, `EMAIL_BACKEND`
   (`console` | `ses` | `disabled`), `ALLOWED_ORIGINS` (CORS list and the trusted-origin
   set for cookie auth routes), `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`).
 - `RATE_LIMIT_*` — SlowAPI rate strings, defaults in `app/core/rate_limit.py`, per-route

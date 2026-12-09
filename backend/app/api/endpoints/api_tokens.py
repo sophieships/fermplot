@@ -69,8 +69,7 @@ def require_minting_access(actor: Principal = Depends(require_workspace_scientis
 
     A credential borrows its holder's live membership, so minting one is delegating
     authority rather than reading it: a viewer or technician cannot, and neither can a
-    principal that presented no session at all — a service key, another delegated
-    credential, or the development persona ``AUTH_MODE=disabled`` resolves.
+    principal authenticated with a delegated credential or a development persona.
     Authorization runs before the capability, as it does for the artifact command routes.
 
     Raises:

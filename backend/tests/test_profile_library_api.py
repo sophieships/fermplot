@@ -7,7 +7,6 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
@@ -18,12 +17,12 @@ from tests.profile_library_fixtures import CHIBIO, LIBRARY, import_library_profi
 from tests.source_file_split_fixtures import _split
 from tests.unit_resolution_support import keyed, mapping_for
 from tests.upload_fixtures import (
-    OTHER_KEY,
     PLAIN_CSV,
     _decide,
     _ingest,
     _profile,
     _staged,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -245,9 +244,7 @@ def test_another_workspaces_staged_file_and_an_unknown_entry_are_not_found(
     owner = profiling.session()
     owners_file = _staged(client, owner, "chibio.csv", _skeleton())
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     own_file = _staged(client, stranger, "own.csv", PLAIN_CSV)
 
     assert _refusal(import_library_profile(client, stranger, owners_file)) == NOT_FOUND
