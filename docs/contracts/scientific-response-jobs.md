@@ -196,8 +196,8 @@ credential that the shared authority helper read. The database keeps all of thes
 
 System refresh accepts the same bounded run and spec version selection as explicit
 recompute, plus a cause identifying the triggering change. It runs under the
-experiment lock in planned, active and completed experiments. It skips archived and
-legacy experiments, archived runs, removed references and retired responses.
+experiment lock in planned, active and completed experiments. It skips archived
+experiments, archived runs, removed references and retired responses.
 
 The system queues only cells with a published result that is stale for
 `method_changed`, `resolver_changed`, `catalogue_changed`, `plan_changed` or
