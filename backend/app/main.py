@@ -18,6 +18,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp
 
 from app.api.command_routes import declare_idempotency_keys, declare_shared_refusals
@@ -102,7 +103,7 @@ from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.mail import email_backend
-from app.core.origins import allowed_origins
+from app.core.origins import allowed_origins, development_hosts
 from app.core.passwords import warm_password_hasher
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.rate_limit import limiter
@@ -330,6 +331,10 @@ app.add_middleware(
     ],
     expose_headers=["ETag", RECEIPT_ID_HEADER, REPLAYED_HEADER, "Location", "Retry-After"],
 )
+if development:
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=development_hosts(cors_origins), www_redirect=False
+    )
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])

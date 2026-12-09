@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -24,6 +25,16 @@ def allowed_origins() -> list[str]:
     """
     raw_value = os.getenv(ALLOWED_ORIGINS_ENV, DEFAULT_ALLOWED_ORIGINS)
     return [origin.strip().rstrip("/") for origin in raw_value.split(",") if origin.strip()]
+
+
+def development_hosts(origins: Sequence[str]) -> list[str]:
+    """Return the loopback, Compose, and configured frontend host names."""
+    hosts = {"localhost", "127.0.0.1", "backend"}
+    for origin in origins:
+        host = urlsplit(origin).hostname
+        if host is not None:
+            hosts.add(f"[{host}]" if ":" in host else host)
+    return sorted(hosts)
 
 
 def _origin_of(url: str) -> str | None:

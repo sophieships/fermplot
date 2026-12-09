@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
   ci-audit:
     name: CI time audit
@@ -35,6 +37,8 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: sophieships/repo-gates/ci-audit@acb8a0163e3dcedbe71497e406925723456eab2b
         with:
           workflow: ci.yml
