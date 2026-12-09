@@ -102,6 +102,21 @@ describe('cohortEventBands', () => {
     ]);
   });
 
+  it('marks a contamination where it happened in each run instead of spanning the cohort', () => {
+    const bands = cohortEventBands(
+      [
+        { runId: RUN_A, originMs: ORIGIN, events: events({ contamination_detected: 30 }) },
+        { runId: RUN_B, originMs: ORIGIN, events: events({ contamination_detected: 90 }) },
+      ],
+      'relative'
+    );
+
+    expect(bands).toEqual([
+      { label: 'Contamination detected', from: 30, to: 30, kind: 'contamination_detected' },
+      { label: 'Contamination detected', from: 90, to: 90, kind: 'contamination_detected' },
+    ]);
+  });
+
   it('marks an incident two runs share at one hour once, as first spelled', () => {
     const bands = cohortEventBands(
       [

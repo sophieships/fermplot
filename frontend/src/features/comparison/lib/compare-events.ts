@@ -1,4 +1,4 @@
-import { isIncident, labelRank } from '@/components/charts/event-label-placement';
+import { isFault, isIncident, labelRank } from '@/components/charts/event-label-placement';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { KindedRunEventSummary } from '@/lib/api/endpoints/runs';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
@@ -35,9 +35,9 @@ export function cohortEventBands(
       // An event type that humanises to nothing keeps its raw code.
       const label = humanizeCode(event.event_type) || event.event_type;
       const kind = event.event_kind;
-      // An incident is marked where it happened in each run: a span would tint the plot
-      // between unrelated upsets.
-      if (isIncident({ kind })) {
+      // An incident or a contamination is marked where it happened in each run: a span would
+      // tint the plot between unrelated upsets.
+      if (isIncident({ kind }) || isFault({ kind })) {
         const at = JSON.stringify([eventTypeKey(event.event_type), hours]);
         if (!marks.has(at)) marks.set(at, { label, from: hours, to: hours, kind });
         continue;

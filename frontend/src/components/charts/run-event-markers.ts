@@ -15,7 +15,10 @@ import {
   byLabelPriority,
   EVENT_LABEL_SIZE_PX,
   eventLabelDrawing,
+  eventLabelWeight,
+  isFault,
   isIncident,
+  labelRank,
   layoutEventLabels,
   mergeCoincidentMarkers,
   type PlacedEventLabel,
@@ -142,7 +145,12 @@ function renderEventLabels(
     const key = [box.x, box.width, toPx(0), toPx(1)].join(' ');
     if (layout?.key !== key) {
       const placed = layoutEventLabels(
-        labelled.map((marker) => ({ rulePx: toPx(marker.hours), text: marker.label })),
+        labelled.map((marker) => ({
+          rulePx: toPx(marker.hours),
+          text: marker.label,
+          rank: labelRank(marker),
+          strong: isFault(marker),
+        })),
         rules.map((marker) => toPx(marker.hours)),
         { left: box.x, right: box.x + box.width },
         theme.sans
@@ -166,6 +174,7 @@ function renderEventLabels(
             fill: readableOn(theme.event, theme.card),
             fontFamily: theme.sans,
             fontSize: EVENT_LABEL_SIZE_PX,
+            fontWeight: eventLabelWeight(mine.strong),
           },
         },
         ...(leader

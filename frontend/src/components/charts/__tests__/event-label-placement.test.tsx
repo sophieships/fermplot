@@ -103,6 +103,38 @@ describe('layoutEventLabels', () => {
     expectApart(placed);
   });
 
+  it('turns a label to the other side of its rule to make room for a lower-ranked one', () => {
+    const placed = layoutEventLabels(
+      [
+        { rulePx: 150, text: 'Feed start', rank: 1 },
+        { rulePx: 160, text: 'Media change', rank: 3 },
+      ],
+      [150, 160],
+      PLOT,
+      FONT
+    );
+
+    expect(placed.map(({ text, side, leader }) => [text, side, leader])).toEqual([
+      ['Feed start', 'left', false],
+      ['Media change', 'right', false],
+    ]);
+  });
+
+  it('slides a label for one of the same rank, but never for a lower rank', () => {
+    const requests = (rank: number) => [
+      { rulePx: 60, text: 'Feed start', rank: 1 },
+      { rulePx: 56, text: 'pH', rank },
+    ];
+    const same = layoutEventLabels(requests(1), [56, 60], PLOT, FONT);
+    const lower = layoutEventLabels(requests(3), [56, 60], PLOT, FONT);
+
+    expect(same.map(({ text, leader }) => [text, leader])).toEqual([
+      ['pH', false],
+      ['Feed start', true],
+    ]);
+    expect(lower.map(({ text, left }) => [text, left])).toEqual([['Feed start', 63]]);
+  });
+
   it('leaves a label out when no arrangement fits it', () => {
     const placed = place(
       ['Feed start', 'Base addition', 'Temperature shift', 'Antifoam', 'Sample'].map((text, i) => ({

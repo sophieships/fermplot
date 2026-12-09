@@ -19,6 +19,7 @@ import {
   type EventGeometry,
   eventGeometry,
   metricPanelInput as input,
+  renderedTexts,
   renderMetricPanelSvg as renderSvg,
 } from './fixtures/metric-panel-svg';
 
@@ -693,6 +694,28 @@ describe('event kinds', () => {
 
     expect(point).toBeGreaterThan(-1);
     expect(mark).toBeGreaterThan(point);
+  });
+
+  it('labels a contamination before the milestone beside it, in the heavier weight', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [0, 48],
+          productionBand: null,
+          events: [
+            { hours: 6, label: 'Feed start', kind: 'feed_start' },
+            { hours: 8, label: 'Contamination detected', kind: 'contamination_detected' },
+          ],
+        })
+      )
+    );
+    const strong = [...svg.matchAll(/<text[^>]*font-weight: 600;[^>]*>([^<]+)</g)].map(
+      (match) => match[1]
+    );
+
+    expect(strong).toEqual(['Contamination detected']);
+    expect(renderedTexts(svg)).not.toContain('Feed start');
+    expect(eventGeometry(svg).rules).toHaveLength(2);
   });
 
   it('labels a milestone before an unrecognised event beside it', () => {
