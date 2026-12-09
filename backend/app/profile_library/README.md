@@ -9,10 +9,11 @@ approves it there (`docs/contracts/source-profiles.md`, "Library").
 Open a pull request that adds one directory, named by the entry id in lower-case letters,
 digits and hyphens, holding:
 
-- `entry.json`: software, version, the profile's default name, the skeleton's file name,
-  and the origin: the public export's file name, URL, SHA-256, licence and attribution,
-  the documentation that settled the layout, and the `accounting` the export reads with
-  under the layout (`rows_read`, `rows_excluded`, `rows_unread`, `blank_rows`).
+- `entry.json` records the software, version, the profile's default name, the skeleton's
+  file name, and the origin. The origin includes the public export's file name, URL,
+  SHA-256, license, and attribution. The origin also includes the documentation that
+  resolved the layout and the `accounting` for reading the export under that layout.
+  The accounting fields are `rows_read`, `rows_excluded`, `rows_unread`, and `blank_rows`.
 - `profile.json` holds the layout (grammar 1, `docs/contracts/layout-profiles.md`) and the
   rules for timeseries channels. In a samples layout, `analyte` columns name metrics by
   `code` and declare units by `symbol` when the export omits them. For an export with a
@@ -26,5 +27,5 @@ digits and hyphens, holding:
   review the output.
 
 Settle every layout question from the export and its software's documentation, not by
-guessing. Contributions are licensed under Apache-2.0, and each entry keeps its source's attribution in
-`entry.json`.
+guessing. Contributors license their work under Apache-2.0. Each entry keeps its source's
+attribution in `entry.json`.

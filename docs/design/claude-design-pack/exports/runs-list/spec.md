@@ -1,12 +1,12 @@
 <!-- Extracted from the 'Runs library — build spec' artboard inside 'Runs library.dc.html' (Claude Design export, project C v2, 2026-08-25). The canvas artboard is canonical; this file exists so the spec can be attached as text. -->
 
-Runs library — build specEvery value is a token or a token multiple; sizes are CSS px at 1×
-
 ## Runs library — Direction C · build spec
 
-Next 15 app router · React 19 · Tailwind v4 with shadcn token names · Radix primitives · TanStack Table on a semantic <table> · Tabler icons. The page header, sidebar, top bar, chips, type and spacing are the accepted Run detail values, unchanged; everything below is what the library adds.
+Every value is a token or a token multiple. Sizes use CSS px at 1×. The app uses the Next 15 app router, React 19, Tailwind v4 with shadcn token names and Radix primitives. It uses TanStack Table on a semantic <table> and Tabler icons.
 
-### Type — the same four sizes; the library invents none
+The page header, sidebar, top bar, chips, type and spacing keep the accepted Run detail values. The sections below describe what the library adds.
+
+### Type — the same four sizes
 
 | Role | Token | Size / weight | Family | Applied to |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ Next 15 app router · React 19 · Tailwind v4 with shadcn token names · Radix p
 | Mono run | --text-mono | 13 / 400, tabular | JetBrains Mono | Start dates, durations, page numbers, counts inside sentences |
 | Mono caption | --text-caption | 12 / 400, tabular | JetBrains Mono | Units in column headers and picker rows, group counts |
 
-Units live in the column header — Titer g/L last, VCD 10⁶ cells/mL max — never in a cell, and the aggregate is named in the header beside the unit. Metric values are Geist 14 with tabular figures, right-aligned; dates and durations are mono 13. Run names are Geist 500, never mono. Sentence case everywhere.
+Put units in column headers, never in a cell. Put the aggregate name beside the unit, as in Titer g/L last and VCD 10⁶ cells/mL max. Show metric values in right-aligned Geist 14 with tabular numerals. Show dates and durations in mono 13. Use Geist 500 for run names. Use sentence case everywhere.
 
 ### Spacing — 4px base grid
 
@@ -59,7 +59,7 @@ Units live in the column header — Titer g/L last, VCD 10⁶ cells/mL max — n
 | VCD 10⁶ cells/mL · max | 164 | right | Added metric column, 1 dp, tabular |
 | Row actions | 100 | right | Open · Compare, revealed on hover and on keyboard focus |
 
-Table min-width is 1144. At 1440 the content column is 1152 and nothing scrolls; at 1024 the content column is 920 and the table scrolls inside .fp-tbl__scroll with select and Run pinned; at 375 seven columns and an 808 min-width scroll the same way. The page itself never scrolls horizontally.
+The table has a minimum width of 1144. At 1440 the content column is 1152 and nothing scrolls. At 1024 the content column is 920. The table scrolls inside .fp-tbl__scroll with select and Run pinned. At 375 the table has seven columns and a minimum width of 808, and scrolls the same way. The page itself never scrolls horizontally.
 
 ### Tokens by element
 
@@ -70,15 +70,15 @@ Table min-width is 1144. At 1440 the content column is 1152 and nothing scrolls;
 | Row hover / selected row | --accent at 55% over --card / --accent; pinned cells carry the same background so they cover scrolled cells |
 | Group row | --muted, name --foreground 14/500, count mono 12 --muted-foreground |
 | Status chips | DS Badge: --success, --status-running, --error, --status-aborted, --warning, --status-neutral (draft dashed) |
-| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad, mono 700 — glyph and label, never colour alone |
-| Sparkline | --chart-1: one series, so slot 1 — the colour never encodes run identity; the two metric columns are its text alternative |
+| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad, mono 700 — glyph and label, never color alone |
+| Sparkline | --chart-1: one series, so slot 1 — the color never encodes run identity; the two metric columns are its text alternative |
 | Filter chip | --card on --border; attribute and operator --muted-foreground, value --foreground 500; remove × ghost → --accent |
 | “+ Filter” and “Add column” | dashed --border → --primary on hover, label --primary, hover bg --accent (dashed = add, as on Run detail) |
 | Sort affordance | Unsorted arrows at 50% --muted-foreground; the sorted header is --foreground with a solid arrow and aria-sort |
 | Upload | --cta / --cta-foreground — the one orange on the screen; no other element on this page is orange |
 | Selection bar | --popover on --border, shadow --foreground 18%, Compare --primary, Archive ghost |
 | Skeleton / empty / onboarding step | --muted r 4, static · --card dashed --border · step card --background on --border, index mono in --secondary |
-| Focus / motion | 2px --ring outline, offset 2 · 120ms ease on background, border and colour only |
+| Focus / motion | 2px --ring outline, offset 2 · 120ms ease on background, border and color only |
 
 ### Parts — what an engineer builds each thing from
 
@@ -86,7 +86,7 @@ Table min-width is 1144. At 1440 the content column is 1152 and nothing scrolls;
 |---|---|
 | Sidebar, icon rail, 375 navigation | shadcn Sidebar (Radix Collapsible for Analytics; Radix Dialog-based Sheet at 375) |
 | Breadcrumb, ⌘K search | shadcn Breadcrumb · shadcn Command (cmdk) in Radix Dialog |
-| The table | TanStack Table on a semantic <table> with DS Th/Td — getGroupedRowModel for experiments, column pinning for select + Run, sticky thead, row virtualisation above 200 rows |
+| The table | TanStack Table on a semantic <table> with DS Th/Td — getGroupedRowModel for experiments, column pinning for select + Run, sticky thead, row virtualization above 200 rows |
 | Sort | TanStack sorting; each header is a button inside <th>, with aria-sort and a Tabler arrow |
 | Select, select-all | TanStack rowSelection + DS Checkbox (Radix Checkbox); shift-click extends a range |
 | Filter chip (attribute · operator · value) | Radix Popover + shadcn Command, three steps in one popover; the chip is a DS chip, “Clear all” a ghost DS Button |
@@ -101,22 +101,22 @@ Table min-width is 1144. At 1440 the content column is 1152 and nothing scrolls;
 | Pagination | Two DS Buttons, secondary sm; page state in the URL |
 | Icons | @tabler/icons-react, inline SVG, stroke 1.75–2 |
 
-### Behaviour the screens assert
+### Behavior the screens assert
 
-- 1,010 runs, 50 per page. Filtering and sorting are server-side; grouping by experiment groups the runs on the current page and names the count, so “8 runs” is the experiment’s size, not the page’s.
+- The library shows 1,010 runs at 50 per page. The server filters and sorts the runs. Grouping by experiment arranges the runs on the current page into groups. The group count gives the size of the experiment (for example, “8 runs”).
 
-- Sort state is visible, never inferred. Default is Started descending; one sorted column at a time, arrow plus aria-sort.
+- Show the sort state with an arrow and aria-sort. Sort one column at a time. By default, sort Started in descending order.
 
-- Selection survives paging and filtering. Compare takes at most 12 runs; the bar says how many of the 12 are spent and disables Compare past it. Export CSV exports the selection; the toolbar’s Export CSV exports the filter.
+- Selection survives paging and filtering. Compare takes at most 12 runs. The selection bar shows how many of the 12 slots the selection uses. It disables Compare when the selection exceeds 12. Export CSV exports the selection. The toolbar’s Export CSV exports the filter.
 
-- Archive is reversible. It asks for a reason, names what it affects, and runs are never deleted. Admin only; for everyone else the action is absent, not disabled.
+- Archiving is reversible. The archive dialog asks for a reason and names what the action affects. fermPlot never deletes runs. Show Archive only to admins.
 
-- Quality is glyph + count. A run with no measurements says “Not ingested” or “23 mappings to review” rather than showing a zero it does not have.
+- Show quality with a glyph and count. For a run without observations, show “Not ingested” or “23 mappings to review” in place of the unavailable count.
 
-- Missing numbers are an em dash with a reason in the title — never a bare “--”, and never a fabricated unit.
+- Show an em dash for a missing number and give the reason in the title. Never use a bare “--” or invent a unit.
 
-- Row hover reveals Open · Compare; keyboard focus reveals the same actions. The whole row is a link target; the actions are buttons inside it.
+- Row hover and keyboard focus both reveal Open · Compare. The whole row serves as a link target. The actions are buttons inside it.
 
-- Loading is the same grid. Static skeleton, identical row heights, no pulse — nothing reflows when data arrives. A failed page keeps the last good rows and puts a banner with Retry above them.
+- The loading skeleton uses the same grid and row heights. It stays static without a pulse, so nothing reflows when data arrives. A failed page keeps the last good rows and shows a banner with Retry above them.
 
-- 375 keeps the table. Sidebar becomes a Sheet, Upload stays in the flow above the list, select + Run stay pinned, and the rest of the columns scroll inside the table container.
+- At 375 the page keeps the table. The sidebar becomes a Sheet. Upload stays in the flow above the list. Select and Run stay pinned. The other columns scroll inside the table container.

@@ -24,7 +24,7 @@
   "knip_ignores": 1,
   "importlinter_ignores": 31,
   "session_commit_allowlist": 42,
-  "doc_style_exempt": 92,
+  "doc_style_exempt": 43,
   "depcruise_ignores": 8,
   "cross_feature_import_edges": 154
  }

@@ -1,4 +1,4 @@
-MetricPanel — the card around one ChartFrame. `--card` on 1px `--border`, r8, padding 10/12, header row 24: swatch 12×3 · title 14/500 · unit mono 12 muted · 24×24 ghost menu button.
+MetricPanel is the card around one ChartFrame. It uses `--card` on a 1px `--border`, radius 8 and padding 10/12. The header row has height 24. It contains a 12×3 swatch, a 14/500 title, a muted mono 12 unit and a 24×24 ghost menu button.
 
 ```jsx
 <MetricPanel title="viable cell density" unit="10⁶ cells/mL" swatch="var(--chart-1)"
@@ -10,7 +10,7 @@ MetricPanel — the card around one ChartFrame. `--card` on 1px `--border`, r8, 
 ```
 
 Rules:
-- **Panel title = metric name + unit, nothing else.** The unit lives in the title (mono 12), never repeated on the axis or per point. pH and RQ carry no unit and show none.
-- **Footnote vs banner**: a fact about THIS panel's data (downsampling disclosure, "offline, no downsampling") is a footnote; a condition spanning panels (N panels failed) is a banner above the grid. Never promote a disclosure to a banner.
-- **Failure keeps the frame**: cause stated in `--error` on `--error-bg` inside the same 168px body, Retry is a secondary button, and the footnote stays ("no data rendered · last good load 4 min ago"); sibling panels keep rendering.
-- Panel geometry is fixed — header 24 → 4px gap → chart 168 → footnote row — so loaded, failed and skeleton panels are pixel-identical in height and nothing reflows.
+- Show only the metric name and unit in the panel title. Use mono 12 for the unit. Omit units from the axis and chart points. pH and RQ have no units. Show none for either metric.
+- Use a footnote for facts about this panel's data, such as downsampling or "offline, no downsampling". Use a banner above the grid for a condition that spans panels (N panels failed). Keep disclosures out of banners.
+- A failed panel keeps its frame. State the cause in `--error` on `--error-bg` inside the same 168px body. Use a secondary button for Retry. Keep the footnote ("no data rendered · last good load 4 min ago"). Other panels keep rendering.
+- Keep the order and dimensions fixed (header 24, gap 4px, chart 168, footnote row). Loaded, failed and skeleton panels have identical heights in pixels, so nothing reflows.

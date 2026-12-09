@@ -5,12 +5,14 @@ August 2026.
 
 ## The design language
 
-The direction is called "Hybrid Instrument" (Direction C). The implementation source of
-truth is `frontend/src/globals.css`. The delivered design reference is
-`claude-design-pack/tokens/hybrid-instrument-theme.css`; its colour, status, chart and radius
-values match the live file, while its font aliases remain literal stacks so the export works
-standalone. `claude-design-pack/tokens/globals.css` is the pre-redesign shadcn scaffold that
-was attached to Claude Design as "the names to keep"; do not copy values from it.
+Direction C is "Hybrid Instrument". Use `frontend/src/globals.css` as the
+authoritative implementation file. The delivered design reference is
+`claude-design-pack/tokens/hybrid-instrument-theme.css`. Its color, status, chart and radius
+values match the live file. Its font aliases still use literal stacks so the export works
+standalone.
+
+Claude Design received the pre-redesign shadcn scaffold, `claude-design-pack/tokens/globals.css`,
+as "the names to keep". Do not copy values from it.
 
 Palette (light / dark):
 
@@ -29,23 +31,26 @@ Palette (light / dark):
 | `--error` / `--destructive` | `#c03434` | `#f08c8c` | |
 | `--info` | `#1d5fa8` | `#7cb5f0` | |
 
-Rules the values encode: teal is all interactive chrome; orange is reserved for run events,
-phase markers and one CTA per screen and is never a warning; neutrals are navy-biased;
-accent colours never appear as chart series; borders carry structure, shadows are minimal;
+Use teal for all interactive controls. Use orange only for run events, phase markers and
+one primary call to action per screen. Never use orange for a warning. Neutral colors
+have a navy tint. Keep accent colors out of chart series. Use borders for structure and
+keep shadows minimal.
+
 `--radius` is 0.5rem.
 
 The `--brand` rule: `--brand: var(--primary)` in both themes. The product mark
 (`frontend/src/components/brand/fermplot-mark.tsx`) draws its accent with `var(--brand)`, so
-changing the brand colour means changing that one token, never editing the SVG.
+change the brand color through that token alone. Do not edit the SVG for a color change.
 
-Typography: Geist for UI (400/500) and display (600); JetBrains Mono for IDs, hashes, units and
-numeric entry. Four sizes: 12 (caption), 13 (mono only), 14 (body), 30 (page title, weight
-600). Tabular numerals on every numeric column. Units live in panel titles and table headers,
-never per cell. The Fontsource packages load both fonts; `--font-sans` and `--font-mono` in
-`globals.css` name them.
+Use Geist for UI text (400/500) and display text (600). Use JetBrains Mono for IDs, hashes,
+units and numeric entry. The four sizes are 12 for captions, 13 for mono only, 14 for body
+text and 30 for page titles at weight 600. Use tabular numerals in every numeric column.
+Put units in panel titles and table headers, never in a table cell. The Fontsource packages load both fonts.
 
-Token families in `globals.css`, each defined for `:root` and `.dark` and exposed to Tailwind
-through `@theme inline`:
+`--font-sans` and `--font-mono` in `globals.css` name the fonts.
+
+`globals.css` defines each token family for `:root` and `.dark`. It exposes the families to
+Tailwind through `@theme inline`.
 
 - shadcn base names (`--background`, `--card`, `--primary`, `--muted`, `--sidebar-*`, …).
 - `--event`, `--cta`, `--cta-foreground`.
@@ -53,25 +58,25 @@ through `@theme inline`:
   `--status-running` and `--status-neutral` (draft with a dashed border, archived with a
   solid one).
 - Quality, each with a `-bg` tint: `--quality-good`, `--quality-suspect`, `--quality-bad`.
-  Quality is always glyph + label (✓ ! ✕), never colour alone.
+  Always show a quality glyph (✓ ! ✕) and a label. Color alone is insufficient.
 - Charts: `--chart-1` … `--chart-8`, `--chart-axis`, `--chart-grid`. Light slots are
   `#2a78d6 #3a8f00 #d6409f #b8860b #7c4dff #8a6a00 #00879e #e34948`; dark slots are
-  `#3a84dc #44a828 #d0529f #b98c0c #8b73ec #9c7d16 #189bb6 #dd5252`. Slots are assigned by
-  plot order within one chart (first series = `--chart-1`), never by a global run identity,
-  because no eight-colour set passes an all-pairs colour-vision test. A legend or direct
-  labels are mandatory on every chart. If you change a slot, re-run the validator command
-  quoted in the `globals.css` comment.
+  `#3a84dc #44a828 #d0529f #b98c0c #8b73ec #9c7d16 #189bb6 #dd5252`. Assign slots by plot
+  order within each chart, starting with `--chart-1`. The slots never follow a global run
+  identity because no eight-color set passes a color vision test for every pair.
+  Every chart requires a legend or direct labels. If you change a slot, rerun the validator
+  command in the `globals.css` comment.
 
-`shadcn/no-raw-colors` in `frontend/eslint.config.mjs` rejects Tailwind palette colours anywhere
+`shadcn/no-raw-colors` in `frontend/eslint.config.mjs` rejects Tailwind palette colors anywhere
 in `frontend/src`.
 
-Which status and quality token each run state uses is decided once, in
-`frontend/src/lib/status.ts` (`RUN_STATUS_META`, `QUALITY_META`).
+`frontend/src/lib/status.ts` is the only place that maps run states to status and quality
+tokens (`RUN_STATUS_META`, `QUALITY_META`).
 
 ## Surfaces with exports
 
-Claude Design produced the specs the frontend was built from. They live under
-`claude-design-pack/exports/`:
+Claude Design produced the specs for the frontend. The specs are in
+`claude-design-pack/exports/`.
 
 | Directory | Surface | Route |
 |---|---|---|
@@ -80,20 +85,25 @@ Claude Design produced the specs the frontend was built from. They live under
 | `compare/` | Compare workspace | `/analytics/compare` |
 | `runs-list/` | Runs library | `/runs` |
 
-Each surface directory holds the canvas HTML export (canonical), the `.jsx` and `.css` it
-renders from, `png/` renders at 1440 light, 1440 dark, 1024 and 375 plus each requested
-state, and `spec.md`, a text conversion of the spec artboard. `design-system/` holds
-`readme.md` (the rules of the system), `tokens/*.css`, and one directory per component with
-its `.jsx`, `.d.ts`, `.prompt.md` and preview card. The `_ds/` directory inside each surface
-export is the design system as it was when that surface was generated (`run-detail/_ds/` is
-the earlier foundations-only version).
+Each surface directory holds the canonical canvas HTML export and the `.jsx` and `.css`
+that it renders from. Its `png/` directory holds renders at 1440 light, 1440 dark, 1024
+and 375, plus each requested state. Its `spec.md` contains the spec artboard as text.
 
-Reading a `spec.md`: every value is a token or a token multiple, in CSS px at 1×. The
-sections are Type (the four sizes and where each applies), Spacing (a 4px grid, listed slot
-by slot), geometry (panel or row dimensions per breakpoint), Tokens by element (the token
-each part uses, which is what you copy), Parts (the shadcn/Radix/TanStack/ECharts part to
-build each element from) and Behaviour (what the screens assert: states, cursor, footnote
-versus banner rules). Where a spec deviates from the issue that requested it, the spec wins.
+`design-system/` holds the system rules in `readme.md`, the tokens in `tokens/*.css` and
+one directory per component. Each component directory holds its `.jsx`, `.d.ts`,
+`.prompt.md` and preview card. Each surface export keeps the design system it used when
+Claude Design created the surface in `_ds/`. The `run-detail/_ds/` directory keeps the
+earlier version with foundations only.
+
+Every value in a `spec.md` is a token or a token multiple, in CSS px at 1×. Follow the
+spec where it differs from the issue that requested it.
+
+- Type gives the four sizes and where to use them.
+- Spacing gives the values for each slot on the 4px grid.
+- Geometry gives panel or row dimensions at each breakpoint.
+- Tokens by element gives the token to copy for each part.
+- Parts names the shadcn, Radix, TanStack or ECharts part to use for each element.
+- Behavior states the rules for screen states, the cursor, footnotes and banners.
 
 Other surfaces (dashboard, data library, upload, auth) have no export; they reuse the
 design-system components.
@@ -102,11 +112,13 @@ design-system components.
 
 1. Read the surface's `spec.md` and, for a component, its `.prompt.md` under
    `exports/design-system/components/`.
-2. Take every colour from a token in `frontend/src/globals.css`. Add a named semantic
-   token in the same PR if none fits; never write a hex literal in `frontend/src`.
-3. Compose from existing components (`frontend/src/components`, `frontend/src/components/ui`)
-   and extend `cva` variants rather than overriding class names.
-4. Check light and dark at 1440, 1024 and 375; no horizontal page scroll.
+2. Take every color from a token in `frontend/src/globals.css`.
+3. If none fits, add a named semantic token in the same PR.
+4. Keep hex literals out of `frontend/src`.
+5. Compose the surface from existing components (`frontend/src/components`, `frontend/src/components/ui`).
+6. Extend `cva` variants without overriding class names.
+7. Check the surface in light and dark at 1440, 1024 and 375.
+8. Check that the page has no horizontal scroll.
 
-`claude-design-pack/brand/` holds the mark SVGs: `fermplot-mark-c*.svg` are the Direction C
-recolour; `fermplot-mark*.svg` carry the older purple accent.
+`claude-design-pack/brand/` holds the mark SVGs. The `fermplot-mark-c*.svg` files use the
+Direction C colors. The `fermplot-mark*.svg` files carry the older purple accent.

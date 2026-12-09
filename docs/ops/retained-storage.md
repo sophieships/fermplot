@@ -2,9 +2,9 @@
 
 Four private operator commands configure and protect the retained scientific volume that
 `docs/contracts/retained-scientific-inputs.md` requires before any retained scalar write.
-Each needs explicit database and root configuration, never defaults to the application
-database, seeds nothing on its own and activates no capability. A synthetic fixture
-measurement proves the software; it is not a production capacity decision.
+Each command needs explicit database and root configuration. None defaults to the
+application database, seeds data on its own or activates a capability. A synthetic
+fixture measurement proves the software. It does not set production capacity.
 
 ## Measure
 
@@ -12,36 +12,44 @@ measurement proves the software; it is not a production capacity decision.
 make retained-storage STORAGE_ARGS='--workspace WORKSPACE_UUID --output /private/retained-new'
 ```
 
-Read-only measurement is the default. It needs `MIGRATION_DATABASE_URL` and an absolute
-`UPLOAD_STORAGE_DIR`, runs in a read-only repeatable-read snapshot under one 60-second
-wall deadline, and publishes a new private directory only after the whole observation
-succeeds:
+Read-only measurement is the default. The command needs `MIGRATION_DATABASE_URL`
+and an absolute `UPLOAD_STORAGE_DIR`. It uses a read-only repeatable-read snapshot
+under one 60-second wall deadline. It publishes a new private directory only after
+the whole observation succeeds.
 
-- `measurement.json` — platform and kernel, canonical root, `st_dev`, filesystem and
-  available bytes, database identity and schema revision, the existing capacity and
-  budget rows or their absence, reservation sums for every state with the active charge
-  broken out, blob/manifest/chunk/pin/upload totals for the volume and the workspace,
-  other workspaces' allowances (at most 1,000), and bytes under the chunk tree that no
-  blob row claims (walked in batches of 500 against the ledger, at most 200,000 files).
-- `plan-template.json` — the plan pre-filled with that state and its measurement
-  digest. `minimum_free_bytes`, `retained_limit_bytes` and `rationale` are `null` until
-  the operator fills them. All byte values are exact integers.
+The `measurement.json` file contains:
 
-Reservation sums count every state, because the frozen accounting triggers do; a chunk
-tree or budget population beyond the bounds, or a passed deadline, refuses the whole
-measurement rather than publishing a partial one.
+- The platform and kernel, canonical root, `st_dev`, filesystem and available bytes.
+- The database identity and schema revision, and the existing capacity and budget
+  rows or their absence.
+- Reservation sums for every state, with a separate total for the active charge.
+- Blob, manifest, chunk, pin and upload totals for the volume and workspace.
+- Other workspaces' allowances (at most 1,000).
+- Bytes under the chunk tree that no blob row claims. The command checks files
+  against the accounting records in batches of 500, up to 200,000 files.
 
-The command reports arithmetic, not policy:
+The `plan-template.json` file contains a plan with that state and its measurement
+digest. The `minimum_free_bytes`, `retained_limit_bytes` and `rationale` fields are
+`null` until the operator fills them. All byte values are exact integers.
+
+Reservation sums count every state because the frozen accounting triggers count
+every state. The command refuses the whole measurement if the chunk tree or
+budget population exceeds the bounds or the deadline passes. It publishes no
+partial measurement.
+
+The command reports arithmetic. The operator sets policy.
 
 - volume headroom for new reservations = available bytes − floor − outstanding reserve;
 - workspace committed = accounted blob bytes + scalar reserve;
-- the allowance must be at least the committed bytes and its additional allowance must
-  fit the measured headroom. Other allowances are reported for review; only the default
-  allowance below is granted without a plan.
+- the allowance must be at least the committed bytes, and its additional allowance must
+  fit the measured headroom.
 
-If the database or backups live on the retained filesystem, their peak and growth
-belong in the chosen floor. Used bytes are already excluded from available bytes and
-must not be subtracted again.
+The command reports other allowances for review. Only the default allowance below
+requires no plan.
+
+If the database or backups live on the retained filesystem, include their peak
+and growth in the chosen floor. Available bytes already exclude used bytes.
+You must not subtract used bytes again.
 
 ## Apply
 
@@ -49,47 +57,56 @@ must not be subtracted again.
 make retained-storage STORAGE_ARGS='--workspace WORKSPACE_UUID --apply /private/plan.json --expected-digest PLAN_DIGEST --actor "Operator name" --reason "Reviewed measurement"'
 ```
 
-`PLAN_DIGEST` is the digest of the parsed plan, not the file's sha256:
+`PLAN_DIGEST` is the digest of the parsed plan. Calculate it with
 `document_digest(RetainedStoragePlan.model_validate_json(text))` from
-`app.services.retained_storage_operations`. No command prints it.
+`app.services.retained_storage_operations`. The file's sha256 is a different digest.
+No command prints the plan digest.
 
-Apply takes the whole-volume file exclusion before any database work, then locks the
-capacity and budget rows and re-reads the reservation and blob sums. It refuses when:
+Apply takes the whole-volume file lock before any database work. It then locks the
+capacity and budget rows and reads the reservation and blob sums again. It refuses
+in these cases.
 
-- the plan digest, database, canonical root or any reviewed sum differs;
-- the root is on another device than the plan, or an existing capacity row is bound to
-  another device than the root, even when the plan was generated from that very state;
-- a capacity row is absent while any reservation, blob, manifest or budget exists, or a
-  budget row is absent while the workspace holds retained evidence;
-- persisted capacity or budget counters disagree with the ledger sums;
-- the current available bytes no longer support the reviewed floor and allowance, or an
-  allowance falls below the workspace's committed bytes.
+- The plan digest, database, canonical root or any reviewed sum differs.
+- The root is on a different device from the plan, or an existing capacity row
+  refers to a different device from the root. Apply refuses even if the operator
+  generated the plan from that same state.
+- A capacity row is absent while any reservation, blob, manifest or budget exists.
+- A budget row is absent while the workspace holds retained evidence.
+- The stored capacity or budget counters disagree with the sums in the accounting records.
+- The current available bytes no longer support the reviewed floor and allowance.
+- An allowance falls below the workspace's committed bytes.
 
-It never shrinks a reviewed value, releases or relabels a reservation, or changes an
-established device. First configuration inserts the capacity row with the measured
-device and zero outstanding reserve
-and the budget row with the exact ledger sums; existing rows on the same device take the
-new floor, allowance and measurement digest. Two strict audit events (`retained_storage`,
-target `capacity:1` globally and `budget:<workspace>` in the workspace) are staged last
-and commit with the rows. Re-running an applied plan reports the committed result without
+Apply never shrinks a reviewed value, releases or relabels a reservation, or
+changes an established device. On first configuration, apply inserts the capacity
+row with the measured device and zero outstanding reserve. It inserts the budget
+row with the exact sums from the accounting records. For existing rows on the
+same device, apply saves the new floor, allowance and measurement digest.
+
+Apply stages two strict audit events (`retained_storage`, target `capacity:1`
+globally and `budget:<workspace>` in the workspace) last. It commits the events
+with the rows. Rerunning an applied plan reports the committed result without
 writing.
 
 ## Default allowance at approval
 
-`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` (a positive integer, unset by default) is
-the allowance approving an access request gives the new workspace. Approval inserts that
-workspace's budget row with the configured limit, zero accounted and reserved bytes and a
-measurement digest that names the setting and value, and stages a strict `retained_storage`
-audit event for `budget:<workspace>` in the same transaction. It writes nothing when the
-setting is unset or the capacity row does not exist yet, so a budget never precedes the
-first capacity apply. No volume measurement is taken: every reservation still checks the
-volume's floor and outstanding reserve at admission.
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` sets the allowance for the new
+workspace when an operator approves an access request. It takes a positive integer
+and is unset by default. Approval inserts the workspace's budget row with the
+configured limit and zero accounted and reserved bytes. The measurement digest
+names the setting and its value. In the same transaction, approval stages a strict
+`retained_storage` audit event for `budget:<workspace>`.
 
-An operator plan for such a workspace measures and applies like any other; it reviews the
-granted row as the existing budget and can raise or replace the allowance. Alpha sets
-`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four attempts at the
-2 GiB scalar reservation ceiling. A scalar attempt reserves what its snapshot sizes, so
-small attempts hold far less.
+Approval writes no budget or audit event if the setting is unset or the capacity
+row does not exist yet. A budget therefore never precedes the first capacity apply.
+Approval does not measure the volume. Each reservation still checks the volume's
+floor and outstanding reserve at admission.
+
+An operator measures and applies a plan for this workspace the same way as for
+other workspaces. The operator reviews the allowance row as the existing budget
+and can raise or replace the allowance. Alpha sets
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB), enough for four
+attempts at the 2 GiB scalar reservation ceiling. A scalar attempt reserves the
+size its snapshot calculates, so small attempts hold far less.
 
 ## Reconcile storage reservations
 
@@ -98,81 +115,109 @@ make retained-reconcile
 make retained-reconcile RECONCILE_ARGS='--apply'
 ```
 
-An upload and a corpus-loader entry each hold an `upload`
-reservation while they write, and release it after their transaction commits (publish)
-or after their files are removed (abandon). When that release itself fails, the writer
-logs `... reservation <id> requires reconciliation` with the cause, and the reservation
-stays `active`, charging its full ceiling against volume headroom until it is settled.
+An upload and a corpus-loader entry each hold an `upload` reservation while they
+write. The writer releases the reservation after its transaction commits (publish)
+or after it removes its files (abandon). If release fails, the writer logs
+`... reservation <id> requires reconciliation` with the cause. The reservation
+stays `active` and charges its full ceiling against volume headroom until
+reconciliation settles it.
 
-The worker (`python -m app.workers`) owns storage reservations. Every
-`RESERVATION_SWEEP_INTERVAL_SECONDS` (default 3600) it runs the same reconcile as
-`--apply`, with `--older-than-hours` taken from `RESERVATION_SWEEP_AGE_HOURS` (default
-24, minimum 1), and logs each reservation it published or abandoned and each one that
-needs an operator. The command below does the same on demand and is how an operator
-settles a `needs_operator` reservation once its cause is fixed.
+The worker (`python -m app.workers`) owns storage reservations. It runs the same
+reconciliation as `--apply` every `RESERVATION_SWEEP_INTERVAL_SECONDS` (default
+3600). It uses `RESERVATION_SWEEP_AGE_HOURS` (default 24, minimum 1) for
+`--older-than-hours`. It logs each reservation it published or abandoned and
+each one that needs an operator. The command runs the same reconciliation on
+demand. Once you fix the cause of a `needs_operator` reservation, use the command
+to settle it.
 
-It needs `MIGRATION_DATABASE_URL` and an absolute `UPLOAD_STORAGE_DIR`, reads the oldest
-1,000 active upload reservations and the oldest 1,000 active scalar reservations created more than `--older-than-hours` ago (default 24,
-minimum 1, so a writer still open is never touched), and prints one JSON report with a
-count per outcome and every reservation's purpose, id, workspace, request id, ceiling,
-age and outcome. The default is a dry run that writes nothing; `--apply` performs the releases.
-Run it again to continue past 1,000.
+The command needs `MIGRATION_DATABASE_URL` and an absolute `UPLOAD_STORAGE_DIR`.
+It reads the oldest 1,000 active upload reservations and the oldest 1,000 active
+scalar reservations created more than `--older-than-hours` ago. The default age
+is 24 hours and the minimum is 1 hour, so the command leaves any writer still
+open alone. Run it again to continue past 1,000.
 
-Each upload reservation is traced through the id it reserved with:
+The command prints one JSON report with a count for each outcome. It gives each
+reservation's purpose, id, workspace, request id, ceiling, age and outcome.
+The default dry run writes nothing. The `--apply` option performs the releases.
 
-- `published`: an uploaded-file row with that id exists in the reservation's workspace
-  and every file it names is on the volume. The release runs the writer's own finish,
-  which re-checks durability, device and the byte ceiling.
-- `abandoned`: no such row exists, and everything the writer left is its own:
-  regular files directly inside the `<id>` source directory (an upload names its data
-  source, and so its durable directory, with the same id), and `<id>_*` staging
-  files at the root. `removed_paths` lists those files and the directory, relative to the root. With `--apply` they are deleted first, holding the
-  volume lock exclusively (a writer still running makes this refuse with
-  `retained_storage_busy`) and after re-checking that no uploaded-file row has the id or names
-  any of the paths (relative, or absolute under any mount point) and no data source has
-  the id; then the writer's own abandon re-checks that every path, and any path a
-  failed cleanup recorded on the reservation (`upload_cleanup_failures`), is gone.
-- `needs_operator`, with a `reason`: `writer_files_present` (something there is not
-  plainly the writer's: a dotfile such as the corpus loader's `.fermplot-source.json`,
-  a symlink, a nested directory, or a recorded failed-cleanup path outside those paths),
-  `retained_cleanup_referenced` (a row or data source owns the files),
-  `retained_file_missing` (the row exists but a file it names does not), or the refusal
-  code from the removal, finish or abandon. Nothing is deleted and the reservation
-  keeps its charge.
+The command traces each upload reservation through the ID the writer used to
+reserve it.
 
-A corpus-loader entry reserves with its source id, so `<id>` is its source directory,
-and the loader writes its `.fermplot-source.json` marker first. A corpus entry is
-therefore always `writer_files_present`: the reservation does not record which of the
-directory's files it admitted, so the command cannot prove the publish and lists it
-instead. For any other `writer_files_present`, remove the files no uploaded-file row
-references and run the command again.
+- `published` means the reservation's workspace has an uploaded-file row with that
+  ID and every file it names is on the volume. Release runs the writer's own
+  finish operation. That operation rechecks durability, device and the byte ceiling.
+- `abandoned` means no such row exists and the writer owns everything it left.
+  The files consist of regular files directly inside the `<id>` source directory
+  and `<id>_*` staging files at the root. An upload uses the same ID for its
+  source and, therefore, its durable directory. The `removed_paths` field lists
+  those files and the directory relative to the root.
+- `needs_operator` includes a `reason` from the list below. The command deletes
+  nothing and the reservation keeps its charge.
+
+To abandon an upload reservation with `--apply`, the command takes the exclusive
+volume lock before it deletes the listed files and directory. A running writer
+makes it refuse with `retained_storage_busy`. Before deletion, the command rechecks
+that no uploaded-file row has the ID or names any of the paths. This includes
+relative paths and absolute paths under any mount point. It also rechecks that
+no source has the ID.
+
+After deletion, the writer's own abandon operation rechecks that every path is
+gone. This includes any path that a failed cleanup recorded on the reservation
+(`upload_cleanup_failures`).
+
+- `writer_files_present` means something there does not clearly belong to the writer.
+  Examples include a dotfile such as the corpus loader's `.fermplot-source.json`,
+  a symlink, or a nested directory. A recorded failed-cleanup path outside the
+  writer's paths also gives this reason.
+- `retained_cleanup_referenced` means a row or source owns the files.
+- `retained_file_missing` means the row names a file that does not exist.
+- A refusal from removal, finish or abandon supplies its own code.
+
+A corpus-loader entry reserves with its source ID, so `<id>` is its source
+directory. The loader writes its `.fermplot-source.json` marker first. A corpus
+entry therefore always gets `writer_files_present`. The reservation does not
+record which files it admitted. The command cannot prove that the entry published,
+so it lists the reservation. For any other `writer_files_present`, remove the
+files no uploaded-file row references and run the command again.
 
 ### Scalar reservations
 
-A response job's claim holds a `scalar` reservation while it prepares chunks. Each new
-chunk moves its bytes from reserved to accounted when its blob row commits. When the claim
-fails, its job body returns the unwritten reserve at once, unless a new chunk's file was
-installed and its row did not commit. That reservation, and every reservation of a claim
-whose worker ended before the job body returned (exit code 70 at an overrun wall
-deadline, a kill, a memory-limit kill), stays `active` until the sweep or this command
-settles it. The request id is the response job and the attempt id is the claim's lease
-token.
+A response job's claim holds a `scalar` reservation while it prepares chunks.
+Each new chunk moves its bytes from reserved to accounted when its blob row
+commits. When the claim fails, the job body returns the unwritten reserve at
+once unless it installed a new chunk's file without committing its row.
 
-- `abandoned`: the job no longer holds the claim with the reservation's lease token,
-  and its claim ended more than `--older-than-hours` ago (by the job's finish time, its
-  later claim or its requeue), and the reservation is still active, so the claim did not
-  publish with it. `removed_paths` lists the files under
-  `.scientific-inputs/<workspace>/` that no blob row names and that were written before
-  the claim ended: chunk files an interrupted install left and `.pending-*`
-  temporaries. With `--apply` they are deleted holding the volume lock exclusively
-  (a live writer makes this refuse with `retained_storage_busy` after a short bounded
-  wait) after re-checking that no blob or manifest source names them, and then the
-  remaining reserve returns. Bytes of blobs the claim committed stay accounted.
-- `needs_operator`, with a `reason`: `attempt_unreleased` (the job still runs under that
-  lease token), `attempt_recently_released`, `attempt_missing` (no response job with the
-  request id in the workspace), `writer_files_present`
-  (something in the workspace's chunk tree is not a chunk file or pending temporary),
-  or the refusal code from the removal or release.
+That reservation stays `active` until the worker's periodic reconciliation or
+this command settles it. So does every reservation whose worker ended before
+the job body returned. This includes exit code 70 at an overrun wall deadline,
+a kill, or a memory-limit kill. The request ID identifies the response job.
+The attempt ID is the claim's lease token.
+
+The command reports `abandoned` when all three conditions hold.
+
+- The job no longer holds the claim with the reservation's lease token.
+- The claim ended more than `--older-than-hours` ago, by the job's finish time,
+  its later claim or its requeue.
+- The reservation is still active, so the claim did not publish with it.
+
+The `removed_paths` field lists files under `.scientific-inputs/<workspace>/`
+that no blob row names and that the writer wrote before its claim ended.
+An interrupted install leaves these chunk files or `.pending-*` temporary files.
+
+With `--apply`, the command takes the exclusive volume lock before deleting
+those files. A live writer makes it refuse with `retained_storage_busy` after a
+short bounded wait. The command rechecks that no blob or manifest source names
+the files before deleting them. It then returns the remaining reserve.
+Bytes of blobs the claim committed stay accounted.
+
+The command reports `needs_operator` with a `reason` in these cases.
+
+- `attempt_unreleased` means the job still runs under that lease token.
+- `attempt_recently_released` means the claim ended too recently.
+- `attempt_missing` means no response job in the workspace has the request ID.
+- `writer_files_present` means the workspace's chunk tree contains something
+  other than a chunk file or pending temporary file.
+- A refusal from removal or release supplies its own code.
 
 Alpha sends nightly and pre-migration database dumps to S3. Before admitting the
 first real user, enable snapshots of the data volume that holds PostgreSQL and

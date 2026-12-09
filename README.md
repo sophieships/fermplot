@@ -22,33 +22,41 @@ workspace. A read-only demo with simulated data runs at https://alpha.fermplot.c
 The demo needs no sign-in, and a demo session lasts four hours. It opens on the Compare
 page above. Besides runs, it shows experiments, saved results, boards and a published report.
 
-To run it on your own machine, you need Docker with Compose and Git. No secrets and no
-`.env` file are needed.
+To run fermPlot on your own machine, you need Docker with Compose and Git.
+You need no secrets and no `.env` file.
 
-1. Clone the repository and start the stack from its root:
+1. Clone the repository.
+2. Start the stack from the repository root.
 
    ```bash
    docker compose -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
    ```
 
-   The first start builds the images, migrates the database and loads the demo data. It
-   takes several minutes, and the command returns when the stack is up.
-2. Open http://localhost:3100. Sign-in is off in development. In the user menu, the
-   development profile Company Scientist shows the 12 demo runs of Fictional Company
-   History. API http://localhost:8100, OpenAPI http://localhost:8100/docs.
+3. Open http://localhost:3100 after the stack starts.
+
+On first start, Docker Compose builds the images and the backend migrates the database
+and loads the demo data. This takes several minutes. The command returns when the stack
+is up.
+
+Sign-in is off in development. In the user menu, the development profile Company Scientist
+shows the 12 demo runs of Fictional Company
+   History. The API is at http://localhost:8100. OpenAPI is at http://localhost:8100/docs.
 
 Stop it with `docker compose -f docker-compose.base.yml -f docker-compose.dev.yml down`.
 Add `-v` to delete the data. `.env.example` lists the settings you can override in a `.env`
 file; `DEV_DATA_PROFILE` is `demo` when it is empty. [`docker/README.md`](docker/README.md)
-has the other modes, and `backend/README.md` and `frontend/README.md` run one service
-natively.
+has the other modes. `backend/README.md` and `frontend/README.md` explain how to run one
+service natively.
 
-The local demo data comes from a mechanistic reactor simulator that writes the true values for every run, so the
-analysis can be scored against them ([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
+A mechanistic reactor simulator generates the local demo data. It writes the true
+values for every run so you can score the analysis against them
+([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
 
 The Public example workspace uses Tamminen, A., Turunen, R., Barth, D., Vidgren, V., and
 Wiebe, M. G. (2022). *Data for growth of marine Trichoderma sp. T2 in ambr250 to produce
-mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.5846028).
+mucic acid*.
+
+Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.5846028).
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 A local start includes experiments and responses. Calculating and retaining response
@@ -63,10 +71,10 @@ and agent access default to off. See the [workbench capability guide](docs/ops/w
 | Assay CSV | Plain parser. Columns `sample_code`, `analyte`, `value`, `unit`, and `sample_time_hours` or `sample_timestamp`. |
 | Other tables (`.csv`, `.tsv`, `.txt`, `.xlsx`) | Layout review. fermPlot proposes a layout profile from the file. You check a preview and approve it. The next file in the same layout uses the approved profile. |
 | ambr 250 station export | A ZIP built with `scripts/pack_ambr_station.py`. You select channels and an optional time interval. |
-| Roche Cedex Bio HT export, Beckman Vi-CELL XR report, ChemoMetec NucleoView NC-200 report | Analyser readers. You map each test or result line to a metric. |
+| Roche Cedex Bio HT export, Beckman Vi-CELL XR report, ChemoMetec NucleoView NC-200 report | Analyzer readers. You map each test or result line to a metric. |
 
-A naive timestamp is read in the timezone you give at upload. A local time that does not
-exist or is ambiguous in that zone is refused, not shifted.
+fermPlot reads a naive timestamp in the time zone you give at upload. fermPlot refuses
+a nonexistent or ambiguous local time in that zone without shifting it.
 
 The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/docs/UPLOAD.md).
 
@@ -82,8 +90,8 @@ The upload rules and refusal codes are in [`backend/docs/UPLOAD.md`](backend/doc
   across the selected runs on an elapsed-hour axis.
 - **Curate with history.** Mark a reading suspect or invalid, change a value, change a
   channel's metric or add a deviation note. Each curation is a recorded action that you can
-  reverse. The raw and normalized values stay as ingested. When a source is reprocessed,
-  fermPlot applies the eligible curations again and records why any could not apply.
+  reverse. The raw and normalized values stay as ingested. When fermPlot reprocesses a source,
+  it applies the eligible curations again and records why any could not apply.
 - **Export a run bundle.** One ZIP holds the run's time series, assay results, events,
   phases, source files, curation actions and a manifest with the run's data revision.
 - **Find a growth window.** fermPlot suggests an exponential window on a biomass channel.
@@ -97,19 +105,19 @@ sample withdrawals.
   calculate one result per run for each response
   ([`docs/contracts/study-planning.md`](docs/contracts/study-planning.md)).
 - **Estimate effects.** The Effects view of an experiment's Results tab fits one model to one
-  response and estimates the effect of each factor against its reference level. When the
-  design cannot support an answer, it gives a named refusal and no number: for example no
-  residual degrees of freedom, a rank-deficient design or undeclared replicates
+  response. The model estimates the effect of each factor against its reference level.
+  When the design cannot support an answer, the view gives a named refusal and no number.
+  Examples include no residual degrees of freedom, a rank-deficient design and undeclared replicates
   ([`docs/contracts/study-effects.md`](docs/contracts/study-effects.md)).
 - **Save a result.** A saved result is a fixed snapshot of its definition and evidence. A
   refresh saves new evidence beside the old one
   ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
 - **Arrange a board.** A board holds saved results and written notes. Each note pins the
-  exact versions of the results it was written against
+  exact versions of the results its author used when writing it
   ([`docs/contracts/boards.md`](docs/contracts/boards.md)).
 - **Publish a report.** Publishing a board makes a frozen report edition. Each
-  figure in it is pinned to the exact data behind it, and each written note cites the
-  results it relies on. Only a person can publish ([`docs/contracts/report-publication.md`](docs/contracts/report-publication.md)).
+  figure in the edition has a pin to its exact data. Each written note cites the results
+  it relies on. Only a person can publish ([`docs/contracts/report-publication.md`](docs/contracts/report-publication.md)).
 
 ## AI assistants through MCP
 
@@ -145,12 +153,12 @@ words. The main rules:
 - A workspace owns its private data. Metrics, units and organisms are global. A workspace
   or object you cannot see answers a generic `404`.
 - Each write goes through one command runner. It takes an advisory lock, checks access
-  again inside the transaction and stores a receipt, so a retry with the same idempotency
+  again inside the transaction and stores a receipt. A retry with the same idempotency
   key returns the stored result.
 - A reading has three layers: raw, normalized and curated.
 - Run, job and file status changes follow declared state machines. Database triggers refuse
   any other move.
-- Same-workspace links are enforced by the database, not only by application code.
+- The database enforces same-workspace links. The application code also checks them.
 
 [`docs/adr/`](docs/adr/) records the decisions behind these rules, and `docs/contracts/`
 holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain terms.
@@ -166,13 +174,13 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
   A changed result needs a new evaluator or resolver version, which marks stored results
   stale.
 - Contract conformance: golden tests per route against the OpenAPI document, and a
-  generative sweep that runs nightly.
+  set of generative tests that runs nightly.
 - Analysis scoring: `make analysis-scoring` scores the analysis against the known truth
   of the synthetic data generator.
 - Clean clone: a pull request that changes the setup starts a fresh clone with the command
   above and draws a demo run in a browser.
 - Coverage: `make coverage` runs the backend unit and integration tests with coverage.py
-  and writes HTML and XML reports; `make coverage-frontend` runs the frontend unit tests
+  and writes HTML and XML reports. `make coverage-frontend` runs the frontend unit tests
   with V8 coverage. A nightly workflow runs both and uploads the reports to
   [Codecov](https://app.codecov.io/gh/sophieships/fermplot) under the `backend` and
   `frontend` flags.
@@ -182,21 +190,23 @@ holds the rules themselves. [`GLOSSARY.md`](GLOSSARY.md) defines the domain term
 Each file in [`docs/evidence/`](docs/evidence/) records one measurement with its commit,
 host and command.
 
-- [Analysis scoring on a holdout campaign](docs/evidence/2026-11-15-analysis-scoring-holdout.md):
-  growth rates and ethanol yield against generator truth on 180 simulated runs that no
-  analysis change was developed on, and
-  [biomass yield on the same runs](docs/evidence/2026-11-15-biomass-yield-holdout.md).
-- [Experiment effects calibration](docs/evidence/2026-11-16-study-effects-calibration.md): how
-  often the effects model's 95% interval covers a known truth, and how often it reports an
-  effect when the truth is no effect, on 400 regenerated campaigns.
+- [Holdout analysis scoring](docs/evidence/2026-11-15-analysis-scoring-holdout.md) compares
+  growth rates and ethanol yield with the generator's true values for 180 simulated runs.
+  The developers used none of these runs to develop analysis changes. The
+  [biomass yield on the same runs](docs/evidence/2026-11-15-biomass-yield-holdout.md) also
+  uses the generator's true values.
+- [Experiment effects calibration](docs/evidence/2026-11-16-study-effects-calibration.md)
+  uses 400 separately generated simulations of the experiment. It measures how often the effects model's 95% interval
+  covers the known true value. It also measures how often the model reports an effect
+  when there is none.
 - [Public intake set](docs/evidence/2026-11-30-intake-public-set.md): which of 21 public
   instrument files fermPlot reads, which it refuses and with which code, and which have no
   layout yet.
 - [Backend test coverage](docs/evidence/2026-12-01-backend-coverage.md): statement and
   branch coverage of the backend package by its unit and integration tests, in one run.
-- [Mutation scores on the run slice](docs/evidence/2026-10-24-mutation-scores-run-slice.md):
-  the share of deliberate small changes to the run endpoints and the frontend run code
-  that their tests catch.
+- [Mutation scores for run code](docs/evidence/2026-10-24-mutation-scores-run-slice.md)
+  give the share of small, deliberate changes to run endpoints and frontend run code
+  that tests catch.
 - [`docs/performance/`](docs/performance/): earlier database and query measurements.
 
 ### Gates
@@ -210,8 +220,9 @@ host and command.
 - `make ci-pr BASE_REF=origin/main`: the pull-request gate. It runs static checks, a set
   of `core` tests every change must keep, and the tests the diff selects.
 - A merge train runs every lane on the combined tree of queued pull requests before it
-  merges them. Each commit the train merges to `main` carries its `merge train` status,
-  which links the CI run that passed on that tree; the "checks on main" badge reads it.
+  merges them. Each commit the train merges to `main` carries its `merge train` status.
+  The status links to the CI run that passed on that tree. The "checks on main" badge
+  reads the status.
 - Ratchets only tighten: code metrics, import contracts, a type-error baseline and the list
   of database commits outside the command runners.
 
