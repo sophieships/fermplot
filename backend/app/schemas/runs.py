@@ -538,7 +538,7 @@ class RunDataResponse(ResponseModel):
     assay_projection_count: int = Field(default=0, ge=0)
     assay_eligibility_exclusions: list[RunEligibilityExclusion] = Field(default_factory=list)
     assay_quality_exclusions: list[RunQualityExclusion] = Field(default_factory=list)
-    events: list["RunEventSummary"]
+    events: list["KindedRunEventSummary"]
     phases: list["ProcessPhaseRead"]
     data_revision: DataRevision
     origin_ts_utc: Optional[datetime] = None
@@ -661,7 +661,7 @@ class RunComparisonResponse(ResponseModel):
     fingerprint: str
     catalog_fingerprint: str
     input_revisions: list[RunDataRevision]
-    events: dict[str, list["ComparisonEventSummary"]] = Field(default_factory=dict)
+    events: dict[str, list["KindedRunEventSummary"]] = Field(default_factory=dict)
     event_alignment: EventAlignment | None = None
     anchor_origin: ComparisonRequestOrigin | DefaultOrigin | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -712,8 +712,8 @@ class RunEventSummary(ResponseModel):
     created_by: Optional[str] = None
 
 
-class ComparisonEventSummary(RunEventSummary):
-    """A comparison event and the catalog kind it can align on."""
+class KindedRunEventSummary(RunEventSummary):
+    """A run event with its catalog kind, which charts rank and Compare aligns on."""
 
     event_kind: str
 

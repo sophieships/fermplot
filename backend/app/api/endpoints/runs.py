@@ -126,7 +126,7 @@ from app.services.run_commands import (
     update_run_phase as update_run_phase_command,
 )
 from app.services.run_companions import (
-    comparison_event_summary,
+    kinded_run_event_summary,
     process_phase_read,
     read_cohort_events,
     read_run_companions,
@@ -575,7 +575,7 @@ def compare_runs(
             )
 
     with performance_phase("db_fetch"):
-        events = read_cohort_events(db, comparison.run_ids, comparison_event_summary)
+        events = read_cohort_events(db, comparison.run_ids, kinded_run_event_summary)
         runs = [_run_summary_from_model(run) for run in scope.runs]
         warnings.extend(
             RunComparisonWarning(**vars(item))
