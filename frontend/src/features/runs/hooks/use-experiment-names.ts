@@ -1,5 +1,3 @@
-'use client';
-
 import { useQueries } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useMemo } from 'react';
 import type { RunSummarySparkline, RunSummaryUnavailableReason } from '@/lib/api/endpoints/runs';
 import { useChartTheme } from '@/lib/chart-theme';

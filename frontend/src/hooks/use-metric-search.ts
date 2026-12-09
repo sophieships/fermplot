@@ -1,5 +1,3 @@
-'use client';
-
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { type MetricsListParams, metricsAPI, type QuantityKind } from '@/lib/api/endpoints/metrics';

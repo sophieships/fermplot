@@ -1,5 +1,3 @@
-'use client';
-
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import {

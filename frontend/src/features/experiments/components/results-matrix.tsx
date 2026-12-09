@@ -1,5 +1,3 @@
-'use client';
-
 import { IconDots } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';

@@ -1,5 +1,3 @@
-'use client';
-
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';

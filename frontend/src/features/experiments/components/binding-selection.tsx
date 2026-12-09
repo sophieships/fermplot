@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { StatusBadge } from '@/components/ui/badge';

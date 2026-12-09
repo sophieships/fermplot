@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { MetricPicker } from '@/components/metric-picker';

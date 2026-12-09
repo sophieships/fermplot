@@ -1,5 +1,3 @@
-'use client';
-
 import { Fragment, useMemo } from 'react';
 
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';

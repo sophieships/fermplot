@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';

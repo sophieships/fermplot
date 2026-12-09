@@ -1,5 +1,3 @@
-'use client';
-
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';

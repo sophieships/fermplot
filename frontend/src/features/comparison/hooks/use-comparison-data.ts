@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';

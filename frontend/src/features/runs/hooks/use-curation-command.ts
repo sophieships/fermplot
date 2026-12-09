@@ -1,5 +1,3 @@
-'use client';
-
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import {

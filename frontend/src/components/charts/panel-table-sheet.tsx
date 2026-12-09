@@ -1,5 +1,3 @@
-'use client';
-
 import { type RowData, type TableOptions, tableFeatures, useTable } from '@tanstack/react-table';
 import {
   Sheet,

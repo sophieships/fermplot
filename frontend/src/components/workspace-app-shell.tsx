@@ -1,5 +1,3 @@
-'use client';
-
 import { lazy, Suspense } from 'react';
 import { AppSidebar } from '@/components/app-sidebar';
 import { BreadcrumbTitleProvider } from '@/components/breadcrumb-title-provider';

@@ -1,5 +1,3 @@
-'use client';
-
 import { getRouteApi } from '@tanstack/react-router';
 import { useCallback, useState } from 'react';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';

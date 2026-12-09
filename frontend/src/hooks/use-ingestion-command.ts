@@ -1,5 +1,3 @@
-'use client';
-
 import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';

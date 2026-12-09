@@ -1,5 +1,3 @@
-'use client';
-
 import { IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-react';
 import { type Theme, useTheme } from '@/components/theme-provider';
 import { Button } from '@/components/ui/button';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';

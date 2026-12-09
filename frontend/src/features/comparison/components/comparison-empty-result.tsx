@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChartLine, IconDatabaseOff, IconFilterOff } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';

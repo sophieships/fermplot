@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { DEFAULT_RUNS_SORT } from '@/features/runs/lib/run-sort';
 import { type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';

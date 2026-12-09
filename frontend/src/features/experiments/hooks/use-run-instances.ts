@@ -1,5 +1,3 @@
-'use client';
-
 import { skipToken, useQuery } from '@tanstack/react-query';
 import {
   type InputInstanceParams,

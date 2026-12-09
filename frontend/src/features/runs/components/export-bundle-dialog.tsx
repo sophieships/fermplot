@@ -1,5 +1,3 @@
-'use client';
-
 import { IconDownload } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';

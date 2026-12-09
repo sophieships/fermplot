@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDebounce } from 'use-debounce';
 import { type RunListItem, type RunsListParams, runsAPI } from '@/lib/api/endpoints/runs';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconArrowsLeftRight } from '@tabler/icons-react';
 import { useNavigate } from '@tanstack/react-router';
 import type * as React from 'react';

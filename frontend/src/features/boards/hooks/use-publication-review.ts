@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';

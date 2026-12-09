@@ -1,5 +1,3 @@
-'use client';
-
 import type { LinkOptions } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';

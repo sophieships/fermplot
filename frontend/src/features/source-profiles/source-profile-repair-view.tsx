@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useState } from 'react';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';

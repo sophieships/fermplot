@@ -1,5 +1,3 @@
-'use client';
-
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import type { BoardPage, BoardState } from '@/lib/api/endpoints/boards';

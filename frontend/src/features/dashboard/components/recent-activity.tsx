@@ -1,5 +1,3 @@
-'use client';
-
 import { IconActivity, IconChartLine, IconRoute2 } from '@tabler/icons-react';
 import { Link, linkOptions } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';

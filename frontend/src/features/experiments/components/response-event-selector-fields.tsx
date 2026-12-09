@@ -1,5 +1,3 @@
-'use client';
-
 import { LoadError } from '@/components/load-error';
 import { Label } from '@/components/ui/label';
 import { useRunFactCatalog } from '@/features/runs';

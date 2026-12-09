@@ -1,5 +1,3 @@
-'use client';
-
 import { type QueryKey, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isUnsentRequest } from '@/lib/api/errors';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useMemo } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';

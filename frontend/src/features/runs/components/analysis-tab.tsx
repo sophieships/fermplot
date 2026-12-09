@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { AnalysisRunSummary } from '@/components/analysis-run-summary';
 import { LoadError } from '@/components/load-error';

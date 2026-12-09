@@ -1,5 +1,3 @@
-'use client';
-
 import { type RefObject, useLayoutEffect, useState } from 'react';
 
 // Corrected in a layout effect, before the frame paints. Docked, the bar wraps to the

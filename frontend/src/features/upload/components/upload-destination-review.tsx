@@ -1,5 +1,3 @@
-'use client';
-
 import { Fact } from '@/components/fact';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';

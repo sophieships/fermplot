@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useMemo, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import {

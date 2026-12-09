@@ -1,5 +1,3 @@
-'use client';
-
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';

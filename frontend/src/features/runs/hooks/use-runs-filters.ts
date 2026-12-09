@@ -1,5 +1,3 @@
-'use client';
-
 import { getRouteApi } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { useDebounce } from 'use-debounce';

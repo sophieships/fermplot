@@ -1,5 +1,3 @@
-'use client';
-
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import { commandSignature } from '@/hooks/use-command-replay';

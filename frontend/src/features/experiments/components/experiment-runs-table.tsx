@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { StatusBadge } from '@/components/ui/badge';
 import { compareLink } from '@/features/experiments/lib/experiment-utils';

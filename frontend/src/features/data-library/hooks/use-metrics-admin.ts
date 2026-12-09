@@ -1,5 +1,3 @@
-'use client';
-
 import { useCurrentUser } from '@/providers/auth-provider';
 
 interface UseMetricsAdminResult {

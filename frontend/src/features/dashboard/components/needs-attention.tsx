@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertTriangle, IconFileAlert } from '@tabler/icons-react';
 import { Link, type LinkOptions } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';

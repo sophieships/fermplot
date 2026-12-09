@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChartLine, IconClock, IconLayoutGrid } from '@tabler/icons-react';
 import {
   Select,

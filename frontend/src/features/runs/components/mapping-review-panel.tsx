@@ -1,5 +1,3 @@
-'use client';
-
 import { IconCircleCheck, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';

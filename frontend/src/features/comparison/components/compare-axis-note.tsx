@@ -1,5 +1,3 @@
-'use client';
-
 import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import { pluralize } from '@/lib/count-label';
 import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';

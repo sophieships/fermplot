@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { assayResultsAPI } from '@/lib/api/endpoints/samples';

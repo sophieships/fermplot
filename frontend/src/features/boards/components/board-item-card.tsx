@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';

@@ -1,5 +1,3 @@
-'use client';
-
 import { Link, type LinkOptions } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { LoadError } from '@/components/load-error';

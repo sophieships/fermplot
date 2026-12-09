@@ -1,5 +1,3 @@
-'use client';
-
 import { useId } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { YAxisScale } from '@/components/charts/metric-panel-option';

@@ -1,5 +1,3 @@
-'use client';
-
 import { Label } from '@/components/ui/label';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';

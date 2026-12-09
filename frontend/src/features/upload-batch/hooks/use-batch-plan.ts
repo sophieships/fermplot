@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';

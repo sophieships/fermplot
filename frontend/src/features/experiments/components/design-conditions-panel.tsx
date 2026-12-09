@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useId, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';

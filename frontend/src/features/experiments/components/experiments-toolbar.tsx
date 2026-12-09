@@ -1,5 +1,3 @@
-'use client';
-
 import { IconSearch } from '@tabler/icons-react';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertTriangle, IconHome, IconRefresh } from '@tabler/icons-react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { retryUnlessRefused } from '@/lib/query-client';

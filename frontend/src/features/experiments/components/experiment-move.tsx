@@ -1,5 +1,3 @@
-'use client';
-
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import type { ExperimentDetail } from '@/lib/api/endpoints/experiments';
 import { useCurrentUser } from '@/providers/auth-provider';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { LoadError } from '@/components/load-error';

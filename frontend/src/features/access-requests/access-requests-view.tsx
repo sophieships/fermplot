@@ -1,5 +1,3 @@
-'use client';
-
 import { IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { EmptyState } from '@/components/empty-state';

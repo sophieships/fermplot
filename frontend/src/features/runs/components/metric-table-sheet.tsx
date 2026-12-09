@@ -1,5 +1,3 @@
-'use client';
-
 import { createColumnHelper } from '@tanstack/react-table';
 import { useMemo } from 'react';
 import { clockLabel } from '@/components/charts/metric-panel-option';

@@ -1,5 +1,3 @@
-'use client';
-
 import { type Icon, IconCheck, IconSearch } from '@tabler/icons-react';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { CheckboxGlyph } from '@/components/ui/checkbox';

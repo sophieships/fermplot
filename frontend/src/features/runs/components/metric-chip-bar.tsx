@@ -1,5 +1,3 @@
-'use client';
-
 import { IconX } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { SeriesSwatch } from '@/components/charts/series-swatch';

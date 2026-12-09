@@ -1,5 +1,3 @@
-'use client';
-
 import { IconArrowsSort, IconSortAscending, IconSortDescending, IconX } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import {

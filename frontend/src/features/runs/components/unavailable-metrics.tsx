@@ -1,5 +1,3 @@
-'use client';
-
 import { IconX } from '@tabler/icons-react';
 import type { RunEligibilityExclusion } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';

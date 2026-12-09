@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import type { ResponseDefinition } from '@/lib/api/endpoints/experiment-responses';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import { type IngestionJobDetail, ingestionsAPI } from '@/lib/api/endpoints/ingestions';

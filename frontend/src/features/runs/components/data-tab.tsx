@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChartLine, IconLoader2, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';

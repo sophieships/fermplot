@@ -1,5 +1,3 @@
-'use client';
-
 import { IconDotsVertical, IconLogin2, IconLogout, IconRefresh } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { toast } from 'sonner';

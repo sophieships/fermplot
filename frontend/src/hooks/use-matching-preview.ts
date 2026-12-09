@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useEffect, useState } from 'react';
 import { sortedJson } from '@/lib/sorted-json';
 import { useInFlightRequest } from './use-in-flight-request';

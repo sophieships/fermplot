@@ -1,5 +1,3 @@
-'use client';
-
 import { Button } from '@/components/ui/button';
 import { fileIdentity } from '@/features/upload/lib/upload-destination';
 import type { FileStaging } from '../hooks/use-stage-files';

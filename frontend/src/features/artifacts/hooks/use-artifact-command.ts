@@ -1,5 +1,3 @@
-'use client';
-
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';

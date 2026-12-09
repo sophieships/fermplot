@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { OpenIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';

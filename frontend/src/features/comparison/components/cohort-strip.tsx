@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
 import { LineSample } from '@/components/charts/line-sample';

@@ -1,5 +1,3 @@
-'use client';
-
 import { type FormEvent, useId, useState } from 'react';
 import { z } from 'zod';
 import { LoadError } from '@/components/load-error';

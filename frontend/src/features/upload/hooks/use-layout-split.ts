@@ -1,5 +1,3 @@
-'use client';
-
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useDurableCommand } from '@/hooks/use-durable-command';

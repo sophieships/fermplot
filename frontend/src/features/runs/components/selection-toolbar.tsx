@@ -1,5 +1,3 @@
-'use client';
-
 import * as ToolbarPrimitive from '@radix-ui/react-toolbar';
 import { IconArchive, IconArrowsLeftRight, IconDownload } from '@tabler/icons-react';
 import { buttonVariants } from '@/components/ui/button';
