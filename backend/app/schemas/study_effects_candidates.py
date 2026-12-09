@@ -1,4 +1,4 @@
-"""Support, predictions, and limit verdicts for Effects confirmation candidates."""
+"""Surface, prediction support and limit verdicts for Effects fits."""
 
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -93,4 +93,43 @@ class EffectsBlockSpread(ClosedStrict):
     ratio: Annotated[FiniteFloat | None, NotAChoice("Reports the ratio of the log-scale margins.")]
     residual_sd_multiple: Annotated[
         FiniteFloat | None, NotAChoice("Reports the multiple, null for a zero residual SD.")
+    ]
+
+
+_CANONICAL_OUTPUT = NotAChoice("Reports the canonical analysis of the fitted surface.")
+
+
+class EffectsStationaryCoordinate(ClosedStrict):
+    """A stationary coordinate and its position relative to the planned range."""
+
+    factor: Annotated[str, _CANONICAL_OUTPUT]
+    coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
+    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
+    in_range: Annotated[bool, _CANONICAL_OUTPUT]
+
+
+class EffectsStationarySurface(ClosedStrict):
+    """The stationary point at one combination of categorical levels."""
+
+    levels: Annotated[list[str], _CANONICAL_OUTPUT]
+    stationary_point: Annotated[list[EffectsStationaryCoordinate] | None, _CANONICAL_OUTPUT]
+
+
+class EffectsCanonicalAnalysis(ClosedStrict):
+    """Shared curvature and stationary points of a fitted quadratic."""
+
+    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
+    eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
+    surfaces: list[EffectsStationarySurface]
+
+
+class EffectsFittedGrid(ClosedStrict):
+    """Fitted values over one or two numeric axes, in rows of the first axis."""
+
+    factors: Annotated[list[str], NotAChoice("Names the plotted factors.")] = Field(
+        min_length=1, max_length=2
+    )
+    axes: Annotated[list[list[FiniteFloat]], NotAChoice("Reports the plotted factor levels.")]
+    estimates: Annotated[
+        list[FiniteFloat | None], NotAChoice("Reports fitted values at the plotted levels.")
     ]

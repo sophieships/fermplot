@@ -104,6 +104,34 @@ def test_revising_another_responses_limit_captures_the_old_candidate(study):
     assert retained["fit"]["candidates"][0]["limits"][0]["upper"] == 6
 
 
+@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+def test_candidate_search_can_require_a_second_response_to_pass(study):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    other = add_other_response(study, study.experiment_id, primary=False)
+    limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 6.5}]}
+    saved = _revise(study.client, study.experiment_id, limits)
+    assert saved.status_code == 200, saved.text
+    refresh_effects_reference(study, "F")
+    study.refresh(study.run_ids, "Other response")
+
+    def candidate():
+        result = study.client.get(study.root + "/effects", params={"response_ids": peak})
+        assert result.status_code == 200, result.text
+        [row] = result.json()["responses"][0]["fit"]["candidates"]
+        return row
+
+    unconstrained = candidate()
+    assert unconstrained["limits"][0]["verdict"] != "pass"
+    saved = _revise(study.client, study.experiment_id, {**limits, "constrain_candidates": True})
+    assert saved.status_code == 200, saved.text
+
+    constrained = candidate()
+    [limit] = constrained["limits"]
+    assert limit["verdict"] == "pass"
+    assert limit["bounds"][1] == pytest.approx(6.5, abs=1e-6)
+    assert constrained["prediction"]["estimate"] < unconstrained["prediction"]["estimate"]
+
+
 @pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
 def test_block_spread_warns_in_response_units_and_as_a_noise_multiple(study):
     refresh_effects_reference(study, "E2")

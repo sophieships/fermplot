@@ -102,6 +102,8 @@ original units. A declaration requires at least one bound. When both are given,
 Each response in the experiment and workspace can occur once. The canonical
 document orders declarations by response ID and omits an empty list. Immutable
 child rows bind each declaration to the revision and the response's scope and scale.
+Set `constrain_candidates` to require the active response limits to pass during the
+[confirmation search](study-effects.md#predictions-and-supported-region). It defaults to false.
 Changes limited to response declarations record after-results evidence only for
 responses whose targets or limits were added, changed, or removed. An authored limit
 records whether its response had results at declaration. Carrying the same limit

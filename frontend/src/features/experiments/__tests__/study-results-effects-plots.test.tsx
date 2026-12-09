@@ -166,6 +166,33 @@ it('draws one marginal mean with an interval per level of each factor', async ()
   }
 });
 
+it('shows a fitted dose curve and response surface from the retained prediction grids', async () => {
+  const effects = plottedResponses();
+  const [dose, surface] = effects.responses;
+  dose.fit!.fitted_grid = {
+    factors: ['Temperature'],
+    axes: [[30, 34, 37]],
+    estimates: [3, 5, 4],
+  };
+  surface.fit!.fitted_grid = {
+    factors: ['Temperature', 'IPTG'],
+    axes: [
+      [30, 34, 37],
+      [0.1, 0.5],
+    ],
+    estimates: [3, 5, 4, null, 6, 3],
+  };
+
+  await renderAt('/', <EffectsView effects={effects} />);
+
+  const curve = await chart('Fitted dose curve');
+  expect(curve).toHaveTextContent('Temperature (°C)');
+  expect(curve.querySelector('path[stroke="blue"][stroke-width="2"]')).toBeInTheDocument();
+  const heatmap = await chart('Fitted response surface', 'Titer (log)');
+  expect(heatmap).toHaveTextContent('Temperature (°C)');
+  expect(heatmap).toHaveTextContent('IPTG');
+});
+
 it('keeps plots collapsed when there are more than three responses and opens them independently', async () => {
   await renderAt('/', <EffectsView effects={effectsPayload} />);
 

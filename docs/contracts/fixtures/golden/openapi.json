@@ -1470,6 +1470,11 @@
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
+          "constrain_candidates": {
+            "default": false,
+            "title": "Constrain Candidates",
+            "type": "boolean"
+          },
           "effects_model": {
             "anyOf": [
               {
@@ -1528,6 +1533,11 @@
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
+          "constrain_candidates": {
+            "default": false,
+            "title": "Constrain Candidates",
+            "type": "boolean"
+          },
           "effects_model": {
             "anyOf": [
               {
@@ -12168,6 +12178,16 @@
           "fit_checks": {
             "$ref": "#/components/schemas/EffectsFitChecks"
           },
+          "fitted_grid": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsFittedGrid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "interaction_means": {
             "items": {
               "$ref": "#/components/schemas/EffectsInteractionMeans"
@@ -12434,6 +12454,52 @@
           "curvature"
         ],
         "title": "EffectsFitChecks",
+        "type": "object"
+      },
+      "EffectsFittedGrid": {
+        "additionalProperties": false,
+        "description": "Fitted values over one or two numeric axes, in rows of the first axis.",
+        "properties": {
+          "axes": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Axes",
+            "type": "array"
+          },
+          "estimates": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Estimates",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Factors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "factors",
+          "axes",
+          "estimates"
+        ],
+        "title": "EffectsFittedGrid",
         "type": "object"
       },
       "EffectsInteractionMeans": {

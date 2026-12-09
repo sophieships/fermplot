@@ -262,6 +262,7 @@ def load_effects_inputs(
                 for item in document.response_limits
                 if item.response_id in scales
             },
+            constrain_candidates=document.constrain_candidates,
         )
     requested = selection.response_ids
     ids = requested or list(scales)

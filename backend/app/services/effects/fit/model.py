@@ -12,7 +12,6 @@ import numpy as np
 
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import (
-    EffectsCanonicalAnalysis,
     EffectsCategoricalCoding,
     EffectsDesignPoint,
     EffectsEquivalence,
@@ -20,6 +19,7 @@ from app.schemas.study_effects import (
     EffectsNumericCoding,
     FitWarning,
 )
+from app.schemas.study_effects_candidates import EffectsCanonicalAnalysis
 from app.schemas.study_effects_screening import EffectsOmittedInteraction, EffectsScreeningFit
 from app.services.effects.fit.aliases import omitted_interactions
 from app.services.effects.fit.canonical import canonical_analysis
@@ -57,7 +57,7 @@ from app.services.effects.fit.outliers import (
 from app.services.effects.fit.predictions import EffectsPredictor
 from app.services.effects.fit.screening import fit_screening, screening_basis
 
-STUDY_MODEL_VERSION = 24
+STUDY_MODEL_VERSION = 25
 
 
 class Scale(StrEnum):

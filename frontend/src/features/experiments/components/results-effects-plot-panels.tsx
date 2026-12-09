@@ -1,5 +1,10 @@
-import { LineChart, ScatterChart } from 'echarts/charts';
-import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
+import { HeatmapChart, LineChart, ScatterChart } from 'echarts/charts';
+import {
+  GridComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  VisualMapComponent,
+} from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { type CSSProperties, useId, useMemo } from 'react';
@@ -9,6 +14,7 @@ import type { EffectsFit, EffectsScreeningFit } from '@/lib/api/endpoints/study-
 import { useChartTheme } from '@/lib/chart-theme';
 import {
   type EffectsPlot,
+  fittedResponsePlot,
   halfNormalPlot,
   interactionPlots,
   mainEffectPlot,
@@ -16,11 +22,13 @@ import {
 } from '../lib/effects-plot-option';
 
 echarts.use([
+  HeatmapChart,
   LineChart,
   ScatterChart,
   GridComponent,
   MarkLineComponent,
   TooltipComponent,
+  VisualMapComponent,
   CanvasRenderer,
 ]);
 
@@ -79,6 +87,7 @@ export function EffectsPlotPanels({ fit, label, unit }: PlotsProps) {
   const theme = useChartTheme();
   const plots = useMemo(
     () => [
+      ...fittedResponsePlot(fit, label, unit, theme),
       ...fit.factors.map((factor) => rawResponsePlot(fit, factor, label, unit, theme)),
       ...interactionPlots(fit, unit, theme),
       ...fit.factors.map((factor) => mainEffectPlot(fit, factor, unit, theme)),

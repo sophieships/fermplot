@@ -244,6 +244,13 @@ const fit = z.strictObject({
       ),
     })
     .nullable(),
+  fitted_grid: z
+    .strictObject({
+      factors: z.array(text).min(1).max(2),
+      axes: z.array(z.array(number)),
+      estimates: z.array(number.nullable()),
+    })
+    .optional(),
   warnings: z.array(z.enum(['lack_of_fit_resolved', 'curvature_resolved', 'blocks_differ'])),
   supported_region: z
     .strictObject({

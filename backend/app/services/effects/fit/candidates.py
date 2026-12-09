@@ -105,14 +105,30 @@ def report_candidates(
     responses: Mapping[UUID, ResponseEffects],
     predictors: Mapping[UUID, EffectsPredictor],
     limits: Mapping[UUID, AnalysisPlanResponseLimit],
+    *,
+    constrain: bool = False,
 ) -> None:
     """Search one response and evaluate the plan limits at its supported candidates."""
     fit = response.fit
     if not isinstance(fit, EffectsFit):
         return
     predictor = predictors[response.response_id]
+    if constrain and limits.keys() - predictors.keys():
+        return
+
+    def constraint_slack(setting: Mapping[str, str | float]) -> float:
+        return min(
+            _limit_slack(limit, predictors[identity].predict(setting))
+            for identity, limit in limits.items()
+        )
+
     optima = search_optima(
-        predictor.design, predictor.fit, predictor.settings, model=fit.model, objective=objective
+        predictor.design,
+        predictor.fit,
+        predictor.settings,
+        model=fit.model,
+        objective=objective,
+        constraint=constraint_slack if constrain and limits else None,
     )
     limited = [responses[identity] for identity in limits if identity in responses]
     for optimum in optima.values():
@@ -137,11 +153,25 @@ def report_candidates(
             )
         )
     if fit.candidates:
+        search = "SLSQP with response limits" if constrain and limits else "SLSQP"
         response.choices.extend(
             [
                 choice_record("effects_prediction_interval", 1 - fit.test_level),
-                choice_record("effects_optimum_search", "SLSQP"),
+                choice_record("effects_optimum_search", search),
             ]
         )
         if limited:
             response.choices.append(choice_record("effects_limit_verdict", "One new run"))
+
+
+def _limit_slack(limit: AnalysisPlanResponseLimit, prediction: SettingPrediction) -> float:
+    if prediction["support"]["status"] not in ("tested", "untested"):
+        return -1.0
+    bounds = limit_verdict(prediction, lower=limit.lower, upper=limit.upper)["bounds"]
+    lower = (
+        math.inf if limit.lower is None else (bounds[0] - limit.lower) / max(1, abs(limit.lower))
+    )
+    upper = (
+        math.inf if limit.upper is None else (limit.upper - bounds[1]) / max(1, abs(limit.upper))
+    )
+    return min(lower, upper) - 1e-9

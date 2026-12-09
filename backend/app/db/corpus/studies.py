@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.analysis_event_choices import event_value_tolerance_by_source
 from app.core.quality import SelectableQuality
+from app.core.study_levels import FactorCoding
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
+from app.schemas.analysis_plans import EffectsModel
 from app.schemas.run_facts import CatalogCode
 from app.schemas.scientific_specs import EventSelection, EventToleranceRule
 
@@ -282,6 +284,14 @@ class StudyLifecycle(_Closed):
         return self
 
 
+class StudyAnalysisPlan(_Closed):
+    """Effects declarations keyed by the sidecar's factor and response names."""
+
+    effects_model: EffectsModel
+    factor_codings: dict[str, FactorCoding]
+    candidate_upper_limit_response: str | None = None
+
+
 class StudyDefinition(_Closed):
     """One designed study: factors, the unit grid, references, responses and lifecycle."""
 
@@ -298,6 +308,9 @@ class StudyDefinition(_Closed):
     )
     responses: list[StudyResponse] = Field(default_factory=list, max_length=RESPONSE_DEFINITIONS)
     lifecycle: StudyLifecycle = Field(default_factory=StudyLifecycle)
+    analysis_plan: StudyAnalysisPlan | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> StudyDefinition:
@@ -325,6 +338,17 @@ class StudyDefinition(_Closed):
         # The responses API admits a batch only with exactly one primary response.
         if self.responses and sum(response.is_primary for response in self.responses) != 1:
             raise ValueError(f"study {self.key!r}: exactly one primary response")
+        if self.analysis_plan is not None:
+            unknown = self.analysis_plan.factor_codings.keys() - factors.keys()
+            if unknown:
+                raise ValueError(
+                    f"study {self.key!r}: analysis plan names unknown factors {sorted(unknown)}"
+                )
+            limit = self.analysis_plan.candidate_upper_limit_response
+            if limit is not None and not any(
+                r.label == limit and r.range_high is not None for r in self.responses
+            ):
+                raise ValueError(f"study {self.key!r}: response {limit!r} has no upper limit")
         for unit in self.units:
             for kind, values in (("planned", unit.planned), ("recorded", unit.recorded or {})):
                 for name, value in values.items():
