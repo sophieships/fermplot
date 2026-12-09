@@ -49,8 +49,11 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { commandReceipt } from '@/__tests__/command-receipt';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
 import {
+  chooseAnalyte,
+  chooseUnit,
   expectAssayPosted,
   fillRequiredFields,
+  openAnalytes,
   RUN_ID,
   render,
   SAMPLE_ID,
@@ -288,7 +291,7 @@ describe('AssayEntryForm samples', () => {
     expectAssayPosted(expect.any(Object));
   });
 
-  it('keeps a created sample when its assay is refused and retries without recreating it', async () => {
+  it('retries a refused assay after creating its sample with a volume', async () => {
     vi.mocked(assayResultsAPI.create).mockRejectedValueOnce(
       new APIError(422, 'Unprocessable Entity', {
         detail: { code: 'assay_unit_incompatible', message: 'Unit RPM is not a concentration' },
@@ -298,16 +301,41 @@ describe('AssayEntryForm samples', () => {
     render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={onCreated} />);
 
     await fillRequiredFields();
+    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
     await save();
     expect(await screen.findByText('Unit RPM is not a concentration')).toBeInTheDocument();
     expect(onCreated).not.toHaveBeenCalled();
 
     await save();
 
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
     await waitFor(() => expect(assayResultsAPI.create).toHaveBeenCalledTimes(2));
     expect(samplesAPI.create).toHaveBeenCalledTimes(1);
     expectAssayPosted(expect.any(Object));
-    expect(await screen.findByText('Assay result saved.')).toBeInTheDocument();
     expect(onCreated).toHaveBeenCalledWith('9');
+  });
+
+  it('saves a second analyte after creating its sample with a volume', async () => {
+    render(<AssayEntryForm runId={RUN_ID} existingSamples={[]} onCreated={vi.fn()} />);
+
+    await fillRequiredFields();
+    await userEvent.type(screen.getByLabelText('Sample volume (mL, optional)'), '5.5');
+    await save();
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+
+    await openAnalytes();
+    await chooseAnalyte('Dissolved Oxygen');
+    await chooseUnit('%');
+    await userEvent.type(screen.getByLabelText('Value'), '41');
+    await save();
+
+    expect(await screen.findByText('Assay result saved.')).toBeVisible();
+    expect(samplesAPI.create).toHaveBeenCalledTimes(1);
+    expectAssayPosted({
+      measurement_type_code: 'do_percent',
+      unit_symbol: '%',
+      value_numeric: 41,
+      quality: 'good',
+    });
   });
 });

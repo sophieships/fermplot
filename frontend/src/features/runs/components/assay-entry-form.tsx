@@ -149,6 +149,7 @@ export function AssayEntryForm({
       return null;
     }
     createdSampleIds.current.set(trimmedCode, receipt.result.id);
+    setSampleVolume((current) => (current === sampleVolume ? '' : current));
     return receipt.result.id;
   }
 

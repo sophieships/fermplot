@@ -144,6 +144,7 @@ export function AmbrStationOptions({
         })}
       </fieldset>
       {station.reading && <p className="text-sm text-muted-foreground">Reading channels…</p>}
+      {station.stageError && <LoadError error={station.stageError} onRetry={station.retryStage} />}
       {station.error && (
         <Alert variant="error">
           <AlertDescription>{station.error}</AlertDescription>
