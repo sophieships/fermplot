@@ -1,4 +1,4 @@
-Skeleton / SkeletonPanel — static loading blocks: `--muted`, r4; the plot block is `--muted` at 62%. **No pulse, no shimmer** — the system allows 120ms colour transitions only.
+Skeleton and SkeletonPanel show static loading blocks. Use `--muted` and radius 4, with `--muted` at 62% for the plot block. Do not use a pulse or shimmer. The system allows only 120ms color transitions.
 
 ```jsx
 <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:16}}>
@@ -6,4 +6,4 @@ Skeleton / SkeletonPanel — static loading blocks: `--muted`, r4; the plot bloc
 </div>
 ```
 
-Rules: the skeleton reuses the EXACT panel grid — same columns, same 16px gaps, same 245px panel height (frame + padding + 24 header + 168 plot block + footnote line) — so nothing reflows when data arrives. Never skeleton the page header or tabs; they render immediately from the route.
+The skeleton reuses the panel grid's columns, 16px gaps and 245px panel height. The height includes the frame, padding, 24 header, 168 plot block and footnote line. Nothing reflows when data arrives. Keep the page header and tabs out of the skeleton. They render immediately from the route.

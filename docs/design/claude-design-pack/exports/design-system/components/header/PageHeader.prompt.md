@@ -1,4 +1,4 @@
-PageHeader — run title · status chip · fact row · Started/Ended/Duration · actions.
+PageHeader shows the run title, status chip, fact row, Started/Ended/Duration and actions.
 
 ```jsx
 <PageHeader
@@ -11,8 +11,9 @@ PageHeader — run title · status chip · fact row · Started/Ended/Duration ·
 ```
 
 Rules:
-- Title is the run name in Geist 30/600 — never mono, never truncated; at 375 it breaks at the underscore.
-- Fact row (12 muted, · separators at 55%): program, scale and organism codes are mono in the fact row (mono 13 tabular, via `{label, mono: true}`); prose facts stay sans.
-- Started/Ended/Duration are mono 13 tabular under 12px muted labels, 26px column gap.
-- **The header carries no orange.** Compare is chrome (primary teal), not a campaign — the one reserved `--cta` stays unspent on this screen. Actions end with a 32×32 ghost overflow trigger (1px `--border`, dots icon) whose menu holds Rename and Archive run…
-- Archive lives in the ghost overflow menu with an inline required reason naming the run ("Archive run fp-mab-411_singapore_1000?"); runs are never deleted.
+- Use the run name in Geist 30/600 as the title. Show the full name. At 375, break it at the underscore.
+- Use muted 12 for the fact row and 55% for the · separators. Show program, scale and organism codes in tabular mono 13 via `{label, mono: true}`. Keep prose facts in sans.
+- Show Started/Ended/Duration in tabular mono 13 under muted 12px labels. Use a 26px column gap.
+- Keep orange out of the header. Compare is an interface control in primary teal. Leave the one reserved `--cta` unused on this screen.
+- End the actions with a 32×32 ghost overflow trigger (1px `--border`, dots icon). Its menu contains Rename and Archive run…
+- The ghost overflow menu requires an inline reason for archiving and names the run ("Archive run fp-mab-411_singapore_1000?"). fermPlot never deletes runs.

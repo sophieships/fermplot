@@ -1,4 +1,4 @@
-Badge — status, quality and validation chips. Never colour alone: quality chips always carry a glyph (✓ ! ✕) plus a label.
+Badge displays status, quality and validation chips. Always show a glyph (✓ ! ✕) and a label on quality chips. Color alone is insufficient.
 
 ```jsx
 <Badge variant="running" />
@@ -8,4 +8,4 @@ Badge — status, quality and validation chips. Never colour alone: quality chip
 <Badge variant="stale" />             {/* dashed, neutral */}
 ```
 
-Run status: draft (dashed) / pending (amber) / running (blue) / completed / failed / aborted (brick) / archived (solid neutral). Quality: good, suspect, bad. Validation: info, warn, error, stale.
+The run status variants are draft (dashed), pending (amber), running (blue), completed, failed, aborted (brick) and archived (solid neutral). Quality variants are good, suspect and bad. Validation variants are info, warn, error and stale.

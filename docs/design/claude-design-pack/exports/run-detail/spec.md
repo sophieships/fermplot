@@ -1,7 +1,9 @@
 <!-- Converted from 'Run detail - spec.html' (Claude Design export, project A, revised 2026-08-25). The HTML is canonical; this file exists so the spec can be attached as text to the design system and to projects B/C. -->
 
 # Run detail — Direction C · build spec
-Every value below is a token or a token multiple. Sizes are CSS px at 1× (Next 15 / React 19 / Tailwind v4 with shadcn token names, Radix primitives, ECharts, TanStack Table, Tabler icons). Screens: Run detail — Direction C.
+
+Every value is a token or a token multiple. Sizes use CSS px at 1×. The app uses Next 15, React 19, Tailwind v4 with shadcn token names and Radix primitives. It uses ECharts, TanStack Table and Tabler icons. The screens show Run detail — Direction C.
+
 ## Type — the scale has four sizes; nothing on this screen invents a fifth
 
 | Role | Token | Size / weight | Family | Applied to |
@@ -13,7 +15,8 @@ Every value below is a token or a token multiple. Sizes are CSS px at 1× (Next 
 | Mono run | --text-mono | 13 / 400, tabular | JetBrains Mono | Timestamps, durations, hover-card values, tab counts, program & organism codes |
 | Mono caption | --text-caption | 12 / 400, tabular | JetBrains Mono | Units in panel titles and chips, axis tick labels, counts inside sentences |
 
-Units live in the panel title (and, in tables, the header) — never repeated per cell. pH and RQ carry no unit and show none. Sentence case everywhere; no ALL-CAPS tracking.
+Show units in panel titles and table headers. Omit units from individual cells. pH and RQ have no units. Show none for either metric. Use sentence case everywhere. Do not use all-caps tracking.
+
 ## Spacing — 4px base grid
 
 | Slot | px |
@@ -66,7 +69,8 @@ Units live in the panel title (and, in tables, the header) — never repeated pe
 | Hover card | w 304 · row 21 · pad 7 9 8 |
 | Overflow menu / archive form | w 196 / 312 · item 30 |
 
-Panel and skeleton heights are identical, so nothing reflows when data arrives. At 375 the run name breaks at the underscore rather than shrinking below the type scale; the chip bar and the tab list scroll inside their own containers — the page never scrolls horizontally.
+Panel and skeleton heights match, so nothing reflows when data arrives. At 375 the run name breaks at the underscore and keeps its size on the type scale. The chip bar and tab list scroll inside their own containers. The page never scrolls horizontally.
+
 ## Tokens by element
 
 | Element | Tokens |
@@ -92,15 +96,16 @@ Panel and skeleton heights are identical, so nothing reflows when data arrives. 
 | Phase band | production only, --event 4% — the batch phase 0–72 h stays --card |
 | Linked cursor + t chip | --primary line and chip, --primary-foreground text, dot ringed --card |
 | Hover card | --popover / --popover-foreground, --border, shadow --foreground 12%, --radius-md |
-| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad (mono 700, glyph + label, never colour alone) |
+| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad (mono 700, glyph + label, never color alone) |
 | Popovers, menus, picker | --popover, --border, shadow --foreground 18%, --radius-lg; item hover --accent |
 | Skeleton blocks | --muted, r 4 (plot block --muted 62%) — static, no pulse |
 | Empty state | --card, dashed --border, icon + sentence --muted-foreground, primary action --primary |
 | Failure banner / failed panel | --error on --error-bg, border --error 40%; retry = secondary button |
 | Focus (all interactive) | 2px --ring outline, offset 2 (fields: 2px --ring 25% ring shadow) |
-| Motion | 120ms ease on background/border/colour only |
+| Motion | 120ms ease on background/border/color only |
 
-Orange budget on this screen: event rules, event labels, phase bands. Nothing else — the header has no orange, and the one reserved --cta is deliberately unspent, since Compare is chrome, not a campaign.
+Use orange only for event lines, event labels and phase bands. Keep orange out of the header. Compare is an interface control, so leave the one reserved --cta unused.
+
 ## Parts — what an engineer builds each thing from
 
 | Screen element | Part |
@@ -120,17 +125,31 @@ Orange budget on this screen: event rules, event labels, phase bands. Nothing el
 | Provenance on a point (sha, lot, mapping) | DS Tooltip; longer provenance in DS Sheet |
 | Icons | @tabler/icons-react, inline SVG, stroke 1.75–2 |
 
-## Behaviour the screens assert
-- Default view — Growth preset, 4 panels: viable cell density, viability, titer, IVCD. “Show all 23 metrics” is opt-in and never the default.
-- Shared x — elapsed hours from inoculation, 0–312 h, identical domain on every panel; Clock time is a label swap, not a second axis.
-- Linked cursor — one t for all panels (186.0 h shown), with a mono t chip on each x-axis and one hover card, not four.
-- Downsampling is disclosed — “showing 800 of 5,214 points · extrema preserved” per online panel; assay panels say “offline, no downsampling”.
-- Overlay — one axis group, two y-axes maximum, and the footnote names the metrics that stay behind in Panels view.
-- Loading — skeleton reuses the exact panel grid; no motion.
-- Partial failure — failed panel keeps its frame, states the cause, offers Retry panel; a banner at the top counts the failures. Working panels keep rendering.
-- Archive — reason required, asked inline in the menu, naming the run; the run is never deleted.
-## Tabs, not a right inspector
-Tabs win here. The signature of this product is the chart frame, and a 320–400px inspector costs the panel grid a whole column at 1440 (three panels become two) and all of it at 1024 — the run’s secondary information (assays, quality, mappings, events) is read in bursts, not held open while plotting. So: Overview · Data · Analysis · Assays · Quality · Mappings · Events as tabs, with counts in mono so the tab bar itself reports 26 assays, 3 quality flags, 23 mappings, 4 events without being opened. The inspector idea is kept for the one case it is genuinely better — a single object needs provenance while you keep working — where a right Sheet opens over the grid: “View as table” for one panel, and the assay-point detail (value, unit, quality, lot, mapping, file sha). At 375 the same Sheet is the pattern for navigation.
+## Behavior the screens assert
 
-## Hover-card observation time addendum (2026-09-04)
-The hover card stays 304px wide, with 21px rows and 7px / 9px / 8px padding. Each reading stays on one row at the existing caption and mono sizes: no secondary line, no 10px type. When a reading's observation time differs from the cursor, the observation time follows the unit in the value suffix (4.20 g/L @ 48.0 h); the unit is never dropped. A reading outside its series tolerance keeps the nearest observation time beside "no nearby observation", while its numeric value and quality glyph stay blank; the metric name holds at least 40% of the row and the message truncates before the name does.
+- The Growth preset is the default view. It shows 4 panels for viable cell density, viability, titer and IVCD. “Show all 23 metrics” is opt-in.
+- Every panel shares the same x-axis domain, 0–312 h from inoculation. Clock time changes only the labels on that axis.
+- The linked cursor uses one t for all panels (186.0 h in the example). Each x-axis has a mono t chip. The four panels share one hover card.
+- Each online panel discloses downsampling with “showing 800 of 5,214 points · extrema preserved”. Assay panels say “offline, no downsampling”.
+- Overlay uses one axis group and at most two y-axes. The footnote names the metrics that stay in Panels view.
+- During loading, the skeleton reuses the exact panel grid. It stays motionless.
+- A failed panel keeps its frame, states the cause and offers Retry panel. A banner at the top counts the failures. Working panels keep rendering.
+- The archive menu names the run and requires a reason inline. fermPlot never deletes the run.
+
+## Tabs, not a right inspector
+
+The chart frame is central to the product. At 1440, a 320–400px inspector takes a column from the grid and reduces it from three panels to two. At 1024 the inspector leaves no room for the grid. Users read the run’s secondary information (assays, quality, mappings, events) in bursts. They do not keep it open while plotting.
+
+Use the tabs Overview · Data · Analysis · Assays · Quality · Mappings · Events. Show counts in mono on the tab bar. Users see 26 assays, 3 quality marks, 23 mappings and 4 events without opening the tabs.
+
+Use a right Sheet over the grid when a user needs provenance for one object while working. The Sheet serves “View as table” for one panel and assay result details (value, unit, quality, lot, mapping, file sha). At 375, use the same Sheet pattern for navigation.
+
+## Observation time in the hover card
+
+Addendum dated 2026-09-04.
+
+The hover card stays 304px wide, with 21px rows and 7px / 9px / 8px padding. Each reading stays on one row at the existing caption and mono sizes. Do not add a second line or use 10px type.
+
+When a reading's observation time differs from the cursor, show the observation time after the unit in the value suffix (4.20 g/L @ 48.0 h). Keep the unit.
+
+For a reading outside its series tolerance, keep the nearest observation time beside "no nearby observation". Leave the numeric value and quality glyph blank. The metric name takes at least 40% of the row. Truncate the message before the name.

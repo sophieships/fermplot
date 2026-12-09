@@ -1,28 +1,32 @@
 # fermPlot Design System — Direction C “Hybrid Instrument”
 
-**fermPlot** — “bioprocess data, plotted.” A web app where bioprocess scientists and technicians upload bioreactor/AMBR CSV exports and get time-series plots, run-to-run comparison, curated measurements with quality flags, and exportable bundles. Users read dozens of runs a day on large monitors; they trust numbers, units and provenance and distrust anything that looks like a marketing dashboard. The wordmark is always **fermPlot** (lowercase f, capital P).
+**fermPlot** — “bioprocess data, plotted.”
 
-**Scope: foundations + the accepted Run detail parts.** Atomic parts (Button, Badge, Input, Select, Checkbox, Tabs, Tooltip, Dialog/Sheet, table cells) plus the components the accepted Run detail — Direction C design established: ChartFrame, MetricPanel, HoverCard, MetricChip, ChipBar, Segmented, PageHeader, EmptyState, Skeleton. Full page layouts, sidebar/top-bar chrome, KPI tiles and example screens remain absent; do not invent them from this system. Every dimension in the new components is verbatim from the Run detail build spec (`uploads/spec.md`); no token values changed.
+Bioprocess scientists and technicians upload bioreactor/AMBR CSV exports to this web app. They get time-series plots, run-to-run comparison, curated observations with quality labels and exportable bundles. Users read dozens of runs a day on large monitors. They trust numbers, units and provenance. They distrust interfaces that look like marketing dashboards. Always write the wordmark as **fermPlot** (lowercase f, capital P).
+
+**Scope: foundations and accepted Run detail parts.** The basic parts are Button, Badge, Input, Select, Checkbox, Tabs, Tooltip, Dialog/Sheet and table cells. The accepted Run detail — Direction C design adds ChartFrame, MetricPanel, HoverCard, MetricChip, ChipBar, Segmented, PageHeader, EmptyState and Skeleton.
+
+The system excludes full page layouts, sidebar and top bar controls, KPI tiles and example screens. Do not invent them from this system. The new components use every dimension verbatim from the Run detail build spec (`uploads/spec.md`). They keep all token values.
 
 ## Sources
-- `uploads/hybrid-instrument-theme.css` — the single source of truth for every token (validated copy, 2026-08-25). Every shadcn token name kept; every value taken verbatim; nothing added.
-- `uploads/fermplot-mark-c.svg` / `uploads/fermplot-mark-c-dark.svg` — the product mark (light/dark), copied to `assets/logo.svg` and `assets/logo-dark.svg`. The mark’s accent reads `--brand`, which equals `--primary`.
+- Use `uploads/hybrid-instrument-theme.css` as the sole reference for every token (validated copy, 2026-08-25). The copy keeps every shadcn token name and value verbatim and adds nothing.
+- The light and dark product marks come from `uploads/fermplot-mark-c.svg` / `uploads/fermplot-mark-c-dark.svg`. The export keeps copies in `assets/logo.svg` and `assets/logo-dark.svg`. The mark’s accent reads `--brand`, which equals `--primary`.
 
-## Colour policy (non-negotiable)
-- `--primary` teal is EVERY piece of interactive chrome: buttons, links, focus rings, active tabs, selection.
-- `--event` / `--cta` orange is reserved for run-event markers, phase markers, and at most ONE primary CTA per screen. Orange is never a warning; warning is `--warning` amber. Aborted uses `--status-aborted` brick — distinct from event orange.
-- Neutrals are navy-biased; never chroma-zero grey.
-- Chart palette (8 slots + axis/grid) is validated and final. Slots are assigned by plot order within one chart, never by entity identity; direct labels or a legend are always present (chart-4 is 3.2:1 on white). Accent colours never appear as chart series.
-- Both themes ship; default is system (`prefers-color-scheme`), with `.light`/`.dark` class overrides.
+## Color policy (non-negotiable)
+- Use `--primary` teal for all interactive controls, including buttons, links, focus rings, active tabs and selection.
+- Use `--event` / `--cta` orange only for run-event markers, phase markers and at most one primary call to action per screen. Use `--warning` amber for warnings. Aborted uses `--status-aborted` brick, distinct from event orange.
+- Neutral colors have a navy tint. Never use zero-chroma gray.
+- The chart palette has passed validation and is final. It covers 8 slots plus the axis and grid. Assign slots by plot order within each chart, without using entity identity. Always use direct labels or a legend (chart-4 is 3.2:1 on white). Keep accent colors out of chart series.
+- The design system ships both themes. The default follows the system (`prefers-color-scheme`). The `.light`/`.dark` classes override that default.
 
 ## Content fundamentals
 - Tone: literal, technical, unhurried. Copy states facts with units and timestamps; no exclamation, no persuasion, no emoji.
 - Sentence case everywhere — titles, buttons, tabs, headers. Never ALL-CAPS tracking.
-- Numbers always carry units; units render in JetBrains Mono and, in tables, live in the HEADER (`VCD (10⁶ cells/mL)`, `Titer (g/L)`, `DO (%)`; pH carries no unit), never repeated per cell.
+- Always show a unit with a number where the metric has a unit. Use JetBrains Mono for units. In tables, put units only in the header (`VCD (10⁶ cells/mL)`, `Titer (g/L)`, `DO (%)`). pH has no unit.
 - Mono is for hashes (`sha 9f3ac21`), lot numbers, units and numeric entry. Run names (`fp-mab-411_singapore_1000`) are Geist 500 — never mono.
-- Runs are never deleted: they are archived, with a required reason, and can be restored. Confirmations name the object: “Archive run fp-mab-411_singapore_1000?” — never “Are you sure?”.
-- State plainly what happens and what it affects: “It stays in Compare and exports until it is restored. Reason is required.”
-- Quality is never colour alone: ✓ good, ! suspect, ✕ bad — glyph + label, always.
+- fermPlot archives runs and requires a reason. It never deletes runs and can restore them. Name the object in confirmations. Use “Archive run fp-mab-411_singapore_1000?” and never “Are you sure?”.
+- State plainly what happens and what it affects. Use copy such as `“It stays in Compare and exports until it is restored. Reason is required.”`.
+- Always show a glyph and label for quality (✓ good, ! suspect, ✕ bad). Color alone is insufficient.
 
 ## Visual foundations
 - **Color**: navy-biased neutrals; teal interactive chrome; reserved orange; amber warning; validated 8-slot chart palette. See the Colors cards.
@@ -44,14 +48,14 @@
 - Brand assets: `assets/logo.svg` (light surfaces), `assets/logo-dark.svg` (dark surfaces). No other illustrations exist.
 
 ## Chart & run-page rules (established by the accepted Run detail design)
-- **Panel title = metric name + unit, nothing else.** The unit (mono 12) lives in the panel title — and in tables, the header — never on the axis, never per cell or per point. pH and RQ carry no unit and show none.
-- **Footnote vs banner**: a fact about one panel's own data is a footnote inside that panel ("showing 800 of 5,214 points · extrema preserved", "offline, no downsampling"); a condition spanning panels is a banner above the grid ("2 of 4 panels failed"). Failed panels keep their frame, state the cause, offer Retry — siblings keep rendering.
-- **Series colour = plot order** (`--chart-1…8` by slot within one chart), never run identity. Direct labels or a legend are mandatory (chart-4 is 3.2:1 on white). Chip swatch = panel swatch = series colour.
-- **Orange budget per screen**: event rules, event labels, phase bands (`--event` 4%, production only). The page header carries no orange; the reserved `--cta` stays unspent unless the screen genuinely has one campaign CTA.
-- **One linked cursor, one hover card** for all panels at the shared t; the hover card's title is the shared t (mono 13/500) with clock time in mono 12 muted, and values carry their unit in muted 12.
-- **Shared x-axis**: elapsed hours from inoculation, identical domain on every panel; clock time is a label swap, never a second axis. Overlay mode: one axis group, two y-axes maximum, footnote names what stayed behind.
-- **Assay points are offline**: discrete markers (good filled r2.6 / suspect hollow r3.2), never downsampled, never joined.
-- **Skeleton = the real grid**: same columns, gaps and panel heights, static, no pulse. Empty state = dashed card, icon + heading + one sentence + one action.
+- Show only the metric name and unit in the panel title. Use mono 12 for the unit. Show units in table headers as well. Omit units from axes, individual cells and individual observations. pH and RQ have no units. Show none for either metric.
+- Use a footnote inside a panel for facts about its own data. Examples are "showing 800 of 5,214 points · extrema preserved" and "offline, no downsampling". Use a banner above the grid for a condition that spans panels, such as "2 of 4 panels failed". Failed panels keep their frame, state the cause and offer Retry. Other panels keep rendering.
+- Assign series colors by plot order (`--chart-1…8` by slot within each chart), without using run identity. Direct labels or a legend are mandatory (chart-4 is 3.2:1 on white). The chip swatch and panel swatch match the series color.
+- Use orange for event lines, event labels and phase bands (`--event` at 4%, production only). Keep orange out of the page header. Use the reserved `--cta` only when the screen has one primary call to action for a campaign.
+- Use one linked cursor and one hover card for all panels at the shared t. The hover card title shows the shared t in mono 13/500. Show clock time in muted mono 12. Show units beside values in muted 12.
+- Use elapsed hours from inoculation on the shared x-axis. Every panel uses the same domain. Clock time changes the labels on that same axis. Overlay mode uses one axis group and at most two y-axes. The footnote names what remains outside Overlay.
+- Show offline assay results as discrete markers (good filled r2.6 / suspect hollow r3.2). Never downsample or join them.
+- Match the panel grid's columns, gaps and panel heights in the skeleton. Keep it static without a pulse. Use a dashed card with an icon, a heading, one sentence and one action for the empty state.
 - Growth preset (viable cell density, viability, titer, IVCD) is the default view; "Show all metrics" is opt-in, never the default.
 
 ## Components
@@ -64,7 +68,7 @@ Button, Badge, Input, Select, Checkbox, Tabs, Tooltip, Dialog, Sheet, Th, Td, Ch
 - `components/feedback/` — **Tooltip** (bordered popover bubble, provenance facts)
 - `components/overlays/` — **Dialog** (interrupts: blocking decisions, 440px) vs **Sheet** (accompanies: reference while working, 400px right panel)
 - `components/table/` — **Th** (12px, unit in mono 12px), **Td** (dense 14px, numeric = tabular right-aligned, strong = run names in Geist 500, mono 13px for hashes/lots)
-- `components/charts/` — **ChartFrame** (34 gutter / 150 plot / 18 axis band; grid, events, phase bands, linked cursor, direct labels), **MetricPanel** (card, unit-in-title, footnote, failure + retry), **HoverCard** (304w shared tooltip, mono values, quality glyphs)
+- `components/charts/` contains three parts. **ChartFrame** uses a 34 gutter, 150 plot and 18 axis band. It shows the grid, events, phase bands, linked cursor and direct labels. **MetricPanel** provides the card, unit in the title, footnote, failure state and retry. **HoverCard** provides a shared tooltip (304w) with mono values and quality glyphs.
 - `components/controls/` — **MetricChip** (h26, swatch + label + mono unit + remove), **ChipBar** (chips + dashed Add metric), **Segmented** (h30/24 toggle group: presets, x-axis, layout)
 - `components/header/` — **PageHeader** (30/600 run title · status Badge · fact row · Started/Ended/Duration mono · md actions)
 - `components/states/` — **EmptyState** (dashed card, one sentence, one action), **Skeleton/SkeletonPanel** (static, panel-identical geometry)
@@ -76,14 +80,14 @@ Button, Badge, Input, Select, Checkbox, Tabs, Tooltip, Dialog, Sheet, Th, Td, Ch
 
 ## Index
 - `styles.css` — global entry (imports everything below)
-- `tokens/colors.css` — all colour tokens (`:root` light, `.dark` dark)
-- `tokens/theme-default.js` — optional one-liner that makes the default theme follow the OS (adds `.dark` from `prefers-color-scheme` unless `.light`/`.dark` is set explicitly)
+- `tokens/colors.css` contains all color tokens (`:root` light, `.dark` dark).
+- The optional one-line script `tokens/theme-default.js` makes the default theme follow the OS. It adds `.dark` from `prefers-color-scheme` unless the page explicitly specifies `.light`/`.dark`.
 - `tokens/typography.css` — Geist + JetBrains Mono (Google Fonts) and the type scale
-- `tokens/radius.css`, `tokens/base.css` (element defaults, link colours)
+- `tokens/radius.css`, `tokens/base.css` (element defaults and link colors)
 - `assets/` — logo.svg, logo-dark.svg
 - `guidelines/` — foundation specimen cards + `how-to-use.html` (one-page token & rules reference)
 - `components/` — the primitives above (each with .d.ts, .prompt.md and a specimen card)
 
 ## Caveats
 - Fonts load from Google Fonts CDN (Geist, JetBrains Mono — exact families, not substitutes); no font binaries in the repo. Provide licensed woff2 files to self-host.
-- Default-is-system is delivered by `tokens/theme-default.js` (include once, defer ok) rather than duplicated CSS; pages that can't run JS should set `class="dark"` themselves.
+- `tokens/theme-default.js` supplies the system default without duplicating CSS. Include the script once. Deferring it is optional. Pages that can't run JS should set `class="dark"` themselves.
