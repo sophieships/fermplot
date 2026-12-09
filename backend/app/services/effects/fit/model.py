@@ -56,8 +56,8 @@ from app.services.effects.fit.result import LeftOutReason, LeftOutUnit, Scale, S
 from app.services.effects.fit.screening import fit_screening, screening_basis
 from app.services.effects.fit.split_plot import SplitPlot, SplitPlotOLS
 
-INDEPENDENT_MODEL_VERSION = 25
-STUDY_MODEL_VERSION = 26
+INDEPENDENT_MODEL_VERSION = 26
+STUDY_MODEL_VERSION = 27
 
 
 def _responses(
@@ -457,7 +457,9 @@ def fit_effects_design(
         ),
         fit_checks=fit_checks,
         canonical_analysis=(
-            canonical_analysis(design, fit.beta, [cell.levels for cell in cell_means])
+            canonical_analysis(
+                design, fit.beta, [cell.levels for cell in cell_means], floor=fit.floor
+            )
             if selection.model == "full_quadratic" and split_fit is None
             else None
         ),

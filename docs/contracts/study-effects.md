@@ -423,17 +423,20 @@ coordinate is within `10⁻⁹` coded units. Otherwise it reports “Within test
 Combination untested.” This same support rule constrains the search for a predicted
 optimum. [Montgomery, Peck, and Vining, section 3.9](https://www.wiley.com/en-us/introduction-to-linear-regression-analysis-6th-edition-p-9781119578758).
 
-The canonical analysis and optimum search use the same ridge rule. A surface is
-a ridge when the largest curvature eigenvalue magnitude is at most `10⁻⁹` times
-the largest magnitude among all fitted coefficients, including the intercept.
-The coefficient scale gives a reference for roundoff even when every curvature
-direction contains only rounding residue, as with a linear or constant response.
-Changing raw response units scales the eigenvalues and coefficients by the same
-factor. A surface is also a ridge when any curvature eigenvalue magnitude is at
-most `10⁻⁹` times the largest eigenvalue magnitude.
-This comparison follows the numerical rank convention and absorbs rounding error
-in a weak curvature direction. The absolute eigenvalues of a symmetric matrix
-are its singular values.
+Canonical analysis of a quadratic classifies the stationary point by the
+eigenvalues of the second-order coefficient matrix.
+[NIST/SEMATECH e-Handbook of Statistical Methods, Technical Appendix 5D](https://www.itl.nist.gov/div898/handbook/pri/section5/pri5314.htm).
+
+The canonical analysis and optimum search use the same numerical rank rule.
+A surface is a ridge when its largest curvature eigenvalue magnitude is at most
+`10⁻⁹` times the largest coefficient magnitude among terms with a numeric factor.
+Those terms include numeric main effects, squares and interactions with numeric
+or categorical factors. The relative scale uses only terms that vary along a
+numeric axis. A surface is also a ridge when any curvature eigenvalue magnitude
+is at most `10⁻⁹` times the largest eigenvalue magnitude or at most the rounding
+floor in [A residual of zero](#a-residual-of-zero). The floor accounts for
+roundoff left in the curvature when fitting responses with a large offset.
+The absolute eigenvalues of a symmetric matrix are its singular values.
 [Golub and Van Loan, *Matrix Computations*, fourth edition, section 5.4.1](https://epubs.siam.org/doi/book/10.1137/1.9781421407944).
 
 For a full-quadratic fit of a maximizing or minimizing response, the search

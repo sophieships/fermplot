@@ -10,7 +10,12 @@ from scipy.optimize import minimize
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import EffectsNumericCoding
-from app.services.effects.fit.canonical import is_ridge, quadratic_coefficients, stationary_point
+from app.services.effects.fit.canonical import (
+    is_ridge,
+    quadratic_coefficients,
+    stationary_point,
+    surface_scale,
+)
 from app.services.effects.fit.design import EffectsDesign, Level, natural_value
 from app.services.effects.fit.ols import EffectsOLS
 from app.services.effects.fit.predictions import (
@@ -58,7 +63,8 @@ def _search(
     quadratic: np.ndarray,
     sign: int,
     *,
-    coefficients: np.ndarray,
+    scale: float,
+    floor: float,
     constraint: Callable[[Sequence[float]], float] | None,
 ) -> tuple[float, ...] | None:
     objective_scale = max(np.abs(linear).max(), np.abs(quadratic).max()) or 1.0
@@ -86,7 +92,7 @@ def _search(
     starts = {*fitted, tuple((low + high) / 2 for low, high in region.bounds)}
     curvature = sign * np.linalg.eigvalsh(quadratic)
     stationary = None
-    if not is_ridge(curvature, coefficients):
+    if not is_ridge(curvature, scale=scale, floor=floor):
         point = tuple(map(float, stationary_point(linear, quadratic)))
         if feasible(point):
             stationary = point
@@ -142,6 +148,7 @@ def search_optima(
     region = FittedRegion(design, fit, fitted_settings)
     categories = tuple(region.points)
     quadratic, slopes = quadratic_coefficients(design, fit.beta, categories)
+    scale = surface_scale(design, fit.beta)
     optima = {}
     for category, linear in zip(categories, slopes, strict=True):
         fixed = dict(zip(design.categorical, category, strict=True))
@@ -163,7 +170,8 @@ def search_optima(
             linear,
             quadratic,
             sign,
-            coefficients=fit.beta,
+            scale=scale,
+            floor=fit.floor,
             constraint=(lambda numeric: constraint(coded_setting(numeric)))
             if constraint is not None
             else None,
