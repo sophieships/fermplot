@@ -156,7 +156,7 @@ def test_recovery_link_has_one_winner(auth_engine, kind, refusal_code, http_requ
 
         def redeem(index):
             with Session(auth_engine) as contender:
-                cached_user = contender.get(User, user_id)
+                cached_user = contender.get_one(User, user_id)
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 try:
                     endpoint(

@@ -2241,12 +2241,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 23,
-        "endColumn": 37,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 51,
         "endColumn": 72,
