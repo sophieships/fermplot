@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import type { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { SourceKindSchema, TiterBasisSchema } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
+import type { ResponseDraft } from '../lib/response-drafts';
 import {
   type MetricChoice,
   SOURCE_LABELS,
@@ -20,6 +21,7 @@ export function ResponseMetricFields({
   selectedMetric,
   massUnitId,
   toleranceDefaults,
+  quantity,
   fixedBasis,
   disabled,
   onChange,
@@ -30,6 +32,7 @@ export function ResponseMetricFields({
   selectedMetric: ReturnType<typeof useSelectedMetrics>;
   massUnitId: string | undefined;
   toleranceDefaults?: EventToleranceDefaults;
+  quantity?: ResponseDraft['quantity'];
   fixedBasis: boolean;
   disabled: boolean;
   onChange: (next: SpecDraft) => void;
@@ -80,6 +83,7 @@ export function ResponseMetricFields({
           label={metricLabel}
           placeholder="Choose a metric"
           disabled={disabled}
+          filter={quantity ? { response_quantity: quantity } : undefined}
           selectedIds={draft.metricId ? [draft.metricId] : []}
           onSelect={(row) => {
             const basis = TiterBasisSchema.safeParse(row.quantity_kind);

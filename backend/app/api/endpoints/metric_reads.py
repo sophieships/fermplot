@@ -16,6 +16,7 @@ from app.core.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
 from app.core.quantity_kinds import QuantityKind
 from app.core.rate_limit import DATA_LIMIT, limiter
+from app.core.response_quantities import ResponseQuantity
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
@@ -30,6 +31,7 @@ from app.schemas.metrics import (
 )
 from app.schemas.species import SpeciesCode
 from app.services.command_transactions import is_command_busy_error
+from app.services.scientific_catalog import harvest_titer_metric
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -130,6 +132,7 @@ def list_metrics(
     search: Optional[str] = Query(None),
     quantity_kind: Annotated[list[QuantityKind] | None, Query()] = None,
     species: Annotated[SpeciesCode | None, Query()] = None,
+    response_quantity: Annotated[ResponseQuantity | None, Query()] = None,
     include_inactive: bool = Query(False),
     include_unreviewed: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
@@ -151,6 +154,8 @@ def list_metrics(
         query = query.filter(MeasurementType.quantity_kind.in_(quantity_kind))
     if species is not None:
         query = query.filter(MeasurementType.species == species)
+    if response_quantity == "harvest_titer":
+        query = query.filter(harvest_titer_metric())
 
     if search not in (None, ""):
         search_pattern = f"%{escape_like(search)}%"

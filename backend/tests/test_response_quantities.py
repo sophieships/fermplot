@@ -74,7 +74,9 @@ def test_harvest_titer_refuses_changes_to_fixed_fields(harvest_spec, field, repl
 def test_harvest_titer_refuses_nearest_on_create_and_edit(responses, harvest_spec):
     client, engine, _, catalogue = responses
     experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
-    harvest_spec["input"]["metric_id"] = str(catalogue["metric_id"])
+    product = client.get("/api/metrics/product_concentration")
+    assert product.status_code == 200, product.text
+    harvest_spec["input"]["metric_id"] = product.json()["id"]
     harvest_spec["output"]["unit_id"] = str(catalogue["unit_id"])
     parameters = harvest_spec["calculation"]["parameters"]
     titer = {
@@ -121,15 +123,22 @@ def test_harvest_titer_refuses_nearest_on_create_and_edit(responses, harvest_spe
 
 
 @pytest.mark.integration
-def test_served_template_authors_a_harvest_titer(responses):
+def test_served_template_authors_a_harvest_titer_only_on_product_titers(responses):
     client, engine, _, catalogue = responses
     experiment, _, _ = _experiment_with_runs(client, engine, runs=0)
     reply = client.get("/api/analysis-choices")
     assert reply.status_code == 200, reply.text
     authoring = reply.json()["response_authoring"]
     [template] = authoring["templates"]
+    reply = client.get("/api/metrics", params={"limit": 200})
+    assert reply.status_code == 200, reply.text
+    metrics = {metric["code"]: metric for metric in reply.json()["metrics"]}
+    product = metrics["product_concentration"]
+    assert product["analysis_role"] == "product"
+    assert metrics["glucose"]["analysis_role"] == "substrate"
+
     source = template["source_kind"]
-    spec = _spec(catalogue, template["method"])
+    spec = _spec({**catalogue, "metric_id": product["id"]}, template["method"])
     spec["input"].update(source_kind=source, titer_basis=template["titer_basis"])
     spec["selection"] = {"window": template["window"]}
     spec["calculation"]["parameters"] = {
@@ -145,8 +154,32 @@ def test_served_template_authors_a_harvest_titer(responses):
         "spec": spec,
     }
 
-    created = _put_responses(client, experiment, {"responses": [titer]})
+    def refuse_metric(response):
+        refused = _put_responses(client, experiment, {"responses": [response]})
+        assert refused.status_code == 422, refused.text
+        detail = refused.json()["detail"]
+        assert detail["code"] == "design_validation_failed"
+        assert detail["error_total"] == 1
+        assert detail["errors"] == [
+            {
+                "pointer": "/responses/0/spec/input/metric_id",
+                "code": "response_quantity_mismatch",
+                "message": "A harvest titer requires a product titer metric.",
+            }
+        ]
 
+    def spec_for_metric(code):
+        return {**spec, "input": {**spec["input"], "metric_id": metrics[code]["id"]}}
+
+    for code in ("glucose", "productivity", "product"):
+        refuse_metric({**titer, "spec": spec_for_metric(code)})
+    assert _versions(client, experiment) == {}
+
+    created = _put_responses(client, experiment, {"responses": [titer]})
     assert created.status_code == 200, created.text
     stored = _versions(client, experiment)["Harvest titer"]
+    assert stored["active_spec"]["metric_id"] == product["id"]
     assert stored["active_spec"]["spec"]["calculation"]["parameters"]["tolerance_hours"] == 4
+
+    refuse_metric({"id": stored["id"], "spec": spec_for_metric("glucose")})
+    assert _versions(client, experiment)["Harvest titer"] == stored

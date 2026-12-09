@@ -1,7 +1,7 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
@@ -149,6 +149,33 @@ def test_metric_list_filters_by_any_quantity_kind_and_exact_species(
         assert reply.status_code == 200, reply.text
         assert reply.json()["total"] == total
         assert [row["code"] for row in reply.json()["metrics"]] == codes
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "code", ["product_cell_content", "product_mass_fraction", "product_active_titer"]
+)
+def test_metric_list_filters_harvest_titers(development_db, api_client, principal_factory, code):
+    metric = development_db.scalars(
+        select(MeasurementType).where(MeasurementType.code == code)
+    ).one()
+    metric.analysis_role = "product"
+    development_db.flush()
+    client = api_client(db=development_db, principal=principal_factory())
+
+    codes = set()
+    for offset in (0, 2):
+        reply = client.get(
+            "/api/metrics",
+            params={"response_quantity": "harvest_titer", "limit": 2, "offset": offset},
+        )
+        assert reply.status_code == 200, reply.text
+        page = reply.json()
+        assert page["total"] == 4
+        assert len(page["metrics"]) == 2
+        codes.update(row["code"] for row in page["metrics"])
+
+    assert codes == {"ethanol_conc", "penicillin_conc", "product_concentration", code}
 
 
 @pytest.mark.integration

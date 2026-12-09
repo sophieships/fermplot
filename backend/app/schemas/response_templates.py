@@ -27,7 +27,7 @@ class EventToleranceRuleRead(ClosedStrict):
 
 
 class HarvestTiterTemplate(ClosedStrict):
-    """Harvest titer: method, event, selection and tolerance rule are fixed.
+    """Harvest titer fixes the method, event, selection and tolerance rule.
 
     The label, source kind and titer basis are defaults for a new draft.
     """

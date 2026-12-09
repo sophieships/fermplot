@@ -153,7 +153,10 @@ export function MetricPicker({
       <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
         {open && !disabled && (
           <MetricSearchList
-            key={filter && `${filter.quantity_kind}:${filter.species ?? ''}`}
+            key={
+              filter &&
+              `${filter.quantity_kind}:${filter.species ?? ''}:${filter.response_quantity ?? ''}`
+            }
             filter={filter}
             multiple={multiple}
             toItems={(metrics) =>

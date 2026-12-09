@@ -160,6 +160,7 @@ beforeEach(() => {
         wavelength: null,
         basis: null,
         reported_as: null,
+        analysis_role: null,
         updated_at: '2026-09-05T00:00:00Z',
       },
     ],

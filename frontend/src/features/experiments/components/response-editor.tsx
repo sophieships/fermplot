@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import type { ResponseAuthoring } from '@/lib/api/endpoints/analysis-choices';
 import type { BalanceMethodOption } from '@/lib/api/endpoints/balance-methods';
 import type { DesignCatalogUnit } from '@/lib/api/endpoints/experiment-design';
 import {
@@ -22,7 +23,6 @@ import {
   SCALE_LABELS,
 } from '../lib/response-drafts';
 import { changeScalarMethod, type MetricChoice } from '../lib/response-spec-drafts';
-import type { EventToleranceDefaults } from '../lib/response-window-drafts';
 import { BalanceSpecFields } from './balance-spec-fields';
 import { ResponseMethodSelect } from './response-method-select';
 import { ResponsePreviewControl } from './response-preview';
@@ -33,7 +33,7 @@ export function ResponseEditor({
   drafts,
   metrics,
   units,
-  toleranceDefaults,
+  authoring,
   disabled,
   onChange,
   onDenied,
@@ -46,7 +46,7 @@ export function ResponseEditor({
   drafts: ResponseDraft[];
   metrics: readonly MetricChoice[];
   units: readonly DesignCatalogUnit[];
-  toleranceDefaults?: EventToleranceDefaults;
+  authoring?: ResponseAuthoring;
   disabled: boolean;
   onChange: (drafts: ResponseDraft[]) => void;
   onDenied: () => void;
@@ -55,6 +55,7 @@ export function ResponseEditor({
   closureCatalog?: ClosureCatalog;
   roleDiagnostics?: readonly RoleDiagnostic[];
 }) {
+  const toleranceDefaults = authoring?.event_tolerance;
   const update = (key: string, patch: Partial<ResponseDraft>) =>
     onChange(drafts.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   // One preview for the whole editor: a second draft cannot take a preparation slot while
@@ -302,7 +303,7 @@ export function ResponseEditor({
                       metrics={metrics}
                       units={units}
                       toleranceDefaults={toleranceDefaults}
-                      namedQuantity={Boolean(draft.quantity)}
+                      quantity={draft.quantity}
                       fixedBasis={Boolean(draft.original?.quantity)}
                       disabled={disabled}
                       onChange={(spec) => update(draft.key, { spec })}

@@ -333,19 +333,19 @@ def test_harvest_tolerance_choices(responses, code, source, hours):
         experiment,
         {
             "responses": [
-                {"label": "Harvest titer", "position": 1, "is_primary": True, "spec": spec},
+                {"label": "Value at harvest", "position": 1, "is_primary": True, "spec": spec},
             ]
         },
     )
     assert response.status_code == 200, response.text
 
     def choice():
-        active = _versions(client, experiment)["Harvest titer"]["active_spec"]
+        active = _versions(client, experiment)["Value at harvest"]["active_spec"]
         return next(row for row in active["choices"] if row["key"] == "event_value_tolerance")
 
     assert choice()["origin"]["rule_id"] == "event_value_tolerance_by_source"
     assert choice()["value"] == hours
-    definition = _versions(client, experiment)["Harvest titer"]
+    definition = _versions(client, experiment)["Value at harvest"]
     params = spec["calculation"]["parameters"]
     params["tolerance_hours"] = hours + 1
     refused = _put_responses(

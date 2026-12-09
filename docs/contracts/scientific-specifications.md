@@ -357,13 +357,15 @@ Organization convention [D9](https://github.com/sophieships/fermplot/issues/337)
 harvest titer as the last eligible product concentration at or before harvest. The server
 serves the `harvest_titer` authoring template and event tolerances in `GET /api/analysis-choices`.
 The template uses `event_value:v1` with `prior`, the single `final_harvest` event, and
-`event_value_tolerance_by_source:v1`. A response created with `quantity: harvest_titer`
-keeps its quantity and declared `input.titer_basis` on edit. The server refuses a change
-to the fixed fields with `response_quantity_mismatch` and a reason. Existing responses
-without a declared quantity keep their stored specifications. The demo harvest responses
-use the same sampling rule. D9 also calls for a sample matrix of supernatant or broth,
-which responses do not record yet. Assay selection uses the sample's draw time. D9 allows up to
-4 hours for product assays and 1 hour for product readings, including the boundary.
+`event_value_tolerance_by_source:v1`. The template requires `input.metric_id` to reference
+a metric with analysis role `product` and a quantity kind listed under [Titer](#titer).
+A response created with `quantity: harvest_titer`
+keeps its quantity and declared `input.titer_basis` on edit. The server refuses departures
+from the template with `response_quantity_mismatch`, a reason and a pointer to the field.
+Existing responses without a declared quantity keep their stored specifications. The demo
+harvest responses use the same sampling rule. D9 also calls for a sample matrix of supernatant
+or broth, which responses do not record yet. Assay selection uses the sample's draw time.
+D9 allows up to 4 hours for product assays and 1 hour for product readings, including the boundary.
 An absent harvest gives `event_missing`. If eligible observations exist but none fall
 within the window, the result gives `no_candidate_within_tolerance`. A continuous run
 returns `harvest_continuous_run`. “Product, last reading” uses `last:v1` across the run.
