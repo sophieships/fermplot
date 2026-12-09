@@ -1,6 +1,5 @@
 """Tests for the shared local/hosted changed-lane classifier."""
 
-import importlib.util
 import os
 import subprocess
 import sys
@@ -9,11 +8,8 @@ from pathlib import Path
 import pytest
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "ci_changed.py"
-SPEC = importlib.util.spec_from_file_location("ci_changed", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-ci_changed = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = ci_changed
-SPEC.loader.exec_module(ci_changed)
+sys.path.insert(0, str(SCRIPT_PATH.parent))
+import ci_changed  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -91,6 +87,22 @@ def test_repository_prose_selects_no_lane():
 
     assert unknown == []
     assert lanes.make_targets() == ""
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["docs/adr/0042-one-vessel.md", "docs/contracts/run-data.md", "frontend/README.md"],
+)
+def test_a_checked_document_selects_the_plain_language_check(path):
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", "--format", "targets"],
+        input=f"{path}\n",
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+
+    assert result.stdout.strip() == "ci-doc-style"
 
 
 @pytest.mark.parametrize(
@@ -181,9 +193,7 @@ def test_an_untested_operations_script_selects_no_test_lane():
         ".env.example",
         "README.md",
         "backend/README.md",
-        "frontend/README.md",
         "docker/README.md",
-        "docs/contracts/run-data.md",
         "infra/alpha/main.tf",
         "docker/nginx/nginx.conf.template",
     ],

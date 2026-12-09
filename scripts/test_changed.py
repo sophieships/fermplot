@@ -299,7 +299,9 @@ def gate(
     label = "ci-pr" if sensitive_runs_full_lanes else "test-changed"
     reasons = sensitive_reasons(paths) if sensitive_runs_full_lanes else []
     if reasons:
-        targets = ["ci-doc-style", *classify_paths(paths)[0].make_targets().split()]
+        lanes, _ = classify_paths(paths)
+        lanes.enable("docs_prose")
+        targets = lanes.make_targets().split()
         print("ci-pr: full lanes, " + "; ".join(reasons) + ": " + " ".join(targets), file=sys.stderr)
         command = [sys.executable, "scripts/ci_gate.py", *targets]
         return 0 if dry_run else run(command, cwd=REPO_ROOT)
