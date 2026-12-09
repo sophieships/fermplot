@@ -4,7 +4,7 @@ Sophie maintains fermPlot. AI agent sessions write most of the code, and Sophie 
 it. [AGENTS.md](AGENTS.md) holds the rules for those sessions. Most of the rules apply to
 people too; this page names the ones you need.
 
-fermPlot is licensed under Apache-2.0. Section 5 of [LICENSE](LICENSE) applies to what
+fermPlot uses the Apache-2.0 license. Section 5 of [LICENSE](LICENSE) applies to what
 you submit.
 
 ## Run the stack
@@ -52,10 +52,10 @@ these labels ([docs/agents/triage-labels.md](docs/agents/triage-labels.md)):
 | `needs-info` | It waits for more information from the reporter or Sophie. |
 | `ready-for-agent` | It is fully specified. An agent session can implement it. |
 | `ready-for-human` | It needs human judgment or implementation. |
-| `wontfix` | It will not be done. |
+| `wontfix` | The project declines to work on the issue. |
 
-A plan or spec lives in an issue labelled `spec`. Open an issue before a large change,
-so that the design is agreed before you write the code.
+A plan or spec lives in an issue with the `spec` label. Open an issue before a large change.
+Reach agreement on the design before you write the code.
 
 ## Pull requests
 
@@ -66,7 +66,7 @@ so that the design is agreed before you write the code.
   draft while you iterate, then mark it ready.
 - **Size.** The size gate blocks a pull request that adds more than 1,200 new production
   lines. Split a larger change. A file-size cap also applies.
-- **Tests.** Assert behaviour through the public API, the database or the rendered
+- **Tests.** Assert behavior through the public API, the database or the rendered
   output. Do not assert constants, enum values, model field lists or generated SQL.
 - **Comments.** Write as few as possible. A comment never says what the code does. Write
   one only where the code makes an unusual choice, and say why. Python docstrings are
@@ -80,7 +80,7 @@ so that the design is agreed before you write the code.
 - **TypeScript.** No `any`. API response types come from the generated OpenAPI types.
 - **Rules the code keeps.** [docs/contracts/](docs/contracts/) states them. Read the
   contract for the area you change. Change the contract in the same pull request that
-  changes the behaviour.
+  changes the behavior.
 - **Schema changes.** Add a new Alembic revision. Never edit a merged revision or the
   baseline ([docs/pre-v0-1-migration-policy.md](docs/pre-v0-1-migration-policy.md)).
 - **Public text.** Commits, titles, bodies and files are public. Put no local file
@@ -89,12 +89,12 @@ so that the design is agreed before you write the code.
 
 Do not add the `queue` label. Sophie adds it.
 
-## How a pull request from a fork lands
+## How a pull request from a fork merges
 
 CI on your pull request runs on GitHub-hosted runners. Sophie approves each run before
 it starts.
 
-The merge train lands only branches in this repository. So when Sophie accepts your pull
+The merge train merges only branches in this repository. So when Sophie accepts your pull
 request, she pushes your commits, unchanged, to a branch here and opens a pull request
 from it. You stay the author of every commit. She then closes your pull request with a
 link to the new one. If the review asks for changes, push them to your fork before that

@@ -15,11 +15,13 @@ From the checkout root:
     docker compose -p fermplot -f docker-compose.base.yml -f docker-compose.dev.yml up -d --build
 
 The project name is always `fermplot`; another name creates a second set of volumes and
-clashes on the ports. Published ports: 5532 Postgres, 8100 API, 3100 web. On first start
-the backend container migrates, seeds identities and the metric catalog and loads
-`DEV_DATA_PROFILE=demo`: the eight-run Development Sandbox and the 12-run Fictional
-Company History, which takes several minutes. The first `up` waits for that load, up to
-the backend's 20-minute start period. If it still ends with `dependency failed to start:
+clashes on the ports. Published ports: 5532 Postgres, 8100 API, 3100 web. On first start,
+the backend container migrates the database and seeds identities and the metric catalog.
+It loads `DEV_DATA_PROFILE=demo`, which includes the eight-run Development Sandbox and
+the 12-run Fictional
+Company History. This takes several minutes.
+
+The first `up` waits for that load, up to the backend's 20-minute start period. If it still ends with `dependency failed to start:
 container fermplot-backend is unhealthy`, wait until the first readiness check below
 passes, then rerun the same `up` command. The stack is ready when both of these succeed:
 
@@ -31,11 +33,11 @@ Logs: `docker compose -p fermplot -f docker-compose.base.yml -f docker-compose.d
 needs `up -d --build`. `down` stops it and keeps the data; `down -v` drops the data and
 the next `up` reseeds.
 
-One host runs one stack on these ports. A second checkout runs natively instead:
-backend `UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --log-config app/core/logging.json --port 8100` with
-`AUTH_MODE=disabled` and the database URLs from `docker-compose.dev.yml` rewritten to
-`localhost:5532`; frontend `bun run dev -- --port 3100 --strictPort`,
-with `BACKEND_URL` pointing the `/api` proxy at a different backend port if needed.
+One host runs one stack on these ports. Run a second checkout natively. Run the backend with
+`UV_NO_SYNC=1 uv run python -m uvicorn app.main:app --log-config app/core/logging.json --port 8100`.
+Set `AUTH_MODE=disabled` and change the database URLs from `docker-compose.dev.yml` to use
+`localhost:5532`. Run the frontend with `bun run dev -- --port 3100 --strictPort`.
+If needed, use `BACKEND_URL` to point the `/api` proxy at a different backend port.
 
 ## Who you are
 
@@ -71,10 +73,10 @@ The public demo is https://alpha.fermplot.com/demo: a read-only viewer session i
 | Run detail | http://localhost:3100/runs/<id> | Tabs Overview, Data (chart of mapped columns), Analysis, Assays, Quality, Mappings, Events |
 | Compare | http://localhost:3100/analytics/compare | Empty state "Pick 2–12 runs to compare" with Add runs; then a metric picker and overlaid series |
 
-A fresh seed shows a yellow "Observations withheld: metric catalogue changed" banner with a
-Review and repair button on every page; it is the seeded catalogue, not the change under
-test. Other pages: `/experiments`, `/data-library` and `/data-library/metrics`,
-`/artifacts`, `/boards`, `/reports`, `/templates`.
+After a fresh seed, every page shows a yellow "Observations withheld: metric catalogue changed"
+banner with a Review and repair button. Treat the banner as part of the seeded catalog
+when testing a change. Other pages include `/experiments`, `/data-library` and
+`/data-library/metrics`, `/artifacts`, `/boards`, `/reports`, and `/templates`.
 
 Upload without a browser:
 
@@ -97,7 +99,7 @@ needs nothing installed and renders a page as the default persona in 5 to 10 s:
       http://localhost:3100/runs
 
 For clicks and forms, the Claude in Chrome tools work only when `list_connected_browsers`
-reports a browser with `isLocal: true`; a remote one cannot reach this stack's localhost.
+reports a browser with `isLocal: true`. A remote browser cannot reach this stack's localhost.
 Use a new tab, never one of Sophie's open tabs; the cookie
 `fermplot_dev_persona=workspace-administrator` on localhost switches persona. Without a
 local browser, drive clicks with puppeteer from `frontend/node_modules`, launched with

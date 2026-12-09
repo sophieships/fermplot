@@ -22,7 +22,7 @@ with `bracket_too_wide` in both cases.
 
 - `case.toml` declares the clock, streams, composition, events, rate fits, samples,
   resolutions, and campaign perturbations.
-- `files/controller.csv` is generated in a temporary directory for tests because
+- The test generates `files/controller.csv` in a temporary directory because
   its one-minute rows exceed the 20,000-byte file cap. The test verifies its SHA-256
   against `case.toml`. The vessel column and the sample-code prefix share the label R1.
 - `files/offline.xlsx` holds draw times and HPLC and biomass readings on `Samples`.
@@ -37,13 +37,17 @@ The controller and assays read the broth before withdrawals at the same instant.
 Use the 22-hour assay and the declared whole-broth volume for the partial harvest.
 Add the last sample mass to the net floor-scale weight when comparing against the
 final pre-withdrawal load-cell reading.
-Productivity A and production-phase productivity count product in the vessel at the
-final reading plus the partial harvest, less the opening or induction inventory,
-per final pre-harvest volume-hour. C uses net formation per integrated volume.
+
+Productivity A and production-phase productivity add the product in the vessel at the
+final reading and the product in the partial harvest. They subtract the opening or
+induction inventory. They express the result per final pre-harvest volume-hour. C uses
+net formation per integrated volume.
+
 The rate fits include observations at both window endpoints. The growth fit uses
 withdrawal-corrected log biomass amounts. qP and qS use cumulative formation and
-consumption against integrated DCW amounts. Sample share is total analytical volume
-over final pre-harvest volume. Yield and closure inventories include withdrawals in
+consumption against integrated DCW amounts.
+
+Sample share is total analytical volume over final pre-harvest volume. Yield and closure inventories include withdrawals in
 the half-open interval. Production-phase yield and qS use glucose. Carbon yields
 express formed biomass carbon over consumed sugar carbon. The closure curves start
 at the second assay. The three gas knots use whole-vessel molar rates.
