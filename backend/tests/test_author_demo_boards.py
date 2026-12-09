@@ -186,6 +186,28 @@ def test_a_blocked_lead_compares_setpoints_across_blocks():
     )
 
 
+@pytest.mark.parametrize("scale", [Scale.RAW, Scale.LOG])
+def test_the_lead_report_omits_the_interval_after_a_run_value_changes(monkeypatch, scale):
+    values = (0.9, 1.4, 1.6, 0.9, 1.3, 1.8, 2.0, 1.3, 1.1, 1.6, 1.8, 1.1)
+    study = demo_study("Screen", 12, levels=4, values=values, objective="descriptive", scale=scale)
+    api = FakeDemoApi([study])
+    request = api.request
+
+    def request_after_correction(method, path, **kwargs):
+        if "/effects?" in path:
+            study["values"] = (values[0], 1.7, *values[2:])
+        return request(method, path, **kwargs)
+
+    monkeypatch.setattr(api, "request", request_after_correction)
+
+    [paragraph, *_] = _paragraph(plan_workspace(api))
+    assert paragraph["value"].startswith(
+        "In this simulated study, the observed mean Titer at harvest was "
+        "1.80 g/L over 3 runs for Setpoint 2 g/L and 1.60 g/L over 3 runs for Setpoint 1 g/L. "
+        "The 12 runs are overlaid"
+    )
+
+
 def test_an_optimizing_lead_with_hsu_reports_the_two_observed_means():
     values = (0.9, 1.4, 1.6, 0.9, 1.3, 1.8, 2.0, 1.3, 1.1, 1.6, 1.8, 1.1)
     study = demo_study("Screen", 12, levels=4, values=values)

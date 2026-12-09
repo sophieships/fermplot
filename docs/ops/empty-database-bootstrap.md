@@ -243,7 +243,9 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 It prints the plan from the workspace's experiments. Review it, then repeat with
 `--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
-artifact, and ends with the check `--verify` runs alone.
+artifact, and ends with the check `--verify` runs alone. The lead board finding reports
+observed means alone when the matrix and Effects values differ or a grouped fit prevents
+checking each run's value.
 
 ## 9. Checks
 

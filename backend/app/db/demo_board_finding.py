@@ -69,7 +69,7 @@ def lead_finding(api: StudyApi, study: dict[str, Any]) -> str:
     (best, best_label, best_runs), (other, other_label, other_runs) = labelled[:2]
     best_mean = f"{_figure(best)}{suffix} over {_runs(len(best_runs))}"
     other_mean = f"{_figure(other)}{suffix} over {_runs(len(other_runs))}"
-    interval = _top_two_interval(api, study, primary["id"], set(values), best_runs, other_runs)
+    interval = _top_two_interval(api, study, primary["id"], values, best_runs, other_runs)
     if interval is None:
         return (
             f"In this simulated study, the observed mean {label} was {best_mean} for {best_label} "
@@ -100,7 +100,7 @@ def _top_two_interval(
     api: StudyApi,
     study: dict[str, Any],
     response_id: str,
-    observed_runs: set[str],
+    observed_values: dict[str, float],
     best_runs: list[str],
     other_runs: list[str],
 ) -> tuple[float, float, bool, float] | None:
@@ -120,11 +120,20 @@ def _top_two_interval(
         return None
     if any(effect.get("adjustment") == "hsu" for effect in fit["effects"]):
         return None
-    units = {run_id: unit for unit in fit["units"] for run_id in unit["run_ids"]}
-    if not observed_runs <= units.keys() or any(
-        unit["value_count"] != sum(run_id in observed_runs for run_id in unit["run_ids"])
-        for unit in fit["units"]
-    ):
+    log_scale = fit["scale"] == "log"
+    units = {}
+    for unit in fit["units"]:
+        # A grouped unit's fitted mean cannot verify its individual inputs.
+        if len(unit["run_ids"]) != 1 or unit["value_count"] != 1:
+            return None
+        (run_id,) = unit["run_ids"]
+        value = observed_values.get(run_id)
+        if value is None or (log_scale and value <= 0):
+            return None
+        if (log(value) if log_scale else value) != unit["response"]:
+            return None
+        units[run_id] = unit
+    if units.keys() != observed_values.keys():
         return None
     levels = {point["unit_id"]: point["levels"][0] for point in fit["design_points"]}
     best = {levels[units[run_id]["unit_id"]] for run_id in best_runs}
@@ -132,7 +141,6 @@ def _top_two_interval(
     if len(best) != 1 or len(other) != 1:
         return None
     top, second = best.pop(), other.pop()
-    log_scale = fit["scale"] == "log"
     transform = log if log_scale else float
     for effect in fit["effects"]:
         if effect["factor"] is None:
