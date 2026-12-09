@@ -14,10 +14,15 @@ from app.core.oxygen_transfer import (
     oxygen_transfer,
 )
 from app.schemas.do_calibration import DOCalibrationDeclare
+from app.services.balance.kernel import (
+    FlowSource,
+    GasBasis,
+    InletLine,
+    Outlet,
+    Series,
+    composition_rates,
+)
 from app.services.off_gas_rates import derived_gas_series, oxygen_transfer_series
-from app.services.reactor_gas import composition_rates
-from app.services.reactor_gas_record import FlowSource, GasBasis, InletLine, Outlet
-from app.services.reactor_record import Series
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms.chemistry import INLET_FLOW_COLUMN, NORMAL_FLOW
 from scripts.synth_data.organisms.core import o2_saturation_mmol_per_l, reporting_grid_rows
