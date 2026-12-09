@@ -1,4 +1,4 @@
-import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import type {
   DataZoomComponentOption,
   GridComponentOption,
@@ -22,15 +22,15 @@ import type { ChartTheme } from '@/lib/chart-theme';
 import { escapeHtml } from '@/lib/escape-html';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
-import { EVENT_LABEL_STRIP_PX } from './event-label-placement';
+import { axisOriginLabel, EVENT_LABEL_STRIP_PX, hoursFromAxisName } from './event-label-placement';
 import {
   CENSORED_MARKER_SYMBOLS,
   FLAGGED_MARKER_SYMBOLS,
   flaggedMarkerSeriesId,
 } from './flagged-markers';
 import type { MetricPanelAssayPoint, YAxisScale } from './metric-panel-option';
-import { plottedTimeExtent, runEventAnnotationSeries, runEventMarkers } from './run-event-markers';
-import { axisLayout, axisTitle, drawnAxes, UNMEASURED_WIDTH_PX } from './run-time-series-layout';
+import { eventAnnotationSeries, RUN_EVENT_SERIES_ID, runEventMarkers } from './run-event-markers';
+import { axisLayout, axisTitle, drawnAxes } from './run-time-series-layout';
 import {
   buildRunFlaggedScatterSeries,
   buildRunTimeSeriesSeries,
@@ -43,6 +43,7 @@ import {
 
 /** Narrows series to the charts `run-time-series-chart.tsx` registers. */
 export type RunTimeSeriesOption = ComposeOption<
+  | CustomSeriesOption
   | DataZoomComponentOption
   | GridComponentOption
   | LegendComponentOption
@@ -72,10 +73,6 @@ const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
 // The toolbox icons end here, with the padding and item gap it is given; event labels go in a
 // strip below them.
 const TOOLBOX_BOTTOM_PX = 42;
-
-// Holding the tick labels widens the margins by their width, which a pure option cannot
-// measure; the event labels are placed against this usual width.
-const Y_TICK_LABEL_ALLOWANCE_PX = 32;
 
 // Canvas width, not viewport: deliberately not `useIsMobile`'s 768.
 const NARROW_LEGEND_MAX_WIDTH_PX = 600;
@@ -338,13 +335,13 @@ export function buildRunTimeSeriesOption(
     .map((entry) => entry.name);
   // Own series: a markLine on `series[0]` vanishes when the legend hides that series.
   // Appended last so the rules draw over the curves.
-  const eventSeries = runEventAnnotationSeries(runEventMarkers(data, events), theme, {
-    xDomain: xDomain ?? plottedTimeExtent(data) ?? [0, 0],
-    plotWidthPx: width ?? UNMEASURED_WIDTH_PX,
-    insets: {
-      left: placement.gridLeft + Y_TICK_LABEL_ALLOWANCE_PX,
-      right: placement.gridRight + (multiAxis ? Y_TICK_LABEL_ALLOWANCE_PX : 0),
-    },
+  const markers = runEventMarkers(data, events);
+  const axisOrigin = axisOriginLabel(markers);
+  const eventSeries = eventAnnotationSeries({
+    id: RUN_EVENT_SERIES_ID,
+    markers,
+    theme,
+    axisOrigin,
   });
   const series = [...drawn.series, ...(eventSeries ? [eventSeries] : [])];
 
@@ -428,7 +425,7 @@ export function buildRunTimeSeriesOption(
     xAxis: {
       ...baseValueAxis(),
       ...(xDomain ? { min: xDomain[0], max: xDomain[1], scale: false } : {}),
-      name: 'Time (h)',
+      name: axisOrigin ? hoursFromAxisName(axisOrigin) : 'Time (h)',
       nameLocation: 'middle',
       nameGap: 30,
       axisLine: { onZero: false, lineStyle: { color: axisColor } },

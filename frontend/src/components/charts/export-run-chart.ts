@@ -1,4 +1,4 @@
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -22,6 +22,7 @@ echarts.use([
   DataZoomComponent,
   MarkLineComponent,
   MarkAreaComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -45,7 +46,7 @@ export interface ExportMetricPanelInput {
   // `MetricPanelInput` requires `flaggedPoints` on the curve and on every series: an export
   // that omits it draws suspect and invalidated points as ordinary data, which the quality
   // display defaults in `docs/contracts/run-data.md` forbid.
-  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
+  chart: Omit<MetricPanelInput, 'theme'>;
   provenance?: ScientificProvenance;
   runName: string;
 }
@@ -66,7 +67,7 @@ export function exportMetricPanelChart({
 
   try {
     instance.setOption({
-      ...buildMetricPanelOption({ ...chart, theme, plotWidthPx: PANEL_EXPORT_WIDTH_PX }),
+      ...buildMetricPanelOption({ ...chart, theme }),
       animation: false,
       backgroundColor: theme.card,
       dataZoom: [],

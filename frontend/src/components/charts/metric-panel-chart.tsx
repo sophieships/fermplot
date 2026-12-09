@@ -1,5 +1,5 @@
 import { IconDots } from '@tabler/icons-react';
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -35,7 +35,6 @@ import {
   metricPanelLogOmissions,
   nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
-  PANEL_WIDTH,
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
@@ -47,13 +46,14 @@ echarts.use([
   DataZoomComponent,
   MarkLineComponent,
   MarkAreaComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
 ]);
 
 export interface MetricPanelProps {
-  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
+  chart: Omit<MetricPanelInput, 'theme'>;
   groupId: string;
   footnote: React.ReactNode;
   /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
@@ -132,29 +132,9 @@ export function MetricPanel({
   const headingId = useId();
   const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
-  const plotRef = useRef<HTMLDivElement>(null);
-  const [plotWidthPx, setPlotWidthPx] = useState(PANEL_WIDTH);
-
-  useLayoutEffect(() => {
-    const element = plotRef.current;
-    if (!element) return;
-    const measure = (width: number) => {
-      if (width > 0) setPlotWidthPx(width);
-    };
-    measure(element.clientWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(entry.contentRect.width);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
   // zoom, and a rebuilt option never compares equal because its formatters are functions.
-  const option = useMemo(
-    () => buildMetricPanelOption({ ...chart, theme, plotWidthPx }),
-    [chart, plotWidthPx, theme]
-  );
+  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const fade = useCallback(
@@ -167,11 +147,10 @@ export function MetricPanel({
           dimmed: dimmedSeriesKeys.has(entry.key),
         })),
         theme,
-        plotWidthPx,
       });
       target.setOption({ series: faded.series }, { notMerge: false });
     },
-    [dimmedSeriesKeys, chart, theme, plotWidthPx]
+    [dimmedSeriesKeys, chart, theme]
   );
   const fadeRef = useRef(fade);
   fadeRef.current = fade;
@@ -183,7 +162,7 @@ export function MetricPanel({
 
   // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
   // read in the cleanup, before the replacement is applied, and put back after it, so a scale
-  // or width change keeps the time window the linked panels still show. A new x domain resets it.
+  // change keeps the time window the linked panels still show. A new x domain resets it.
   const savedZoomRef = useRef<SavedZoom | null>(null);
   useLayoutEffect(() => {
     if (!instance) return;
@@ -351,7 +330,6 @@ export function MetricPanel({
       </header>
       <div className="relative">
         <div
-          ref={plotRef}
           className="mt-1"
           role="img"
           aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}

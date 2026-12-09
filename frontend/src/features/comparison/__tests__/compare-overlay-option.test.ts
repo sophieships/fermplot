@@ -1,4 +1,4 @@
-import type { LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
+import type { CustomSeriesOption, LineSeriesOption, ScatterSeriesOption } from 'echarts/charts';
 import { describe, expect, it } from 'vitest';
 import { seriesOf } from '@/__tests__/chart-series';
 import { TEST_CHART_THEME } from '@/components/charts/__tests__/fixtures/chart-theme';
@@ -90,7 +90,6 @@ function optionFor(
     clockOriginMs: null,
     eventBands,
     theme,
-    plotWidthPx: 900,
     highlightRunId,
   });
 }
@@ -98,7 +97,7 @@ function optionFor(
 function eventMarkLinesOf(option: ReturnType<typeof optionFor>) {
   const series = Array.isArray(option.series) ? option.series : [];
   const events = series.find((entry) => entry.id === '__fermplot_compare_events__');
-  return (events as LineSeriesOption | undefined)?.markLine?.data ?? [];
+  return (events as CustomSeriesOption | undefined)?.markLine?.data ?? [];
 }
 
 function runSeriesOf(option: ReturnType<typeof optionFor>) {
@@ -258,7 +257,6 @@ describe('buildCompareOverlayOption', () => {
       clockOriginMs: null,
       eventBands: [],
       theme: TEST_CHART_THEME,
-      plotWidthPx: 900,
     });
 
     expect(option.xAxis).toMatchObject({ min: -40, max: 80, axisLine: { onZero: false } });
@@ -539,9 +537,7 @@ describe('overlay event bands', () => {
       induction
     );
 
-    expect(eventMarkLinesOf(option)).toMatchObject([
-      { xAxis: 10, name: 'Induction', label: { position: 'end' } },
-    ]);
+    expect(eventMarkLinesOf(option)).toEqual([{ xAxis: 10, name: 'Induction' }]);
   });
 
   it('draws no bands when no plotted metric can carry run annotations', () => {
@@ -562,7 +558,6 @@ describe('overlay event bands', () => {
         { label: 'Induction', from: 5, to: 6 },
       ],
       theme: TEST_CHART_THEME,
-      plotWidthPx: 900,
     });
 
     expect(eventMarkLinesOf(option)).toMatchObject([{ xAxis: 5, name: 'Induction' }]);

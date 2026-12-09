@@ -1,4 +1,4 @@
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -42,6 +42,7 @@ echarts.use([
   DataZoomComponent,
   MarkLineComponent,
   MarkAreaComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
@@ -52,8 +53,6 @@ interface UpdateAxisPointerEvent {
 }
 
 const AXIS_SIDES = ['left', 'right'] as const;
-// The design's content width, until the chart has been measured.
-const OVERLAY_FALLBACK_WIDTH_PX = 900;
 
 interface CompareOverlayProps {
   panels: readonly CohortPlot[];
@@ -80,23 +79,6 @@ export function CompareOverlay({
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
 
-  const plotRef = useRef<HTMLDivElement>(null);
-  const [plotWidthPx, setPlotWidthPx] = useState(OVERLAY_FALLBACK_WIDTH_PX);
-
-  useLayoutEffect(() => {
-    const element = plotRef.current;
-    if (!element) return;
-    const measure = (width: number) => {
-      if (width > 0) setPlotWidthPx(width);
-    };
-    measure(element.clientWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(entry.contentRect.width);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   // Null until the user picks: the default then follows the cohort's metrics as they change.
   const [chosenCodes, setChosenCodes] = useState<readonly string[] | null>(null);
   const chosen = useMemo(() => overlayChosenPanels(panels, chosenCodes), [panels, chosenCodes]);
@@ -111,9 +93,8 @@ export function CompareOverlay({
         clockOriginMs,
         eventBands,
         theme,
-        plotWidthPx,
       }),
-    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx]
+    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme]
   );
 
   // The highlight merges into the live chart instead of rebuilding `option`, which would
@@ -128,12 +109,11 @@ export function CompareOverlay({
         clockOriginMs,
         eventBands,
         theme,
-        plotWidthPx,
         highlightRunId,
       });
       target.setOption({ series: faded.series }, { notMerge: false });
     },
-    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]
+    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme, highlightRunId]
   );
   const highlightRef = useRef(highlight);
   highlightRef.current = highlight;
@@ -224,7 +204,6 @@ export function CompareOverlay({
       </header>
       {panels.length > 1 && <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />}
       <div
-        ref={plotRef}
         className="mt-1"
         role="img"
         aria-label={`${plotted.length} metrics for ${countLabel(runCount, 'run')} on one axis group`}

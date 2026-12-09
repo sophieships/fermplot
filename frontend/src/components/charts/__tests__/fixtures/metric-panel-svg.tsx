@@ -39,7 +39,6 @@ export function metricPanelInput(overrides: Partial<MetricPanelInput> = {}): Met
     ],
     productionBand: { from: 12, to: 48 },
     xDomain: [0, 48],
-    plotWidthPx: PANEL_WIDTH,
     xMode: 'relative',
     clockOriginMs: Date.UTC(2026, 7, 17, 2, 0, 0),
     slot: 0,

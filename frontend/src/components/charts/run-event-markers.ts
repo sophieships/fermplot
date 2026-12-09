@@ -1,3 +1,10 @@
+import type {
+  CustomSeriesRenderItemAPI,
+  CustomSeriesRenderItemParams,
+  CustomSeriesRenderItemReturn,
+} from 'echarts';
+import type { CustomSeriesOption } from 'echarts/charts';
+import type { MarkAreaComponentOption } from 'echarts/components';
 import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
@@ -6,15 +13,15 @@ import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import {
   EVENT_LABEL_SIZE_PX,
-  eventLabelOption,
-  type PlotInsets,
-  placeEventLabels,
+  eventLabelDrawing,
+  layoutEventLabels,
+  mergeCoincidentMarkers,
   type RunEventMarker,
 } from './event-label-placement';
 
 // Run events as chart annotations: markers on the elapsed-hours axis and the series they ride.
 
-export function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
+function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
   const times =
     data.unified_time.length > 0 ? data.unified_time : data.variables.flatMap((v) => v.times);
   return numericExtent(times);
@@ -45,45 +52,24 @@ export function runEventMarkers(
     .sort((left, right) => left.hours - right.hours);
 }
 
-/** Where the plot sits on the canvas, which the labels above it are placed against. */
-export interface EventLabelGeometry {
-  xDomain: readonly [number, number];
-  plotWidthPx: number;
-  insets?: PlotInsets;
-}
-
 export interface RunEventMarkLine {
   silent: true;
   symbol: 'none';
   animation: false;
   lineStyle: { color: string; type: 'solid'; width: number; opacity: number };
-  label: {
-    show: true;
-    formatter: string;
-    color: string;
-    fontFamily: string;
-    fontSize: number;
-    opacity: number;
-  };
-  data: Array<{
-    xAxis: number;
-    name: string;
-    label: ReturnType<typeof eventLabelOption> | { show: false };
-  }>;
+  label: { show: false };
+  emphasis: { disabled: true };
+  data: Array<{ xAxis: number; name: string }>;
 }
 
 // Below full strength: a rule spans the whole plot height, and at the series' own weight
 // it reads as data.
 const EVENT_RULE_OPACITY = 0.6;
 
-/**
- * The markLine for an event set, or undefined when there is nothing to mark. The rules
- * are drawn in the plot and their labels in the strip above it, so no label covers a curve.
- */
+/** One rule per event time, or undefined when there is nothing to mark. */
 export function runEventMarkLine(
   markers: readonly RunEventMarker[],
-  theme: ChartTheme,
-  geometry: EventLabelGeometry
+  theme: ChartTheme
 ): RunEventMarkLine | undefined {
   if (markers.length === 0) return undefined;
 
@@ -92,71 +78,120 @@ export function runEventMarkLine(
     symbol: 'none',
     animation: CHART_ANIMATION,
     lineStyle: { color: theme.event, type: 'solid', width: 1, opacity: EVENT_RULE_OPACITY },
-    // ECharts gives a markLine label its rule's opacity unless it has its own.
-    label: {
-      show: true,
-      formatter: '{b}',
-      color: theme.event,
-      fontFamily: theme.sans,
-      fontSize: EVENT_LABEL_SIZE_PX,
-      opacity: 1,
-    },
-    data: placeEventLabels(
-      markers,
-      geometry.xDomain,
-      geometry.plotWidthPx,
-      theme.sans,
-      geometry.insets
-    ).map(({ hours, label, slot }) => ({
+    label: { show: false },
+    emphasis: { disabled: true },
+    data: mergeCoincidentMarkers(markers).map(({ hours, label }) => ({
       xAxis: hours,
       name: label,
-      label: slot ? eventLabelOption(slot) : { show: false as const },
     })),
+  };
+}
+
+/**
+ * Draws the labels at render time against the plot ECharts laid out, so they are placed
+ * again on every zoom and resize. Every call lays out the whole set and draws its own.
+ */
+function renderEventLabels(
+  labelled: readonly RunEventMarker[],
+  rules: readonly RunEventMarker[],
+  theme: ChartTheme
+) {
+  return (
+    params: CustomSeriesRenderItemParams,
+    api: CustomSeriesRenderItemAPI
+  ): CustomSeriesRenderItemReturn => {
+    const box = params.coordSys as unknown as { x: number; y: number; width: number };
+    const toPx = (hours: number) => api.coord([hours, Number.NaN])[0];
+    const placed = layoutEventLabels(
+      labelled.map((marker) => ({ rulePx: toPx(marker.hours), text: marker.label })),
+      rules.map((marker) => toPx(marker.hours)),
+      { left: box.x, right: box.x + box.width },
+      theme.sans
+    );
+    const mine = placed.find((label) => label.index === params.dataIndex);
+    if (!mine) return null;
+    const { textLeft, textBottom, leader } = eventLabelDrawing(mine, box.y);
+    return {
+      type: 'group',
+      children: [
+        {
+          type: 'text',
+          style: {
+            text: mine.text,
+            x: textLeft,
+            y: textBottom,
+            align: 'left',
+            verticalAlign: 'bottom',
+            fill: theme.event,
+            fontFamily: theme.sans,
+            fontSize: EVENT_LABEL_SIZE_PX,
+          },
+        },
+        ...(leader
+          ? [
+              {
+                type: 'polyline' as const,
+                shape: { points: leader },
+                style: {
+                  stroke: theme.event,
+                  lineWidth: 1,
+                  fill: 'none',
+                  opacity: EVENT_RULE_OPACITY,
+                },
+              },
+            ]
+          : []),
+      ],
+    };
+  };
+}
+
+export interface EventAnnotationInput {
+  id: string;
+  markers: readonly RunEventMarker[];
+  theme: ChartTheme;
+  /** The event the time axis names, from `axisOriginLabel`: its rule at hour 0 goes unlabelled. */
+  axisOrigin: string | null;
+  markArea?: MarkAreaComponentOption;
+}
+
+export type EventAnnotationSeries = CustomSeriesOption & { id: string };
+
+/**
+ * The data-less series events are drawn on: rules, bands and the labels above the plot. A
+ * markLine on `series[0]` disappears when the legend hides that series; this series adds
+ * nothing to the y extent.
+ */
+export function eventAnnotationSeries({
+  id,
+  markers,
+  theme,
+  axisOrigin,
+  markArea,
+}: EventAnnotationInput): EventAnnotationSeries | undefined {
+  const markLine = runEventMarkLine(markers, theme);
+  if (!markLine && !markArea) return undefined;
+  const rules = mergeCoincidentMarkers(markers);
+  const labelled = mergeCoincidentMarkers(
+    markers.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin)
+  );
+
+  return {
+    id,
+    name: id,
+    type: 'custom',
+    silent: true,
+    animation: CHART_ANIMATION,
+    tooltip: { show: false },
+    xAxisIndex: 0,
+    yAxisIndex: 0,
+    encode: { x: 0 },
+    data: labelled.map((marker) => [marker.hours]),
+    renderItem: renderEventLabels(labelled, rules, theme),
+    ...(markLine ? { markLine } : {}),
+    ...(markArea ? { markArea } : {}),
   };
 }
 
 /** Never rendered; not a metric label, so a workspace variable name cannot collide with it. */
 export const RUN_EVENT_SERIES_ID = '__fermplot_run_events__';
-
-/**
- * The data-less series the events are drawn on. A markLine on `series[0]` disappears
- * when the legend hides that series; an empty series adds nothing to either axis extent.
- */
-export interface RunEventAnnotationSeries {
-  id: string;
-  name: string;
-  type: 'line';
-  data: [];
-  silent: true;
-  showSymbol: false;
-  animation: false;
-  legendHoverLink: false;
-  tooltip: { show: false };
-  xAxisIndex: 0;
-  yAxisIndex: 0;
-  markLine: RunEventMarkLine;
-}
-
-export function runEventAnnotationSeries(
-  markers: readonly RunEventMarker[],
-  theme: ChartTheme,
-  geometry: EventLabelGeometry
-): RunEventAnnotationSeries | undefined {
-  const markLine = runEventMarkLine(markers, theme, geometry);
-  if (!markLine) return undefined;
-
-  return {
-    id: RUN_EVENT_SERIES_ID,
-    name: RUN_EVENT_SERIES_ID,
-    type: 'line',
-    data: [],
-    silent: true,
-    showSymbol: false,
-    animation: CHART_ANIMATION,
-    legendHoverLink: false,
-    tooltip: { show: false },
-    xAxisIndex: 0,
-    yAxisIndex: 0,
-    markLine,
-  };
-}
