@@ -13,6 +13,9 @@ alarms, and keeps 30 days of lines. `FERMPLOT_LOG_REGION` names a different Regi
 block: when CloudWatch does not answer, Docker drops lines and the app keeps running. On
 the box, `docker logs` still shows the lines of the current container.
 
+The privacy notice at fermplot.com/privacy promises 30 days of logs. A change to the
+retention needs the same change in the notice.
+
 Each request line holds the path, the status and the duration. Each nginx line also holds
 the visitor's IP address and browser name. The backend and the worker add their own
 messages. nginx removes

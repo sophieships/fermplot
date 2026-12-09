@@ -8,15 +8,16 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorFallbackCard } from '@/components/feature-error-boundary';
 import { authAPI } from '@/lib/api/endpoints/auth';
-import { setAuthMode } from '@/lib/auth-mode';
+import { setAuthMode, setPrivacyNoticeUrl } from '@/lib/auth-mode';
 import { asError, logError } from '@/lib/error-utils';
 import { createAppRouter } from '@/router';
 
 const root = createRoot(document.getElementById('root') as HTMLElement);
 
 authAPI.mode().then(
-  ({ mode }) => {
+  ({ mode, privacy_notice_url }) => {
     setAuthMode(mode);
+    setPrivacyNoticeUrl(privacy_notice_url ?? null);
     root.render(
       <StrictMode>
         <RouterProvider router={createAppRouter()} />

@@ -48,18 +48,36 @@ def auth_client(api_client):
 @pytest.mark.parametrize(
     ("mode", "env", "expected"),
     [
-        ("jwt", "production", {"mode": "jwt"}),
-        ("disabled", "development", {"mode": "disabled"}),
+        ("jwt", "production", {"mode": "jwt", "privacy_notice_url": None}),
+        ("disabled", "development", {"mode": "disabled", "privacy_notice_url": None}),
     ],
 )
 def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, expected):
     monkeypatch.setenv("AUTH_MODE", mode)
     monkeypatch.setenv("ENV", env)
+    monkeypatch.delenv("PRIVACY_NOTICE_URL", raising=False)
 
     response = api_client().get("/api/auth/mode")
 
     assert response.status_code == 200
     assert response.json() == expected
+
+
+def test_auth_mode_gives_the_privacy_notice_link(monkeypatch, api_client):
+    monkeypatch.setenv("PRIVACY_NOTICE_URL", "https://example.org/privacy")
+
+    response = api_client().get("/api/auth/mode")
+
+    assert response.json()["privacy_notice_url"] == "https://example.org/privacy"
+
+
+@pytest.mark.parametrize("value", ["example.org/privacy", "javascript:alert(1)", "https://"])
+def test_startup_refuses_a_privacy_notice_link_that_is_not_a_web_address(monkeypatch, value):
+    monkeypatch.setenv("PRIVACY_NOTICE_URL", value)
+
+    with pytest.raises(RuntimeError, match="PRIVACY_NOTICE_URL"):
+        with TestClient(app):
+            pass
 
 
 def test_get_auth_me_requires_auth(
@@ -83,7 +101,7 @@ def test_unset_mode_accepts_a_jwt_session(requires_postgres, api_client, monkeyp
     user_id = commit_user()
     auth = session_authorization(user_id)
     client = api_client()
-    assert client.get("/api/auth/mode").json() == {"mode": "jwt"}
+    assert client.get("/api/auth/mode").json()["mode"] == "jwt"
     response = client.get("/api/auth/me", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     assert response.json()["id"] == str(user_id)

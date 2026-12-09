@@ -97,7 +97,7 @@ from app.api.refusals import (
     refusal_response,
 )
 from app.core.access_log import install_access_log_redaction
-from app.core.auth_config import AuthMode, get_auth_mode
+from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.mail import email_backend
@@ -135,9 +135,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first send runs
             as a background task after a 202, where a typo would lose the notification
             silently.
+        RuntimeError: If ``PRIVACY_NOTICE_URL`` is not an absolute http or https URL.
+            The sign-in pages would otherwise fail to load.
     """
     if get_auth_mode() == AuthMode.JWT:
         validate_token_config()
+    privacy_notice_url()
     configured_capabilities()
     email_backend()
     warm_password_hasher()
