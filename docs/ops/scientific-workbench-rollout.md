@@ -118,10 +118,7 @@ See [Data-volume snapshots and recovery](data-volume-recovery.md).
 
 19. Run `alembic check`.
 
-Never set the migration revision directly or edit migration history by hand. For
-upgrades crossing the canonical-unit boundary, the historical
-[canonical-unit procedure](scientific-data-rollout-20260905.md) records suitable
-one-off commands and the reviewed adoption order.
+Never set the migration revision directly or edit migration history by hand.
 
 20. Measure [retained storage](retained-storage.md) from a container that shares `/app/storage`.
 

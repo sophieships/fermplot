@@ -187,10 +187,9 @@ server block from `/etc/nginx` until you reinstall it and reload nginx.
 
 ## Migration release
 
-For the scientific-data release from the frozen baseline, use the explicit
-[2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
-before the ordinary flow below. Workbench changes also use the current
-[drained maintenance and storage procedure](scientific-workbench-rollout.md).
+A workbench change also uses the
+[drained maintenance and storage procedure](scientific-workbench-rollout.md) before the
+ordinary flow below.
 
 While old row versions remain, a whole-table `UPDATE` can use almost twice
 the affected table and index size, plus WAL and any new-column growth.

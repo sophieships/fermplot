@@ -85,7 +85,6 @@ docs/ops/ingestion-worker-liveness.md
 docs/ops/metric-catalog.md
 docs/ops/pilot-catalogue.md
 docs/ops/response-runtime.md
-docs/ops/scientific-data-rollout-20260905.md
 docs/ops/stuck-states.md
 docs/ops/workbench-capabilities.md
 docs/pre-v0-1-migration-policy.md
