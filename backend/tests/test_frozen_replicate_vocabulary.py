@@ -16,7 +16,6 @@ from app.models.domain import (
     ReportPublication,
     ReportPublicationItem,
 )
-from scripts.retained_restore_rehearsal import release_evidence
 from tests.artifact_fixtures import _table_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
@@ -158,15 +157,13 @@ def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
 
 
 @pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_legacy_edition_reads_and_passes_strict_restore_validation(study, frozen_evidence):
+def test_legacy_edition_reads_with_original_vocabulary(study, frozen_evidence):
     _, _, publication_id, publication_hash = frozen_evidence
     detail = study.client.get(f"/api/report-publications/{publication_id}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["publication"]["manifest_hash"] == publication_hash
-    restored = release_evidence(study.engine, publication_id)
-    assert sha256_hex(canonical_bytes(restored["manifest"], ARTIFACT_V1)) == publication_hash
-    for manifest in (detail.json()["manifest"], restored["manifest"]):
-        assert _matrix_values(manifest["items"][0]["payload"]["matrix"]) == [
-            (3.0, "biological"),
-            (6.0, "technical"),
-        ]
+    manifest = detail.json()["manifest"]
+    assert _matrix_values(manifest["items"][0]["payload"]["matrix"]) == [
+        (3.0, "biological"),
+        (6.0, "technical"),
+    ]

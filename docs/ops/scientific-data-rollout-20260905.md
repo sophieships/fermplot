@@ -76,8 +76,9 @@ window; it is not an online background repair.
 2. Increase beta's 20 GB data volume to 80 GB and grow the filesystem before the
    window. Verify filesystem free space, the mounted device and database/WAL usage.
    The previously observed 4.5 GB free is not demonstrated migration headroom.
-   Reserve space for the restored database, update/index growth, WAL, retained backup,
-   uploads, and container images; recheck against the final rehearsal peak below.
+   Reserve space for the restored database, update/index growth, WAL, a local copy
+   of the database dump, uploads, and container images. Recheck against the final
+   rehearsal peak below.
    These are deployment instructions; this review changed no beta volume.
 3. Block external traffic and stop/drain application writers and workers. In
    `/srv/fermplot/deploy`, use the compose files and `.env.prod` described in

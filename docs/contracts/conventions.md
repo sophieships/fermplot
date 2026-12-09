@@ -254,7 +254,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 | `result_record_revision` | a command receipt | never; it records the result's `record_revision` when the command committed |
 | `run_revision` | a retained input snapshot (`ScalarSnapshotContext`) | never; it records the run's `data_revision` the snapshot read |
 | `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_cells.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |
-| `schema_revision` | a database identity in retained backup, restore and storage measurements | never; it records the database's Alembic `version_num` |
+| `schema_revision` | a database identity in retained storage measurements | never; it records the database's Alembic `version_num` |
 
 ## State vocabularies
 

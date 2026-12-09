@@ -401,19 +401,15 @@ def decide(plan: RetainedStoragePlan, state: AccountingState, *, device: int) ->
             what the plan reviewed.
     """
     if device != plan.device:
-        raise ValueError(
-            f"root is on device {device}, not the reviewed {plan.device}; a moved volume is "
-            "bound only through the fresh-target restore path"
-        )
+        raise ValueError(f"root is on device {device} but the plan was reviewed for {plan.device}")
     if state.capacity is not None and state.capacity.volume_device != device:
         raise ValueError(
-            f"capacity is bound to device {state.capacity.volume_device}, not the root's "
-            f"{device}; a moved volume is bound only through the fresh-target restore path"
+            f"capacity is bound to device {state.capacity.volume_device}, "
+            f"but the root is on device {device}"
         )
     if state.capacity is None and state.retained_evidence:
         raise ValueError(
-            "retained evidence exists without a capacity row; ordinary first configuration "
-            "cannot adopt it, only the fresh-target restore path may bind this volume"
+            "retained evidence exists without a capacity row; refusing to initialize capacity"
         )
     if state.budget is None and state.workspace_evidence:
         raise ValueError(

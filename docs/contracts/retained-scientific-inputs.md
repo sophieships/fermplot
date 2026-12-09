@@ -82,15 +82,15 @@ files. These are conservative resource ceilings, not measured host-support claim
 finalize durably before database references and never overwrite a conflicting digest
 target. Failed database publication leaves a charged orphan, never a dangling reference.
 No destructive scientific garbage collection is enabled; later collection requires
-reference checks, publication/attempt/backup exclusion and the contracted seven-day grace.
+reference checks, exclusion of publication and active attempts, and the contracted
+seven-day grace.
 
 A chunk is written as format version 2: its canonical records, one per line, compressed
 with `zlib.compress` at level 6, which writes no timestamp. A chunk whose compressed bytes
 would exceed 4 MiB refuses with `retained_chunk_limit`. A blob's `sha256` and
-`byte_length` cover the stored bytes, so file verification and the backup check never
-decompress. A reader authenticates the stored bytes before it decodes them, and refuses a
-chunk that decompresses past 4 MiB with `retained_chunk_size` without producing more than
-that. A version 1 chunk stores the records as they are; it stays readable and is never
+`byte_length` cover the stored bytes. A reader authenticates the stored bytes before
+decoding and refuses a chunk with `retained_chunk_size` once it would decompress past
+4 MiB. A version 1 chunk stores the records as they are; it stays readable and is never
 rewritten. Another zlib build may compress the same records to other bytes, which costs
 only deduplication.
 
@@ -102,9 +102,9 @@ chunks, source checksums and exclusion accounting. Replay verifies retained file
 and executes the pinned method without consulting current observations, conversions or
 window coordinates. A different implementation digest refuses replay.
 
-Deployment activation requires an explicit capacity measurement, participation by all
-retained-volume writers, and a file-inclusive backup/restore proof. A database-only
-backup or a synthetic local allowance is not production restoration evidence.
+Deployment activation requires an explicit capacity measurement and participation by
+all retained-volume writers. Before admitting the first real user, verify recovery of
+PostgreSQL and its files from a data-volume snapshot.
 
 ## File and database lock order amendment (2026-09-05)
 
@@ -160,9 +160,11 @@ is unchanged and remains the separate count of what the window removed.
 
 Retain the approved released software images needed to recover their saved scientific
 evidence. Identify each retained release by its immutable image digest, with its source
-revision and matching deployment configuration. Recovery uses those images with the
-corresponding coherent database-and-file backup and verifies the retained inputs and
-replayed result through the existing recovery procedure.
+revision and matching deployment configuration. Alpha sends nightly and pre-migration
+database dumps to S3. Before admitting the first real user, enable data-volume snapshots
+to capture PostgreSQL and the stored files together, with a separately administered copy.
+Rehearse recovery with the matching image and verify the retained inputs and replayed
+result. See [Data-volume snapshots and recovery](../ops/data-volume-recovery.md).
 
 The running application does not need a general framework for selecting or executing
 every historical implementation. An unavailable required image means recovery for that

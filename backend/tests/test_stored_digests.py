@@ -38,7 +38,6 @@ from app.services.experiment_responses import canonical_spec_digest
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.prepared_study import _treatment_id
 from app.services.response_jobs import job_request_hash
-from app.services.retained_backup import CopiedFile, file_sha256, write_file_inventory
 from app.services.retained_publication import _ChunkWriter, _root_digest
 from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import (
@@ -397,37 +396,6 @@ def test_a_corpus_source_identity_marker_is_unchanged():
     assert source_identity(IDENTITY, UUID("00000000-0000-4000-8000-000000000001")) == (
         b'{"data_source_id": "3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51", '
         b'"workspace_id": "00000000-0000-4000-8000-000000000001"}\n'
-    )
-
-
-def test_retained_backup_inventory_framing_is_unchanged(tmp_path):
-    copied = [
-        CopiedFile(
-            key="uploads/µ.csv",
-            role="original_upload",
-            sha256="a" * 64,
-            bytes=12,
-            expected_sha256=None,
-        ),
-        CopiedFile(
-            key="chunks/0", role="chunk", sha256="b" * 64, bytes=3, expected_sha256="b" * 64
-        ),
-    ]
-    inventory = tmp_path / "inventory.jsonl"
-    assert write_file_inventory(copied, inventory, checkpoint=lambda: None) == (
-        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964",
-        2,
-        15,
-    )
-    assert inventory.read_bytes() == (
-        b'{"bytes":12,"expected_sha256":null,"key":"uploads/\\u00b5.csv",'
-        b'"role":"original_upload","sha256":"' + b"a" * 64 + b'"}\n'
-        b'{"bytes":3,"expected_sha256":"' + b"b" * 64 + b'","key":"chunks/0","role":"chunk",'
-        b'"sha256":"' + b"b" * 64 + b'"}\n'
-    )
-    assert file_sha256(inventory) == (
-        "53b5faaa1cc3ab101f108fe05adf931d4f33f49dec55bc627cfcccb705d01964",
-        369,
     )
 
 
