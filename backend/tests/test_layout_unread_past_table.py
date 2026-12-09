@@ -316,6 +316,15 @@ VESSELS = [
 VESSEL_FEED = ["Run2", None, 8.4, "fed 50 mL", "pump 2"]
 
 
+def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
+    feed = ["Feed", "Run1", None, 8.4, "fed 50 mL", "pump 2"]
+    data = one_sheet([*VESSELS, feed, ["S7", "Run2", "offline", 7.7]])
+    proposal = _draft(data)
+
+    assert _questions(proposal) == [SERIES]
+    assert _outcome(data, proposal, ("1:Run2",)) == OFFLINE
+
+
 @pytest.mark.parametrize(
     "rows",
     [
