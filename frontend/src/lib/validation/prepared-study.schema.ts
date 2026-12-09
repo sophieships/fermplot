@@ -245,6 +245,7 @@ const PreparedUnitSchema = z.object({
   sample_role: PreparedSampleRoleSchema,
   design_role: DesignRoleSchema,
   block_label: z.string().nullable(),
+  whole_plot_label: z.string().optional(),
   replicate_group: z.string().nullable(),
   replicate_kind: PreparedReplicateKindSchema,
   placement: z.string().nullable(),

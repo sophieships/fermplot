@@ -200,6 +200,7 @@ describe('Study effects', () => {
     const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
     expect(within(terms).getByRole('columnheader', { name: 'F (Type II)' })).toBeVisible();
     expect(within(terms).getByRole('columnheader', { name: 'Detection' })).toBeVisible();
+    expect(within(terms).queryByRole('columnheader', { name: 'Error stratum' })).toBeNull();
     expect(row(terms, 'Block')).toHaveTextContent('4.5451, 110.0564Not detected');
     expect(row(terms, 'Temperature × IPTG')).toHaveTextContent('881, 11< 0.0001Detected');
     expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');

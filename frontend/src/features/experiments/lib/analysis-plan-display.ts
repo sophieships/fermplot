@@ -88,6 +88,7 @@ const fieldLabels: Record<string, string> = {
   '/document/constrain_candidates': 'Constrain candidates by response limits',
   '/document/effects_model': 'Effects model',
   '/document/equivalence_targets': 'Equivalence targets',
+  '/document/factor_strata': 'Factor strata',
   '/document/factor_codings': 'Factor coding',
   '/document/primary_question': 'Primary question',
   '/document/response_limits': 'Response limits',
@@ -129,6 +130,15 @@ const historyLimits = z.array(
   z.object({ response_id: z.string(), lower: z.number().optional(), upper: z.number().optional() })
 );
 
+const historyStrata = z.array(
+  z.object({ factor_id: z.string(), stratum: z.enum(['whole_plot', 'sub_plot']) })
+);
+
+export const factorStratumLabels = {
+  whole_plot: 'Whole plot',
+  sub_plot: 'Sub-plot',
+} satisfies Record<components['schemas']['FactorStratum'], string>;
+
 export function planChangeLabel(
   { path, before, after }: components['schemas']['AnalysisPlanFieldChange'],
   factorNames: ReadonlyMap<string, string>,
@@ -153,6 +163,17 @@ export function planChangeLabel(
           .map(
             (item) =>
               `${planResponseLabel(responses.get(item.response_id))} · ${factorNames.get(item.factor_id) ?? item.factor_id} ${item.level} vs ${item.reference_level} (${equivalenceMargin(item)})`
+          )
+          .join(', ');
+      }
+    }
+    if (path === '/document/factor_strata') {
+      const parsed = historyStrata.safeParse(value);
+      if (parsed.success) {
+        return parsed.data
+          .map(
+            ({ factor_id, stratum }) =>
+              `${factorNames.get(factor_id) ?? factor_id} (${factorStratumLabels[stratum]})`
           )
           .join(', ');
       }

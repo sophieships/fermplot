@@ -25,6 +25,7 @@ const fitCheck = z.strictObject({
       'no_lack_of_fit_df',
       'curvature_not_applicable',
       'curvature_not_estimable',
+      'split_plot',
     ])
     .nullable(),
 });
@@ -117,6 +118,7 @@ const fit = z.strictObject({
     z.strictObject({
       unit_id: text,
       block: label,
+      whole_plot_label: text.optional(),
       center: z.boolean(),
       levels: labels,
       coded: z.array(z.union([number, text])),
@@ -125,12 +127,14 @@ const fit = z.strictObject({
   residual_sd: number,
   residual_df: integer,
   residual_sum_of_squares: number,
+  whole_plot_error: z.strictObject({ sum_of_squares: number, df: integer }).optional(),
   terms: z.array(
     z.strictObject({
       factors: labels,
       sum_of_squares: number,
       numerator_df: integer,
       denominator_df: integer,
+      error_stratum: z.enum(['whole_plot', 'sub_plot']).optional(),
       f_statistic: number.nullable(),
       p_value: number,
       resolved: z.boolean(),
@@ -159,6 +163,7 @@ const fit = z.strictObject({
       factor: label,
       level: label,
       reference: label,
+      standard_error: number.optional(),
       resolution_threshold: number.nullable(),
       detectable_effect: number.nullable(),
       resolved: z.boolean(),
@@ -219,6 +224,7 @@ const fit = z.strictObject({
         'zero_residual_sum_of_squares',
         'exact_fit_without_one_unit',
         'no_defined_residuals',
+        'split_plot',
       ]),
     }),
   ]),
@@ -262,7 +268,11 @@ const fit = z.strictObject({
   candidates: z.array(candidate).optional(),
   candidate_refusal: z
     .strictObject({
-      reason: z.enum(['limited_response_not_fitted', 'no_feasible_setting']),
+      reason: z.enum([
+        'limited_response_not_fitted',
+        'no_feasible_setting',
+        'split_plot_candidate_search',
+      ]),
       response_labels: labels,
     })
     .optional(),
@@ -348,6 +358,14 @@ const refusal = z.strictObject({
     'rank_deficient',
     'interaction_not_estimable',
     'comparison_family_too_large',
+    'split_plot_whole_factor_varies',
+    'split_plot_unequal_size',
+    'split_plot_missing_unit',
+    'split_plot_factor_strata',
+    'split_plot_with_blocks',
+    'split_plot_unbalanced_treatments',
+    'split_plot_no_error_df',
+    'split_plot_quadratic_not_estimable',
   ]),
   unit_id: label,
   unit_name: label,

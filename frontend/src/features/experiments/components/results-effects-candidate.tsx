@@ -110,9 +110,11 @@ function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffe
       </h4>
       {refusal && (
         <p className="text-muted-foreground">
-          {refusal.reason === 'limited_response_not_fitted'
-            ? `Could not fit ${limitedResponses} for the candidate search.`
-            : `No setting within the tested region meets the ${limitLabel} for ${limitedResponses}.`}
+          {refusal.reason === 'split_plot_candidate_search'
+            ? 'Candidate search is unavailable for split plots.'
+            : refusal.reason === 'limited_response_not_fitted'
+              ? `Could not fit ${limitedResponses} for the candidate search.`
+              : `No setting within the tested region meets the ${limitLabel} for ${limitedResponses}.`}
         </p>
       )}
       {candidates.some((candidate) => candidate.limits.length > 0) && (
