@@ -42,7 +42,7 @@ class MeasurementType(Base):
         metadata_schema: JSON schema for validating measurement metadata.
         created_at: Timestamp of measurement type creation.
         updated_at: Timestamp of last modification.
-        alternative_names: List of alternative names for fuzzy matching (optional).
+        alternative_names: List of alternative names for fuzzy matching.
         method: Assay or analytical method qualifier (optional).
         basis: Reporting basis qualifier such as wet_weight or dry_weight (optional).
         wavelength: Wavelength qualifier for optics-based metrics (optional).
@@ -106,7 +106,9 @@ class MeasurementType(Base):
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
     metadata_schema: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
-    alternative_names: Mapped[Any | None] = mapped_column(JSONB, nullable=True, default=list)
+    alternative_names: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     method: Mapped[str | None] = mapped_column(String(100), nullable=True)
     basis: Mapped[str | None] = mapped_column(String(100), nullable=True)
     wavelength: Mapped[float | None] = mapped_column(Float, nullable=True)

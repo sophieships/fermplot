@@ -1,7 +1,7 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
@@ -155,27 +155,39 @@ def test_metric_list_filters_by_any_quantity_kind_and_exact_species(
 @pytest.mark.parametrize(
     "code", ["product_cell_content", "product_mass_fraction", "product_active_titer"]
 )
-def test_metric_list_filters_harvest_titers(development_db, api_client, principal_factory, code):
-    metric = development_db.scalars(
-        select(MeasurementType).where(MeasurementType.code == code)
-    ).one()
-    metric.analysis_role = "product"
-    development_db.flush()
+def test_titer_basis_metric_detail_has_empty_alternative_names(
+    development_db, api_client, principal_factory, code
+):
+    client = api_client(db=development_db, principal=principal_factory())
+    reply = client.get(f"/api/metrics/{code}")
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["alternative_names"] == []
+
+
+@pytest.mark.integration
+def test_metric_list_filters_harvest_titers(development_db, api_client, principal_factory):
     client = api_client(db=development_db, principal=principal_factory())
 
     codes = set()
-    for offset in (0, 2):
+    for offset in (0, 2, 4):
         reply = client.get(
             "/api/metrics",
             params={"response_quantity": "harvest_titer", "limit": 2, "offset": offset},
         )
         assert reply.status_code == 200, reply.text
         page = reply.json()
-        assert page["total"] == 4
+        assert page["total"] == 6
         assert len(page["metrics"]) == 2
         codes.update(row["code"] for row in page["metrics"])
 
-    assert codes == {"ethanol_conc", "penicillin_conc", "product_concentration", code}
+    assert codes == {
+        "ethanol_conc",
+        "penicillin_conc",
+        "product_concentration",
+        "product_cell_content",
+        "product_mass_fraction",
+        "product_active_titer",
+    }
 
 
 @pytest.mark.integration
