@@ -18,7 +18,8 @@ from app.db.seeds.workspaces import (
 from app.models.analysis_plans import ExperimentAnalysisPlanRevision
 from app.models.domain import CommandReceipt, Measurement, MeasurementNormalized, Run
 from app.models.effects_captures import ExperimentEffectsCapture
-from app.services import effects_captures, study_effects_inputs
+from app.services.effects import captures as effects_captures
+from app.services.effects import inputs as study_effects_inputs
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.analysis_plan_fixtures import study as study
 from tests.channel_eligibility_fixtures import rewrite_run_channels

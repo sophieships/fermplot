@@ -8,7 +8,7 @@ from app.db import author_demo_boards
 from app.db.author_demo_boards import apply_plan, verify
 from app.db.demo_board_plan import plan_workspace
 from app.db.study_api import Journal
-from app.services.study_effects import Scale
+from app.services.effects.model import Scale
 from tests.demo_board_fixtures import FakeDemoApi, demo_study, demo_uuid
 
 SETPOINT = demo_study(

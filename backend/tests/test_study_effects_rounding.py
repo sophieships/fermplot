@@ -4,8 +4,8 @@ from itertools import product
 
 import pytest
 
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_outliers import OutlierTest
+from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.outliers import OutlierTest
 
 pytestmark = pytest.mark.core
 

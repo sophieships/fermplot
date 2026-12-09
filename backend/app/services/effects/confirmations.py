@@ -21,14 +21,14 @@ from app.schemas.study_effects_confirmations import (
     EffectsConfirmationPrediction,
     EffectsConfirmationRun,
 )
-from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
-from app.services.study_effects_design import coded_value
-from app.services.study_effects_predictions import TOLERANCE, EffectsPredictor
-from app.services.study_effects_prepared_design import (
+from app.services.effects.design import coded_value
+from app.services.effects.predictions import TOLERANCE, EffectsPredictor
+from app.services.effects.prepared_design import (
     EffectsRunSetting,
     PreparedEffectsDesign,
     UnitShape,
 )
+from app.services.prepared_matrix_values import cell_inputs, current_value, response_cell
 
 type Point = tuple[str | float, ...]
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.study_effects import Scale, fit_study_effects
+from app.services.effects.model import Scale, fit_study_effects
 from tests.test_study_effects import _unit
 
 ONE = [_unit("u", {"A": "a"}, 1.0)]

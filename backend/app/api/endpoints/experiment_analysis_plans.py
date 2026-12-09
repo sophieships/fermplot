@@ -24,9 +24,12 @@ from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead
 from app.services.analysis_plans import read_analysis_plan, revise_analysis_plan
 from app.services.command_receipts import CommandRequest, command_body
-from app.services.effects_captures import capture_revision_effects, prepare_revision_effects
+from app.services.effects import (
+    capture_revision_effects,
+    prepare_revision_effects,
+    read_effects_suggestions,
+)
 from app.services.experiments import visible_experiment
-from app.services.study_effects_queries import read_effects_suggestions
 
 _TOO_LARGE = "command_body_too_large"
 

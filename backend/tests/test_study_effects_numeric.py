@@ -9,8 +9,8 @@ import pytest
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_choice_records import DefaultOrigin, PersonOrigin
 from app.schemas.study_effects import EffectsFit
-from app.services.study_effects_prepared_design import ActiveFactor
-from app.services.study_effects_read import study_effects
+from app.services.effects.prepared_design import ActiveFactor
+from app.services.effects.read import study_effects
 from scripts.effects_reference.least_squares import compute
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies

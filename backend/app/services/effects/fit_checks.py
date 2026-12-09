@@ -6,8 +6,8 @@ import numpy as np
 from scipy import stats
 
 from app.schemas.study_effects import EffectsFitCheck, EffectsFitChecks, FitCheckReason, FitWarning
-from app.services.study_effects_design import EffectsDesign, Level
-from app.services.study_effects_ols import EffectsOLS
+from app.services.effects.design import EffectsDesign, Level
+from app.services.effects.ols import EffectsOLS
 
 
 def _pure_error(fit: EffectsOLS, points: np.ndarray, blocks: np.ndarray) -> EffectsFitCheck:

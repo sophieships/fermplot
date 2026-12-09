@@ -7,10 +7,10 @@ import numpy as np
 import pytest
 
 from app.core.response_objective import ResponseObjective
-from app.services.study_effects import Scale, StudyEffects, fit_study_effects
-from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_critical_values import ComparisonCriticals
-from app.services.study_effects_design import CellBudgetExceeded
+from app.services.effects.contrasts import ComparisonPlan
+from app.services.effects.critical_values import ComparisonCriticals
+from app.services.effects.design import CellBudgetExceeded
+from app.services.effects.model import Scale, StudyEffects, fit_study_effects
 from tests.test_study_effects import _one_way_units, _unit
 from tests.test_study_effects_reference import _fixture
 

@@ -14,9 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.schemas.study_effects_screening import EffectsScreeningFit
-from app.services.study_effects import Scale, StudyEffects, fit_study_effects
-from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_matrix import Refusal
+from app.services.effects import ComparisonPlan, Refusal, Scale, StudyEffects, fit_study_effects
 from scripts.study_calibration.design import (
     CONTROL_LEVELS,
     FACTORS,

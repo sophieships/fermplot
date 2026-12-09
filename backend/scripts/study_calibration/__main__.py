@@ -31,8 +31,8 @@ from statistics import fmean
 from typing import Any
 
 from app.core.digests import ASCII_COMPACT_FINITE, ASCII_SPACED, canonical_bytes, canonical_digest
+from app.services.effects import STUDY_MODEL_VERSION
 from app.services.scientific_methods import EVALUATOR_VERSION
-from app.services.study_effects import STUDY_MODEL_VERSION
 from scripts.study_calibration.design import (
     DEFAULT_BASE_SEED,
     RESPONSES,

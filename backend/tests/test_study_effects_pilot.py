@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import pytest
 
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_effects_prepared_design import ActiveFactor
-from app.services.study_effects_read import study_effects
+from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.prepared_design import ActiveFactor
+from app.services.effects.read import study_effects
 from tests.prepared_study_fixtures import EFFECTS_PLAN
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 

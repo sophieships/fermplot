@@ -5,8 +5,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
 
-from app.services.study_effects_design import EffectsDesign, Level
-from app.services.study_effects_ols import EffectsOLS
+from app.services.effects.design import EffectsDesign, Level
+from app.services.effects.ols import EffectsOLS
 
 
 @dataclass(frozen=True, slots=True)

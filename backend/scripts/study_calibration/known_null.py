@@ -5,9 +5,14 @@ from collections.abc import Sequence
 from numpy.random import default_rng
 
 from app.core.response_objective import ResponseObjective
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_matrix import Refusal
+from app.services.effects import (
+    ComparisonPlan,
+    Refusal,
+    Scale,
+    StudyEffects,
+    StudyUnit,
+    fit_study_effects,
+)
 
 
 def _fit(sample: Sequence[StudyUnit], plan: ComparisonPlan) -> StudyEffects:

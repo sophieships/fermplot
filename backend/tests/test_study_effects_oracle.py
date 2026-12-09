@@ -12,8 +12,8 @@ from itertools import product
 import numpy as np
 import pytest
 
-from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
-from app.services.study_outliers import OutlierTest
+from app.services.effects.model import Scale, StudyEffects, StudyUnit, fit_study_effects
+from app.services.effects.outliers import OutlierTest
 
 BATTERY = {
     ("1", "15"): (130, 155, 74, 180),

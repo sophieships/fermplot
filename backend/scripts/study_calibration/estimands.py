@@ -23,9 +23,7 @@ from dataclasses import dataclass
 from itertools import product
 from statistics import fmean, variance
 
-from app.services.study_effects import Scale, StudyEffects, fit_study_effects
-from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_matrix import Refusal
+from app.services.effects import ComparisonPlan, Refusal, Scale, StudyEffects, fit_study_effects
 from scripts.study_calibration.design import (
     CONTROL_LEVELS,
     NUMERIC_FACTORS,

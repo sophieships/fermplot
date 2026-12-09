@@ -31,6 +31,7 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
+from app.services.effects import StudyUnit
 from app.services.scientific_methods import (
     Observation,
     Outcome,
@@ -38,7 +39,6 @@ from app.services.scientific_methods import (
     RunEvaluationInput,
     evaluate,
 )
-from app.services.study_effects import StudyUnit
 from scripts.synth_data.models import CampaignRun, RunRecipe, SamplePoint
 from scripts.synth_data.observations import derive_observations, observation_aliases
 from scripts.synth_data.organisms.registry import get_simulator

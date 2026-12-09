@@ -10,14 +10,14 @@ from scipy.optimize import minimize
 from app.core.response_objective import ResponseObjective
 from app.schemas.analysis_plans import EffectsModel
 from app.schemas.study_effects import EffectsNumericCoding
-from app.services.study_effects_canonical import (
+from app.services.effects.canonical import (
     is_ridge,
     quadratic_coefficients,
     stationary_point,
 )
-from app.services.study_effects_design import EffectsDesign, Level, natural_value
-from app.services.study_effects_ols import EffectsOLS
-from app.services.study_effects_predictions import (
+from app.services.effects.design import EffectsDesign, Level, natural_value
+from app.services.effects.ols import EffectsOLS
+from app.services.effects.predictions import (
     TOLERANCE,
     FittedRegion,
     SettingPrediction,
