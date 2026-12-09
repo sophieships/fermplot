@@ -289,9 +289,11 @@ gives 1.7312 × 10¹⁰ cells·h.
 `viable_cell_integrals:v1` returns IVCC in cells·day and IVCD in cells·day/L
 between the first and last usable density observations in the window. IVCC uses
 the in-vessel exposure above. IVCD integrates the measured concentration without
-volume weighting. The scalar value is IVCC. If the run's imported `ivcd` channel
-has an eligible reading in the covered span, the result includes the latest one
-as `reported` in cells·day/L, with its observation time.
+volume weighting. The scalar value is IVCC. Reported IVCD subtracts the run's imported
+cumulative IVCD at the computed window start from its value at the window end. Each
+bound uses an exact reading or linear interpolation between its neighboring eligible
+readings. The result includes the reading times used and gives the difference in
+cells·day/L. If either bound lacks a bracket, reported IVCD is unavailable.
 
 These are amount-balance versions of the published integrated-biomass methods for
 specific productivity. The fit follows the per-cell trend-line slope in MacDonald et al. The mean

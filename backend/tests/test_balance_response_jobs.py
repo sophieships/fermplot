@@ -245,7 +245,26 @@ def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_l
         )
 
 
-def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
+@pytest.mark.parametrize(
+    ("window", "reported_points", "ivcc", "ivcd", "reported_ivcd", "reading_times"),
+    [
+        (None, {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 5.0e9, 4.75e9, 4.8e9, [0, 72]),
+        ((24, 72), {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 4.25e9, 4.0e9, 4.0e9, [24, 72]),
+        (
+            (24, 72),
+            {12: 0.4, 36: 1.2, 60: 3.55, 84: 6.05},
+            4.25e9,
+            4.0e9,
+            4.0e9,
+            [12, 36, 60, 84],
+        ),
+        ((24, 72), {0: 0, 24: 0.8, 48: 2.3}, 4.25e9, 4.0e9, None, []),
+    ],
+    ids=["whole-run", "exact-bounds", "interpolated-bounds", "unbracketed-end"],
+)
+def test_viable_cell_integrals_publish_with_reported_ivcd(
+    jobs_lab, window, reported_points, ivcc, ivcd, reported_ivcd, reading_times
+):
     lab = jobs_lab
     with Session(lab.fixture.engine) as db, db.begin():
         for code, unit in (
@@ -257,10 +276,20 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
             metric.default_unit_id = lab.units[unit]
             metric.is_reviewed = True
             lab.metrics[code] = (metric.id, lab.units[unit])
+    process = {
+        0: "1,500000,0",
+        24: "1,1000000,0.05",
+        48: "1.05,2000000,0.15",
+        72: "1.1,3000000,0.3",
+    }
+    readings = "".join(
+        f"{time},{process.get(time, ',,')},{reported_points.get(time, '')}\n"
+        for time in sorted(process.keys() | reported_points.keys())
+    )
     _online(
         lab,
         "viable-cells.csv",
-        "0,1,500000,0,0\n24,1,1000000,0.05,0.8\n48,1.05,2000000,0.15,2.3\n72,1.1,3000000,0.3,4.8\n",
+        readings,
         {
             "Volume": ("vessel_volume", "L"),
             "Viable cells": ("viable_cell_density", "cells/mL"),
@@ -271,6 +300,11 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
     _declare_probe(lab)
     biomass = lab.metrics["viable_cell_density"][0]
     integrals = balance_spec("viable_cell_integrals:v1", biomass=biomass)
+    if window is not None:
+        start, end = window
+        integrals["selection"] = {
+            "window": {"kind": "interval", "start_hours": start, "end_hours": end}
+        }
     rate = balance_spec(
         "specific_rate:v1", biomass=biomass, species=lab.metrics["product_concentration"][0]
     )
@@ -286,12 +320,15 @@ def test_viable_cell_integrals_publish_with_reported_ivcd(jobs_lab):
 
     cells = _cells(lab, definitions)
     result = cells["Integrals"]["scalar"]
-    assert result["value"] == pytest.approx(5.0e9)
-    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(4.75e9)
-    assert result["viable_cell_integrals"]["reported"] == {
-        "time_hours": 72,
-        "value_cell_days_per_l": 4.8e9,
-    }
+    assert result["value"] == pytest.approx(ivcc)
+    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(ivcd)
+    reported = result["viable_cell_integrals"]["reported"]
+    if reported_ivcd is None:
+        assert reported is None
+    else:
+        assert reported["value_cell_days_per_l"] == pytest.approx(reported_ivcd)
+        assert reported["reading_times_hours"] == reading_times
+        assert reported["time_hours"] == reading_times[-1]
     assert cells["Productivity"]["scalar"]["value"] == pytest.approx(66.0688, abs=0.00005)
     assert cells["Productivity"]["scalar"]["unit"] == "pg/cell/day"
 

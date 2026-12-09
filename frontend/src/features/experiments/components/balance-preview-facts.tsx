@@ -17,6 +17,8 @@ export function BalancePreviewFacts({
   const start = result.actual_start_hours;
   const end = result.actual_end_hours;
   const integrals = result.viable_cell_integrals;
+  const reported = integrals?.reported;
+  const readingTimes = reported?.reading_times_hours ?? [];
   const hasSpan = start !== null && end !== null;
   const standardError =
     result.method === 'growth_rate_on_amounts:v1' && result.interval_withheld === null
@@ -45,11 +47,17 @@ export function BalancePreviewFacts({
           <>
             <dt>Computed IVCD</dt>
             <dd>{formatMeasurement(integrals.ivcd_cell_days_per_l, 'cells·day/L')}</dd>
-            {integrals.reported && (
+            {reported && (
               <>
                 <dt>Reported IVCD</dt>
                 <dd>
-                  {formatMeasurement(integrals.reported.value_cell_days_per_l, 'cells·day/L')}
+                  {formatMeasurement(reported.value_cell_days_per_l, 'cells·day/L')}
+                  {readingTimes.length > 0 && (
+                    <span className="text-muted-foreground block">
+                      Readings at{' '}
+                      {readingTimes.map((time) => formatMeasurement(time, 'h')).join(', ')}
+                    </span>
+                  )}
                 </dd>
               </>
             )}

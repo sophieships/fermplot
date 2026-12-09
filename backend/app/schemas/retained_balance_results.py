@@ -57,12 +57,15 @@ def balance_output_identity(
 
 
 class ReportedIVCD(ClosedStrict):
-    """An imported IVCD reading, with its time and normalized value."""
+    """The change in imported cumulative IVCD over the calculated window."""
 
-    time_hours: Annotated[FiniteFloat, NotAChoice("Records the time of the imported reading.")]
+    time_hours: Annotated[FiniteFloat, NotAChoice("Records the last imported reading used.")]
     value_cell_days_per_l: Annotated[
-        FiniteFloat, NotAChoice("Reports the imported reading in calculation units.")
+        FiniteFloat, NotAChoice("Reports the imported change in calculation units.")
     ]
+    reading_times_hours: Annotated[
+        tuple[FiniteFloat, ...], NotAChoice("Records the imported readings used at both bounds.")
+    ] = Field(default=(), exclude_if=lambda v: not v)
 
 
 class ViableCellIntegrals(ClosedStrict):

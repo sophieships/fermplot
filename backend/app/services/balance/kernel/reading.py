@@ -59,6 +59,17 @@ def used(series: Series, time: float) -> tuple[int, ...]:
     return (right,) if series.times_hours[right] == time else (right - 1, right)
 
 
+def window_change(
+    series: Series, start: float, end: float
+) -> tuple[float, tuple[float, ...]] | None:
+    """Return the interpolated change and the reading times used at both bounds."""
+    times = series.times_hours
+    if not times or not times[0] <= start <= end <= times[-1]:
+        return None
+    indices = sorted({*used(series, start), *used(series, end)})
+    return linear(series, end) - linear(series, start), tuple(times[i] for i in indices)
+
+
 def segments(series: Series, start: float, end: float) -> range:
     """Return the index of the later reading of each segment between two bracketed times.
 

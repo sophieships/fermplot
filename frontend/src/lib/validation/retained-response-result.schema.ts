@@ -258,7 +258,11 @@ export const RetainedBalanceResultSchema = z
         ivcc_cell_days: z.number(),
         ivcd_cell_days_per_l: z.number(),
         reported: z
-          .strictObject({ time_hours: z.number(), value_cell_days_per_l: z.number() })
+          .strictObject({
+            time_hours: z.number(),
+            value_cell_days_per_l: z.number(),
+            reading_times_hours: z.array(z.number()).optional(),
+          })
           .nullable(),
       })
       .nullable()

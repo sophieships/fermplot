@@ -26,7 +26,7 @@ from app.services.balance.evaluator.results import (
     BalanceResult,
     refused,
 )
-from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series
+from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series, window_change
 from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import (
     REASON_OUTCOME,
@@ -107,6 +107,27 @@ def consumed_gas(gas: CompositionGas) -> CompositionGas:
         update={field: None for field in ("inert", "water") if f"gas.outlet.{field}" in unused}
     )
     return gas.model_copy(update={"lines": lines, "outlet": outlet})
+
+
+def _reported_ivcd(
+    run_input: RunEvaluationInput, quality: frozenset[str], start: float, end: float
+) -> tuple[BalanceInputAccounting, ReportedIVCD | None]:
+    accounting, readings, _ = classify_balance_observations(
+        run_input, quality, (start, end), online=True, logged=False, allow_left_censored=False
+    )
+    series = Series.from_points((time, value) for time, value, _ in readings)
+    change = window_change(series, start, end)
+    if change is None or not math.isfinite(change[0]):
+        return accounting, None
+    diff, times = change
+    try:
+        value = normalize_value(diff, MILLION_CELL_DAYS_PER_MILLILITER, CELL_DAYS_PER_LITER)
+    except ConversionOverflowError:
+        return accounting, None
+    assert value is not None
+    return accounting, ReportedIVCD(
+        time_hours=times[-1], value_cell_days_per_l=value, reading_times_hours=times
+    )
 
 
 def evaluate_balance_run(
@@ -220,29 +241,14 @@ def evaluate_balance_run(
         and REPORTED_IVCD_INPUT not in run.reasons
     ):
         assert result.actual_start_hours is not None and result.actual_end_hours is not None
-        accounting, readings, _ = classify_balance_observations(
+        accounting, reported = _reported_ivcd(
             run.read(REPORTED_IVCD_INPUT),
             quality,
-            (result.actual_start_hours, result.actual_end_hours),
-            online=False,
-            logged=False,
-            allow_left_censored=False,
+            result.actual_start_hours,
+            result.actual_end_hours,
         )
         run_accounting[REPORTED_IVCD_INPUT] = accounting
-        if readings:
-            time, value, _ = max(readings, key=lambda item: item[0])
-            try:
-                reported = normalize_value(
-                    value, MILLION_CELL_DAYS_PER_MILLILITER, CELL_DAYS_PER_LITER
-                )
-            except ConversionOverflowError:
-                reported = None
-            if reported is not None:
-                integrals = integrals.model_copy(
-                    update={
-                        "reported": ReportedIVCD(time_hours=time, value_cell_days_per_l=reported)
-                    }
-                )
+        integrals = integrals.model_copy(update={"reported": reported})
     return replace(
         result,
         accounting={**result.accounting, **run_accounting},

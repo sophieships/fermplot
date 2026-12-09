@@ -27145,8 +27145,16 @@
       },
       "ReportedIVCD": {
         "additionalProperties": false,
-        "description": "An imported IVCD reading, with its time and normalized value.",
+        "description": "The change in imported cumulative IVCD over the calculated window.",
         "properties": {
+          "reading_times_hours": {
+            "default": [],
+            "items": {
+              "type": "number"
+            },
+            "title": "Reading Times Hours",
+            "type": "array"
+          },
           "time_hours": {
             "title": "Time Hours",
             "type": "number"
