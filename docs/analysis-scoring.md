@@ -14,7 +14,9 @@ or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
 
 The corpus is a directory of `*.csv` files, each with the `*.truth.json` that
 `scripts/synth_data/generate.py` writes beside it; a file without its pair is an error.
-Generate the corpus at `v4-mechanistic-11` or later to score the specific rates.
+Generate the corpus at `v4-mechanistic-11` or later to score the dry-cell-weight rates
+and at `v4-mechanistic-14` or later to score CHO qP.
+Generate at `v4-mechanistic-16` or later to score volumetric productivity.
 The command prints one row per quantity and organism model, then an `ALL` row per
 quantity, with the coverage rows in a second table, then every refused run with its
 reason. The script exits 0 when every row passes, 1 on a breach and 2 when it cannot read
@@ -26,9 +28,10 @@ A run's columns are read from the CSV by the groups in its truth's `series_group
 metric on its group's time column, empty cells skipped. Biomass is `Dry Cell Weight
 (g/L)`, or `Viable Cell Density (10^6 cells/mL)` in a run without it (the CHO model, whose
 truth growth rate is fitted on viable cell density). The balance rows evaluate a version 2
-spec through `scientific_balance.evaluate_balance`, with `Vessel Volume (L)` as `volume`,
-`Sampled Volume (L)` as `sampled_volume` when the run has it, `Glucose Delivered (kg)` as
-the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
+spec through `balance.evaluator.evaluate_balance_spec`. The run facts supply
+`Vessel Volume (L)`. The spec uses `Sampled Volume (L)` as `sampled_volume` when the
+run has it, `Glucose Delivered (kg)` as the consumed species' delivered grams, and
+`max_bracket_gap_hours` 0.5.
 
 | Quantity | Computed by | Compared with | Runs in the row |
 | --- | --- | --- | --- |
@@ -40,6 +43,9 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 | `net_formation` | `net_formation:v1` on dry cell weight over an `all` window, using Doran's unsteady-state material balance (`contracts/reactor-balance.md`) | `balance.species_ledger.biomass.formed_g − consumed_g` | runs whose biomass ledger is in grams |
 | `specific_rate` | `specific_rate:v1` on the window below | equal-weight least-squares slope with an intercept of cumulative net species formation against cumulative biomass exposure at the usable species assays on the shared span | runs with specific-rate truth on a dry-cell-weight basis |
 | `mean_specific_rate` | `mean_specific_rate:v1` on the same window | change in net species formation divided by change in biomass exposure between the shared endpoints | same runs as `specific_rate` |
+| `cho_qp` | `mean_specific_rate:v1` on product concentration and viable cell density over an `all` window, in pg/cell/day | `balance.cho_qp.mean_qp_pg_per_cell_day` over the shared assay span | CHO fed-batch runs |
+| `volumetric_productivity` | `volumetric_productivity:v1` with `final_pre_harvest`, in g/(L·h) | `balance.volumetric_productivity.final_pre_harvest` | runs with nonzero truth on the product assay below |
+| `volumetric_productivity_culture_average` | `volumetric_productivity:v1` with `culture_average`, in g/(L·h) | `balance.volumetric_productivity.culture_average` | same cohort as the headline |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | net-conversion closure from the carbon truth terms for the spec's columns | runs with enough carbon consumed and a nonzero reference ratio |
@@ -118,6 +124,47 @@ withdrawal. The evaluator estimates those same quantities from the exported assa
 online readings using its [balance rules](contracts/reactor-balance.md#specific-rates).
 The limits use the closure calibration rule and seed offsets, with the held-out offset
 of 41,890,000. [Specific-rate scores and limits](evidence/2026-12-07-specific-rate-scoring.md).
+
+CHO qP uses the clean product inventory change plus product withdrawn in samples,
+divided by the clean amount-based viable cell exposure over the shared assay span.
+The exposure uses the dense simulation clock, with each step ending before the sample
+draw at that time. The truth records both terms and the span used for the score.
+On the two 180-run calibration corpora, each with 51 CHO runs, the median and p95
+relative errors were 3.50% and 10.64% at `v4-mechanistic-2` and 3.47% and 10.55% at
+`v4-mechanistic-13`. The limits are 4.5% and 13.5%. The clean trajectories reproduce
+the original CHO CSVs in both corpora.
+
+Both productivity rows use inoculation to final harvest and the broth basis in the
+[reactor balance contract](contracts/reactor-balance.md#volumetric-productivity).
+The cohort and assay-to-pool mapping are fixed before calibration.
+
+| Model | Product assay | Clean species ledger pool |
+| --- | --- | --- |
+| `ecoli_glucose`, `ecoli_glucose_baseline`, `ecoli_recombinant` | `Product Concentration (g/L)` | soluble `product` |
+| `bacillus_secreted` | `Product Concentration (g/L)` | `product` |
+| `cho_fed_batch` | `Product Concentration (g/L)` | `product` |
+| `pichia_methanol` | `Product Concentration (g/L)` | `product` |
+| `penicillium_penicillin` | `Penicillin (g/L)` | `product` |
+| `yeast_ethanol` | `Ethanol (g/L)` | `ethanol` |
+
+The closing inventory is the clean amount after the last analytical sample and
+before the final drain. The reference subtracts the clean amount at the opening assay
+or at inoculation for a declared zero, and any product fed after that opening. The
+simulated runs have no earlier partial harvests. The headline divides by final
+pre-harvest volume times elapsed hours. The culture average adds back analytical
+sample mass after the opening and divides by the dense volume integral, ending each
+step just before any draw at that time. Each truth records the bounds and terms.
+
+The corpus imports the E. coli and yeast channels as assay results. It imports the
+other product channels as series readings, which use the reading tolerance at harvest.
+The harness uses an assay result at opening if it falls within the opening tolerance.
+Otherwise it declares zero using the model's inoculation rationale. It
+supplies the last recorded vessel volume at harvest as the final drain volume and
+the sampled-volume counter for analytical withdrawals. The held-out campaign judges
+the `ALL` row for each variant. Both `ALL` rows pass. Both CHO rows breach their locked
+limits on the holdout and enter cross-corpus recalibration (#609). Replacing the
+harvest assay with its clean concentration brings both errors close to zero.
+[Productivity scores and limits](evidence/2026-12-09-volumetric-productivity-scoring.md).
 
 The truth growth rate is fitted on concentrations, while growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is

@@ -2,28 +2,35 @@
 
 import json
 import shutil
+from datetime import datetime
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services import profile_library
 from tests.channel_rules_fixtures import rules_upload, source_state
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
-from tests.profile_library_fixtures import CHIBIO, LIBRARY, import_library_profile
+from tests.profile_library_fixtures import (
+    CHIBIO,
+    LIBRARY,
+    VI_CELL_BLU,
+    approve_library_profile,
+    import_library_profile,
+    skeleton_layout,
+)
 from tests.source_file_split_fixtures import _split
 from tests.unit_resolution_support import keyed, mapping_for
 from tests.upload_fixtures import (
-    OTHER_KEY,
     PLAIN_CSV,
-    _decide,
     _ingest,
+    _plain_upload,
     _profile,
     _staged,
+    other_session,
     other_workspace,
 )
 from tests.upload_fixtures import (
@@ -48,45 +55,72 @@ def _refusal(response):
 
 
 def _approved_skeleton(client, headers, entry_id):
-    filename = profile_library.entry(entry_id).entry.skeleton
+    entry = profile_library.entry(entry_id)
+    filename = entry.entry.skeleton
     content = _skeleton(entry_id)
-    staged_id = _staged(client, headers, filename, content)
+    layout = skeleton_layout(content, entry.profile.layout)
 
-    imported = import_library_profile(client, headers, staged_id, entry_id)
-    assert imported.status_code == 201, imported.text
-    profile_id = imported.json()["result"]["id"]
-    profile = _profile(client, headers, profile_id)
-    revision = profile["revisions"][0]
-    assert revision["state"] == "proposed"
-    if entry_id == CHIBIO:
+    def check_proposal(profile, revision):
         assert profile["name"] == "Chi.Bio, 40 columns"
         proposed = rules_upload(client, headers, revision["id"], content, filename=filename)
         assert _refusal(proposed) == (
             409,
             {"code": "source_profile_revision_not_approved", "state": "proposed"},
         )
-    approved = _decide(
+
+    staged_id, revision_id = approve_library_profile(
         client,
         headers,
-        profile_id,
-        revision["id"],
-        preview_digest=revision["preview_digest"],
-        source_file_id=staged_id,
+        entry_id,
+        filename,
+        content,
+        series=layout.series.select if layout.target == "samples" and layout.series else None,
+        before_approval=check_proposal if entry_id == CHIBIO else None,
     )
-    assert approved.status_code == 200, approved.text
-    return staged_id, revision["id"], filename, content
+    return staged_id, revision_id, filename, content
+
+
+def _assert_sample_records(client, headers, run_id, entry):
+    expected = json.loads((entry.directory / "records.json").read_text())
+    samples = client.get(f"/api/runs/{run_id}/samples", headers=headers)
+    results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers)
+    assert samples.status_code == results.status_code == 200
+    by_id = {sample["id"]: sample for sample in samples.json()["samples"]}
+    assert {
+        sample["sample_code"]: datetime.fromisoformat(sample["sample_ts_utc"])
+        for sample in by_id.values()
+    } == {
+        code: datetime.fromisoformat(timestamp)
+        for code, (timestamp, _) in expected["samples"].items()
+    }
+    assert {
+        (by_id[row["sample_id"]]["sample_code"], row["metric_code"], row["value_numeric"])
+        for row in results.json()["assay_results"]
+    } == {(code, metric, value) for _, code, metric, value, _, _ in expected["assay_results"]}
 
 
 @pytest.mark.parametrize("entry_id", [entry.id for entry in profile_library.entries()])
 def test_every_entry_is_approved_and_ingested_on_its_own_skeleton(profiling, client, entry_id):
     headers = profiling.session()
     _, revision_id, filename, content = _approved_skeleton(client, headers, entry_id)
-    uploaded = rules_upload(client, headers, revision_id, content, filename=filename)
+    entry = profile_library.entry(entry_id)
+    target = entry.profile.layout.target
+    uploaded = _plain_upload(
+        client,
+        headers=keyed(headers),
+        content=content,
+        filename=filename,
+        source_profile_revision_id=revision_id,
+        file_kind="assay" if target == "samples" else "timeseries",
+    )
     assert uploaded.status_code == 202, uploaded.text
     _ingest()
 
     source = source_state(uploaded.json()["job_id"])
     assert source["job"] == ("completed", None, None)
+    if target == "samples":
+        _assert_sample_records(client, headers, source["run_id"], entry)
+        return
     assert source["rows"]["raw"]
     assert source["mappings"]
     if entry_id != CHIBIO:
@@ -153,6 +187,24 @@ def test_dasgip_split_binds_each_vessels_channels(profiling, client, series):
     assert {column: source["mappings"].get(column) for column in expected} == expected
     assert source["job"] == ("completed", None, None)
     assert mapping_for(source["run_id"], airflow).unit_resolution == "explicit_unresolved"
+
+
+@pytest.mark.parametrize("entry_id", [CHIBIO, VI_CELL_BLU])
+def test_a_series_selection_requires_a_samples_entry_with_a_series_key(profiling, client, entry_id):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "skeleton.csv", _skeleton(entry_id))
+
+    refused = import_library_profile(
+        client, headers, staged_id, entry_id, series={"select": "anything"}
+    )
+
+    assert _refusal(refused) == (
+        422,
+        {
+            "code": "layout_profile_invalid",
+            "message": "Only samples entries with a series key select a series",
+        },
+    )
 
 
 def test_an_entry_this_catalogue_cannot_resolve_is_refused_whole(
@@ -245,9 +297,7 @@ def test_another_workspaces_staged_file_and_an_unknown_entry_are_not_found(
     owner = profiling.session()
     owners_file = _staged(client, owner, "chibio.csv", _skeleton())
     other_workspace()
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
-    stranger = {"X-Api-Key": OTHER_KEY}
+    stranger = other_session()
     own_file = _staged(client, stranger, "own.csv", PLAIN_CSV)
 
     assert _refusal(import_library_profile(client, stranger, owners_file)) == NOT_FOUND
@@ -267,11 +317,14 @@ def test_a_viewer_lists_the_library_and_cannot_import_from_it(profiling, client)
 
     assert listed.status_code == 200, listed.text
     chibio = next(item for item in listed.json()["entries"] if item["id"] == CHIBIO)
-    assert (chibio["software"], chibio["container"], chibio["channel_count"]) == (
+    assert (chibio["software"], chibio["container"], chibio["target"], chibio["channel_count"]) == (
         "Chi.Bio",
         "delimited",
+        "timeseries",
         len(channels["channels"]),
     )
+    samples = next(item for item in listed.json()["entries"] if item["id"] == VI_CELL_BLU)
+    assert (samples["target"], samples["channel_count"]) == ("samples", 0)
     assert window.json() == {
         "entries": listed.json()["entries"][1:2],
         "total": listed.json()["total"],

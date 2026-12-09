@@ -45,7 +45,11 @@ def _configured_email() -> str:
 
 
 def _check_account(user: User) -> None:
-    if user.display_name != DEMO_AUTHOR_NAME or not user.is_active or not user.password_hash:
+    if (
+        user.display_name != DEMO_AUTHOR_NAME
+        or not user.is_active
+        or user.password_hash in (None, "")
+    ):
         raise DemoAuthorError(
             f"{DEMO_AUTHOR_EMAIL_ENV} must identify the active {DEMO_AUTHOR_NAME} account."
         )

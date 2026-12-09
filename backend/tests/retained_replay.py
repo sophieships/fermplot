@@ -37,8 +37,12 @@ from app.schemas.retained_inputs import (
     RetainedScalarResult,
     RetainedSourceReference,
 )
-from app.services.retained_balance import balance_resolver_digest
-from app.services.retained_balance_observations import balance_input, balance_observation
+from app.services.balance.retained import (
+    balance_input,
+    balance_observation,
+    balance_resolver_digest,
+    replay_balance,
+)
 from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.retained_input_files import (
     CHUNK_FORMAT_VERSION,
@@ -47,7 +51,6 @@ from app.services.retained_input_files import (
 )
 from app.services.retained_publication import _root_digest
 from app.services.retained_records import ScalarObservationStream, _input
-from app.services.retained_run_facts import evaluate_retained_balance
 from app.services.retained_storage import (
     RetainedStorageError,
     retained_file_exclusion,
@@ -310,5 +313,5 @@ def replay_retained_balance(
     return (
         context,
         {key: balance_input(context, key, records) for key, records in observations.items()},
-        evaluate_retained_balance(context, observations),
+        replay_balance(context, observations),
     )

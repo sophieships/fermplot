@@ -396,7 +396,7 @@ compare with the stored spec.
 The version is the integer `2` and has no default. `inputs` is a closed map from role to
 the `SpecInput` above: metric, source kind, acquisition selection and assay method. A
 method reads its own roles; a missing required role, or a role the method does not
-read, fails validation. The method fixes the result unit, so the spec has no `output`.
+read, fails validation. The calculation determines the result unit, so the spec has no `output`.
 Only `closure:v1` also reads a species list ("Closures" below).
 
 Stored balance definitions take volume from the run and refuse `inputs.volume` with `422` and item code `volume_from_run`.
@@ -412,10 +412,12 @@ no catalog unit.
 | Method | Required roles | Optional roles | Result |
 | --- | --- | --- | --- |
 | `net_formation:v1` | `concentration` | `sampled_volume`, `delivered` | g |
+| `volumetric_productivity:v1` | `concentration` | `sampled_volume`, `delivered` | g/(L·h) |
 | `yield:v1` | `formed_concentration` (or `formed_optical_density`), `consumed_concentration` | `sampled_volume`, `formed_optical_density`, `formed_delivered`, `consumed_delivered` | g/g |
 | `growth_rate_on_amounts:v1` | `concentration` | `sampled_volume` | 1/h |
-| `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
-| `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h) |
+| `specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h), pg/cell/day, or pmol/cell/day |
+| `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | g/(g·h), pg/cell/day, or pmol/cell/day |
+| `viable_cell_integrals:v1` | `biomass` | None | cells·day (IVCC) and cells·day/L (IVCD) |
 | `closure:v1` | None | `sampled_volume` | mol/mol |
 | `mass_closure:v1` | None | `sampled_volume`, `oxygen_uptake`, `carbon_dioxide_release` | g/g |
 
@@ -449,12 +451,18 @@ number with no default: the widest online segment, two consecutive readings of o
 input, that a value or an integral may interpolate across. See the
 [balance clock rules](reactor-balance-clocks.md#reading-times).
 
-`evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
-one `RunEvaluationInput` per role, the metric identities, the run facts and their channels.
-`load_run_facts` reads declarations and `apply_run_facts` builds the reactor record from those
-facts and the admitted channels. The run supplies the working volume, withdrawals, deliveries,
-initial charges, sample order and calibrations. A `sampled_volume` role supplies analytical
-withdrawals when present. The vessel step is shared by all balance methods.
+`evaluate_balance_spec` in `app.services.balance.evaluator` evaluates the registered balance methods.
+It takes one `RunEvaluationInput` per key from `spec_inputs`, the metric and species
+identities, the run facts and their admitted channels. `BALANCE_METHODS` selects the
+evaluator and supplies the result's implementation version and digest. Retained
+preparation and replay use `evaluate_balance_run` to admit the run channels and resolve
+run gas evidence before calling the spec evaluator.
+
+`read_run_facts` reads declarations and `apply_run_facts` builds the reactor record from
+those facts and the admitted channels. The run supplies the working volume, withdrawals,
+deliveries, initial charges, sample order and calibrations. A `sampled_volume` role
+supplies analytical withdrawals when present. The vessel step is shared by all balance
+methods.
 
 `response_implementation_digests` uses the method digest from `BALANCE_METHODS`
 and the balance resolver digest for balance freshness. An earlier method digest reports
@@ -463,12 +471,33 @@ Balance resolver version 3 resolves the mass closure's run volume, density, evap
 and solution channels, and retains each in-run addition's amount. Mass closure uses
 implementation version 3. For a v2 regression response with the
 same source data and specification, a change to the resolved inputs requires an increase
-to `BALANCE_RESOLVER_VERSION` in `services/retained_balance.py`. A change to the result
-requires an increase to that method's version in `services/scientific_balance.py`.
+to `BALANCE_RESOLVER_VERSION` in `services/balance/retained/resolve.py`. A change to the result
+requires an increase to that method's version in `services/balance/evaluator/methods.py`.
 The API publishes balance methods and reasons in `MethodName` and `ReasonCode`. The
 inputs arrive on the run's clock: deciding that they share one (same source, an origin or
 a declared alignment) belongs to the resolver that produces them, and the evaluator checks
 no source or origin.
+
+### Volumetric productivity
+
+`volumetric_productivity:v1` uses the product species named by the authored concentration
+metric. It pins the catalog unit `g/L/h` and displays g/(L·h). Its parameters include the
+required `variant` and the common `max_bracket_gap_hours`. `whole_cycle` requires finite,
+nonnegative `turnaround_hours`, including zero. The other variants refuse that parameter.
+
+`final_pre_harvest`, `culture_average`, and `whole_cycle` require an `all` window.
+`production_phase` requires an `event_span`. The start of the resolved span sets
+the starting amount and time. The final harvest sets the closing time for every
+variant. The response editor uses the final harvest as the end selector when it
+creates the span. Product classes and their default production start events are
+not yet defined.
+
+`calculation.product_matrix` defaults to `broth`. For `supernatant`, declare a liquid
+fraction in (0, 1] on the run's working volume source. The result retains the sample
+share, the turnaround label when applicable, and the selected event identity for
+production phase. The input snapshot pins the resolved harvest for replay. The
+[reactor balance contract](reactor-balance.md#volumetric-productivity) gives the
+volume-time conventions, refusals, and batch, fed-batch, and opening-amount reference cases.
 
 ### Stored balance results
 
@@ -581,8 +610,11 @@ is a later step of #2066.
 
 The two specific rate methods require `direction`, either `formation` or `consumption`.
 They use concentration metrics for `species` and `biomass` and the numerator species'
-delivered mass for `delivered`. See the [specific rates balance](reactor-balance.md#specific-rates)
-for the shared observation span, exposure and fit.
+delivered mass for `delivered`. A biomass concentration in a cells-per-volume unit
+gives pg/cell/day or pmol/cell/day, according to the numerator species.
+The same count concentration can supply growth on amounts or both viable-cell integrals.
+See the [specific rates balance](reactor-balance.md#specific-rates) for the shared
+observation span, exposure and fit.
 
 ### Biomass from optical density (2026-12-02)
 
@@ -638,17 +670,14 @@ and whether the cells use it. It checks that:
 An entry's problem is keyed `species.<index>`, counting from 0, and an input's problem
 `species.<index>.<input>`.
 
-No input holds a liquid fraction yet. So every concentration is read per litre of broth,
-and the evidence says so for each species.
+Closures read every concentration per liter of broth and record that basis for each
+species. Closures do not read the run's liquid fraction.
 
-`evaluate_closure` (`services/scientific_closure.py`) evaluates one run. It takes the spec,
-one input per role and per entry input (keyed by role or entry key, as `spec_inputs` keys
-them), the catalog facts of the role check, and the run facts and their channels. A spec whose
-metrics do not fit is a caller defect.
-The inputs are bucketed as above. An entry's concentration and optical density keep the
-requested window. Its delivered and removed inputs are online. An unassayed entry's
-delivered counter also includes pre-window observations so the balance can check the
-history that establishes opening inventory.
+`evaluate_balance_spec` checks the closure's catalog facts before admitting its inputs.
+A spec whose metrics do not fit is a caller defect. An entry's concentration and optical
+density keep the requested window. Its delivered and removed inputs are online. An
+unassayed entry's delivered counter also includes pre-window observations so the balance
+can check the history that establishes opening inventory.
 
 A zero-weight species supplies observation buckets for each resolved acquisition. Its
 unresolved context or non-finite readings do not refuse the closure, except for a gas
@@ -714,7 +743,7 @@ Each gas input's [calculation unit](reactor-gas.md#inputs) is fixed by its kind.
 Authoring reports a unit problem at the input's path when the catalog cannot convert
 the metric's canonical unit to that calculation unit. Inlet and outlet mole fractions
 accept an explicit dimensionless identity. Every gas input is online. The evaluator
-builds the totals (`scientific_gas.gas_totals`) and puts
+builds the totals (`balance.evaluator.gas_totals`) and puts
 them in the record as oxygen delivered and carbon dioxide removed, both flow-only. A
 closure's `gas` holds those totals with their form, outlet-flow method and setpoint lines.
 

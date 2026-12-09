@@ -5,9 +5,9 @@ from uuid import UUID
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
 from app.schemas.run_volumes import RunVolumeSourceDeclare
-from app.services.reactor_record import OpeningContext, Series
-from app.services.run_balance_inputs import RunFacts
-from app.services.scientific_balance import evaluate_balance
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import OpeningContext, Series
+from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import (
     Observation,
     Outcome,
@@ -117,7 +117,7 @@ def evaluate_fixture(
     )
     if identities is None:
         identities = {UNIT: MetricIdentity("concentration", formation_species)}
-    return evaluate_balance(spec, supplied, identities, facts=facts, channels=channels)
+    return evaluate_balance_spec(spec, supplied, identities, {}, facts=facts, channels=channels)
 
 
 def evaluate_run(method, inputs, window=None, gap=GAP, *, inoculation=0, direction=None):

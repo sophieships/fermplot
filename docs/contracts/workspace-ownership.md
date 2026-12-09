@@ -27,6 +27,7 @@ not built.
 | `Experiment` | Direct `workspace_id` |
 | `ExperimentAnalysisPlanRevision` | Direct `workspace_id`, matching its experiment and authored change |
 | `Run` | Direct `workspace_id` |
+| `Vessel` | Direct `workspace_id` |
 | `UploadedFile` | Direct `workspace_id` |
 | `DataSource` | Direct `workspace_id` |
 | `Measurement` | Direct `workspace_id` |
@@ -101,6 +102,7 @@ lineage that spans several inherited tables.
 | Relationship | Mechanism |
 | --- | --- |
 | Run → experiment | Composite FK |
+| Run → vessel | Composite FK |
 | Analysis plan revision → experiment and authored change | Composite FKs, with the change link deferred |
 | Source → run/upload | Composite FKs |
 | Measurement → optional run/upload | Composite FKs |

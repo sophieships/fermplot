@@ -15,10 +15,10 @@ const inferFileKind = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
 
 vi.mock(
-  '@/lib/api',
+  '@/lib/api/client',
   () =>
     ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api')
+      typeof import('@/lib/api/client')
     >
 );
 vi.mock(

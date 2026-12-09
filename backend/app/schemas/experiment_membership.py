@@ -22,6 +22,7 @@ class BoundUnitCreate(BaseModel):
     design_role: DesignRoleInput = "unspecified"
     replicate_kind: ReplicateKindInput = "unspecified"
     block_label: Program = None
+    whole_plot_label: Program = None
     replicate_group: Program = None
     placement: Program = None
     note: LongText = None

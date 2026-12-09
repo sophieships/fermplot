@@ -1,7 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
+import { decodeRunData } from '@/lib/api/endpoints/run-series';
+import {
+  FIXTURE_ACQUISITION_ID,
+  fixtureDescriptor,
+  fixtureOrigin,
+  fixtureRunReadFields,
+} from '@/lib/validation/__tests__/series-fixtures';
+import { buildRunMetricPanels } from '../../lib/run-panel-data';
 
 const state = vi.hoisted(() => ({
   throwFor: new Set<string>(),
@@ -107,6 +114,62 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.restoreAllMocks());
+
+it('renders a decoded run panel and shows the flagged point on hover', async () => {
+  const data = decodeRunData({
+    ...fixtureRunReadFields,
+    run_id: 'run-1',
+    catalog_fingerprint: 'a'.repeat(64),
+    data_revision: '0',
+    origin_ts_utc: null,
+    origin_kind: null,
+    samples: [],
+    sample_total: 0,
+    assay_results: [],
+    assay_result_total: 0,
+    assay_censored_results: [],
+    assay_censored_total: 0,
+    metric_definitions: [],
+    events: [],
+    phases: [],
+    warnings: [],
+    quality_exclusions: [],
+    quality_filter: ['good', 'suspect'],
+    unified_time: [0, 6],
+    downsampled: false,
+    variables: [
+      {
+        acquisition_id: FIXTURE_ACQUISITION_ID,
+        series_id: 'titer',
+        variable_name: 'titer',
+        variable_display_name: 'Titer',
+        descriptor: fixtureDescriptor(undefined, { unit_symbol: 'g/L' }),
+        unit: 'g/L',
+        observation_origins: {
+          kind: 'source_cell',
+          data_source_id: FIXTURE_ACQUISITION_ID,
+          column_name: 'Titer',
+          row_steps: [1, 2],
+        },
+        times: [0, 6],
+        values: [1, 2],
+        qualities: ['good', 'suspect'],
+        breaks: [[0, 'cadence']],
+        median_interval_hours: 6,
+        terminal_gap_reason: null,
+        original_point_count: 2,
+        downsampled: false,
+      },
+    ],
+  });
+  state.cursorHours = 6;
+  renderGrid(buildRunMetricPanels(data, ['titer'], { series: [], excluded: [] }, 1000));
+  const chart = screen.getByTestId('metric-panel');
+  expect(chart).toHaveAttribute('data-metric', 'Titer');
+  fireEvent.mouseMove(screen.getByTestId('metric-panel-grid'), { clientX: 100, clientY: 100 });
+  await userEvent.setup().click(chart);
+  expect(screen.getByTestId('metric-hover-card')).toHaveTextContent('Suspect: Titer');
+});
 
 describe('MetricPanelGrid partial failure', () => {
   it('keeps one panel’s failure inside that panel', async () => {

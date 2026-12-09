@@ -12,6 +12,7 @@ import {
   revisionReceipt,
   setupRequests,
 } from './analysis-plan-fixtures';
+import { factor } from './experiment-design-fixtures';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
@@ -266,4 +267,48 @@ it('labels retired responses in both editors and lets their declarations be remo
   await user.click(dialog.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes()[0]?.body))).toEqual({ document: { schema_version: 1 } });
+});
+
+it('authors factor strata and reads the labels stored on planned units', async () => {
+  const { writes } = setupRequests({
+    units: [
+      {
+        id: 'eeeeeeee-1111-4222-8333-444444444444',
+        position: 1,
+        current_run_id: null,
+        label: 'Reactor 1',
+        sample_role: 'treatment',
+        design_role: 'factorial',
+        replicate_kind: 'independent',
+        block_label: null,
+        whole_plot_label: 'Media batch 3',
+        replicate_group: null,
+        placement: null,
+        note: null,
+        retired_at: null,
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  render(<DesignAnalysisPlanPanel experimentId={experiment.id} active readOnlyReason={null} />, {
+    wrapper: testQueryWrapper(makeQueryClient()),
+  });
+  await user.click(await screen.findByRole('button', { name: 'Revise' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Revise analysis plan' }));
+  const stratum = await dialog.findByRole('combobox', { name: 'Temperature stratum' });
+  expect(stratum).toHaveDisplayValue('Undeclared');
+  await user.selectOptions(stratum, 'sub_plot');
+  expect(stratum).toHaveDisplayValue('Sub-plot');
+  await user.selectOptions(stratum, 'whole_plot');
+  await user.click(dialog.getByText('Whole-plot labels'));
+  expect(await dialog.findByText('Media batch 3')).toBeVisible();
+  expect(dialog.getByText('Reactor 1')).toBeVisible();
+  await user.click(dialog.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes()[0]?.body))).toEqual({
+    document: {
+      schema_version: 1,
+      factor_strata: [{ factor_id: factor.id, stratum: 'whole_plot' }],
+    },
+  });
 });

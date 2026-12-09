@@ -11,6 +11,7 @@ from app.api.ingestion_queue import (
     ingestion_command,
     refuse_active_generation,
 )
+from app.api.upload_sources import refuse_reinterpreted_source
 from app.core.attempt_policies import policy_for
 from app.core.auth import require_auth
 from app.core.authorization import (
@@ -53,6 +54,7 @@ from app.schemas.ingestion import (
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.ingestion_failure_messages import safe_failure_message
+from app.services.run_commands import locked_run
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
     enqueue_audited_reprocess_job,
@@ -338,20 +340,23 @@ def get_ingestion_job(
 
 def _visible_job(
     db: Session, principal: Principal, job_id: UUID, *, lock: bool = False
-) -> IngestionJob:
-    """Return the job the principal's workspace can see, or raise not-found."""
+) -> tuple[IngestionJob, DataSource]:
+    """Return the job and its source inside the principal's workspace."""
     query = scope_workspace_query(
-        db.query(IngestionJob).join(DataSource, IngestionJob.data_source_id == DataSource.id),
+        db.query(IngestionJob, DataSource).join(
+            DataSource, IngestionJob.data_source_id == DataSource.id
+        ),
         DataSource.workspace_id,
         principal,
     ).filter(IngestionJob.id == job_id)
     if lock:
-        # Not the joined source: that lock would serialize uploads and requeues on it.
-        query = query.with_for_update(of=IngestionJob).populate_existing()
-    job = query.first()
-    if job is None:
+        # FOR NO KEY UPDATE lets a running attempt retain its foreign-key locks on the job.
+        query = query.with_for_update(of=IngestionJob, key_share=True).populate_existing()
+    row = query.first()
+    if row is None:
         raise workspace_not_found()
-    return job
+    job, source = row
+    return job, source
 
 
 def _visible_source(db: Session, principal: Principal, source_id: UUID) -> DataSource:
@@ -368,7 +373,9 @@ def _visible_source(db: Session, principal: Principal, source_id: UUID) -> DataS
 
 def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandResult:
     """Reset one terminal generation under its row lock, so a second actor sees a claim."""
-    job = _visible_job(db, context.actor, job_id, lock=True)
+    _, source = _visible_job(db, context.actor, job_id)
+    run = locked_run(db, context, source.run_id)
+    job, source = _visible_job(db, context.actor, job_id, lock=True)
     if not _retry_allowed(job, context.actor):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -379,6 +386,7 @@ def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandR
             },
         )
     refuse_active_generation(db, job.data_source_id, exclude_job_id=job.id)
+    refuse_reinterpreted_source(db, run.id, source.checksum, source.interpretation_fingerprint)
     before = {
         "status": job.status,
         "current_step": job.current_step,
@@ -403,7 +411,11 @@ def _stage_retry(db: Session, context: CommandContext, job_id: UUID) -> CommandR
 def _stage_reprocess(db: Session, context: CommandContext, source_id: UUID) -> CommandResult:
     """Queue a new reprocess generation for a source with no active one."""
     data_source = _visible_source(db, context.actor, source_id)
+    run = locked_run(db, context, data_source.run_id)
     refuse_active_generation(db, data_source.id)
+    refuse_reinterpreted_source(
+        db, run.id, data_source.checksum, data_source.interpretation_fingerprint
+    )
     job = enqueue_audited_reprocess_job(db, context, data_source)
     return CommandResult(202, "ingestion_job", job.id, None, None)
 
@@ -433,7 +445,7 @@ def retry_ingestion_job(
         CommandRequest("ingestion.retry", key, path={"job_id": str(job_uuid)}, body={}),
         handler=lambda context: _stage_retry(db, context, job_uuid),
         check_visibility=lambda: _visible_job(db, actor, job_uuid),
-        source_of=lambda: _visible_job(db, actor, job_uuid).data_source_id,
+        source_of=lambda: _visible_job(db, actor, job_uuid)[1].id,
         exclude_job_id=job_uuid,
     )
 

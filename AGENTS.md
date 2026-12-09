@@ -111,10 +111,12 @@ needs fixing.
 ## Public text
 
 - Commit messages, pull request and issue titles and bodies, comments and files are
-  public. They carry no local file paths, links into private notes, session IDs or
+  public. They carry no local file paths, links into private notes, local session IDs or
   transcript paths, host or machine names, user names or cloud account IDs. Write a
   placeholder (`<build-host>`, `<aws-account-id>`) or describe the evidence in words;
-  evidence that needs the details stays outside the repository.
+  evidence that needs the details stays outside the repository. The `Claude-Session:`
+  trailer and session link that Claude Code on the web adds to commits and pull request
+  bodies may stay.
 - `repo-gates public-text` checks this: the pre-commit hook the staged lines, the
   `commit-msg` hook the message, `make public-text` (part of `make gates`) the commits
   since `BASE_REF`, and the `Public text` workflow a pull request's commits, title and
@@ -163,9 +165,9 @@ experiment and revision names, and timestamp column defaults.
   database (`docs/pre-v0-1-migration-policy.md`).
 - Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
   (`services/scientific_methods.py`) for scalar evaluation, the method's entry in
-  `BALANCE_METHODS` (`services/scientific_balance.py`) for a balance, `RESOLVER_VERSION`
+  `BALANCE_METHODS` (`services/balance/evaluator/methods.py`) for a balance, `RESOLVER_VERSION`
   (`services/retained_execution.py`) and `BALANCE_RESOLVER_VERSION`
-  (`services/retained_balance.py`) for input resolution. The version is what marks
+  (`services/balance/retained/resolve.py`) for input resolution. The version is what marks
   stored results stale (`docs/contracts/scientific-specifications.md`).
 - A spec or pull request that adds or changes a computed number names the published
   method or standard it follows, cites it in the contract, and adds a reference case where
@@ -195,13 +197,12 @@ experiment and revision names, and timestamp column defaults.
   caller; ruff rejects a blind `except` without a `noqa: BLE001 - reason`. A parser that
   rejects a value records which value and why, as `services/assay_csv.py` does.
 - New write handlers go through `run_scoped_command` (`api/command_routes.py`), which
-  takes the advisory lock, re-checks live workspace authority and records a receipt;
+  uses the authority resolved at admission, takes the advisory lock and records a receipt.
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/response_preview.py`) is not copied into new code.
-  Global writes (settings, units, metrics, organisms, users, access requests) go through
-  `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
-  instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
+  Platform and credential writes go through `run_global_command`
+  (`services/global_commands.py`, `docs/contracts/workspace-writer-inventory.md`).
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not

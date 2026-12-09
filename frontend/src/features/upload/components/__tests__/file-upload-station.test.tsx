@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
@@ -16,10 +16,10 @@ const stage = vi.hoisted(() => vi.fn());
 const ambrChannels = vi.hoisted(() => vi.fn());
 
 vi.mock(
-  '@/lib/api',
+  '@/lib/api/client',
   () =>
     ({ apiClient: { get: getTimezone, post: vi.fn() } }) satisfies ApiModuleMock<
-      typeof import('@/lib/api')
+      typeof import('@/lib/api/client')
     >
 );
 vi.mock(
@@ -232,6 +232,47 @@ it.each([
   expect(screen.getByText(text)).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'Channels' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+});
+
+it.each([
+  [503, 'Service Unavailable'],
+  [429, 'Too Many Requests'],
+])(
+  'retries staging after HTTP %i and enables upload with the staged file',
+  async (status, message) => {
+    stage.mockRejectedValueOnce(new APIError(status, message));
+    const file = await choose('station.zip');
+    confirmClock();
+
+    const alert = await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    expect(stage).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    await screen.findByRole('group', { name: 'Channels' });
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(stage).toHaveBeenCalledTimes(2);
+    const key = stage.mock.calls[0][1];
+    expect(key).toEqual(expect.any(String));
+    expect(stage).toHaveBeenLastCalledWith(file, key);
+    await upload();
+    expect(sent().get('staged_file_id')).toBe(STAGED_ID);
+  }
+);
+
+it('shows a final staging refusal without a retry', async () => {
+  stage.mockRejectedValueOnce(
+    new APIError(422, 'Unprocessable Entity', {
+      detail: { code: 'ambr_zip_invalid', message: 'The ZIP cannot be read' },
+    })
+  );
+  await choose('station.zip');
+  confirmClock();
+
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  expect(stage).toHaveBeenCalledTimes(1);
 });
 
 it('shows why the channel read failed and reads again on retry', async () => {

@@ -1,4 +1,5 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
@@ -95,4 +96,32 @@ it('offers a page edit only while the page has an active unit', async () => {
 
   await screen.findByRole('button', { name: 'Add planned unit' });
   expect(screen.queryByRole('button', { name: 'Edit page' })).toBeNull();
+});
+
+it('saves a whole-plot label through the planned unit editor', async () => {
+  vi.mocked(experimentDesignAPI.save).mockResolvedValue({
+    receipt_id: empty.id,
+    idempotency_key: 'ui-test',
+    status_code: 200,
+    operation: 'experiment.design_units.edit',
+    committed_at: '2026-12-09T00:00:00Z',
+    result: { kind: 'experiment', id: experimentId, record_revision: '2', context_revision: '2' },
+  });
+  const user = userEvent.setup();
+  await renderWithProviders(
+    <DesignUnitsPanel experimentId={experimentId} active readOnlyReason={null} />
+  );
+  await user.click(await screen.findByRole('button', { name: 'Edit Unit at position 1' }));
+  await user.type(screen.getByLabelText('Whole-plot label'), 'Media batch 3');
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() =>
+    expect(experimentDesignAPI.save).toHaveBeenCalledWith(
+      experimentId,
+      'design-units',
+      { units: [{ id: empty.id, whole_plot_label: 'Media batch 3' }] },
+      expect.any(String),
+      `"experiment:${experimentId}:1"`,
+      expect.anything()
+    )
+  );
 });

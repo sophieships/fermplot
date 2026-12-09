@@ -14,9 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.schemas.study_effects_screening import EffectsScreeningFit
-from app.services.study_effects import Scale, StudyEffects, fit_study_effects
-from app.services.study_effects_contrasts import ComparisonPlan
-from app.services.study_effects_matrix import Refusal
+from app.services.effects.fit import ComparisonPlan, Refusal, Scale, StudyEffects, fit_study_effects
 from scripts.study_calibration.design import (
     CONTROL_LEVELS,
     FACTORS,
@@ -45,10 +43,13 @@ def summarize(result: StudyEffects | EffectsScreeningFit | Refusal) -> Summary:
     if isinstance(result, EffectsScreeningFit):
         raise ValueError("Interval calibration requires residual degrees of freedom.")
     analysis = math.log if result.scale is Scale.LOG else float
-    return {
-        "df": result.residual_df,
-        "left_out": len(result.left_out),
-        "effects": [
+    effects = []
+    for effect in result.effects:
+        if effect.detectable_effect is None:
+            raise ValueError(
+                f"Interval calibration requires detectable_effect for {effect.factor!r}"
+            )
+        effects.append(
             [
                 effect.factor,
                 effect.level,
@@ -61,8 +62,11 @@ def summarize(result: StudyEffects | EffectsScreeningFit | Refusal) -> Summary:
                 effect.standard_error,
                 effect.adjustment,
             ]
-            for effect in result.effects
-        ],
+        )
+    return {
+        "df": result.residual_df,
+        "left_out": len(result.left_out),
+        "effects": effects,
         "terms": [[list(term.factors), term.p_value, term.resolved] for term in result.terms],
     }
 

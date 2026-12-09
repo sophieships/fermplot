@@ -3,26 +3,18 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Sequence
 from uuid import UUID
 
-from fastapi import HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
-from app.models.domain import (
-    DataSource,
-    MeasurementChannel,
-    MetricMapping,
-    ProcessPhase,
-    Run,
-)
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import ProcessPhase, Run
 from app.schemas.auth import Principal
 from app.schemas.data_revision import RunDataRevision
 from app.schemas.ph_calibration import ReadingNotes
@@ -38,11 +30,7 @@ from app.schemas.series import (
     SeriesView,
     TerminalGapReason,
 )
-from app.services.audit_snapshots import (
-    AnalysisWarningCode,
-    JsonValue,
-    analysis_warning_snapshot,
-)
+from app.services.audit_snapshots import AnalysisWarningCode
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import (
     ChannelQualityExclusion,
@@ -57,8 +45,10 @@ from app.services.event_anchors import (
 )
 from app.services.scientific_catalog import (
     read_catalog_epoch,
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
 )
+from app.services.series_diagnostics import SeriesDiagnostic, series_diagnostic
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +56,7 @@ SERIES_REDUCTION_ALGORITHM = "minmax"
 SERIES_REDUCTION_VERSION = 1
 
 SeriesAlignment = Literal["relative", "absolute"]
+_SeriesKey = tuple[str, UUID, UUID, int | None, UUID | None, str | None]
 
 
 @dataclass(frozen=True)
@@ -93,10 +84,11 @@ class SeriesSelection:
 
 @dataclass(frozen=True)
 class SeriesScope:
-    """Visible runs of one snapshot with the catalogue identity they were read under."""
+    """Visible runs and the catalogue fingerprints for request pins and series descriptors."""
 
     runs: tuple[Run, ...]
     catalog_fingerprint: str
+    catalog_rows_fingerprint: str
     catalogue_epoch: int
 
     @property
@@ -132,7 +124,7 @@ class PreparedSeries:
     variable_display_name: str
     unit: str | None
     source_unit_ids: frozenset[UUID]
-    observation_origins: tuple[dict, ...]
+    observation_origins: tuple[dict[str, str | int], ...]
     times: tuple[float, ...]
     source_time_hours: tuple[float, ...]
     timestamps: tuple[datetime | None, ...]
@@ -180,20 +172,12 @@ class PreparedSeriesMetric:
 
 
 @dataclass(frozen=True)
-class SeriesDiagnostic:
-    """One structured selection or compatibility fact about the prepared series."""
-
-    code: str
-    message: str
-    detail: Mapping[str, JsonValue]
-
-
-@dataclass(frozen=True)
 class PreparedSeriesRead:
     """Closed detached result of one bounded series preparation."""
 
     selection: SeriesSelection
     catalog_fingerprint: str
+    catalog_rows_fingerprint: str
     catalogue_epoch: int
     input_revisions: tuple[RunDataRevision, ...]
     event_alignment: EventAlignment | None
@@ -203,8 +187,8 @@ class PreparedSeriesRead:
     missing_series: tuple[PreparedMissingSeries, ...]
     metrics: tuple[PreparedSeriesMetric, ...]
     diagnostics: tuple[SeriesDiagnostic, ...]
-    quality_exclusions: tuple[dict, ...]
-    eligibility_exclusions: tuple[dict, ...]
+    quality_exclusions: tuple[dict[str, SeriesDescriptor | str | int | None], ...]
+    eligibility_exclusions: tuple[dict[str, UUID | str | int | None], ...]
     discovered_series_count: int
     runs_with_observations: frozenset[str]
     hydrated_measurement_count: int
@@ -227,11 +211,7 @@ class PreparedSeriesRead:
         return self.original_point_count - self.retained_point_count
 
 
-def _diagnostic(code: AnalysisWarningCode, message: str, **detail: JsonValue) -> SeriesDiagnostic:
-    return SeriesDiagnostic(**analysis_warning_snapshot(code=code, message=message, detail=detail))
-
-
-def _series_sort_key(key: tuple) -> tuple:
+def _series_sort_key(key: _SeriesKey) -> tuple[tuple[bool, UUID | int | str | None], ...]:
     """Order native series by their own identity types, so version 2 precedes version 10."""
     return tuple((value is None, value) for value in key[1:])
 
@@ -252,17 +232,21 @@ def resolve_series_scope(
     found = {str(run.id): run for run in runs}
     missing_run_ids = [run_id for run_id in run_ids if run_id not in found]
     if missing_run_ids:
-        raise HTTPException(status_code=404, detail={"code": missing_code})
+        raise Refusal(RefusalKind.NOT_FOUND, missing_code)
+    catalog_rows_fingerprint = scientific_catalog_fingerprint(db)
     return SeriesScope(
         runs=tuple(found[run_id] for run_id in run_ids),
-        catalog_fingerprint=scientific_catalog_fingerprint(db),
+        catalog_fingerprint=run_data_catalog_fingerprint(
+            db, catalog_rows_fingerprint=catalog_rows_fingerprint
+        ),
+        catalog_rows_fingerprint=catalog_rows_fingerprint,
         catalogue_epoch=read_catalog_epoch(db),
     )
 
 
 def _quality_exclusion_payload(
     exclusion: ChannelQualityExclusion, catalog_fingerprint: str, view: SeriesView
-) -> dict:
+) -> dict[str, SeriesDescriptor | str | int | None]:
     """Attach the consumed snapshot identity to one quality-excluded native series."""
     identity = exclusion.identity
     return {
@@ -273,61 +257,6 @@ def _quality_exclusion_payload(
         "quality": exclusion.quality,
         "count": exclusion.count,
     }
-
-
-def no_curated_measurement_diagnostics(
-    db: Session,
-    actor: Principal,
-    *,
-    run_ids: Sequence[str],
-    runs_with_points: set[str],
-) -> list[SeriesDiagnostic]:
-    """Report every selected run that holds no curated measurements at all.
-
-    Counts the points of the run's channel rows, not the filtered result, so "never
-    ingested" and "filters dropped every point" stay distinguishable.
-    """
-    candidates = [run_id for run_id in run_ids if run_id not in runs_with_points]
-    if not candidates:
-        return []
-
-    curated_counts = {
-        str(run_id): count
-        for run_id, count in scope_workspace_query(
-            db.query(MeasurementChannel.run_id, func.sum(MeasurementChannel.point_count)),
-            MeasurementChannel.workspace_id,
-            actor,
-        )
-        .filter(MeasurementChannel.run_id.in_(candidates))
-        .group_by(MeasurementChannel.run_id)
-        .all()
-    }
-    empty_run_ids = [run_id for run_id in candidates if curated_counts.get(run_id, 0) == 0]
-    if not empty_run_ids:
-        return []
-
-    unresolved_by_run = {
-        str(run_id): count
-        for run_id, count in db.query(DataSource.run_id, func.count(MetricMapping.id))
-        .join(MetricMapping, MetricMapping.data_source_id == DataSource.id)
-        .filter(
-            DataSource.run_id.in_(empty_run_ids),
-            MetricMapping.measurement_type_id.is_(None),
-            MetricMapping.ignore_reason.is_(None),
-        )
-        .group_by(DataSource.run_id)
-        .all()
-    }
-
-    return [
-        _diagnostic(
-            AnalysisWarningCode.NO_CURATED_MEASUREMENTS,
-            f"Run '{run_id}' has no curated measurements; its upload produced no mapped columns.",
-            run_id=run_id,
-            unresolved_mapping_count=unresolved_by_run.get(run_id, 0),
-        )
-        for run_id in empty_run_ids
-    ]
 
 
 def _anchor_alignment(
@@ -341,7 +270,7 @@ def _anchor_alignment(
             by_run[run_id] = anchor
             continue
         diagnostics.append(
-            _diagnostic(
+            series_diagnostic(
                 AnalysisWarningCode.MISSING_ANCHOR,
                 f"Run '{anchor.run_id}' is missing event anchor '{anchor.event_type}'.",
                 run_id=run_id,
@@ -358,7 +287,7 @@ def _phase_diagnostics(
     selection: SeriesSelection,
     diagnostics: list[SeriesDiagnostic],
 ) -> None:
-    if not selection.phase_filter:
+    if selection.phase_filter is None:
         return
     covered = {
         str(phase.run_id)
@@ -370,7 +299,7 @@ def _phase_diagnostics(
         .all()
     }
     diagnostics.extend(
-        _diagnostic(
+        series_diagnostic(
             AnalysisWarningCode.MISSING_PHASE,
             f"Run '{run_id}' has no phase '{selection.phase_filter}'.",
             run_id=run_id,
@@ -400,7 +329,7 @@ def _non_numeric_diagnostics(
             extra={"run_id": run_id, "variable_name": variable_name, "row_count": count},
         )
         diagnostics.append(
-            _diagnostic(
+            series_diagnostic(
                 AnalysisWarningCode.NON_NUMERIC_SKIPPED,
                 f"Skipped {count} measurement row(s) for '{variable_name}' without numeric values.",
                 run_id=run_id,
@@ -422,7 +351,7 @@ def _compatibility_diagnostics(
         metric_units = units.get(variable_name, set())
         if len(metric_units) > 1:
             diagnostics.append(
-                _diagnostic(
+                series_diagnostic(
                     AnalysisWarningCode.UNIT_MISMATCH,
                     f"Metric '{variable_name}' has multiple units; "
                     "values are returned without conversion.",
@@ -430,11 +359,11 @@ def _compatibility_diagnostics(
                     units=sorted(metric_units),
                 )
             )
-        if selection.requested_unit and (
+        if selection.requested_unit is not None and (
             not metric_units or selection.requested_unit not in metric_units
         ):
             diagnostics.append(
-                _diagnostic(
+                series_diagnostic(
                     AnalysisWarningCode.UNSAFE_CONVERSION,
                     f"Metric '{variable_name}' was requested as "
                     f"'{selection.requested_unit}' but conversion is not automatic.",
@@ -444,7 +373,7 @@ def _compatibility_diagnostics(
                 )
             )
     diagnostics.extend(
-        _diagnostic(
+        series_diagnostic(
             AnalysisWarningCode.METHOD_MISMATCH,
             f"Metric '{variable_name}' has multiple methods.",
             variable_name=variable_name,
@@ -454,7 +383,7 @@ def _compatibility_diagnostics(
         if len(values) > 1
     )
     diagnostics.extend(
-        _diagnostic(
+        series_diagnostic(
             AnalysisWarningCode.BASIS_MISMATCH,
             f"Metric '{variable_name}' has multiple reporting bases.",
             variable_name=variable_name,
@@ -611,7 +540,7 @@ def prepare_series(
         )
 
     series: list[PreparedSeries] = []
-    excluded_series: dict[tuple, RunComparisonMissingReason] = {}
+    excluded_series: dict[_SeriesKey, RunComparisonMissingReason] = {}
     # A series query that names its metrics gets them back in that order: a saved comparison is
     # drawn in the order the reader chose, not in alphabetical order of the stored codes.
     metric_order = (
@@ -648,7 +577,7 @@ def prepare_series(
             # place, against a relation nothing enforces.
             excluded_series[key] = "missing_absolute_timestamps"
             diagnostics.append(
-                _diagnostic(
+                series_diagnostic(
                     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
                     f"Series '{variable_name}' for run '{run_id}' is excluded from "
                     f"'{selector or selection.alignment}' alignment: "
@@ -693,7 +622,7 @@ def prepare_series(
         )
         series.append(
             PreparedSeries(
-                descriptor=identity.descriptor(scope.catalog_fingerprint, views[run_id]),
+                descriptor=identity.descriptor(scope.catalog_rows_fingerprint, views[run_id]),
                 run_id=run_id,
                 variable_name=variable_name,
                 variable_display_name=item.variable_display_name,
@@ -724,7 +653,7 @@ def prepare_series(
         )
         if decimated.original_point_count > len(retained):
             diagnostics.append(
-                _diagnostic(
+                series_diagnostic(
                     AnalysisWarningCode.SERIES_DOWNSAMPLED,
                     f"Series '{variable_name}' for run '{run_id}' was "
                     f"downsampled from {decimated.original_point_count} to "
@@ -751,7 +680,7 @@ def prepare_series(
         PreparedMissingSeries(
             run_id=identity.run_id,
             variable_name=identity.variable_name,
-            descriptor=identity.descriptor(scope.catalog_fingerprint, views[identity.run_id]),
+            descriptor=identity.descriptor(scope.catalog_rows_fingerprint, views[identity.run_id]),
             reason=excluded_series.get(
                 key,
                 "ineligible_observations" if key in ineligible_keys else "no_numeric_measurements",
@@ -792,6 +721,7 @@ def prepare_series(
     return PreparedSeriesRead(
         selection=selection,
         catalog_fingerprint=scope.catalog_fingerprint,
+        catalog_rows_fingerprint=scope.catalog_rows_fingerprint,
         catalogue_epoch=scope.catalogue_epoch,
         input_revisions=scope.input_revisions,
         event_alignment=event_alignment if anchored else None,
@@ -823,7 +753,9 @@ def prepare_series(
         ),
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(
-            _quality_exclusion_payload(item, scope.catalog_fingerprint, views[item.identity.run_id])
+            _quality_exclusion_payload(
+                item, scope.catalog_rows_fingerprint, views[item.identity.run_id]
+            )
             for item in result.quality_exclusions
         ),
         eligibility_exclusions=tuple(result.eligibility_exclusions),

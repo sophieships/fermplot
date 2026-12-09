@@ -23,7 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.value_fidelity_oracle import API_KEY, FILE_SPECS, ingest_file
+from tests.unit_resolution_support import ingest_auth as ingest_auth
+from tests.value_fidelity_oracle import FILE_SPECS, ingest_file
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -63,19 +64,17 @@ class _Ordinals:
         return f'{match["clock"]}"wall-clock"'
 
 
-def _get(client, path: str):
-    response = client.get(path, headers={"X-Api-Key": API_KEY})
+def _get(client, path: str, auth: str):
+    response = client.get(path, headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     return response
 
 
-def test_run_export_bundle_members_match_the_golden_files(
-    requires_postgres, client, monkeypatch, golden
-):
-    ingest_file(client, CORPUS, setenv=monkeypatch.setenv)
+def test_run_export_bundle_members_match_the_golden_files(client, golden, ingest_auth):
+    ingest_file(client, CORPUS, ingest_auth)
     run_id = FILE_SPECS[CORPUS]["run_id"]
 
-    bundle = _get(client, f"/api/runs/{run_id}/export?include={COMPONENTS}").content
+    bundle = _get(client, f"/api/runs/{run_id}/export?include={COMPONENTS}", ingest_auth).content
     archive = zipfile.ZipFile(io.BytesIO(bundle))
     normalize = _Ordinals()
     for member in sorted(archive.namelist()):

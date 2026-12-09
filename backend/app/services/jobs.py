@@ -14,6 +14,7 @@ from app.core.authorization import active_workspace
 from app.core.clock import statement_time
 from app.core.commands import assert_record_revision
 from app.core.job_status import JOB, JOB_LIVE, JOB_TERMINAL, JobActor, JobState
+from app.core.request_logging import current_request_id
 from app.core.state_machine import move_locked
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Job, TargetType
@@ -23,6 +24,7 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
 
 _ROWS_PER_INSERT = 1_000
+REQUEST_ID_PAYLOAD_KEY = "request_id"
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,15 @@ class JobAlreadyLive(Refusal):
         )
 
 
+def _job_payload(arguments: Mapping[str, Any], request_id: str) -> dict[str, Any]:
+    payload = dict(arguments)
+    if request_id:
+        payload[REQUEST_ID_PAYLOAD_KEY] = request_id
+    else:
+        payload.pop(REQUEST_ID_PAYLOAD_KEY, None)
+    return payload
+
+
 def _stage(
     db: Session,
     workspace_id: UUID,
@@ -68,6 +79,7 @@ def _stage(
 ) -> list[UUID]:
     if not jobs:
         return []
+    request_id = current_request_id()
     shared = {
         "workspace_id": workspace_id,
         "receipt_id": receipt_id,
@@ -79,7 +91,7 @@ def _stage(
             "id": job.id,
             "kind": job.kind,
             "max_attempts": job.max_attempts,
-            "payload": dict(job.payload),
+            "payload": _job_payload(job.payload, request_id),
             "dedupe_key": job.dedupe_key,
             "run_after": job.run_after if job.run_after is not None else statement_time(),
         }

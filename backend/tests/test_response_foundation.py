@@ -1240,7 +1240,9 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
         artifact_kinds, "active_workspace", lambda actor: SimpleNamespace(id=workspace)
     )
     monkeypatch.setattr(
-        artifact_kinds, "build_prepared_study_and_cohort", lambda *args: (prepared, prepared)
+        artifact_kinds,
+        "build_prepared_study_and_cohort",
+        lambda *args, **kwargs: (prepared, prepared),
     )
     monkeypatch.setattr(
         artifact_kinds,
@@ -2085,6 +2087,6 @@ def test_table_controls_are_refused_by_kpi_summary_specs(control):
         "response_id": uuid4(),
         "statistic": "candidate_count",
     }
-    assert KpiSpec(**values)
+    assert KpiSpec.model_validate(values)
     with pytest.raises(ValidationError, match="KPI summaries do not accept matrix controls"):
-        KpiSpec(**{**values, "query": {**query, **control}})
+        KpiSpec.model_validate({**values, "query": {**query, **control}})

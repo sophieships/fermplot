@@ -85,6 +85,7 @@ def test_domain_aggregate_exposes_every_partition_model():
         "curation_replay",
         "organisms",
         "species",
+        "vessels",
     ):
         module = import_module(f"app.models.{name}")
         for model_name, model in inspect.getmembers(module, inspect.isclass):

@@ -26,7 +26,7 @@ from app.services.retained_unit_proof import reported_values_explain_channel
 from app.services.scientific_readiness import ReadinessInventory, readiness_digest
 from app.services.unit_resolution import load_unit_resolver
 from tests.response_fixtures import _plan
-from tests.scientific_readiness_fixtures import API_KEY, _apply, _batch, _channel, _override
+from tests.scientific_readiness_fixtures import _apply, _batch, _channel, _override
 from tests.scientific_readiness_fixtures import historical as historical
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -37,6 +37,7 @@ from tests.unit_resolution_support import (
     run_data_admission,
 )
 from tests.unit_resolution_support import gas_flow_ingest_env as gas_flow_ingest_env
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 
 pytestmark = pytest.mark.integration
 
@@ -51,7 +52,9 @@ def _decisions(db, run_id) -> dict:
     return {group["decision"]: group["rows"] for group in review["groups"]}
 
 
-def test_inventory_reconciles_and_contains_without_rewriting_values(historical, tmp_path, client):
+def test_inventory_reconciles_and_contains_without_rewriting_values(
+    ingest_auth, historical, tmp_path, client
+):
     run_id, workspace_id, plan = historical
     with SessionLocal() as db:
         before = db.get(Run, run_id).data_revision
@@ -77,7 +80,7 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(historical, 
         assert db.get(Run, run_id).data_revision == before + 1
         assert _channel(db, run_id).value == [1.0, 2.0]
         assert _decisions(db, run_id) == {"safe": [[0, 1]]}
-    assert run_data_admission(client, API_KEY, str(run_id)) == ({"glucose": [9.25, 2.0]}, [])
+    assert run_data_admission(client, ingest_auth, str(run_id)) == ({"glucose": [9.25, 2.0]}, [])
 
 
 @pytest.mark.parametrize("change", ["value", "revision", "mapping", "digest", "epoch"])
@@ -194,13 +197,17 @@ def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
         assert _decisions(db, run_id) == {"unresolved": [[0, 1]]}
 
 
-def test_inventory_batches_reconcile_without_exceeding_the_batch_budget(historical, client):
+def test_inventory_batches_reconcile_without_exceeding_the_batch_budget(
+    ingest_auth, historical, client
+):
     from app.services.scientific_readiness import BATCH_SIZE
 
     run_id, workspace_id, plan = historical
     count = 2500
     rows = "".join(f"{row},{1000 + row}\n" for row in range(count))
-    detail = ingest(client, API_KEY, "long.csv", f"Time (h),Glucose (mg/L)\n{rows}", str(run_id))
+    detail = ingest(
+        client, ingest_auth, "long.csv", f"Time (h),Glucose (mg/L)\n{rows}", str(run_id)
+    )
     assert detail["status"] == "completed", detail
     with SessionLocal() as db:
         batches = ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30).batches()

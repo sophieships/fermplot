@@ -34,6 +34,7 @@ from app.services.unit_resolution import load_unit_resolver
 from tests.retained_execution_fixtures import assay_source, prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -72,7 +73,7 @@ def _manual_sample(client, headers, run_id) -> str:
 
 
 def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest_env, client):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample_id = _manual_sample(client, headers, create_run("censoring-check"))
     numeric = _manual_result(
         client,
@@ -105,7 +106,7 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
 
 
 def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, client):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("at-time-chart-filter")
     ingestion = ingest(
         client, ingest_env, "readings.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
@@ -127,7 +128,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         db.commit()
 
     body = {
-        "series_representation": "acquisition-v1",
+        "series_representation": "acquisition-v2",
         "run_ids": [run_id],
         "at_times": [{"metric_code": "glucose", "requested_hours": 12}],
         "event_anchor_kind": None,
@@ -152,7 +153,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
 def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category(
     ingest_env, client
 ):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("at-time-sample-frame")
     origin = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
     with SessionLocal() as db:
@@ -191,7 +192,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "alignment": mode,
                 "event_anchor_kind": "inoculation",
@@ -211,7 +212,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
 def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_censored(
     ingest_env, client
 ):
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     run_id = create_run("censored-run-reads")
     ingestion = ingest(
         client,
@@ -250,21 +251,24 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
 
     data = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "od_600"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose", "od_600"]},
         headers=headers,
     )
     assert data.status_code == 200, data.text
     science = data.json()
     assert [
         (row["metric_code"], row["canonical_value_numeric"], row["censoring"])
-        for row in science["assay_results"]
+        for row in decode_assay_groups(science["assay_results"])
     ] == [("glucose", 2.0, None)]
     assert science["assay_result_total"] == 1
     assert [
         (row["id"], row["value_numeric"], row["canonical_value_numeric"], row["censoring"])
-        for row in science["assay_censored_results"]
+        for row in decode_assay_groups(science["assay_censored_results"])
     ] == [(str(bound), 10.04, 10.04, "left")]
-    assert science["assay_censored_results"][0]["descriptor"]["view"]["frame"] == "run_relative"
+    assert (
+        decode_assay_groups(science["assay_censored_results"])[0]["descriptor"]["view"]["frame"]
+        == "run_relative"
+    )
     assert science["assay_censored_total"] == 1
     assert sorted(
         (row["variable_name"], row["ineligibility_reason"], row["count"])
@@ -275,7 +279,7 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
     compared = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [str(run_id)],
             "at_times": [
                 {"metric_code": "glucose", "requested_hours": hours}
@@ -435,7 +439,7 @@ def test_a_projection_of_a_curated_measurement_is_never_censored_or_counted_twic
     response = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [str(fixture.run_id)],
             "at_times": [{"metric_code": "glucose", "requested_hours": 0}],
         },

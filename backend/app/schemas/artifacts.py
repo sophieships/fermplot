@@ -29,6 +29,7 @@ from app.core.job_status import JobStateName
 from app.core.quality import MeasurementQuality
 from app.schemas._series_coordinates import validate_series_coordinates
 from app.schemas.artifact_choices import ArtifactChoiceEvidence
+from app.schemas.artifact_kpi import KpiPayload, KpiStatistic
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import (
     Closed,
@@ -41,7 +42,7 @@ from app.schemas.common import (
     allow_omitted_response_fields,
 )
 from app.schemas.effects_artifacts import EffectsPayload, EffectsSpec
-from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy, SampleRole
+from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedStudy
 from app.schemas.runs import ProcessPhaseRead, RunEventSummary
 from app.schemas.scientific_queries import (
     CompareCapture,
@@ -59,18 +60,6 @@ from app.schemas.series import (
 )
 
 PreparationMode = Literal["inline", "async"]
-KpiStatistic = Literal[
-    "run_count",
-    "minimum",
-    "median",
-    "maximum",
-    "mean",
-    "eligible_count",
-    "candidate_count",
-    "below_range_count",
-    "within_range_count",
-    "above_range_count",
-]
 RENDERER_PROFILE = "interactive-v1"
 PAYLOAD_SCHEMA_BUILD = "artifact-payload-1"
 SUPPORTED_RENDERER_PROFILES = frozenset({RENDERER_PROFILE})
@@ -182,6 +171,7 @@ class KpiSpec(Closed, ResponseModel):
     statistic: KpiStatistic
     block_label: str | None = Field(default=None, min_length=1, max_length=120)
     sample_role: Literal["treatment", "control"] | None = None
+    by_treatment: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def _role_needs_a_statistic_it_has(self) -> "KpiSpec":
@@ -309,53 +299,6 @@ class ResponseTablePayload(Closed):
     kind: Literal["response_table:v1"]
     schema_version: Literal[1] = 1
     matrix: PreparedStudy
-
-
-class KpiContributor(Closed):
-    """One eligible run whose retained scalar contributed to the reported value.
-
-    ``run_label``, ``sample_role`` and ``block_label`` are the run's name and planned unit
-    as they stood at capture; a null role means the run had no planned unit. A KPI frozen
-    before contributors carried them leaves them out, and serializes without them so its
-    stored payload hash still holds.
-    """
-
-    run_id: UUID
-    run_label: str | None = None
-    sample_role: SampleRole | None = None
-    block_label: str | None = None
-    value: FiniteFloat
-    analysis_run_id: UUID
-    analysis_result_id: UUID
-    input_manifest_id: UUID
-
-    @model_serializer(mode="wrap")
-    def _omit_uncaptured(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        data: dict[str, object] = handler(self)
-        for name in ("run_label", "sample_role", "block_label"):
-            if name not in self.model_fields_set:
-                del data[name]
-        return data
-
-
-class KpiPayload(Closed):
-    """One named statistic, its declared scope, denominators and contributing pins."""
-
-    kind: Literal["kpi:v1"]
-    schema_version: Literal[1] = 1
-    response_id: UUID
-    response_label: str
-    objective: str
-    statistic: KpiStatistic
-    block_label: str | None
-    all_blocks: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
-    sample_role: SampleRole | None
-    value: FiniteFloat | None
-    unit_symbol: str | None
-    candidate_count: int = Field(ge=0)
-    eligible_count: int = Field(ge=0)
-    exclusions: dict[str, int]
-    contributors: list[KpiContributor]
 
 
 class ResolvedCitation(Closed):

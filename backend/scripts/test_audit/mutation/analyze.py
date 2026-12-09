@@ -1,11 +1,52 @@
 """Turn pseudo-test results into the functions no covering test checks."""
 
-import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypedDict
+
+from pydantic import TypeAdapter
+
+from scripts.test_audit.mutation.extreme import MutantRecord
 
 KILLS = frozenset({"killed", "timeout"})
+
+
+class _ResultRow(TypedDict):
+    mutant: str
+    test: str
+    outcome: str
+
+
+class _FunctionSummary(TypedDict):
+    file: str
+    line: int
+    function: str
+    tests: list[str]
+
+
+class _VariantSummary(_FunctionSummary):
+    variants: list[str]
+
+
+class _PartialSummary(_FunctionSummary):
+    surviving: list[str]
+    killed: list[str]
+
+
+class PseudoReport(TypedDict):
+    """The classifications and coverage of a set of mutation runs."""
+
+    dropped_tests: list[str]
+    functions: int
+    tested: int
+    pseudo_tested: list[_VariantSummary]
+    partially_tested: list[_PartialSummary]
+    not_applied: list[_VariantSummary]
+
+
+_RESULT_ROW = TypeAdapter(_ResultRow)
+_MUTANT_ROW = TypeAdapter(MutantRecord)
 
 
 @dataclass
@@ -48,7 +89,7 @@ class Results:
 def load_results(paths: Iterable[Path]) -> Results:
     """Merge results files; a pair seen twice keeps both outcomes."""
     results = Results()
-    for row in _rows(paths):
+    for row in _rows(paths, _RESULT_ROW.validate_json):
         if row["mutant"] == "baseline":
             results.baseline.setdefault(row["test"], set()).add(row["outcome"])
         else:
@@ -57,20 +98,23 @@ def load_results(paths: Iterable[Path]) -> Results:
     return results
 
 
-def load_mutants(paths: Iterable[Path]) -> dict[str, dict]:
+def load_mutants(paths: Iterable[Path]) -> dict[str, MutantRecord]:
     """Merge ``mutants.jsonl`` files by mutant id."""
-    return {row["id"]: row for row in _rows(paths)}
+    return {row["id"]: row for row in _rows(paths, _MUTANT_ROW.validate_json)}
 
 
-def pseudo_report(mutants: dict[str, dict], results: Results) -> dict:
+def pseudo_report(mutants: Mapping[str, MutantRecord], results: Results) -> PseudoReport:
     """Classify each function by whether any covering test kills its extreme variants."""
     valid = results.valid()
-    functions: dict[tuple[str, int, str], list[dict]] = {}
+    functions: dict[tuple[str, int, str], list[MutantRecord]] = {}
     for mutant in mutants.values():
         if mutant["id"] in results.runs:
             key = (mutant["file"], mutant["line"], mutant["function"])
             functions.setdefault(key, []).append(mutant)
-    pseudo, partial, not_applied, tested = [], [], [], 0
+    pseudo: list[_VariantSummary] = []
+    partial: list[_PartialSummary] = []
+    not_applied: list[_VariantSummary] = []
+    tested = 0
     for (file, line, function), variants in sorted(functions.items()):
         killed = [v for v in variants if results.killers(v["id"], valid)]
         surviving = [
@@ -81,7 +125,7 @@ def pseudo_report(mutants: dict[str, dict], results: Results) -> dict:
         tests = sorted(
             {t for v in killed + surviving for t in results.tested(v["id"]) if t in valid}
         )
-        entry = {"file": file, "line": line, "function": function, "tests": tests}
+        entry = _FunctionSummary(file=file, line=line, function=function, tests=tests)
         if not killed and not surviving:
             not_applied.append({**entry, "variants": [v["description"] for v in variants]})
         elif not killed:
@@ -106,7 +150,7 @@ def pseudo_report(mutants: dict[str, dict], results: Results) -> dict:
     }
 
 
-def pseudo_markdown(report: dict) -> str:
+def pseudo_markdown(report: PseudoReport) -> str:
     """Render a pseudo-test report as Markdown tables."""
     lines = [
         "# Pseudo-tested functions",
@@ -133,16 +177,16 @@ def pseudo_markdown(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _function_row(entry: dict, variants: list[str]) -> str:
+def _function_row(entry: _FunctionSummary, variants: list[str]) -> str:
     return (
         f"| `{entry['file']}` | {entry['line']} | `{entry['function']}` | "
         f"{'; '.join(variants)} | {len(entry['tests'])} |"
     )
 
 
-def _rows(paths: Iterable[Path]) -> Iterable[dict]:
+def _rows[Row](paths: Iterable[Path], decode: Callable[[str], Row]) -> Iterable[Row]:
     for path in paths:
         with Path(path).open(encoding="utf-8") as handle:
             for line in handle:
                 if line.strip():
-                    yield json.loads(line)
+                    yield decode(line)

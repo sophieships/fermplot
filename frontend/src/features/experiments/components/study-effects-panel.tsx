@@ -101,7 +101,8 @@ export default function StudyEffectsPanel({
       effects={effects}
       responsePrediction={(response) =>
         response.fit &&
-        !('kind' in response.fit) && (
+        !('kind' in response.fit) &&
+        !response.fit.whole_plot_error && (
           <EffectsPredict
             key={response.inputs_digest}
             experimentId={experiment.id}

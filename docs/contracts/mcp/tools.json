@@ -3,7 +3,7 @@
     "name": "fermplot-local-mcp",
     "sdk": {
       "package": "mcp",
-      "version": "2.2.0"
+      "version": "2.3.0"
     },
     "sdk_protocol_version": "2026-07-28",
     "transport": "stdio",
@@ -1985,6 +1985,11 @@
                 "default": null,
                 "title": "Block Label"
               },
+              "by_treatment": {
+                "default": false,
+                "title": "By Treatment",
+                "type": "boolean"
+              },
               "kind": {
                 "const": "kpi:v1",
                 "title": "Kind",
@@ -3567,6 +3572,11 @@
                 ],
                 "default": null,
                 "title": "Block Label"
+              },
+              "by_treatment": {
+                "default": false,
+                "title": "By Treatment",
+                "type": "boolean"
               },
               "kind": {
                 "const": "kpi:v1",
@@ -5236,6 +5246,19 @@
                 ],
                 "title": "Sample Role",
                 "type": "string"
+              },
+              "whole_plot_label": {
+                "anyOf": [
+                  {
+                    "maxLength": 120,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Whole Plot Label"
               }
             },
             "title": "UnitUpsert",
@@ -5534,7 +5557,8 @@
                 "enum": [
                   "net_formation:v1",
                   "yield:v1",
-                  "growth_rate_on_amounts:v1"
+                  "growth_rate_on_amounts:v1",
+                  "viable_cell_integrals:v1"
                 ],
                 "title": "Method",
                 "type": "string"
@@ -6231,6 +6255,74 @@
             "title": "PhaseWindow",
             "type": "object"
           },
+          "ProductivityCalculation": {
+            "additionalProperties": false,
+            "description": "Product formation per working volume and elapsed time.",
+            "properties": {
+              "method": {
+                "const": "volumetric_productivity:v1",
+                "title": "Method",
+                "type": "string"
+              },
+              "parameters": {
+                "$ref": "#/$defs/ProductivityParameters"
+              },
+              "product_matrix": {
+                "default": "broth",
+                "enum": [
+                  "broth",
+                  "supernatant"
+                ],
+                "title": "Product Matrix",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "parameters"
+            ],
+            "title": "ProductivityCalculation",
+            "type": "object"
+          },
+          "ProductivityParameters": {
+            "additionalProperties": false,
+            "description": "The productivity variant and its turnaround time when it covers the whole cycle.",
+            "properties": {
+              "max_bracket_gap_hours": {
+                "title": "Max Bracket Gap Hours",
+                "type": "number"
+              },
+              "turnaround_hours": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Turnaround Hours"
+              },
+              "variant": {
+                "enum": [
+                  "final_pre_harvest",
+                  "culture_average",
+                  "production_phase",
+                  "whole_cycle"
+                ],
+                "title": "Variant",
+                "type": "string"
+              }
+            },
+            "required": [
+              "max_bracket_gap_hours",
+              "variant"
+            ],
+            "title": "ProductivityParameters",
+            "type": "object"
+          },
           "RateCalculation": {
             "additionalProperties": false,
             "description": "Ordinary least squares with an intercept over native hours.",
@@ -6755,6 +6847,8 @@
                     "mean_specific_rate:v1": "#/$defs/SpecificRateCalculation",
                     "net_formation:v1": "#/$defs/BalanceCalculation",
                     "specific_rate:v1": "#/$defs/SpecificRateCalculation",
+                    "viable_cell_integrals:v1": "#/$defs/BalanceCalculation",
+                    "volumetric_productivity:v1": "#/$defs/ProductivityCalculation",
                     "yield:v1": "#/$defs/BalanceCalculation"
                   },
                   "propertyName": "method"
@@ -6771,6 +6865,9 @@
                   },
                   {
                     "$ref": "#/$defs/MassClosureCalculation"
+                  },
+                  {
+                    "$ref": "#/$defs/ProductivityCalculation"
                   }
                 ],
                 "title": "Calculation"

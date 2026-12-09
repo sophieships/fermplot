@@ -1,11 +1,14 @@
 """Synthetic study mapping and interrupted command replay contracts."""
 
 import json
+import sys
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
 
+from app.db import adapt_demo_studies
 from app.db.adapt_demo_studies import (
     apply_study_plan,
     build_study_plan,
@@ -272,11 +275,47 @@ def test_load_sidecar_validates_the_generated_document(tmp_path):
     path = tmp_path / "studies.json"
     path.write_text(designed_sidecar().model_dump_json())
     assert [s.key for s in load_sidecar(path).studies] == ["demo", "camp"]
-    path.write_text(
-        '{"schema_version": 2, "corpus_name": "x", "generator_revision": "x", "studies": []}'
-    )
+    path.write_text(json.dumps({**designed_sidecar().model_dump(), "studies": []}))
     with pytest.raises(ValidationError):
         load_sidecar(path)
+
+
+def test_verify_explains_how_to_regenerate_a_version_one_sidecar(tmp_path, monkeypatch, capsys):
+    sidecar = designed_sidecar().model_dump()
+    sidecar["schema_version"] = 1
+    sidecar["studies"][0]["units"][0]["replicate_kind"] = "biological"
+    path = tmp_path / "studies.json"
+    path.write_text(json.dumps(sidecar))
+    credentials = tmp_path / "credentials.json"
+    credentials.write_text(json.dumps({"email": "demo@example.invalid", "password": "unused"}))
+    monkeypatch.setattr(adapt_demo_studies, "StudyApi", Mock())
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "adapt_demo_studies",
+            "--base-url",
+            "http://testserver",
+            "--credentials",
+            str(credentials),
+            "--workspace",
+            "alpha-studies",
+            "--studies",
+            str(path),
+            "--verify",
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        adapt_demo_studies.main()
+
+    assert error.value.code == 2
+    diagnostic = capsys.readouterr().err
+    assert "studies.json schema version mismatch: found 1, expected 2" in diagnostic
+    assert (
+        "uv run python -m scripts.synth_data.generate --campaign alpha_studies "
+        "--out generated-data/alpha_studies" in diagnostic
+    )
 
 
 def _sidecar_with(edit) -> StudiesSidecar:

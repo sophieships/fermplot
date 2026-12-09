@@ -177,7 +177,7 @@ it('refreshes the plan after a save and uses the refreshed ETag for the next rev
     revision: 2,
     cause: 'revision',
     first_use_operation: null,
-    document: { schema_version: 1, primary_question: 'best_condition' },
+    document: { schema_version: 1, primary_question: 'best_condition', constrain_candidates: true },
   };
   let saved = false;
   const { writes } = setupRequests({
@@ -295,6 +295,7 @@ it('pages newest-first history with field changes, authorship, and the evidence 
         after: 'best_condition',
       },
       { path: '/convention_version', before: 1, after: 2 },
+      { path: '/document/constrain_candidates', before: false, after: true },
     ],
     after_results: true,
     results_evidence: {
@@ -345,6 +346,7 @@ it('pages newest-first history with field changes, authorship, and the evidence 
     entry.getByText('Primary question: Difference from the control → Best condition')
   ).toBeVisible();
   expect(entry.getByText('Convention version: 1 → 2')).toBeVisible();
+  expect(entry.getByText('Constrain candidates by response limits: false → true')).toBeVisible();
   expect(entry.getByText('Revised after results were available')).toBeVisible();
   expect(entry.getByText('Correction')).toBeVisible();
   expect(entry.getByText('Correction evidence: Signed design record')).toBeVisible();

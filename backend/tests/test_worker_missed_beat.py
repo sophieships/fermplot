@@ -13,7 +13,7 @@ from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
 from app.workers.job_queue import JobRefused
 from tests.response_fixtures import (
     _queued_jobs,
-    claimed_job,
+    claim_response,
     response_job,
     response_job_loop,
     response_kind,
@@ -21,6 +21,7 @@ from tests.response_fixtures import (
     wait_until,
 )
 from tests.response_fixtures import responses as responses
+from tests.response_fixtures import retained_study as retained_study
 
 pytestmark = pytest.mark.integration
 
@@ -79,16 +80,16 @@ def test_heartbeat_blocked_by_a_held_job_row_is_a_missed_beat(responses, tmp_pat
     assert _job(client, job_id) == ("failed", "storage_refused", 1)
 
 
-def test_a_job_whose_workspace_row_is_held_refuses_busy_instead_of_waiting(
-    responses, guarded_database, tmp_path
-):
-    engine, claim = claimed_job(responses)
+@pytest.mark.core
+def test_a_job_whose_workspace_row_is_held_refuses_busy_instead_of_waiting(retained_study):
+    study = retained_study
+    engine, claim = study.engine, claim_response(study.engine)
     with Session(engine) as holder, ThreadPoolExecutor(max_workers=1) as workers:
         holder.execute(
             select(Workspace.id).where(Workspace.id == claim.workspace_id).with_for_update()
         ).one()
         attempt = workers.submit(
-            run_claimed, claim, database_url=guarded_database.database_url, storage_root=tmp_path
+            run_claimed, claim, database_url=study.database_url, storage_root=study.root
         )
         try:
             refused = attempt.result(timeout=CONTROL_LOCK_TIMEOUT_MS / 1000 + 15)

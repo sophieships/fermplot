@@ -11,15 +11,17 @@ from app.models.domain import AssayResult, Measurement, Sample
 from app.services.acquisitions import source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_readiness import ReadinessInventory, readiness_counts
-from tests.scientific_readiness_fixtures import API_KEY, _apply, _batch, _channel
+from tests.scientific_readiness_fixtures import _apply, _batch, _channel
 from tests.scientific_readiness_fixtures import historical as historical
 from tests.unit_resolution_support import ingest, keyed
+from tests.unit_resolution_support import ingest_auth as ingest_auth
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
 
-def _assay(client, run_id, unit, **value) -> UUID:
-    headers = {"X-Api-Key": API_KEY}
+def _assay(client, auth, run_id, unit, **value) -> UUID:
+    headers = {"Authorization": auth}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         headers=keyed(headers),
@@ -37,13 +39,13 @@ def _assay(client, run_id, unit, **value) -> UUID:
 
 @pytest.mark.parametrize("text_result", [False, True])
 def test_retained_assay_evidence_is_admitted_without_inventing_a_value(
-    historical, client, text_result
+    ingest_auth, historical, client, text_result
 ):
     from app.services.scientific_eligibility import assay_ineligibility_reason
 
     run_id, _, plan = historical
     value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
-    assay_id = _assay(client, run_id, "mg/L", **value)
+    assay_id = _assay(client, ingest_auth, run_id, "mg/L", **value)
     with SessionLocal() as db:
         assay = db.get(AssayResult, assay_id)
         assay.result_metadata = {}
@@ -71,9 +73,9 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(
     ids=["unapproved-unit", "unexplained-value"],
 )
 def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
-    historical, client, unit, canonical
+    ingest_auth, historical, client, unit, canonical
 ):
-    assay_id = _assay(client, historical[0], unit, value_numeric=1000)
+    assay_id = _assay(client, ingest_auth, historical[0], unit, value_numeric=1000)
     with SessionLocal() as db:
         assay = db.get(AssayResult, assay_id)
         assay.result_metadata, assay.canonical_value_numeric = {}, canonical
@@ -83,9 +85,11 @@ def test_an_assay_whose_unit_or_canonical_value_is_unexplained_stays_withheld(
 
 
 @pytest.mark.parametrize("decision", ["safe", "withheld"])
-def test_correcting_a_reported_value_keeps_the_unit_review(historical, client, decision):
+def test_correcting_a_reported_value_keeps_the_unit_review(
+    ingest_auth, historical, client, decision
+):
     run_id, _, plan = historical
-    assay_id = _assay(client, run_id, "mg/L", value_numeric=1000)
+    assay_id = _assay(client, ingest_auth, run_id, "mg/L", value_numeric=1000)
     with SessionLocal() as db:
         assay = db.get_one(AssayResult, assay_id)
         assay.result_metadata = {}
@@ -97,7 +101,7 @@ def test_correcting_a_reported_value_keeps_the_unit_review(historical, client, d
         review = (db.get_one(AssayResult, assay_id).result_metadata or {})["scientific_unit_review"]
         assert review["decision"] == decision
 
-    headers = {"X-Api-Key": API_KEY}
+    headers = {"Authorization": ingest_auth}
     corrected = client.post(
         f"/api/assay-results/{assay_id}/corrections",
         headers=keyed(headers),
@@ -106,13 +110,16 @@ def test_correcting_a_reported_value_keeps_the_unit_review(historical, client, d
     assert corrected.status_code == 200, corrected.text
     chart = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose"]},
         headers=headers,
     )
     assert chart.status_code == 200, chart.text
     data = chart.json()
     if decision == "safe":
-        assert [result["canonical_value_numeric"] for result in data["assay_results"]] == [2]
+        assert [
+            result["canonical_value_numeric"]
+            for result in decode_assay_groups(data["assay_results"])
+        ] == [2]
     else:
         assert data["assay_results"] == []
         assert (
@@ -170,12 +177,12 @@ def test_inventory_counts_projection_aliases_apart_from_measurements(historical,
 
 
 def test_an_assay_file_result_under_another_metric_version_is_repaired_not_admitted(
-    historical, client
+    ingest_auth, historical, client
 ):
     run_id, _, _ = historical
     ingest(
         client,
-        API_KEY,
+        ingest_auth,
         "readiness-assay.csv",
         "sample_code,sample_time_hours,analyte,value,unit\nS-1,1,glucose,1000,mg/L\n",
         str(run_id),

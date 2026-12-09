@@ -184,7 +184,7 @@ export function ResponsePreviewControl(
       ? balanceDisplay(
           {
             ...balanceResult,
-            unit: balance.option.unit,
+            unit: balanceResult.unit,
             basis: balance.option.basis,
             missing_terms: [],
           },
@@ -323,7 +323,7 @@ export function ResponsePreviewControl(
         <BalancePreviewFacts
           result={balanceResult}
           display={roleOutcome ? null : display}
-          unit={balance.option.unit}
+          unit={balanceResult.unit}
           roleLabel={roleLabel}
         />
       )}

@@ -30,6 +30,7 @@ export type UnitDraft = {
   design_role: string;
   replicate_kind: string;
   block_label: string;
+  whole_plot_label: string;
   replicate_group: string;
   placement: string;
   note: string;
@@ -71,6 +72,7 @@ export function unitDraft(unit?: PlannedUnit, position = 1): UnitDraft {
     design_role: unit?.design_role ?? 'unspecified',
     replicate_kind: unit?.replicate_kind ?? 'unspecified',
     block_label: unit?.block_label ?? '',
+    whole_plot_label: unit?.whole_plot_label ?? '',
     replicate_group: unit?.replicate_group ?? '',
     placement: unit?.placement ?? '',
     note: unit?.note ?? '',
@@ -177,6 +179,9 @@ export function prepareUnits(drafts: UnitDraft[]): PreparedBatch<UnitBatch> {
       design_role: draft.design_role,
       replicate_kind: draft.replicate_kind,
       block_label: nonblank(draft.block_label),
+      ...((draft.whole_plot_label.trim() || draft.original?.whole_plot_label) && {
+        whole_plot_label: nonblank(draft.whole_plot_label),
+      }),
       replicate_group: nonblank(draft.replicate_group),
       placement: nonblank(draft.placement),
       note: nonblank(draft.note),

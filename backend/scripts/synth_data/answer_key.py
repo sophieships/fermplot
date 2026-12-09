@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.core.layout_profile.blocks import Blocks
-from app.core.layout_profile.columns import Column
-from app.core.layout_profile.grammar import (
+from app.core.layout_profile import (
+    Blocks,
+    Column,
     DelimitedContainer,
     Header,
     LayoutProfile,
@@ -51,7 +51,7 @@ def answer_profile(
         container=container,
         header=Header(find=tuple(find)),
         units=units,
-        number=NumberFormat(decimal=decimal),
+        number=NumberFormat.model_validate({"decimal": decimal}),
         columns=tuple(columns),
         shape="long" if long else "wide",
         series=None if select is None else Series(select=select),

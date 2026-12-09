@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import select
@@ -12,16 +13,19 @@ import subprocess
 import sys
 from logging.handlers import BufferingHandler
 from pathlib import Path
+from uuid import UUID
 
+import httpx2
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 from httpx2 import ASGITransport, AsyncClient
 from starlette.responses import PlainTextResponse
 from starlette.types import Message, Receive, Scope, Send
 
-from app.core.request_logging import RequestIdFilter
+from app.core.request_logging import RequestIdFilter, configured_formatter
 from app.middleware import AuditContextMiddleware
+from tests.mcp_fixtures import live_api
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +98,70 @@ def test_log_outside_request_has_an_empty_request_id(request_logs: BufferingHand
 
     (record,) = request_logs.buffer
     assert record.request_id == ""
+
+
+def test_json_request_line_has_only_the_server_log_fields(monkeypatch, request_logs, caplog):
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    caplog.set_level(logging.INFO, logger="app.core.access_log")
+    request_logs.setFormatter(configured_formatter("%(message)s"))
+    app = FastAPI()
+    app.add_middleware(AuditContextMiddleware)
+    router = APIRouter()
+
+    @router.post("/probe/{account}", status_code=201)
+    async def create_probe():
+        return {"created": True}
+
+    app.include_router(router, prefix="/api")
+    response = TestClient(app).post(
+        "/api/probe/person@example.test?token=private-query",
+        json={"password": "private-body"},
+        headers={
+            "Cookie": "session=private-cookie",
+            "User-Agent": "private-browser",
+            "X-Real-IP": "203.0.113.2",
+            "X-Request-ID": "client-supplied",
+        },
+    )
+
+    (record,) = request_logs.buffer
+    line = json.loads(request_logs.format(record))
+    assert set(line) == {
+        "time",
+        "level",
+        "logger",
+        "message",
+        "request_id",
+        "method",
+        "path",
+        "status",
+        "duration_ms",
+    }
+    assert response.status_code == line["status"] == 201
+    assert line["path"] == "/api/probe/{account}"
+    assert line["method"] == "POST"
+    assert line["request_id"] == response.headers["X-Request-ID"]
+    assert UUID(line["request_id"]).version == 4
+    assert isinstance(line["duration_ms"], (int, float)) and line["duration_ms"] > 0
+
+
+def test_json_exception_formats_on_one_line(monkeypatch, request_logs):
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    request_logs.setFormatter(configured_formatter("%(message)s"))
+    try:
+        raise RuntimeError("Failed to start")
+    except RuntimeError:
+        logger.exception("Worker\nfailed")
+
+    (record,) = request_logs.buffer
+    (line,) = request_logs.format(record).splitlines()
+    payload = json.loads(line)
+    assert payload["message"] == "Worker\nfailed"
+    assert payload["logger"] == __name__
+    assert payload["level"] == "ERROR"
+    assert payload["request_id"] == ""
+    assert "Traceback (most recent call last)" in payload["traceback"]
+    assert "RuntimeError: Failed to start" in payload["traceback"]
 
 
 def test_task_scheduled_by_the_final_send_has_no_request_id(request_logs: BufferingHandler):
@@ -181,7 +249,35 @@ def test_unhandled_error_response_uses_the_handler_request_id(
     ]
 
 
-def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path):
+def test_uvicorn_writes_one_json_traceback_with_the_request_id(monkeypatch, request_logs):
+    monkeypatch.setenv("LOG_FORMAT", "json")
+    server_logger = logging.getLogger("uvicorn")
+    monkeypatch.setattr(server_logger, "propagate", True)
+    monkeypatch.setattr(server_logger, "handlers", [])
+    request_logs.setFormatter(configured_formatter("%(message)s"))
+    app = FastAPI()
+
+    @app.get("/fail")
+    async def fail():
+        raise RuntimeError("Unhandled route failure")
+
+    with live_api(AuditContextMiddleware(app), log_config=None) as origin:
+        response = httpx2.get(f"{origin}/fail")
+
+    assert response.status_code == 500
+    (payload,) = [
+        json.loads(request_logs.format(record))
+        for record in request_logs.buffer
+        if record.levelno == logging.ERROR
+    ]
+    assert payload["logger"] == "uvicorn.error"
+    assert payload["message"].strip() == "Exception in ASGI application"
+    assert payload["request_id"] == response.headers["X-Request-ID"]
+    assert "RuntimeError: Unhandled route failure" in payload["traceback"]
+
+
+@pytest.mark.parametrize("log_format", ["text", "json"])
+def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path, log_format: str):
     backend = Path(__file__).resolve().parents[1]
     launch = next(
         line
@@ -193,6 +289,7 @@ def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path):
     with subprocess.Popen(
         [sys.executable, "-m", *args, "--reload-dir", str(tmp_path), "--lifespan", "off"],
         cwd=backend,
+        env={**os.environ, "LOG_FORMAT": log_format},
         stderr=subprocess.PIPE,
         start_new_session=True,
         bufsize=0,
@@ -204,7 +301,10 @@ def test_documented_reload_command_logs_an_empty_request_id(tmp_path: Path):
                 line = reloader.stderr.readline().decode().rstrip()
                 assert line, f"Reloader exited with code {reloader.poll()}"
                 if "Started reloader process" in line:
-                    assert line.endswith(" request_id="), line
+                    if log_format == "json":
+                        assert json.loads(line)["request_id"] == ""
+                    else:
+                        assert line.endswith(" request_id="), line
                     break
             else:
                 pytest.fail("Uvicorn omitted the reloader startup log")

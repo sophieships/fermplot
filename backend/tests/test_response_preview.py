@@ -67,7 +67,7 @@ from tests.preview_fixtures import (
 from tests.preview_fixtures import (
     unanswered_budget as unanswered_budget,
 )
-from tests.response_fixtures import _spec
+from tests.response_fixtures import _put_responses, _recompute, _spec, _versions
 from tests.response_fixtures import responses as responses
 
 SPEC = {
@@ -561,19 +561,42 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
 
 
 @pytest.mark.integration
-def test_a_catalogue_changed_since_plan_approval_is_a_conflict_naming_the_catalogue(
+def test_preview_and_recompute_refuse_the_same_stale_plan_before_dispatch(
     previewable, monkeypatch, tmp_path
 ):
     engine = previewable.engine
+    client = previewable.client
+    experiment_id = previewable.experiment_id
+    spec = _spec(previewable.catalogue)
+    authored = _put_responses(
+        client,
+        experiment_id,
+        {"responses": [{"label": "Titer", "position": 1, "is_primary": True, "spec": spec}]},
+    )
+    assert authored.status_code == 200, authored.text
+    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
     with Session(engine) as db, db.begin():
         metric = db.get_one(MeasurementType, previewable.catalogue["metric_id"])
         metric.description = "Revised metric"
+    recompute = _recompute(
+        client,
+        experiment_id,
+        {"run_ids": [str(previewable.run_id)], "spec_version_ids": [version_id]},
+    )
+    assert recompute.status_code == 409, recompute.text
+    assert recompute.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [
+            {"table": "measurement_types", "key": str(previewable.catalogue["metric_id"])}
+        ],
+    }
     _consume_on_first_poll(monkeypatch, previewable, tmp_path)
     response = _post(previewable)
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == {"code": "preview_catalogue_changed"}
-    assert _only_preview(engine).payload is None
-    assert _admissions(engine)[0].finished_at is not None
+    assert response.json()["detail"] == recompute.json()["detail"]
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert _rows(engine, PreviewJob) == 0
+    assert _admissions(engine) == []
 
 
 @pytest.mark.integration

@@ -7,7 +7,7 @@ needs ``DEMO_USER_EMAIL``, the demo account, and the studies and lead overlay th
 demo opens (docs/ops/empty-database-bootstrap.md).
 
 From a checkout, ``--demo-readiness`` also checks the lead board's evidence, its latest
-report edition, automatic recompute and the featured responses' eligible counts.
+report edition, automatic recompute, featured response counts and current productivity.
 
 It exits 1 when a check fails, and 3 when the only failure is a stale pilot plan: the
 deployment serves its screens, but refresh jobs and previews refuse until the plan is
@@ -26,13 +26,14 @@ from typing import Any, NoReturn, Protocol
 
 import requests
 
+from app.db.demo_readiness import demo_expectations
 from app.db.operator_session import operator_session
+from app.schemas.run_series import LIVE_SERIES_REPRESENTATION
 
 USER_AGENT = "fermplot-alpha-smoke/1"
 ARTIFACT_PAGE = 100
 METRIC_PAGE = 200
 STUDY_PAGE = 200
-SERIES_REPRESENTATION = "acquisition-v1"
 PILOT_PLAN_CHECK = "pilot plan current"
 STALE_PLAN_EXIT = 3
 STALE_PLAN = (
@@ -173,10 +174,12 @@ class Smoke:
         if availability.get("available") is not True:
             self.refuse("demo available", f"answered {availability}")
         principal = self.call("POST /api/auth/demo", "POST", "/api/auth/demo").json()
-        workspace = principal.get("active_workspace") or {}
-        if not workspace.get("id"):
-            self.refuse("demo workspace", "the demo principal has no active workspace")
-        self.headers = {"X-Workspace-ID": workspace["id"]}
+        workspace_id = principal.get("example_workspace_id") or (
+            principal.get("active_workspace") or {}
+        ).get("id")
+        if not workspace_id:
+            self.refuse("demo workspace", "the demo principal has no example workspace")
+        self.headers = {"X-Workspace-ID": workspace_id}
         status = self.call("GET /api/catalogue-status", "GET", "/api/catalogue-status").json()
         self._pilot_plan(status.get("pilot_plan"))
         if demo_readiness:
@@ -189,7 +192,7 @@ class Smoke:
             "POST",
             "/api/runs/compare",
             body={
-                "series_representation": SERIES_REPRESENTATION,
+                "series_representation": LIVE_SERIES_REPRESENTATION,
                 "run_ids": query["run_ids"],
                 "compatibility_mode": "warn",
                 "quality": ["good", "suspect"],
@@ -220,10 +223,10 @@ class Smoke:
         )
 
     def _demo_readiness(self) -> None:
-        board_title, expected = _demo_expectations()
+        board_title, expected, productivity = demo_expectations()
         with suppress(SmokeFailed):
             self._check_demo_board(board_title)
-        studies = self._featured_study_ids(set(expected))
+        studies = self._demo_study_ids(set(expected) | productivity.keys())
         for study, (expected_count, labels) in expected.items():
             with suppress(SmokeFailed):
                 counts = self._eligible_counts(studies.get(study))
@@ -237,6 +240,55 @@ class Smoke:
                             f"{count} eligible runs, expected {expected_count}",
                         )
                     )
+        for study, (label, expected_count) in productivity.items():
+            with suppress(SmokeFailed):
+                self._check_productivity(study, studies.get(study), label, expected_count)
+
+    def _check_productivity(
+        self, study: str, study_id: str | None, label: str, expected: int
+    ) -> None:
+        count = self._productivity_count(study_id, label) if study_id is not None else 0
+        self.results.append(
+            CheckResult(
+                f"productivity {study}",
+                0.0,
+                count == expected,
+                f"{count} current cells in g/(L·h), expected {expected}",
+            )
+        )
+
+    def _productivity_count(self, study_id: str, label: str) -> int:
+        path = f"/api/experiments/{study_id}"
+        definitions = self.call(
+            "GET /api/experiments/{id}/responses", "GET", path + "/responses"
+        ).json()["responses"]
+        response_id = next(
+            (
+                row["id"]
+                for row in definitions
+                if row["label"] == label and row["retired_at"] is None
+            ),
+            None,
+        )
+        if response_id is None:
+            return 0
+        matrix = self.call(
+            "GET /api/experiments/{id}/matrix",
+            "GET",
+            path + "/matrix",
+            params={"limit": 200, "response_ids": response_id},
+        ).json()
+        return sum(
+            cell["freshness"] == "current"
+            and (result := cell["scalar"]) is not None
+            and result["outcome"] == "value"
+            and result["value"] is not None
+            and result["unit"] == "g/(L·h)"
+            for row in matrix["rows"]
+            if row["membership"] == "home"
+            for cell in row["cells"]
+            if cell["response_id"] == response_id
+        )
 
     def _demo_board_id(self, title: str) -> str:
         params: dict[str, Any] = {"state": "active", "limit": 100}
@@ -274,10 +326,19 @@ class Smoke:
         if not editions:
             self.refuse(f"report {title}", "no published edition")
         edition = editions[0]
+        board_revision = detail["board"]["record_revision"]
+        published_revision = edition["board_revision"]
+        problems = []
+        if published_revision != board_revision:
+            problems.append(
+                f"published board revision {published_revision} differs from current revision "
+                f"{board_revision}"
+            )
         self._check_current(
             f"report {edition['title']} (edition {edition['edition_number']})",
             edition["source_status"],
             dict.fromkeys(("source_state", "definition_state", "evidence_state"), "current"),
+            problems,
         )
 
     def _check_current(
@@ -298,7 +359,7 @@ class Smoke:
         details = ([detail] if detail else []) + (other_problems or [])
         self.results.append(CheckResult(name, 0.0, not details, ", ".join(details)))
 
-    def _featured_study_ids(self, wanted: set[str]) -> dict[str, str]:
+    def _demo_study_ids(self, wanted: set[str]) -> dict[str, str]:
         studies: dict[str, str] = {}
         offset = 0
         while True:
@@ -389,35 +450,6 @@ class Smoke:
                 break
             offset += METRIC_PAGE
         return [codes[metric_id] for metric_id in metric_ids if metric_id in codes]
-
-
-def _demo_expectations() -> tuple[str, dict[str, tuple[int, list[str]]]]:
-    from app.db.demo_board_plan import lead_board_title, select_board_studies
-    from scripts.synth_data.studies.definitions import CHO_CAMPAIGN, STUDIES
-
-    executed = [(study, study.executed_units()) for study in STUDIES if study.responses]
-    lead, review, comparison = select_board_studies(
-        [
-            {
-                "name": study.name,
-                "run_ids": [study.run_key(unit) for unit in units],
-                "treatments": len({tuple(sorted(unit.planned.items())) for unit in units}),
-                "blocked": any(unit.block_label is not None for unit in units),
-            }
-            for study, units in executed
-            if units
-        ]
-    )
-    full_studies = {lead["name"], review["name"], CHO_CAMPAIGN.name}
-    comparison_name = comparison["name"] if comparison is not None else None
-    return lead_board_title(lead["name"]), {
-        study.name: (
-            sum(unit.sample_role in {"treatment", "control"} for unit in units),
-            [r.label for r in study.responses if study.name in full_studies or r.is_primary],
-        )
-        for study, units in executed
-        if study.name in full_studies or study.name == comparison_name
-    }
 
 
 def report(results: list[CheckResult], base_url: str) -> int:

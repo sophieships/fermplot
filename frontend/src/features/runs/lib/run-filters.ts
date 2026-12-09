@@ -114,16 +114,6 @@ export const FILTER_ATTRIBUTES: readonly FilterAttribute[] = [
     operators: IS_ONLY,
   },
   {
-    id: 'anomaly',
-    label: 'Anomaly profile',
-    group: 'Metadata',
-    icon: IconTag,
-    kind: 'facet',
-    facet: 'anomaly_profile',
-    field: 'anomalyProfile',
-    operators: IS_ONLY,
-  },
-  {
     id: 'organism',
     label: 'Organism',
     group: 'Metadata',

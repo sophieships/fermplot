@@ -23,14 +23,14 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock(
-  '@/lib/api',
+  '@/lib/api/client',
   () =>
     ({
       apiClient: {
         get: vi.fn().mockResolvedValue({ timezone: 'UTC' }),
         post: vi.fn(),
       },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api')>
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/client')>
 );
 vi.mock(
   '@/lib/api/endpoints/ingestions',

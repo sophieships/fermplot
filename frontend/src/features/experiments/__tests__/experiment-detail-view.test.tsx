@@ -103,7 +103,6 @@ function run(index: number): RunListItem {
     product: null,
     model_key: null,
     operation_mode: null,
-    anomaly_profile: null,
     campaign: null,
     seed: null,
     tags: null,

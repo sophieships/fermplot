@@ -37,6 +37,13 @@ export const balanceOptions: BalanceMethodsRead = {
       ],
     },
     {
+      method: 'volumetric_productivity:v1',
+      family: 'productivity',
+      unit: 'g/(L·h)',
+      basis: null,
+      roles: [concentration, sampledVolume],
+    },
+    {
       method: 'yield:v1',
       family: 'amount',
       unit: '1',
@@ -69,7 +76,10 @@ export const balanceOptions: BalanceMethodsRead = {
       family: 'specific_rate',
       unit: 'g/(g·h)',
       basis: null,
-      roles: [],
+      roles: [
+        role('species', 'concentration', { required: true }),
+        role('biomass', 'concentration', { required: true }),
+      ],
     },
   ],
 };

@@ -19,6 +19,7 @@ from app.schemas.balance_result_evidence import (
     RetainedVolumeCorrection,
     WithdrawalSourceName,
 )
+from app.schemas.balance_roles import CellSpecificUnit
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, ResponseModel
 from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
@@ -27,24 +28,60 @@ from app.schemas.run_opening_amounts import OpeningAmountEvidence
 from app.schemas.run_volumes import VolumeSourceName
 from app.schemas.scientific_specs import BalanceMethod
 
-BalanceUnit = Literal["1", "g", "1/h", "g/(g·h)"]
+BalanceUnit = Literal["1", "g", "1/h", "g/(g·h)", "g/(L·h)", "cells·day"] | CellSpecificUnit
 BalanceBasis = Literal["g/g", "mol/mol"]
 BalanceResultReason = str | None
 
 _OUTPUTS: dict[BalanceMethod, tuple[BalanceUnit, BalanceBasis | None]] = {
     "net_formation:v1": ("g", None),
+    "volumetric_productivity:v1": ("g/(L·h)", None),
     "yield:v1": ("1", "g/g"),
     "growth_rate_on_amounts:v1": ("1/h", None),
     "specific_rate:v1": ("g/(g·h)", None),
     "mean_specific_rate:v1": ("g/(g·h)", None),
+    "viable_cell_integrals:v1": ("cells·day", None),
     "closure:v1": ("1", "mol/mol"),
     "mass_closure:v1": ("1", "g/g"),
 }
 
 
-def balance_output_identity(method: BalanceMethod) -> tuple[BalanceUnit, BalanceBasis | None]:
-    """Return the calculation's fixed result unit and basis."""
+def balance_output_identity(
+    method: BalanceMethod, unit: str | None = None
+) -> tuple[BalanceUnit, BalanceBasis | None]:
+    """Return the calculation's result unit and basis."""
+    if method in ("specific_rate:v1", "mean_specific_rate:v1"):
+        if unit == "pg/cell/day":
+            return "pg/cell/day", None
+        if unit == "pmol/cell/day":
+            return "pmol/cell/day", None
     return _OUTPUTS[method]
+
+
+def balance_catalog_symbol(symbol: BalanceUnit) -> str:
+    """Return the catalog symbol for a balance reporting unit."""
+    return "g/L/h" if symbol == "g/(L·h)" else symbol
+
+
+class ReportedIVCD(ClosedStrict):
+    """The change in imported cumulative IVCD over the calculated window."""
+
+    time_hours: Annotated[FiniteFloat, NotAChoice("Records the last imported reading used.")]
+    value_cell_days_per_l: Annotated[
+        FiniteFloat, NotAChoice("Reports the imported change in calculation units.")
+    ]
+    reading_times_hours: Annotated[
+        tuple[FiniteFloat, ...], NotAChoice("Records the imported readings used at both bounds.")
+    ] = Field(default=(), exclude_if=lambda v: not v)
+
+
+class ViableCellIntegrals(ClosedStrict):
+    """Integrated viable cell count and density, with the reported density if available."""
+
+    ivcc_cell_days: Annotated[FiniteFloat, NotAChoice("Reports the computed amount integral.")]
+    ivcd_cell_days_per_l: Annotated[
+        FiniteFloat, NotAChoice("Reports the computed density integral.")
+    ]
+    reported: ReportedIVCD | None = None
 
 
 class RetainedCensoredAssay(ClosedStrict):
@@ -76,6 +113,19 @@ class RetainedSampleShare(ClosedStrict):
 
     time_hours: Annotated[FiniteFloat, NotAChoice("Reports the time of the withdrawal.")]
     share: Annotated[FiniteFloat, NotAChoice("Reports the computed volume fraction.")]
+
+
+class ProductivityEvidence(ClosedStrict):
+    """The sampling share, turnaround convention and selected production start."""
+
+    sample_share: Annotated[FiniteFloat, NotAChoice("Reports the analytical sample fraction.")]
+    turnaround_label: Annotated[
+        Literal["excludes turnaround"] | None, NotAChoice("Repeats the variant's time basis.")
+    ] = None
+    start_event_id: Annotated[UUID | None, NotAChoice("Records the selected start event.")] = None
+    start_event_kind: Annotated[str | None, NotAChoice("Describes the selected start event.")] = (
+        None
+    )
 
 
 @choice_bearing()
@@ -112,7 +162,7 @@ class RetainedBalanceResult(ClosedStrict, ResponseModel):
         None
     )
     evaluator_version: Annotated[int, NotAChoice("Identifies the evaluator generation.")]
-    unit: Annotated[BalanceUnit, NotAChoice("Fixed by the method's output contract.")]
+    unit: Annotated[BalanceUnit, NotAChoice("Records the calculated result unit.")]
     basis: Annotated[BalanceBasis | None, NotAChoice("Fixed by the method's output contract.")]
     bounds: RetainedBalanceBounds | None = None
     display_value: Annotated[
@@ -174,15 +224,29 @@ class RetainedBalanceResult(ClosedStrict, ResponseModel):
     gas: Annotated[RetainedGasTotals | None, NotAChoice("Reports the gas exchange evidence.")] = (
         None
     )
+    viable_cell_integrals: Annotated[
+        ViableCellIntegrals | None, NotAChoice("Reports the integrated count and density.")
+    ] = Field(default=None, exclude_if=lambda v: v is None)
+
+    productivity: Annotated[
+        ProductivityEvidence | None, NotAChoice("Reports the productivity definition and share.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _consistent_outcome(self) -> Self:
-        if (self.unit, self.basis) != balance_output_identity(self.method):
+        if (self.unit, self.basis) != balance_output_identity(self.method, self.unit):
             raise ValueError("Balance output identity must match its method")
         point = self.outcome == "value"
         bounded = self.outcome == "bounded"
         if point != (self.value is not None) or point != (self.reason is None):
             raise ValueError("Only a value outcome carries a point value")
+        if (self.viable_cell_integrals is not None) != (
+            point and self.method == "viable_cell_integrals:v1"
+        ) or (
+            self.viable_cell_integrals is not None
+            and self.viable_cell_integrals.ivcc_cell_days != self.value
+        ):
+            raise ValueError("Viable cell integrals require a matching point outcome")
         if bounded != (self.bounds is not None) or (not bounded and self.display_value is not None):
             raise ValueError("Only a bounded outcome carries censoring bounds")
         if self.bounds is not None and (

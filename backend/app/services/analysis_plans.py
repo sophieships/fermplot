@@ -29,6 +29,7 @@ from app.models.effects_captures import ExperimentAnalysisPlanEffectsPin
 from app.schemas.analysis_plans import (
     AnalysisPlanEquivalenceTarget,
     AnalysisPlanFactorCoding,
+    AnalysisPlanFactorStratum,
     AnalysisPlanFieldChange,
     AnalysisPlanRead,
     AnalysisPlanResponseLimit,
@@ -59,7 +60,7 @@ from app.services.experiments import (
 )
 
 _EMPTY_ANALYSIS_PLAN = AnalysisPlanV1(schema_version=1)
-_CHILD_FIELDS = {"factor_codings", "equivalence_targets", "response_limits"}
+_CHILD_FIELDS = {"factor_codings", "factor_strata", "equivalence_targets", "response_limits"}
 
 
 def _analysis_plan_rows(
@@ -90,6 +91,12 @@ def analysis_plan_document(row: ExperimentAnalysisPlanRevision) -> AnalysisPlanV
             "factor_codings": [
                 AnalysisPlanFactorCoding(factor_id=item.factor_id, coding=item.coding)
                 for item in row.factor_codings
+                if item.coding is not None
+            ],
+            "factor_strata": [
+                AnalysisPlanFactorStratum(factor_id=item.factor_id, stratum=item.stratum)
+                for item in row.factor_codings
+                if item.stratum is not None
             ],
             "equivalence_targets": [
                 AnalysisPlanEquivalenceTarget.model_validate(item, from_attributes=True)
@@ -111,20 +118,23 @@ def _stage_revision(
     effects_pins: tuple[ExperimentAnalysisPlanEffectsPin, ...] = (),
     limits: tuple[ExperimentAnalysisPlanResponseLimit, ...] = (),
 ) -> None:
-    codings = [
+    codings = {item.factor_id: item.coding for item in document.factor_codings}
+    strata = {item.factor_id: item.stratum for item in document.factor_strata}
+    declarations = [
         ExperimentAnalysisPlanFactorCoding(
             plan_revision_id=row.id,
             experiment_id=row.experiment_id,
             workspace_id=row.workspace_id,
-            factor_id=item.factor_id,
-            coding=item.coding,
+            factor_id=factor_id,
+            coding=codings.get(factor_id),
+            stratum=strata.get(factor_id),
         )
-        for item in document.factor_codings
+        for factor_id in codings.keys() | strata.keys()
     ]
     targets = [] if targets is None else targets
-    if codings or targets or effects_pins or limits:
+    if declarations or targets or effects_pins or limits:
         # Inserting the parent seals its child rows against further writes.
-        db.add_all([*codings, *targets, *effects_pins, *limits])
+        db.add_all([*declarations, *targets, *effects_pins, *limits])
         db.flush()
     db.add(row)
 

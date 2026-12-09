@@ -29,6 +29,7 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     )
     assert frontend_tests == ["frontend/src/lib/__tests__/vocab.test.ts"]
     assert "test-frontend" in lanes
+    assert "check-changed-api" in lanes
     assert notes == []
 
     _, _, frontend_tests, *_ = test_changed.gate_plan(
@@ -44,6 +45,7 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     )
     assert frontend_tests == []
     assert "test-frontend" not in lanes
+    assert "check-changed-api" not in lanes
 
 
 def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(
@@ -57,6 +59,7 @@ def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(
     assert test_changed.gate([GOLDEN + "openapi.json"], False) == 0
     command, options = calls[0]
     assert "test-frontend" in command
+    assert "check-changed-api" in command
     assert (
         "src/lib/validation/__tests__/state-vocabularies.test.ts"
         in options["env"]["FRONTEND_TEST_PATHS"].split()

@@ -10,11 +10,18 @@ from app.core.quantity_kinds import GAS_FLOW_KINDS
 MOLAR_FLOW_ROOT = "mol/h"
 GAS_CHECK_VERSION = 2
 MEASURED_GAS_FLOW_KINDS = GAS_FLOW_KINDS - {"inlet_gas_flow_setpoint"}
+KELVIN_AT_ZERO_CELSIUS = Fraction("273.15")
+STANDARD_ATMOSPHERE_PA = 101_325
 
 _TimeBase = Literal["min", "h"]
 _GAS_CONSTANT = Fraction("8.314462618")
-_KELVIN_AT_ZERO_CELSIUS = Fraction("273.15")
-_PASCALS_PER_UNIT = {"pa": 1, "kpa": 1_000, "bar": 100_000, "mbar": 100, "atm": 101_325}
+_PASCALS_PER_UNIT = {
+    "pa": 1,
+    "kpa": 1_000,
+    "bar": 100_000,
+    "mbar": 100,
+    "atm": STANDARD_ATMOSPHERE_PA,
+}
 _LITERS_PER_VOLUME = {
     "l": Fraction(1),
     "ml": Fraction(1, 1_000),
@@ -53,9 +60,7 @@ def _reference(
     celsius = Fraction(temperature)
     pascal = Fraction(pressure * _PASCALS_PER_UNIT[pressure_unit.casefold()])
     liters_per_hour = 60 if per == "min" else 1
-    factor = (
-        pascal * liters_per_hour / (1_000 * _GAS_CONSTANT * (_KELVIN_AT_ZERO_CELSIUS + celsius))
-    )
+    factor = pascal * liters_per_hour / (1_000 * _GAS_CONSTANT * (KELVIN_AT_ZERO_CELSIUS + celsius))
     return GasReference(
         f"{prefix}/{per} {temperature}°C {pressure} {pressure_unit}", per, celsius, pascal, factor
     )
@@ -106,7 +111,7 @@ def _reference_conditions(text: str) -> tuple[Fraction | None, Fraction | None] 
             if celsius is not None:
                 return None
             if unit == "k":
-                value -= _KELVIN_AT_ZERO_CELSIUS
+                value -= KELVIN_AT_ZERO_CELSIUS
             elif unit == "f":
                 value = (value - 32) * Fraction(5, 9)
             celsius = value

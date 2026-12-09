@@ -14,7 +14,7 @@ import numpy as np
 
 from app.core.assay_rows import Censoring
 from app.core.digests import sha256_hex
-from app.core.elapsed import exact_time_distance
+from app.core.elapsed import event_match_bounds, exact_time_distance
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
     EmptyParameters,
@@ -723,12 +723,9 @@ def selection_bounds(
 ) -> tuple[Fraction, Fraction] | None:
     """Return the exact inclusive time bounds of a resolved selection."""
     if isinstance(instance, ResolvedEventInstant) and spec.calculation.method == "event_value:v1":
-        event = Fraction(instance.time_hours)
         parameters = spec.calculation.parameters
-        tolerance = Fraction(parameters.tolerance_hours)
-        return (
-            event if parameters.selection == "next" else event - tolerance,
-            event if parameters.selection == "prior" else event + tolerance,
+        return event_match_bounds(
+            instance.time_hours, parameters.tolerance_hours, parameters.selection
         )
     if isinstance(instance, ResolvedInterval):
         return Fraction(instance.start_hours), Fraction(instance.end_hours)

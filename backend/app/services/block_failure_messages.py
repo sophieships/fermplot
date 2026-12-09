@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from app.core.layout_profile.refusal import listed_rows
+from app.core.layout_profile import listed_rows
 
 BLOCK_FAILURE_MESSAGES: Mapping[str, str] = {
     "layout_block_absent": "The file lacks a block its layout profile declares.",

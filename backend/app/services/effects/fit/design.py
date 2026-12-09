@@ -1,0 +1,297 @@
+"""Code planned Effects levels and build model rows."""
+
+import math
+from collections import Counter
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal, localcontext
+from itertools import combinations, product
+
+import numpy as np
+
+from app.core.study_levels import ordered_study_levels
+from app.schemas.study_effects import EffectsCategoricalCoding, EffectsNumericCoding
+
+Level = str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StudyUnit:
+    """One independent unit: its block, its level of each factor and its values.
+
+    ``responses`` holds one value per run the unit combines, or a single value; ``None``
+    marks a missing value. ``replicates_declared`` is false when the study does not say
+    whether the unit is independent. Non-finite values are accepted here and
+    refused by the fit.
+    """
+
+    unit_id: str
+    block: str | None
+    levels: Mapping[str, str]
+    responses: Sequence[float | None]
+    replicates_declared: bool
+    center: bool = False
+    whole_plot_label: str | None = None
+
+    def __post_init__(self) -> None:
+        """Store a tuple and a copy; reject a value that is not a number or a non-text level."""
+        responses = tuple(self.responses)
+        for value in responses:
+            if isinstance(value, bool) or not isinstance(value, int | float | None):
+                raise ValueError(f"unit {self.unit_id}: a response must be a number or None")
+        if not all(isinstance(level, str) for level in self.levels.values()):
+            raise ValueError(f"unit {self.unit_id}: a factor level must be text")
+        object.__setattr__(self, "responses", responses)
+        object.__setattr__(self, "levels", dict(self.levels))
+
+
+def check_study_units(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
+    """Require distinct factor and unit identities and a complete level mapping."""
+    if not factors or len(set(factors)) != len(factors):
+        raise ValueError("factors must be at least one name, each named once")
+    if len({unit.unit_id for unit in units}) != len(units):
+        raise ValueError("unit ids must be distinct")
+    for unit in units:
+        if set(unit.levels) != set(factors):
+            raise ValueError(f"unit {unit.unit_id} must have one level for each factor")
+
+
+class CellBudgetExceeded(Exception):
+    """The fitted design needs more reported cells and contrasts than the caller can accept."""
+
+
+@dataclass(frozen=True, slots=True)
+class EffectsDesignShape:
+    """Design features that select a coding basis and starting model."""
+
+    response_surface: bool = False
+    definitive_screening: bool = False
+    factorial_levels: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+
+def effects_design_shape(
+    names: Sequence[str], points: Sequence[tuple[str, ...]], numeric_factors: Collection[str]
+) -> EffectsDesignShape:
+    """Recognize response-surface and definitive screening layouts on quantitative axes."""
+    indices = [i for i, name in enumerate(names) if name in numeric_factors]
+    width = len(indices)
+    if width < 2:
+        return EffectsDesignShape()
+    levels = [ordered_study_levels({point[i] for point in points}) for i in indices]
+    sizes = [len(axis) for axis in levels]
+    if any(size not in (3, 5) for size in sizes):
+        return EffectsDesignShape()
+    codes = [_numeric_codes(axis)[2] for axis in levels]
+    if any(
+        abs(axis_codes[low] + axis_codes[high]) > 1e-9
+        for axis, axis_codes in zip(levels, codes, strict=True)
+        for low, high in zip(axis, reversed(axis), strict=True)
+    ):
+        return EffectsDesignShape()
+
+    positions = [
+        dict(zip(axis, range(-(size // 2), size // 2 + 1), strict=True))
+        for axis, size in zip(levels, sizes, strict=True)
+    ]
+    rows = {
+        tuple(axis[point[i]] for i, axis in zip(indices, positions, strict=True))
+        for point in points
+    }
+    rows.discard((0,) * width)
+    axial = {
+        (0,) * i + (sign * (size // 2),) + (0,) * (width - i - 1)
+        for i, size in enumerate(sizes)
+        for sign in (-1, 1)
+    }
+    corners = rows - axial
+    if (
+        (width > 2 or 5 in sizes)
+        and axial <= rows
+        and corners
+        and all(all(abs(value) == 1 for value in corner) for corner in corners)
+    ):
+        return EffectsDesignShape(
+            response_surface=True,
+            factorial_levels={
+                names[i]: (axis[size // 2 - 1], axis[size // 2 + 1])
+                for i, axis, size in zip(indices, levels, sizes, strict=True)
+            },
+        )
+    if width < 3 or 5 in sizes:
+        return EffectsDesignShape()
+
+    groups = Counter(tuple(bool(value) for value in row) for row in rows)
+    active_counts = {sum(group) for group in groups}
+    if (
+        len(active_counts) == 1
+        and 1 < min(active_counts) < width
+        and all(count == 2 ** sum(group) for group, count in groups.items())
+    ):
+        return EffectsDesignShape(response_surface=True)
+    return EffectsDesignShape(
+        definitive_screening=(
+            all(row.count(0) <= 1 and tuple(-value for value in row) in rows for row in rows)
+            and all(axis.count(0) == 2 for axis in zip(*rows, strict=True))
+        )
+    )
+
+
+def numeric_coding_from_design(
+    names: Sequence[str],
+    points: Sequence[tuple[str, ...]],
+    numeric_factors: Collection[str],
+    *,
+    categorical_refused: Callable[[], bool],
+) -> frozenset[str]:
+    """Code two-level factors and allow incomplete crossings when categories cannot fit."""
+    eligible = {i for i, name in enumerate(names) if name in numeric_factors}
+    counts = [len({point[i] for point in points}) for i in range(len(names))]
+    numeric = {i for i in eligible if counts[i] == 2}
+    incomplete = set()
+    for a, b in combinations(range(len(names)), 2):
+        candidates = eligible.intersection((a, b)) - numeric
+        if candidates and len({(point[a], point[b]) for point in points}) < counts[a] * counts[b]:
+            incomplete.update(candidates)
+    if incomplete and categorical_refused():
+        numeric.update(incomplete)
+    return frozenset(names[i] for i in numeric)
+
+
+def _numeric_codes(
+    levels: tuple[str, ...], basis: tuple[str, str] | None = None
+) -> tuple[Decimal, Decimal, dict[str, float]]:
+    numbers = tuple(map(Decimal, levels))
+    low, high = (min(numbers), max(numbers)) if basis is None else tuple(map(Decimal, basis))
+    values = (*numbers, low, high)
+    with localcontext() as context:
+        context.prec = max(
+            context.prec,
+            max(number.adjusted() for number in values)
+            - min(number.adjusted() - len(number.as_tuple().digits) + 1 for number in values)
+            + 2,
+        )
+        half_range = (high - low) / 2
+        center = low + half_range
+        return (
+            center,
+            half_range,
+            {
+                level: float((number - center) / half_range)
+                for level, number in zip(levels, numbers, strict=True)
+            },
+        )
+
+
+def coded_value(coding: EffectsNumericCoding, natural: Decimal) -> float:
+    """Convert a planned numeric value to its fitted coordinate."""
+    return float((natural - coding.center) / coding.half_range)
+
+
+def natural_value(coding: EffectsNumericCoding, coded: float) -> Decimal:
+    """Convert a numeric coordinate to its planned units."""
+    with localcontext() as context:
+        context.prec += len(coding.center.as_tuple().digits)
+        return coding.half_range.fma(Decimal(str(coded)), coding.center)
+
+
+class EffectsDesign:
+    """The block and factor bases and the monomials in an Effects model."""
+
+    def __init__(
+        self,
+        planned: Sequence[tuple[Level, tuple[str, ...]]],
+        factors: tuple[str, ...],
+        numeric_factors: Collection[str],
+        *,
+        interactions: bool = True,
+        quadratic: bool = False,
+        factorial_levels: Mapping[str, tuple[str, str]] | None = None,
+    ) -> None:
+        labels = {block for block, _ in planned}
+        unblocked: tuple[Level, ...] = (None,) if None in labels else ()
+        block_levels = unblocked + ordered_study_levels(
+            {label for label in labels if label is not None}
+        )
+        self.blocked = len(block_levels) > 1
+        self.offset = int(self.blocked)
+        self.factors = factors
+        self.levels = [
+            ordered_study_levels({levels[i] for _, levels in planned}) for i in range(len(factors))
+        ]
+        self.variables: list[tuple[Level, ...]] = [block_levels] if self.blocked else []
+        self.variables += self.levels
+        self.codes: dict[int, dict[str, float]] = {}
+        self.coding: dict[str, EffectsNumericCoding | EffectsCategoricalCoding] = {}
+        for i, (name, levels) in enumerate(
+            zip(factors, self.levels, strict=True), start=self.offset
+        ):
+            if name in numeric_factors and len(levels) >= 2:
+                basis = factorial_levels.get(name) if factorial_levels is not None else None
+                center, half_range, codes = _numeric_codes(levels, basis)
+                self.codes[i] = codes
+                self.coding[name] = EffectsNumericCoding(
+                    kind="numeric", center=center, half_range=half_range, unit=None
+                )
+            else:
+                self.coding[name] = EffectsCategoricalCoding(kind="categorical")
+        indices = range(self.offset, len(self.variables))
+        self.categorical = tuple(i for i in indices if i not in self.codes)
+        self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
+        self.terms += [(index,) for index in indices]
+        if interactions:
+            self.terms += combinations(indices, 2)
+        if quadratic:
+            self.terms += [(index, index) for index in self.codes]
+        self.powers = [Counter(term) for term in self.terms]
+        self.ends, end = [], 1
+        for term in self.terms:
+            end += math.prod(1 if v in self.codes else len(self.variables[v]) - 1 for v in term)
+            self.ends.append(end)
+
+    def values(self, block: Level, levels: tuple[str, ...]) -> tuple[Level, ...]:
+        """Put a modeled block before the factor levels."""
+        return (block, *levels) if self.blocked else levels
+
+    def names(self, term: Sequence[int]) -> tuple[str, ...]:
+        """Name a term's factors."""
+        return tuple(self.factors[v - self.offset] for v in term if v >= self.offset)
+
+    def factor(self, variable: int) -> str | None:
+        """Name a model variable, with no name for the block."""
+        return None if variable < self.offset else self.factors[variable - self.offset]
+
+    def row(self, fixed: Mapping[int, Level | float], *, through: int | None = None) -> np.ndarray:
+        """Build a row from levels or numeric codes, averaging unfixed variables equally."""
+
+        def basis(variable: int, power: int = 1) -> tuple[float, ...]:
+            levels = self.variables[variable]
+            if (codes := self.codes.get(variable)) is not None:
+                if variable not in fixed:
+                    return (math.fsum(code**power for code in codes.values()) / len(codes),)
+                level = fixed[variable]
+                assert level is not None
+                code = codes[level] if isinstance(level, str) else level
+                return (code**power,)
+            if variable not in fixed:
+                return (1 / len(levels),) * (len(levels) - 1)
+            return tuple(float(fixed[variable] == level) for level in levels[1:])
+
+        bases = [basis(i) for i in range(len(self.variables))]
+        values = [1.0]
+        for term in self.terms[:through]:
+            if len(term) == 2 and term[0] == term[1]:
+                values.extend(basis(term[0], 2))
+            else:
+                values.extend(math.prod(combo) for combo in product(*(bases[v] for v in term)))
+        return np.array(values)
+
+    def columns(self, index: int) -> list[int]:
+        """Return a term's column indices."""
+        return list(range(self.ends[index - 1] if index else 1, self.ends[index]))
+
+    def coded_point(self, levels: tuple[str, ...]) -> list[str | float]:
+        """Return one coded coordinate per factor in order."""
+        return [
+            self.codes[i][level] if i in self.codes else level
+            for i, level in enumerate(levels, start=self.offset)
+        ]

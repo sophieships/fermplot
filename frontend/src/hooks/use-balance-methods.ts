@@ -5,6 +5,7 @@ import { useCurrentUser } from '@/providers/auth-provider';
 
 const authorableFamilies: readonly BalanceMethodOption['family'][] = [
   'amount',
+  'productivity',
   'closure',
   'mass_closure',
 ];

@@ -1,0 +1,299 @@
+"""Evaluate balance runs with their declared channels and gas sources."""
+
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from uuid import UUID
+
+from app.db.seeds.cell_units import CELL_DAYS_PER_LITER, MILLION_CELL_DAYS_PER_MILLILITER
+from app.schemas.balance_roles import (
+    MetricIdentity,
+    SpeciesIdentity,
+    balance_role_problems,
+    cell_rate_unit,
+)
+from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec_inputs
+from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas
+from app.schemas.retained_balance import RunFactRefusal
+from app.schemas.retained_balance_results import ReportedIVCD
+from app.schemas.run_gas import RunGasSourceDeclare
+from app.services.balance.evaluator.admission import classify_balance_observations
+from app.services.balance.evaluator.evaluation import BalanceEvaluation
+from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
+from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
+from app.services.balance.evaluator.productivity import productivity_refusal
+from app.services.balance.evaluator.results import (
+    BalanceInputAccounting,
+    BalanceResult,
+    refused,
+)
+from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series, window_change
+from app.services.balance.run_facts import RunFacts
+from app.services.scientific_methods import (
+    REASON_OUTCOME,
+    Outcome,
+    ReasonCode,
+    ResolvedEventInstant,
+    ResolvedInterval,
+    RunEvaluationInput,
+    Unresolved,
+)
+from app.services.unit_conversion import ConversionOverflowError, normalize_value
+
+RUN_FACT_METRIC_UNAPPROVED = "run_fact_metric_unapproved"
+RUN_FACT_ACQUISITION_NONE = "run_fact_acquisition_none"
+RUN_FACT_ACQUISITION_AMBIGUOUS = "run_fact_acquisition_ambiguous"
+RUN_FACT_GAS_CONFLICT = "run_fact_gas_conflict"
+REPORTED_IVCD_INPUT = "run.reported_ivcd"
+
+
+@dataclass(frozen=True, slots=True)
+class RunChannels:
+    """Run-owned inputs and lazy access to the selected observations and volume window."""
+
+    metric_ids: Mapping[str, UUID]
+    reasons: Mapping[str, tuple[ReasonCode, float | None]]
+    volume_window: Callable[[], ResolvedInterval | None]
+    gas_source: RunGasSourceDeclare | None
+    refusal: RunFactRefusal | None
+    read: Callable[[str], RunEvaluationInput]
+    harvest: ResolvedEventInstant | Unresolved | None = None
+
+
+def _closure_reads_gas(spec: ScientificSpecV2) -> bool:
+    calculation = spec.calculation
+    return calculation.method == "mass_closure:v1" or (
+        isinstance(calculation, ClosureCalculation) and calculation.parameters.element != "nitrogen"
+    )
+
+
+def gas_source_conflict(
+    spec: ScientificSpecV2, source: RunGasSourceDeclare | None
+) -> RunFactRefusal | None:
+    """Name the conflicting declarations when the spec and run supply gas evidence."""
+    if source is None or not _closure_reads_gas(spec):
+        return None
+    given = [f"spec.inputs.{key}" for key in EXCHANGE_SPECIES if key in spec.inputs]
+    if spec.gas is not None:
+        given.append("spec.gas")
+    if spec.absent_gases:
+        given.append("spec.absent_gases")
+    if not given:
+        return None
+    return RunFactRefusal(
+        reason=RUN_FACT_GAS_CONFLICT, role="run.gas_source", sources=(*given, "run.gas_source")
+    )
+
+
+def effective_spec(spec: ScientificSpecV2, source: RunGasSourceDeclare | None) -> ScientificSpecV2:
+    """Supply a closure's undeclared gas form from the retained run declaration."""
+    if (
+        source is not None
+        and _closure_reads_gas(spec)
+        and gas_source_conflict(spec, source) is None
+    ):
+        return spec.model_copy(update={"gas": consumed_gas(source.gas)})
+    return spec
+
+
+def consumed_gas(gas: CompositionGas) -> CompositionGas:
+    """Keep the gas fields the selected composition basis consumes."""
+    unused = unused_gas_inputs(gas)
+    lines = {
+        name: line.model_copy(
+            update={
+                field: None for field in ("inert", "water") if f"gas.lines.{name}.{field}" in unused
+            }
+        )
+        for name, line in gas.lines.items()
+    }
+    outlet = gas.outlet.model_copy(
+        update={field: None for field in ("inert", "water") if f"gas.outlet.{field}" in unused}
+    )
+    return gas.model_copy(update={"lines": lines, "outlet": outlet})
+
+
+def _reported_ivcd(
+    run_input: RunEvaluationInput, quality: frozenset[str], start: float, end: float
+) -> tuple[BalanceInputAccounting, ReportedIVCD | None]:
+    accounting, readings, _ = classify_balance_observations(
+        run_input, quality, (start, end), online=True, logged=False, allow_left_censored=False
+    )
+    series = Series.from_points((time, value) for time, value, _ in readings)
+    change = window_change(series, start, end)
+    if change is None or not math.isfinite(change[0]):
+        return accounting, None
+    diff, times = change
+    try:
+        value = normalize_value(diff, MILLION_CELL_DAYS_PER_MILLILITER, CELL_DAYS_PER_LITER)
+    except ConversionOverflowError:
+        return accounting, None
+    assert value is not None
+    return accounting, ReportedIVCD(
+        time_hours=times[-1], value_cell_days_per_l=value, reading_times_hours=times
+    )
+
+
+def evaluate_balance_run(
+    spec: ScientificSpecV2,
+    run_id: UUID,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+    *,
+    facts: RunFacts,
+    run: RunChannels,
+) -> BalanceResult:
+    """Admit a run's channels and evaluate its resolved balance spec."""
+    facts.check_run(run_id)
+    spec = effective_spec(spec, run.gas_source)
+    method = spec.calculation.method
+    run_accounting: dict[str, BalanceInputAccounting] = {}
+    base = BalanceResult(
+        run_id,
+        method,
+        Outcome.MISSING,
+        run_accounting,
+        operation_mode=facts.operation_mode,
+        evaluator_version=BALANCE_METHODS[method].version,
+        implementation_digest=method_implementation_digest(method),
+    )
+    if method == "volumetric_productivity:v1":
+        if failure := productivity_refusal(base, facts, run.harvest):
+            return failure
+    if refusal := run.refusal:
+        if (
+            method == "mass_closure:v1"
+            and refusal.role == "run.volume"
+            and refusal.reason == RUN_FACT_ACQUISITION_NONE
+        ):
+            return refused(base, Refusal(RefusalReason.NO_VOLUME_CHANNEL), refusal.role)
+        outcome = {
+            RUN_FACT_ACQUISITION_NONE: Outcome.MISSING,
+            RUN_FACT_ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
+        }.get(refusal.reason, Outcome.INCOMPATIBLE)
+        return replace(
+            base,
+            outcome=outcome,
+            reason=refusal.reason,
+            role=refusal.role,
+            time_hours=refusal.time_hours,
+            sources=refusal.sources,
+        )
+    if problems := balance_role_problems(spec, identities, species):
+        return refused(base, Refusal("balance_role_invalid"), next(iter(problems)))
+    base = replace(base, unit=cell_rate_unit(spec, identities, species))
+    quality = frozenset(spec.selection.quality)
+    channels: dict[UUID, Series] = {}
+    gas_series: dict[str, Series] = {}
+    needed = spec_inputs(spec)
+    for key, metric_id in sorted(run.metric_ids.items()):
+        if key == REPORTED_IVCD_INPUT:
+            continue
+        reason = run.reasons.get(key)
+        if key.startswith("gas.") and key in needed and reason is None:
+            continue
+        if reason is not None:
+            code, time_hours = reason
+            return replace(
+                base,
+                outcome=REASON_OUTCOME[code],
+                reason=code,
+                role=key,
+                time_hours=time_hours,
+            )
+        accounting, readings, _ = classify_balance_observations(
+            run.read(key),
+            quality,
+            (-math.inf, math.inf),
+            online=False,
+            logged=False,
+            allow_left_censored=False,
+        )
+        run_accounting[key] = accounting
+        if accounting.non_finite:
+            reason = ReasonCode.NON_FINITE_VALUE
+            return replace(base, outcome=REASON_OUTCOME[reason], reason=reason, role=key)
+        series = Series.from_points((time, value) for time, value, _ in readings)
+        if key.startswith("gas."):
+            gas_series[key] = series
+        else:
+            channels[metric_id] = series
+    inputs = {key: run.read(key) for key in needed}
+    gas = None
+    if gas_series:
+        source = run.gas_source
+        assert source is not None
+        gas = gas_totals(
+            consumed_gas(source.gas),
+            gas_series,
+            identities,
+            max_bracket_gap_hours=spec.calculation.parameters.max_bracket_gap_hours,
+        )
+        if isinstance(gas, Refusal):
+            return refused(base, gas, "run.gas_source")
+    result = evaluate_balance_spec(
+        spec,
+        inputs,
+        identities,
+        species,
+        facts=facts,
+        channels=channels,
+        gas_totals=gas,
+        run_window=run.volume_window() if method == "mass_closure:v1" else None,
+        harvest=run.harvest,
+    )
+    integrals = result.viable_cell_integrals
+    if (
+        integrals is not None
+        and REPORTED_IVCD_INPUT in run.metric_ids
+        and REPORTED_IVCD_INPUT not in run.reasons
+    ):
+        assert result.actual_start_hours is not None and result.actual_end_hours is not None
+        accounting, reported = _reported_ivcd(
+            run.read(REPORTED_IVCD_INPUT),
+            quality,
+            result.actual_start_hours,
+            result.actual_end_hours,
+        )
+        run_accounting[REPORTED_IVCD_INPUT] = accounting
+        integrals = integrals.model_copy(update={"reported": reported})
+    return replace(
+        result,
+        accounting={**result.accounting, **run_accounting},
+        viable_cell_integrals=integrals,
+    )
+
+
+def evaluate_balance_spec[InputKey: str](
+    spec: ScientificSpecV2,
+    inputs: Mapping[InputKey, RunEvaluationInput],
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+    *,
+    facts: RunFacts,
+    channels: Mapping[UUID, Series],
+    gas_totals: GasTotals | None = None,
+    run_window: ResolvedInterval | None = None,
+    harvest: ResolvedEventInstant | Unresolved | None = None,
+) -> BalanceResult:
+    """Evaluate one run's spec and attach the method's implementation identity.
+
+    Inputs use the keys from ``spec_inputs``, one clock, and each role's calculation
+    basis. Optical density values are in the metric's canonical unit. Closures use
+    their declared gas inputs. Run gas totals supply volume corrections for amount
+    methods, and a resolved volume window supplies phase bounds for mass closure.
+    """
+    method = spec.calculation.method
+    definition = BALANCE_METHODS[method]
+    keyed: dict[str, RunEvaluationInput] = dict(inputs.items())
+    result = definition.evaluate(
+        BalanceEvaluation(
+            spec, keyed, identities, species, facts, channels, gas_totals, run_window, harvest
+        ),
+        definition,
+    )
+    return replace(
+        result,
+        evaluator_version=definition.version,
+        implementation_digest=method_implementation_digest(method),
+    )

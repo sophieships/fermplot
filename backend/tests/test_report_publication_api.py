@@ -21,12 +21,10 @@ from app.models.domain import (
     ReportPublicationCitation,
     ReportPublicationItem,
     Role,
-    ServicePrincipal,
     UnitAlias,
     UserSession,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.artifact_fixtures import (
@@ -322,31 +320,11 @@ def test_only_a_human_scientist_may_publish(study, api_client):
         db.get(WorkspaceMembership, membership_id).role_id = original_role
         db.commit()
 
-    service_id = uuid4()
-    with Session(study.engine) as db:
-        db.add(ServicePrincipal(id=service_id, name="Agent", api_key_hash="f" * 64))
-        db.flush()
-        db.add(
-            WorkspaceMembership(
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                service_principal_id=service_id,
-                role_id=db.query(Role.id).filter_by(name="scientist").scalar(),
-            )
-        )
-        db.commit()
-    agent = Principal(
-        id=service_id,
-        display_name="Agent",
-        principal_type="service",
-        roles=[],
-        credential_type="api_key",
-        api_key_hash="f" * 64,
-        active_workspace=human.active_workspace,
-    )
-    api_client(principal=agent, client=study.client)
-    service_response = _publish(study, items)
-    assert service_response.status_code == 403, service_response.text
-    assert service_response.json()["detail"]["code"] == "human_publisher_required"
+    delegated = human.model_copy(update={"credential_type": "delegated"})
+    api_client(principal=delegated, client=study.client)
+    refused = _publish(study, items)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["detail"]["code"] == "human_publisher_required"
     assert study.client.get("/api/report-publications").status_code == 200
     assert _counts(study.engine) == (0, 0, 0)
 
@@ -700,32 +678,6 @@ def test_viewer_can_read_but_cannot_publish_an_edition(study):
     assert study.client.get("/api/report-publications").status_code == 200
     assert study.client.get(f"/api/report-publications/{identity}").status_code == 200
     assert _publish(study, items).status_code == 403
-
-
-def test_revoked_membership_after_route_authorization_prevents_publication(study, monkeypatch):
-    from app.api.endpoints import report_publications as endpoint
-
-    artifact, head = _artifact(study, _timeseries_spec(study))
-    items = [_pin("chart", artifact, head)]
-    _place(study, items)
-    original = endpoint.run_scoped_command
-
-    def revoke_then_execute(*args, **kwargs):
-        with Session(study.engine) as db:
-            membership = db.scalar(
-                select(WorkspaceMembership).where(
-                    WorkspaceMembership.user_id == DEVELOPER_USER_ID,
-                    WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
-                )
-            )
-            membership.is_active = False
-            db.commit()
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(endpoint, "run_scoped_command", revoke_then_execute)
-    refused = _publish(study, items)
-    assert refused.status_code == 404, refused.text
-    assert _counts(study.engine) == (0, 0, 0)
 
 
 def test_an_artifact_archived_after_placement_stays_on_the_board_and_publication_names_it(study):

@@ -73,6 +73,7 @@ class BalanceInputSnapshot(ClosedStrict):
     eligible_acquisition_count: int
     output_unit_reason: ScalarOutcomeReason
     window: RetainedWindow
+    harvest: RetainedWindow | None = Field(default=None, exclude_if=lambda value: value is None)
     clock_alignment: dict[str, JsonValue] | None
     selected_count: int
     resolver_exclusions: dict[ResolverReason, int]

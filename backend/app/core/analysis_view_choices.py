@@ -90,6 +90,7 @@ VIEW_CHOICES: Mapping[ViewChoiceKey, ChoiceEntry] = {
         _VIEW,
         _BOARD,
         schema_paths=(
+            f"{_KPI}.by_treatment",
             f"{_KPI}.query.experiment_id",
             f"{_KPI}.query.run_ids",
             f"{_KPI}.query.reference_run_ids",

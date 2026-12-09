@@ -9,21 +9,27 @@ from typing import IO
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS
-from app.core.layout_profile.grammar import WorkbookContainer
-from app.core.layout_profile.proposal import Proposal
-from app.core.layout_profile.proposer import propose_sheet
-from app.core.layout_profile.refusal import (
+from app.core.layout_profile import (
+    DELIMITED_EXTENSIONS,
     LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_SHEET_NOT_FOUND,
+    WORKBOOK_EXTENSIONS,
+    LayoutProfile,
     LayoutRefusal,
+    Proposal,
+    Sheet,
+    SheetSurvey,
+    Survey,
+    WorkbookContainer,
+    column_letters,
     echo,
+    profile_digest,
+    propose_sheet,
+    propose_workbook,
+    read_sheet,
+    survey_workbook,
 )
-from app.core.layout_profile.sniff import Sheet, read_sheet
-from app.core.layout_profile.workbook_proposer import propose_workbook
-from app.core.layout_profile.workbook_survey import SheetSurvey, Survey, survey_workbook
-from app.core.layout_profile.xlsx_sheet import column_letters
 from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
@@ -31,10 +37,13 @@ from app.schemas.source_files import (
     MetricCandidateRead,
     ProposalRead,
     SampleRowRead,
+    SeriesCountRead,
     SheetRead,
     SourceFileInspection,
+    SourceFileSeriesRead,
     TableRead,
 )
+from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
 from app.services.source_file_preview import (
@@ -42,6 +51,7 @@ from app.services.source_file_preview import (
     admit_size,
     metric_ref,
     refusal_read,
+    staged_series,
     unit_ref,
 )
 
@@ -278,3 +288,30 @@ def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> Fil
     if inspected.data is None or inspected.survey is None:
         return found
     return replace(found, tables=found.tables | surveyed_tables(inspected.data, inspected.survey))
+
+
+def series_listing(
+    row: StagedSourceFile, path: Path, profile: LayoutProfile
+) -> SourceFileSeriesRead:
+    """Return a staged file's series in file order, or the refusal ingestion would record.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
+            for its container.
+    """
+    try:
+        with path.open("rb") as source:
+            found = staged_series(row.size_bytes, source, profile)
+    except LayoutRefusal as exc:
+        listed: list[SeriesCountRead] = []
+        refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
+    else:
+        listed = [SeriesCountRead(label=label, row_count=count) for label, count in found]
+        refusal = None
+    return SourceFileSeriesRead(
+        id=row.id,
+        sha256=row.sha256,
+        profile_digest=profile_digest(profile),
+        series=listed,
+        refusal=refusal,
+    )

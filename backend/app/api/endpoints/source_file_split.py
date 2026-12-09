@@ -28,9 +28,14 @@ from app.api.upload_files import (
 )
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.commands import require_idempotency_key
-from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.grammar import LayoutProfile, require_splittable, select_series
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.layout_profile import (
+    LAYOUT_PROFILE_INVALID,
+    LayoutProfile,
+    LayoutRefusal,
+    admit_name,
+    require_splittable,
+    select_series,
+)
 from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import SourceInterpretation

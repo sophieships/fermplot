@@ -15,7 +15,10 @@ from dataclasses import astuple
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Required, TypedDict
 from uuid import UUID
+
+from pydantic import JsonValue
 
 from app.core.digests import ASCII_COMPACT_STR, canonical_bytes
 from app.db.database import engine as application_engine
@@ -31,6 +34,7 @@ from scripts.performance.preview_seed import (
     SAMPLING_SECONDS,
     SUSPECT_EVERY,
     PreviewCatalogue,
+    PreviewSeed,
     migrate,
     rss_high_water,
     seed_catalogue,
@@ -38,6 +42,40 @@ from scripts.performance.preview_seed import (
 )
 
 SIZES = (365, 20_000, 200_000, 1_000_000)
+
+
+class _SeedFailure(TypedDict):
+    error: str
+
+
+class _AllocationPeaks(TypedDict):
+    calls: list[int]
+    max: int
+
+
+class _PreviewMeasurement(TypedDict, total=False):
+    status: Required[str]
+    selected_count: int
+    resolver_exclusions: dict[str, int]
+    outcome: str
+    value: float | None
+    accounting: dict[str, JsonValue]
+    error: str
+    timed_calls_completed: int
+    calculation: dict[str, JsonValue]
+    warmup_calls: int
+    timed_calls: int
+    wall_seconds: dict[str, float]
+    tracemalloc_peak_bytes: _AllocationPeaks
+    rss_high_water_before_bytes: int
+    rss_high_water_after_bytes: int
+    rss_high_water_delta_bytes: int
+
+
+class _BenchmarkResult(_PreviewMeasurement):
+    points: int
+    method: str
+    seed: PreviewSeed | _SeedFailure
 
 
 class _InlineGuard:
@@ -55,7 +93,7 @@ def _line(value) -> str:
     return canonical_bytes(value, ASCII_COMPACT_STR).decode()
 
 
-def _seed(points: int, root: Path) -> dict:
+def _seed(points: int, root: Path) -> PreviewSeed | _SeedFailure:
     try:
         with ProcessPoolExecutor(
             max_workers=1, mp_context=multiprocessing.get_context("spawn")
@@ -77,7 +115,7 @@ def _traced_peak(call) -> int:
 
 def _measure(
     engine, catalogue: PreviewCatalogue, method: str, run_id: UUID, points: int, root: Path, args
-) -> dict:
+) -> _PreviewMeasurement:
     spec = catalogue.specs[method]
 
     def call():
@@ -100,7 +138,7 @@ def _measure(
         context = call()
         observed = {
             "selected_count": context.selected_count,
-            "resolver_exclusions": context.resolver_exclusions,
+            "resolver_exclusions": dict(context.resolver_exclusions),
             "outcome": context.result.outcome,
             "value": context.result.value,
             "accounting": context.result.accounting.model_dump(mode="json"),
@@ -144,7 +182,7 @@ def _measure(
     }
 
 
-def _table(results: list[dict]) -> str:
+def _table(results: list[_BenchmarkResult]) -> str:
     mebibyte = 1024**2
     lines = [
         (
@@ -223,13 +261,15 @@ def main() -> int:
             for points in sorted(set(args.points)):
                 seeded = _seed(points, root)
                 for method in args.methods:
-                    result = {"points": points, "method": method, "seed": seeded}
                     if "error" in seeded:
-                        result["status"] = "seed_failed"
+                        measurement = _PreviewMeasurement(status="seed_failed")
                     else:
-                        result |= _measure(
+                        measurement = _measure(
                             engine, catalogue, method, UUID(seeded["run_id"]), points, root, args
                         )
+                    result = _BenchmarkResult(
+                        points=points, method=method, seed=seeded, **measurement
+                    )
                     print(_line(result), flush=True)
                     results.append(result)
         finally:

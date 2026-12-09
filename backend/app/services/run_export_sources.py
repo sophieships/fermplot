@@ -87,7 +87,7 @@ def resolve_sources(db: Session, run: Run) -> SourceSelection:
                 data_source_id=str(data_source.id),
                 read_under=read_under,
                 path=path,
-                checksum=data_source.checksum,
+                checksum=data_source.checksum if data_source.checksum != "" else None,
             )
         )
     return SourceSelection(included=included, omitted=omitted)
@@ -130,7 +130,7 @@ def _source_status(uploaded: UploadedFile | None) -> tuple[Path | None, str | No
     """Resolve one upload to a readable file, or say why it cannot travel."""
     if uploaded is None:
         return None, NO_DURABLE_UPLOAD
-    if not uploaded.file_path:
+    if uploaded.file_path is None or uploaded.file_path == "":
         return None, NO_SOURCE_PATH
     try:
         path = resolve_upload_path(uploaded.file_path)

@@ -14,8 +14,18 @@ import math
 from pathlib import Path
 from typing import Any
 
-from app.db.corpus.studies import SIDECAR_FILENAME, StudiesSidecar, StudyDefinition
+from app.db.corpus.studies import (
+    SIDECAR_FILENAME,
+    StudiesSidecar,
+    StudyDefinition,
+    StudyProductivityResponse,
+    StudyResponse,
+)
+from app.db.corpus.study_design import StudyProductivityRun
+from app.schemas.run_opening_amounts import RunOpeningAmountDeclare
 from scripts.synth_data.models import GENERATOR_REVISION, Artifact
+from scripts.synth_data.observations import VOLUME
+from scripts.synth_data.productivity import PRODUCT_ASSAYS, opening_assay_time
 from scripts.synth_data.studies.definitions import STUDIES, FactorSpec, StudySpec, sidecar_study
 from scripts.synth_data.studies.recipes import ALPHA_STUDIES_CAMPAIGN
 
@@ -81,6 +91,40 @@ def post_generation(campaign_name: str, out_dir: Path, artifacts: list[Artifact]
     return write_sidecar(out_dir, artifacts)
 
 
+def observed_productivity_run(csv_path: Path, truth: dict[str, Any]) -> StudyProductivityRun:
+    """Describe the final drain and any zero declaration from exported lab records."""
+    assay = PRODUCT_ASSAYS[truth["model_key"]]
+    events = {event["event_type"]: event["time_hours"] for event in truth["events"]}
+    start, end = events["inoculation"], events["harvest"]
+    clock = {
+        metric: group["time_column"]
+        for group in truth["series_groups"]
+        for metric in group["metrics"]
+    }
+    with csv_path.open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    opening = opening_assay_time(
+        (float(row[clock[assay.column]]) for row in rows if row[assay.column]), start, end
+    )
+    final_volume = next(
+        (
+            float(row[VOLUME])
+            for row in reversed(rows)
+            if row[VOLUME] and float(row[clock[VOLUME]]) <= end
+        ),
+        None,
+    )
+    if final_volume is None:
+        raise ValueError(f"{csv_path.name}: no vessel volume at or before harvest")
+    return StudyProductivityRun(
+        harvest_hours=end,
+        harvest_volume_l=final_volume,
+        opening=RunOpeningAmountDeclare(species=assay.species, reason=assay.zero_reason)
+        if opening is None
+        else None,
+    )
+
+
 def _fill_recorded(
     spec: StudySpec,
     study: StudyDefinition,
@@ -90,6 +134,9 @@ def _fill_recorded(
     strict: bool,
 ) -> StudyDefinition:
     units = []
+    productivity = any(
+        isinstance(response, StudyProductivityResponse) for response in study.responses
+    )
     for unit, unit_spec in zip(study.units, spec.units, strict=True):
         if unit.corpus_run_key is None:
             units.append(unit)
@@ -97,6 +144,12 @@ def _fill_recorded(
         artifact = by_key.get(unit.corpus_run_key)
         if artifact is None:
             raise ValueError(f"no generated run for {unit.corpus_run_key}")
+        if productivity:
+            unit = unit.model_copy(
+                update={
+                    "productivity": observed_productivity_run(artifact.csv_path, artifact.truth)
+                }
+            )
         try:
             recorded = _recorded_values(spec, unit_spec.planned, artifact.truth)
         except RecordedConditionsMissing:
@@ -156,17 +209,22 @@ def _recorded_values(
 
 
 def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) -> str:
-    limits = {
-        response.metric_code: (response.range_low, response.range_high)
-        for response in study.responses
-        if response.objective == "within_range"
-    }
+    limits = {}
+    for response in study.responses:
+        if not isinstance(response, StudyResponse) or response.objective != "within_range":
+            continue
+        low, high = response.range_low, response.range_high
+        if low is None or high is None:
+            raise ValueError(f"{response.metric_code}: both response range limits are required")
+        limits[response.metric_code] = (low, high)
     columns = {
         "product_concentration": "Product Concentration (g/L)",
         "viability_percent": "Viability (%)",
     }
     failures = []
     for unit in study.units:
+        if unit.corpus_run_key is None:
+            raise ValueError(f"{unit.label}: missing corpus run key")
         artifact = by_key[unit.corpus_run_key]
         endpoints: dict[str, tuple[float, float, int]] = {}
         with artifact.csv_path.open(newline="") as handle:

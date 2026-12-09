@@ -3,6 +3,7 @@
 import ast
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import TypedDict
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -40,6 +41,17 @@ class Target:
     node: FunctionNode
 
 
+class MutantRecord(TypedDict):
+    """Serialized identity and description of a mutant."""
+
+    id: str
+    file: str
+    line: int
+    function: str
+    operator: str
+    description: str
+
+
 @dataclass(frozen=True)
 class Mutant:
     """One body replacement of one function, as written to plans and ``mutants.jsonl``."""
@@ -52,7 +64,7 @@ class Mutant:
     description: str
     lines: tuple[int, ...] = field(default=(), compare=False)
 
-    def record(self) -> dict:
+    def record(self) -> MutantRecord:
         """Return the plan entry and ``mutants.jsonl`` row."""
         return {
             "id": self.id,
@@ -64,7 +76,7 @@ class Mutant:
         }
 
     @classmethod
-    def from_entry(cls, entry: dict) -> "Mutant":
+    def from_entry(cls, entry: MutantRecord) -> "Mutant":
         """Rebuild a mutant from a plan entry."""
         return cls(
             id=entry["id"],
@@ -181,8 +193,9 @@ def _body(node: FunctionNode, operator: str) -> list[ast.stmt] | None:
     anchor = node.body[0]
     for stmt in body:
         for child in ast.walk(stmt):
-            ast.copy_location(child, anchor)
-            child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
+            if isinstance(child, (ast.expr, ast.stmt)):
+                ast.copy_location(child, anchor)
+                child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
     return body
 
 

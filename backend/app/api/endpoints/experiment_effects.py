@@ -22,7 +22,7 @@ from app.schemas.auth import Principal
 from app.schemas.prepared_study import PreparedSelection
 from app.schemas.study_effects import StudyEffectsRead
 from app.schemas.study_effects_prediction import EffectsPredictionRead
-from app.services.study_effects_inputs import (
+from app.services.effects.retained import (
     EffectsInputs,
     fit_effects,
     load_effects_inputs,

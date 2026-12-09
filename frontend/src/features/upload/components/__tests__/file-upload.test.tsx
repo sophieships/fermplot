@@ -17,14 +17,14 @@ const plainUpload = vi.hoisted(() => vi.fn());
 const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn() }));
 
 vi.mock(
-  '@/lib/api',
+  '@/lib/api/client',
   () =>
     ({
       apiClient: {
         get: vi.fn(),
         post: vi.fn(),
       },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api')>
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/client')>
 );
 
 vi.mock(
@@ -65,7 +65,7 @@ function renderUpload(ui: ReactElement) {
 }
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { apiClient } from '@/lib/api';
+import { apiClient } from '@/lib/api/client';
 
 const accepted = plainUploadAccepted;
 

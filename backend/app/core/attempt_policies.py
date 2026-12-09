@@ -155,6 +155,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType(
         "no_columns_matched_metric_catalog": NEEDS_OPERATOR_ACTION,
         "unknown_analyte": NEEDS_OPERATOR_ACTION,
         "unknown_unit": NEEDS_OPERATOR_ACTION,
+        "authority_revoked": NEEDS_OPERATOR_ACTION,
         # A deployment carrying the stored parser profile lets the same job succeed.
         "source_interpretation_unsupported": NEEDS_OPERATOR_ACTION,
         "source_profile_rules_stale": NEEDS_OPERATOR_ACTION,

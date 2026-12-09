@@ -5,7 +5,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
-from app.models.domain import AuditLog, CommandReceipt, ServicePrincipalRole
+from app.models.domain import AuditLog, CommandReceipt, UserRole
 from app.models.settings import SystemSetting
 from tests.factories.platform_admins import commit_platform_admin
 
@@ -125,15 +125,11 @@ def test_unknown_setting_is_refused_with_setting_not_found(admin_client, method)
 
 
 def test_registered_non_admin_cannot_update_setting(requires_postgres, api_client):
-    service = commit_platform_admin("Former Admin")
+    actor = commit_platform_admin("Former Admin")
     with SessionLocal() as db:
-        db.execute(
-            delete(ServicePrincipalRole).where(
-                ServicePrincipalRole.service_principal_id == service.id
-            )
-        )
+        db.execute(delete(UserRole).where(UserRole.user_id == actor.id))
         db.commit()
-    non_admin = service.model_copy(update={"roles": [], "platform_roles": []})
+    non_admin = actor.model_copy(update={"roles": [], "platform_roles": []})
 
     response = api_client(principal=non_admin).put(_TIMEZONE, json={"value": "Europe/Berlin"})
 

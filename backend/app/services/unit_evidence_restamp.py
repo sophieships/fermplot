@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import func, literal, select, tuple_, update
@@ -50,7 +51,7 @@ def _unit_never_reported(channel: MeasurementChannel, mapping: MetricMapping | N
         and channel.source_unit_id is None
         and channel.unit_id is None
         and mapping is not None
-        and not mapping.unit_symbol_raw
+        and (mapping.unit_symbol_raw is None or mapping.unit_symbol_raw == "")
     )
 
 
@@ -91,6 +92,14 @@ def superseded_evidence_reason(
     return None
 
 
+class _RestampReport(TypedDict):
+    applied: bool
+    examined: int
+    restamped: int
+    reasons: dict[str, int]
+    last_key: list[str] | None
+
+
 def restamp_superseded_evidence(
     db: Session,
     workspace_id: UUID,
@@ -100,7 +109,7 @@ def restamp_superseded_evidence(
     ctx: AuditContext | None,
     reason: str | None,
     deadline: float,
-) -> dict:
+) -> _RestampReport:
     """Re-evaluate one page of stale channel evidence and stamp the channels it still describes.
 
     A channel row recorded under a superseded fingerprint (an older global catalogue digest
@@ -208,7 +217,7 @@ def restamp_superseded_evidence(
             channels.setdefault(
                 (channel.ingestion_job_id, channel.acquisition_source_segment_id), []
             ).append(lineage)
-    reasons: Counter = Counter()
+    reasons: Counter[str] = Counter()
     examined = restamped = 0
     for stale in channels.values():
         inventory.check_budget()
@@ -242,7 +251,7 @@ def restamp_superseded_evidence(
                     }
                 )
             )
-    report = {
+    report: _RestampReport = {
         "applied": ctx is not None,
         "examined": examined,
         "restamped": restamped,

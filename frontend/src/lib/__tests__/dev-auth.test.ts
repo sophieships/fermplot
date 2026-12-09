@@ -7,7 +7,6 @@ describe('development persona selection', () => {
 
     expect(isDevPersonaSelectionEnabled(enabled)).toBe(true);
     expect(isDevPersonaSelectionEnabled({ ...enabled, buildMode: 'production' })).toBe(false);
-    expect(isDevPersonaSelectionEnabled({ ...enabled, authMode: 'api_key' })).toBe(false);
   });
 
   it('maps only seeded principal IDs to selector keys', () => {

@@ -31,6 +31,7 @@ BalanceChoiceKey = Literal[
     "gas_source",
     "gas_volume_basis",
     "working_volume_source",
+    "liquid_fraction",
     "gas_and_evaporation",
     "evaporation",
     "off_gas_oxygen_drop",
@@ -67,6 +68,13 @@ _GAS_INPUT_FIELDS = (
 )
 
 BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
+    "liquid_fraction": ChoiceEntry(
+        "declaration",
+        "Liquid fraction of working volume",
+        _RUN,
+        frozenset({"response_results"}),
+        schema_paths=(f"{_VOLUME}.liquid_fraction",),
+    ),
     "balance_repeat_limit": ChoiceEntry(
         "declaration",
         "Assay repeat acceptance limit",
@@ -98,15 +106,20 @@ BALANCE_CHOICES: Mapping[BalanceChoiceKey, ChoiceEntry] = {
                     f"calculation[{method}:v1].parameters.max_bracket_gap_hours"
                     for method in (
                         "net_formation",
+                        "volumetric_productivity",
                         "yield",
                         "growth_rate_on_amounts",
                         "specific_rate",
                         "mean_specific_rate",
+                        "viable_cell_integrals",
                         "closure",
                         "mass_closure",
                     )
                 ),
                 "calculation[closure:v1].parameters.element",
+                "calculation[volumetric_productivity:v1].parameters.variant",
+                "calculation[volumetric_productivity:v1].parameters.turnaround_hours",
+                "calculation[volumetric_productivity:v1].product_matrix",
                 "species.sort",
                 "absent_gases",
                 "gas[composition].form",

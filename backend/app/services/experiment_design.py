@@ -37,6 +37,7 @@ UNIT_FIELDS = (
     "design_role",
     "replicate_kind",
     "block_label",
+    "whole_plot_label",
     "replicate_group",
     "placement",
     "note",

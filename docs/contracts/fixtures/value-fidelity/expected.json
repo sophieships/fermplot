@@ -65,7 +65,6 @@
         },
         "runs": [
           {
-            "anomaly_profile": null,
             "campaign": null,
             "created_at": "2026-09-02T00:00:00Z",
             "data_revision": "1",
@@ -924,7 +923,6 @@
         },
         "runs": [
           {
-            "anomaly_profile": null,
             "campaign": null,
             "created_at": "2026-09-02T00:00:00Z",
             "data_revision": "1",

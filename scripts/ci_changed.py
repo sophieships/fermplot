@@ -4,21 +4,29 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
+
+from check_doc_style import EXEMPT, is_checked
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
+GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
+OPENAPI_METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 GATE_DEFINITION = (
     "Makefile",
     "make/",
+    ".github/actions/check-changed-api/",
     ".github/workflows/",
     "scripts/ci_changed.py",
+    "scripts/check_changed_api.py",
     "scripts/test_changed.py",
     "scripts/backend_import_graph.py",
     "scripts/test_sets.py",
@@ -81,7 +89,7 @@ CHECKED_ENV_EXAMPLES = {".env.prod.example"}
 
 
 def is_inert(path: str) -> bool:
-    """Return whether no CI lane reads ``path``."""
+    """Return whether paths without an explicit lane can be ignored."""
     name = PurePosixPath(path).name
     return (
         path.startswith(INERT_PREFIXES)
@@ -133,18 +141,26 @@ def sensitive_reasons(paths: list[str]) -> list[str]:
 
 @dataclass
 class LaneSelection:
-    """Boolean lane outputs shared by GitHub Actions and local Make targets."""
+    """Select CI lanes. GitHub Actions schedules the plain-language check separately."""
 
     backend: bool = False
     frontend: bool = False
     docstyle: bool = False
     docs_models: bool = False
     synth: bool = False
+    docs_prose: bool = False
 
     @classmethod
     def all(cls) -> LaneSelection:
         """Return the fail-open selection."""
-        return cls(True, True, True, True, True)
+        return cls(
+            backend=True,
+            frontend=True,
+            docstyle=True,
+            docs_models=True,
+            synth=True,
+            docs_prose=True,
+        )
 
     def enable(self, *names: str) -> None:
         """Enable named lanes."""
@@ -158,6 +174,8 @@ class LaneSelection:
     def make_targets(self) -> str:
         """Render canonical Make targets in full-gate order."""
         targets: list[str] = []
+        if self.docs_prose:
+            targets.append("ci-doc-style")
         if self.backend:
             targets.extend(("ci-backend-unit", "ci-compose"))
         if self.synth:
@@ -185,11 +203,15 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         path = repo_path.as_posix()
         if not path or path == ".":
             continue
+        if path in ("scripts/check_doc_style.py", EXEMPT) or is_checked(path):
+            lanes.enable("docs_prose")
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
         if path.startswith(SYNTH_INPUTS):
             lanes.enable("synth")
+        if path.startswith("scripts/") and repo_path.suffix == ".py":
+            lanes.enable("backend", "docstyle")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path.startswith(BACKEND_SCRIPTS) or path.startswith(
@@ -297,9 +319,89 @@ def github_paths() -> list[str] | None:
         return _git_changed_files(train[1], "HEAD") if train else None
     if event != "pull_request":
         return None
-    base = os.environ.get("PR_BASE_SHA", "")
-    head = os.environ.get("PR_HEAD_SHA", "")
+    base, head = _pull_request_refs()
     return _git_changed_files(base, head) if base and head else None
+
+
+def _pull_request_refs() -> tuple[str, str]:
+    return os.environ.get("PR_BASE_SHA", ""), os.environ.get("PR_HEAD_SHA", "")
+
+
+def resolve_openapi_ref(document: dict, ref: str) -> dict:
+    """Read a JSON Pointer in the self-contained golden document."""
+    if not ref.startswith("#/"):
+        raise ValueError(f"Expected a local OpenAPI reference, got {ref!r}")
+    target = document
+    for part in unquote(ref[2:]).split("/"):
+        key = part.replace("~1", "/").replace("~0", "~")
+        target = target[int(key)] if isinstance(target, list) else target[key]
+    return target
+
+
+def _reachable_refs(document: dict, roots: list) -> dict:
+    refs: dict = {}
+    pending = roots.copy()
+    while pending:
+        value = pending.pop()
+        if isinstance(value, list):
+            pending.extend(value)
+        if not isinstance(value, dict):
+            continue
+        pending.extend(value.values())
+        ref = value.get("$ref")
+        if ref is None or ref in refs:
+            continue
+        target = resolve_openapi_ref(document, ref)
+        refs[ref] = target
+        pending.append(target)
+    return refs
+
+
+def _operation_contracts(document: dict) -> dict:
+    contracts = {}
+    for path, item in document["paths"].items():
+        for method in OPENAPI_METHODS & item.keys():
+            operation = item[method]
+            roots = [
+                operation,
+                item.get("parameters"),
+                operation.get("servers", item.get("servers", document.get("servers"))),
+                operation.get("security", document.get("security")),
+            ]
+            contracts[method, path] = (roots, _reachable_refs(document, roots))
+    return contracts
+
+
+def changed_openapi_operations(
+    base_ref: str, *, github: bool
+) -> tuple[dict, list[tuple[str, str]]]:
+    """Return the new golden and its added or changed operations sorted by method and path."""
+    if github and os.environ.get("EVENT_NAME") != "pull_request":
+        return {}, []
+    paths = github_paths() if github else worktree_changed_files(base_ref)
+    if paths is None:
+        raise ValueError("Cannot resolve the diff for the changed OpenAPI case check")
+    if GOLDEN_OPENAPI not in paths:
+        return {}, []
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], text=True)
+
+    start, end = _pull_request_refs() if github else (base_ref, "HEAD")
+    base = git("merge-base", start, end).strip()
+    before = (
+        json.loads(git("show", f"{base}:{GOLDEN_OPENAPI}"))
+        if git("ls-tree", base, "--", GOLDEN_OPENAPI)
+        else {"paths": {}}
+    )
+    after = json.loads(
+        git("show", f"{end}:{GOLDEN_OPENAPI}") if github else Path(GOLDEN_OPENAPI).read_text()
+    )
+    old = _operation_contracts(before)
+    changed = sorted(
+        key for key, contract in _operation_contracts(after).items() if old.get(key) != contract
+    )
+    return after, changed
 
 
 def main() -> int:
@@ -310,9 +412,17 @@ def main() -> int:
     source.add_argument("--paths-from-stdin", action="store_true")
     parser.add_argument("--base-ref", default="origin/main")
     parser.add_argument(
-        "--format", choices=("outputs", "targets", "dependencies"), default="outputs"
+        "--format", choices=("outputs", "targets", "dependencies", "operations"), default="outputs"
     )
     args = parser.parse_args()
+
+    if args.format == "operations":
+        if args.paths_from_stdin:
+            parser.error("operation selection requires a Git diff")
+        _, operations = changed_openapi_operations(args.base_ref, github=args.github)
+        for method, path in operations:
+            print(f"{method.upper()} {path}")
+        return 0
 
     if args.paths_from_stdin:
         paths: list[str] | None = [path for line in sys.stdin for path in [line.strip()] if path]
@@ -339,7 +449,13 @@ def main() -> int:
                 file=sys.stderr,
             )
 
-    print(lanes.outputs() if args.format == "outputs" else lanes.make_targets())
+    if args.format == "outputs":
+        print(lanes.outputs())
+        check_api = not args.github or os.environ.get("EVENT_NAME") == "pull_request"
+        golden_changed = check_api and (paths is None or GOLDEN_OPENAPI in paths)
+        print(f"golden_openapi={str(golden_changed).lower()}")
+    else:
+        print(lanes.make_targets())
     return 0
 
 

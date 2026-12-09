@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 STUCK_STATES_DOC = "docs/ops/stuck-states.md"
 DEPLOY_DOC = "docs/ops/deploy-production.md"
+LOGS_DOC = "docs/ops/logs.md"
 REPORT_COMMAND = (
     "docker compose --env-file .env.prod -f docker-compose.base.yml "
     "-f docker-compose.prod.yml exec worker python -m app.db.stuck_states"
@@ -135,6 +136,45 @@ MESSAGES = {
             "fermPlot alpha: the root disk has space",
             [
                 "Alpha's root disk has 3 GB or more free.",
+                "The alarm had no data from {previous} until {since}, as when it is new.",
+                "Nothing to do.",
+            ],
+        ),
+    },
+    "fermplot-app-errors": {
+        "ALARM": (
+            "fermPlot alpha: the backend or the worker logged an error",
+            [
+                "Alpha's backend or worker wrote at least one error line in five minutes.",
+                "Since: {since}",
+                (
+                    "What it means: a request or a background job failed in a way the code "
+                    "did not expect. The site can still be up. The log lines say what failed "
+                    "and carry the request ID."
+                ),
+                (
+                    "What to check, from the Mac:\n"
+                    "aws logs tail fermplot-alpha --region us-east-1 --since 30m "
+                    "--filter-pattern '{{ ($.level = \"ERROR\" && $.logger = \"app.*\") || "
+                    "($.level = \"ERROR\" && $.logger = \"uvicorn.error\" && "
+                    "$.message = \"Exception in ASGI application*\") }}'"
+                ),
+                f"Runbook: {LOGS_DOC}.",
+                "You will get another email after five minutes with no new error.",
+            ],
+        ),
+        "OK": (
+            "fermPlot alpha: no new errors",
+            [
+                "Alpha's backend and worker wrote no error line for five minutes.",
+                "The alarm was on from {previous} until {since}, for {duration}.",
+                "Read the error lines if you have not yet; the alarm does not fix the cause.",
+            ],
+        ),
+        "OK_AFTER_NO_DATA": (
+            "fermPlot alpha: no errors",
+            [
+                "Alpha's backend and worker are writing no error lines.",
                 "The alarm had no data from {previous} until {since}, as when it is new.",
                 "Nothing to do.",
             ],

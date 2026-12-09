@@ -24,7 +24,7 @@ describe('runDataQueryKey', () => {
         release: 'release-b',
         metrics: ['pH', 'do'],
         quality: 'good,suspect',
-        seriesRepresentation: 'acquisition-v1',
+        seriesRepresentation: 'acquisition-v2',
         startHours: 12,
         endHours: 24,
         maxPoints: 500,

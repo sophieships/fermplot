@@ -20,8 +20,8 @@ EVALUATOR = "backend/app/services/scientific_methods.py"
 RESOLVER = "backend/app/services/retained_execution.py"
 CASE = "backend/tests/fixtures/scientific_regression/rate-contracts.json"
 BALANCE_CASE = "backend/tests/fixtures/scientific_regression/balance-formation.json"
-BALANCE_RESOLVER = "backend/app/services/retained_balance.py"
-BALANCE_METHODS = "backend/app/services/scientific_balance.py"
+BALANCE_RESOLVER = "backend/app/services/balance/retained/resolve.py"
+BALANCE_METHODS = "backend/app/services/balance/evaluator/methods.py"
 
 
 def _case(
@@ -202,6 +202,14 @@ def test_a_changed_result_with_a_bumped_version_passes(repository, bump):
     repository.commit({CASE: _case("0x1p+2"), **bump})
 
     assert repository.check() == 0
+
+
+@pytest.mark.parametrize("literal", ["b'3'", "'3'", "True"])
+def test_a_non_integer_evaluator_version_cannot_release_result_changes(repository, capsys, literal):
+    repository.commit({CASE: _case("0x1p+2"), EVALUATOR: f"EVALUATOR_VERSION = {literal}\n"})
+
+    assert repository.check() == 1
+    assert "cannot read EVALUATOR_VERSION" in capsys.readouterr().err
 
 
 def test_a_new_case_and_a_new_response_pass(repository):

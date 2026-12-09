@@ -96,7 +96,8 @@ def output_unit(study: PreparedStudy, response_id: UUID) -> RetainedUnit | None:
     )
 
 
-def _statistics(values: list[float]) -> RunStatistics:
+def run_statistics(values: list[float]) -> RunStatistics:
+    """Summarize one finite retained value per eligible run."""
     ordered = sorted(values)
     count = len(ordered)
     if not count:
@@ -115,7 +116,7 @@ def _roles(entries: Sequence[_SummaryEntry]) -> list[RoleStatistics]:
     return [
         RoleStatistics(
             sample_role=role,
-            statistics=_statistics(
+            statistics=run_statistics(
                 [
                     value
                     for run, _, value in entries
@@ -127,18 +128,16 @@ def _roles(entries: Sequence[_SummaryEntry]) -> list[RoleStatistics]:
     ]
 
 
-def _range_counts(
-    response: PreparedResponse,
-    entries: Sequence[_SummaryEntry],
-) -> RangeCounts | None:
+def range_counts(response: PreparedResponse, values: Sequence[float]) -> RangeCounts | None:
+    """Count eligible values against the response's inclusive range."""
     if response.objective != "within_range":
         return None
     low, high = Decimal(cast(str, response.range_low)), Decimal(cast(str, response.range_high))
-    values = [Decimal(str(value)) for _, _, value in entries]
+    levels = [Decimal(str(value)) for value in values]
     return RangeCounts(
-        below=sum(value < low for value in values),
-        within=sum(low <= value <= high for value in values),
-        above=sum(value > high for value in values),
+        below=sum(value < low for value in levels),
+        within=sum(low <= value <= high for value in levels),
+        above=sum(value > high for value in levels),
     )
 
 
@@ -193,7 +192,7 @@ def _factor_summary(
                 value_categorical=condition.value_categorical,
                 unit_id=condition.unit_id,
                 dimensionless=condition.dimensionless,
-                statistics=_statistics([value for _, _, value in groups[key]]),
+                statistics=run_statistics([value for _, _, value in groups[key]]),
                 roles=_roles(groups[key]),
             )
         )
@@ -324,18 +323,18 @@ def _response_summary(
         overall=CohortSummary(
             candidate_count=len(study.rows),
             exclusions=dict(excluded),
-            statistics=_statistics([value for _, _, value in entries]),
+            statistics=run_statistics([value for _, _, value in entries]),
             roles=_roles(entries),
-            range_counts=_range_counts(response, entries),
+            range_counts=range_counts(response, [value for _, _, value in entries]),
         ),
         blocks=[
             BlockSummary(
                 block_label=label,
                 candidate_count=block_counts[label],
                 exclusions=dict(block_exclusions[label]),
-                statistics=_statistics([value for _, _, value in blocks[label]]),
+                statistics=run_statistics([value for _, _, value in blocks[label]]),
                 roles=_roles(blocks[label]),
-                range_counts=_range_counts(response, blocks[label]),
+                range_counts=range_counts(response, [value for _, _, value in blocks[label]]),
             )
             for label in sorted(block_counts, key=lambda label: (label is None, label or ""))
         ],

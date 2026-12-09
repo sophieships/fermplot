@@ -23,21 +23,17 @@ from app.services.scientific_readiness import (
 )
 from tests.unit_resolution_support import create_run, glucose_plan, ingest, prepare_ingest_env
 
-API_KEY = "test-unit-resolution-key"
-
 
 @pytest.fixture
 def historical(requires_postgres, monkeypatch, tmp_path, client):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    auth = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path / "uploads"))
     with SessionLocal() as db:
         metric = db.query(MeasurementType).filter_by(code="glucose").one()
         metric.is_reviewed = True
         db.commit()
     run_id = UUID(create_run("historical-readiness"))
-    ingest(
-        client, api_key, "historical.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id)
-    )
+    ingest(client, auth, "historical.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,2000\n", str(run_id))
     with SessionLocal() as db:
         channel = _channel(db, run_id)
         channel.unit_evidence = None

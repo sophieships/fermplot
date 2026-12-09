@@ -62,13 +62,15 @@ class GrowthSuggestionRead(Closed, ResponseModel):
     """A suggested growth window and rate, or why the run has none.
 
     ``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;
-    ``candidates`` only when it asks for a choice.
+    ``candidates`` only when it asks for a choice. ``available_metrics`` lists the
+    metrics that hold a usable number on the run. ``message`` explains an empty default search.
     """
 
     run_id: UUID
     data_revision: Revision
     quality: tuple[SelectableQuality, ...]
     evaluator_version: int
+    available_metrics: list[SuggestionMetric]
     outcome: Literal[
         "suggested",
         "no_window",
@@ -78,6 +80,7 @@ class GrowthSuggestionRead(Closed, ResponseModel):
         "series_choice_required",
         "log_unit_incompatible",
     ]
+    message: str | None = None
     metric: SuggestionMetric | None = None
     acquisition: AcquisitionRead | None = None
     unit: str | None = None

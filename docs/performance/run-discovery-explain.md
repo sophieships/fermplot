@@ -109,6 +109,6 @@ can use the GIN index, then applies a separate JSON-array/string-element guard
 that treats malformed legacy tag arrays as missing.
 
 No expression indexes were added for program, site, scale, organism, product,
-model, operation mode, anomaly profile, or campaign. At the 1,000-run target,
+model, operation mode, or campaign. At the 1,000-run target,
 their low-cardinality representative filters did not justify their write and
 storage cost.

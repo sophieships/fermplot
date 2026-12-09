@@ -8,12 +8,15 @@ from sqlalchemy import delete, select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Run, RunEvent
-from app.services.reactor_balance import species_balance
-from app.services.reactor_balance_results import SpeciesBalance
-from app.services.reactor_record import ReactorRecord, Series
-from app.services.reactor_refusals import Refusal
-from app.services.run_balance_inputs import apply_run_facts, read_run_facts
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
+from app.services.balance.kernel import (
+    ReactorRecord,
+    Refusal,
+    Series,
+    SpeciesBalance,
+    species_balance,
+)
+from app.services.balance.run_facts import apply_run_facts, read_run_facts
+from tests.unit_resolution_support import create_run, ingest_session, keyed
 
 pytestmark = pytest.mark.integration
 
@@ -23,7 +26,7 @@ ASSAY = "opening assay"
 
 @pytest.fixture
 def feed_run(client, requires_postgres, monkeypatch):
-    authorize_ingest_api_key(monkeypatch, "feed-rate", role="scientist")
+    auth = ingest_session("scientist")
     run_id = UUID(create_run("Rate-fed run"))
     with SessionLocal() as db:
         db.get_one(Run, run_id).origin_ts_utc = ORIGIN
@@ -53,7 +56,7 @@ def feed_run(client, requires_postgres, monkeypatch):
             .all()
         )
         db.commit()
-    headers = {"X-Api-Key": "feed-rate"}
+    headers = {"Authorization": auth}
     declared = client.put(
         f"/api/runs/{run_id}/volume-source",
         json={

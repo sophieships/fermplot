@@ -49,6 +49,7 @@ it('overlays derived OUR for two runs and shows the third run’s gas source ref
       run_id: runId,
       series: [
         derivedGas('vessel_our', 'mol/h', runId === RUN_A ? 0.0586264 : 0.04),
+        derivedGas('kla', '1/h', runId === RUN_A ? 368.67 : 250),
         {
           metric: 'vessel_our',
           unit: 'mol/h',
@@ -102,4 +103,15 @@ it('overlays derived OUR for two runs and shows the third run’s gas source ref
     `/api/runs/${RUN_B}/gas-series`,
     `/api/runs/${RUN_C}/gas-series`,
   ]);
+  await chooseOption(
+    screen.getByLabelText('Off-gas series'),
+    'kLa (freshwater solubility at the calibration temperature and pressure)',
+    userEvent.setup()
+  );
+  expect(
+    await within(gas).findByText(
+      'kLa (freshwater solubility at the calibration temperature and pressure) · Derived'
+    )
+  ).toBeVisible();
+  expect(within(gas).getByText('1/h')).toBeVisible();
 });

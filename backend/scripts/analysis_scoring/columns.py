@@ -9,13 +9,14 @@ from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.gas_specs import RateSpec
 from app.schemas.run_volumes import RunVolumeSourceDeclare
 from app.schemas.scientific_specs import SpecInput
-from app.services.reactor_record import OpeningContext, Series
-from app.services.run_balance_inputs import RunFacts
+from app.services.balance.kernel import OpeningContext, Series
+from app.services.balance.run_facts import RunFacts
 from app.services.scientific_methods import Observation, ResolvedAcquisition, RunEvaluationInput
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 
 DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
-BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
+VIABLE_CELL_DENSITY = "Viable Cell Density (10^6 cells/mL)"
+BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, VIABLE_CELL_DENSITY)
 GLUCOSE = "Glucose (g/L)"
 ETHANOL = "Ethanol (g/L)"
 VOLUME = "Vessel Volume (L)"
@@ -89,11 +90,17 @@ class ScoringMetrics:
         self.readings: dict[UUID, RunEvaluationInput] = {}
 
     def add(
-        self, kind: str, species: str | None, readings: Readings | None, scale: float = 1.0
+        self,
+        kind: str,
+        species: str | None,
+        readings: Readings | None,
+        scale: float = 1.0,
+        *,
+        canonical_symbol: str | None = None,
     ) -> SpecInput:
         """Register one metric over ``readings`` times ``scale`` and return its spec input."""
         metric = UUID(int=len(self.identities) + 1)
-        self.identities[metric] = MetricIdentity(kind, species)
+        self.identities[metric] = MetricIdentity(kind, species, canonical_symbol=canonical_symbol)
         self.readings[metric] = run_input(readings, scale)
         return SpecInput(metric_id=metric, source_kind="measurements")
 

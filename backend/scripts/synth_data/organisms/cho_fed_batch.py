@@ -41,6 +41,7 @@ from scripts.synth_data.organisms.parametric import (
     round_rows,
     standard_groups,
 )
+from scripts.synth_data.truth_writer import cho_qp_truth
 
 DEFAULTS: dict[str, Any] = {
     "temperature_c": 36.5,
@@ -347,7 +348,6 @@ class ChoFamily:
         dead_units = state.species.get("dead_cells", 0.0) / CELL_DRY_MASS_G_PER_UNIT
         viability = 100.0 * state.x / max(state.x + dead_units, 1e-9)
         ivcd = state.custom.get("ivcd", 0.0)
-        qp = state.p * 1000.0 / ivcd if ivcd > 0.05 else 0.0
         nh4 = state.custom.get("ammonia_mm", 0.0)
         return {
             "Viable Cell Density (10^6 cells/mL)": state.x,
@@ -362,7 +362,6 @@ class ChoFamily:
             "Amino Acids (g/L)": state.species.get("amino_acids", 0.0),
             "Osmolality (mOsm/kg)": self.osmolality(state),
             "IVCD (10^6 cell day/mL)": ivcd,
-            "Cell Specific Productivity (pg/cell/day)": qp,
             "Cell Diameter (um)": 14.2
             + 2.2 * (1.0 - viability / 100.0) * 4.0
             + 1.6 * (1.0 - rates.mu / max(self.mu_max_ref, 1e-9)),
@@ -548,7 +547,10 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "titer_rise_after_peak_vcd_g_per_L": round(
             final["Product Concentration (g/L)"] - rows[peak_idx]["Product Concentration (g/L)"], 3
         ),
-        "mean_qp_pg_per_cell_day": round(final["Cell Specific Productivity (pg/cell/day)"], 2),
+        "mean_qp_pg_per_cell_day": round(
+            cho_qp_truth(rows, rows[0]["Time (h)"], final["Time (h)"]).mean_qp_pg_per_cell_day,
+            2,
+        ),
         "ivcd_10e6_cell_day_per_mL": round(final["IVCD (10^6 cell day/mL)"], 2),
         "rq_mean_growth": _rq_mean(rq, end_h=shift),
         "rq_mean_production": _rq_mean(rq, start_h=shift),

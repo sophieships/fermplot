@@ -51,9 +51,12 @@ fi
 
 compose() {
     local env_file="$1"
+    local files=(-f docker-compose.base.yml -f docker-compose.prod.yml)
     shift
-    FERMPLOT_ENV_FILE="$env_file" docker compose --env-file "$env_file" \
-        -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
+    if [ -n "$(env_value "$env_file" FERMPLOT_LOG_GROUP)" ] && [ -f docker-compose.cloudwatch.yml ]; then
+        files+=(-f docker-compose.cloudwatch.yml)
+    fi
+    FERMPLOT_ENV_FILE="$env_file" docker compose --env-file "$env_file" "${files[@]}" "$@"
 }
 
 deploy() {

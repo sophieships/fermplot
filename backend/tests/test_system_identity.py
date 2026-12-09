@@ -11,7 +11,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.core.auth import _resolve_service_principal
 from app.core.authorization import assert_live_workspace_authority, require_workspace_role
 from app.core.system_identity import system_principal
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -26,7 +25,6 @@ from app.models.domain import (
     Role,
     Run,
     ScientificStorageBudget,
-    ServicePrincipal,
     ServicePrincipalRole,
     Workspace,
     WorkspaceMembership,
@@ -35,8 +33,8 @@ from app.schemas.experiment_responses import SystemRefreshRequest
 from app.services import system_command_audit
 from app.services.command_receipts import CommandRequest, replay_command
 from app.services.command_transactions import CommandBusyError
-from app.services.platform_commands import execute_platform_command
-from app.services.system_commands import execute_system_command
+from app.services.global_commands import run_global_command
+from app.services.system_recompute import execute_system_command
 from tests.response_fixtures import (
     _activate_plan,
     _put_responses,
@@ -299,36 +297,13 @@ def test_database_confines_system_memberships_receipts_jobs_and_batches(retained
             assert refused.value.orig.diag.constraint_name == constraint
 
 
-def test_api_key_resolution_excludes_the_system_identity(responses):
-    _, engine, _, _ = responses
-    with Session(engine) as db:
-        for empty_hash in ("", None):
-            with pytest.raises(HTTPException) as refused:
-                _resolve_service_principal(db, empty_hash)
-            assert refused.value.status_code == 401
-        key_hash = "a" * 64
-        with pytest.raises(IntegrityError), db.begin_nested():
-            db.execute(
-                update(ServicePrincipal)
-                .where(ServicePrincipal.id == SYSTEM_PRINCIPAL_ID)
-                .values(
-                    api_key_hash=key_hash,
-                )
-            )
-        integration = ServicePrincipal(name="Bench integration", api_key_hash=key_hash)
-        db.add(integration)
-        db.flush()
-        resolved = _resolve_service_principal(db, key_hash)
-        assert resolved.id == integration.id and resolved.display_name == "Bench integration"
-
-
 def test_platform_runner_refuses_the_system_identity(responses):
     _, engine, _, _ = responses
     with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        execute_platform_command(
+        run_global_command(
             db,
             actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            operation="unit.update",
+            audit_operation="unit.update",
             handler=lambda _: pytest.fail("System reached the platform handler"),
             serializer=lambda: pytest.fail("System reached the platform serializer"),
         )
@@ -378,10 +353,10 @@ def test_refusal_survives_a_busy_audit_write(responses, monkeypatch, caplog, bus
 
     monkeypatch.setattr(system_command_audit, "stage_required_audit", stage_after_contention)
     with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        execute_platform_command(
+        run_global_command(
             db,
             actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            operation="unit.update",
+            audit_operation="unit.update",
             handler=lambda _: pytest.fail("System reached the platform handler"),
         )
     assert (refused.value.status_code, refused.value.detail) == (

@@ -11,14 +11,13 @@ from sqlalchemy import select
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, MeasurementType, ProcessPhase, RunEvent
 from tests.test_run_origin import (
-    API_KEY,
     T0,
-    _authorize,
     _create_run,
     _declare_origin,
     _run_next_job,
     _upload,
 )
+from tests.unit_resolution_support import ingest_auth as ingest_auth
 from tests.unit_resolution_support import prepare_catalog
 
 # 0.1 h and 7.3 h land between microseconds, where the rounding rule decides the instant.
@@ -26,16 +25,14 @@ HOURS = [0.0, 0.1, 2.0, 7.3]
 RELATIVE_CSV = "Time (h),Glucose (g/L)\n" + "".join(
     f"{hour},{10 + index}\n" for index, hour in enumerate(HOURS)
 )
-HEADERS = {"X-Api-Key": API_KEY}
 
 
 @pytest.fixture
-def projected_run(requires_postgres, client, monkeypatch) -> UUID:
-    _authorize(monkeypatch)
+def projected_run(ingest_auth, client, monkeypatch) -> UUID:
     prepare_catalog()
     run_id = _create_run("projected series reads")
-    _declare_origin(client, run_id, T0)
-    _upload(client, run_id=run_id, filename="relative.csv", content=RELATIVE_CSV)
+    _declare_origin(ingest_auth, client, run_id, T0)
+    _upload(ingest_auth, client, run_id=run_id, filename="relative.csv", content=RELATIVE_CSV)
     _run_next_job()
     return run_id
 
@@ -51,18 +48,18 @@ def _curated_instants(run_id: UUID) -> list[str]:
     return [instant.isoformat() for instant, _ in rows]
 
 
-def _compare(client, run_id: UUID, **selection) -> dict:
+def _compare(ingest_auth, client, run_id: UUID, **selection) -> dict:
     response = client.post(
         "/api/runs/compare",
-        json={"series_representation": "acquisition-v1", "run_ids": [str(run_id)], **selection},
-        headers=HEADERS,
+        json={"series_representation": "acquisition-v2", "run_ids": [str(run_id)], **selection},
+        headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text
     return response.json()
 
 
 @pytest.mark.integration
-def test_series_query_returns_the_instants_of_the_curated_rows(client, projected_run):
+def test_series_query_returns_the_instants_of_the_curated_rows(client, projected_run, ingest_auth):
     with SessionLocal() as db:
         metric_id = db.scalar(select(MeasurementType.id).where(MeasurementType.code == "glucose"))
 
@@ -74,7 +71,7 @@ def test_series_query_returns_the_instants_of_the_curated_rows(client, projected
             "run_ids": [str(projected_run)],
             "metric_ids": [str(metric_id)],
         },
-        headers=HEADERS,
+        headers={"Authorization": ingest_auth},
     )
 
     assert response.status_code == 200, response.text
@@ -85,8 +82,8 @@ def test_series_query_returns_the_instants_of_the_curated_rows(client, projected
 
 
 @pytest.mark.integration
-def test_absolute_alignment_plots_a_projected_series(client, projected_run):
-    body = _compare(client, projected_run, alignment="absolute")
+def test_absolute_alignment_plots_a_projected_series(client, projected_run, ingest_auth):
+    body = _compare(ingest_auth, client, projected_run, alignment="absolute")
 
     assert body["missing_series"] == []
     [series] = body["series"]
@@ -94,7 +91,7 @@ def test_absolute_alignment_plots_a_projected_series(client, projected_run):
 
 
 @pytest.mark.integration
-def test_event_anchor_aligns_a_projected_series(client, projected_run):
+def test_event_anchor_aligns_a_projected_series(client, projected_run, ingest_auth):
     with SessionLocal() as db:
         db.add(
             RunEvent(
@@ -107,7 +104,7 @@ def test_event_anchor_aligns_a_projected_series(client, projected_run):
         )
         db.commit()
 
-    body = _compare(client, projected_run, event_anchor_kind="inoculation")
+    body = _compare(ingest_auth, client, projected_run, event_anchor_kind="inoculation")
 
     assert body["missing_series"] == []
     [series] = body["series"]
@@ -115,7 +112,9 @@ def test_event_anchor_aligns_a_projected_series(client, projected_run):
 
 
 @pytest.mark.integration
-def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(client, projected_run):
+def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(
+    client, projected_run, ingest_auth
+):
     with SessionLocal() as db:
         db.add(
             ProcessPhase(
@@ -128,7 +127,7 @@ def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(client, 
         )
         db.commit()
 
-    body = _compare(client, projected_run, phase_filter="production")
+    body = _compare(ingest_auth, client, projected_run, phase_filter="production")
 
     [series] = body["series"]
     assert series["values"] == [11.0, 12.0]

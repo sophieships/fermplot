@@ -55,3 +55,11 @@ revision, and those results in the private operator record. Schedule retention a
 alarm checks after the first week. The scheduled copies share the production
 account's administration, so keep separately administered recovery as a distinct
 control.
+
+## SQL backup retention
+
+The S3 lifecycle rule expires current versions after 28 days. At expiration S3 adds a
+delete marker and keeps the dump as a noncurrent version, which it deletes 7 days later,
+so each dump is deleted 35 days after upload. S3 rounds lifecycle dates up to midnight UTC
+and can finish a deletion later; see [S3 lifecycle timing](https://docs.aws.amazon.com/AmazonS3/latest/userguide/troubleshoot-lifecycle.html).
+If the rule changes, update the [privacy notice](https://fermplot.com/privacy).

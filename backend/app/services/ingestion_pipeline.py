@@ -26,8 +26,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
-from app.core.layout_profile.fingerprint import fingerprint
-from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile import LayoutRefusal, fingerprint_layout
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE, NON_FINITE_VALUE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.profiled_table import ProfiledTableProducer
@@ -53,6 +52,7 @@ from app.models.domain import (
     AuditAction,
     CurationAction,
     DataSource,
+    DataSourceKind,
     DataSourceOriginProvenance,
     IngestionJob,
     Measurement,
@@ -116,7 +116,11 @@ from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
 from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
-from app.services.sample_writes import create_assay_result
+from app.services.sample_writes import (
+    apply_assay_quality_rules,
+    create_assay_result,
+    lock_assay_metrics,
+)
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
@@ -126,7 +130,6 @@ from app.services.scientific_eligibility import (
     record_normalization_unit_evidence,
     retained_profile_revisions,
 )
-from app.services.source_kinds import is_assay_source
 from app.services.unit_conversion import (
     ConversionOverflowError,
     NonFiniteValueError,
@@ -977,7 +980,7 @@ class IngestionPipeline:
         layout = result["metadata"].get("layout_signature")
         if layout is not None:
             data_source.layout_signature = layout
-            data_source.layout_fingerprint = fingerprint(layout)
+            data_source.layout_fingerprint = fingerprint_layout(layout)
 
         variables = result["metadata"].get("variables", [])
         self._record_step(
@@ -1578,9 +1581,13 @@ class IngestionPipeline:
         summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
+        frame = self._db.execute(
+            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
+        ).one()
         catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
         unit_fingerprints = unit_evidence_fingerprints(self._db)
+        lock_assay_metrics(self._db, [metric.id for metric in metrics_by_code.values()])
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         try:
             refuse_incompatible_assay_units(
@@ -1593,9 +1600,6 @@ class IngestionPipeline:
             self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
             raise AssayRowResolutionError(str(exc), code=exc.code, context=exc.context) from exc
 
-        frame = self._db.execute(
-            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
-        ).one()
         origin = frame.origin_ts_utc
         origin_declared = frame.origin_kind == RunOriginKind.DECLARED
         source = self._db.get(DataSource, data_source_id)
@@ -1688,6 +1692,7 @@ class IngestionPipeline:
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
             if correction is not None:
                 if matches_corrected_value(correction, row, unit.id):
+                    apply_assay_quality_rules(correction, metric)
                     correction.ingestion_job_id = job.id
                 else:
                     conflicts.append(f"{row.sample_code} / {row.analyte} (row {row.row_number})")
@@ -1844,8 +1849,9 @@ class IngestionPipeline:
         """Resolve the durable source-file path for reprocessing."""
         if data_source.uploaded_file_id is not None:
             uploaded_file = self._db.get(UploadedFile, data_source.uploaded_file_id)
-            if uploaded_file is not None and uploaded_file.file_path:
-                return str(resolve_upload_path(uploaded_file.file_path))
+            path = uploaded_file.file_path if uploaded_file is not None else None
+            if path is not None and path != "":
+                return str(resolve_upload_path(path))
         raise ValueError(f"Cannot determine file path for DataSource {data_source.id}")
 
     def reprocess(
@@ -1860,7 +1866,7 @@ class IngestionPipeline:
         data_source = self._db.get(DataSource, data_source_id)
         if data_source is None:
             raise ValueError(f"DataSource {data_source_id} not found")
-        if is_assay_source(data_source):
+        if data_source.source_kind == DataSourceKind.ASSAY:
             return self.run_assay(
                 file_path=self._resolve_file_path_for_data_source(data_source),
                 data_source_id=data_source_id,

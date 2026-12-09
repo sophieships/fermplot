@@ -20,6 +20,7 @@ from tests.unit_resolution_support import (
     prepare_ingest_env,
     upload,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
 
@@ -28,7 +29,7 @@ ASSAY_CSV = "sample_code,sample_time_hours,analyte,value,unit\n"
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(
         {
             "total_nitrogen": "g/L",
@@ -39,7 +40,7 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
             "glutamine_conc": "g/L",
         }
     )
-    return api_key
+    return auth
 
 
 def _stored(run_id: str) -> list[tuple[AssayResult, str | None]]:
@@ -58,8 +59,8 @@ def _stored(run_id: str) -> list[tuple[AssayResult, str | None]]:
         ]
 
 
-def _read(client, api_key: str, run_id: str) -> list[dict]:
-    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+def _read(client, auth: str, run_id: str) -> list[dict]:
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     return sorted(response.json()["assay_results"], key=lambda row: row["value_numeric"])
 
@@ -135,7 +136,7 @@ def test_an_upload_for_a_species_with_no_formula_is_refused_as_today(ingest_env,
         with pytest.raises(AssayRowResolutionError, match="not convertible"):
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
     assert (detail["status"], detail["error_code"]) == ("dead_letter", "assay_unit_incompatible")
     assert detail["safe_error_message"] == (
         "Row 3 reports product_concentration in mM, which converts to g/L only through a "
@@ -178,7 +179,7 @@ def test_a_manual_assay_with_no_species_to_convert_through_is_refused_naming_why
             )
             db.commit()
     run_id = create_run(f"manual-{code}")
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},
@@ -217,9 +218,9 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
         run_id,
         file_kind="assay",
     )
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     path = f"/api/runs/{run_id}/data"
-    selection = {"series_representation": "acquisition-v1"}
+    selection = {"series_representation": "acquisition-v2"}
     first = client.get(path, params=selection, headers=headers).json()
     address = selection | {
         "rev": first["data_revision"],
@@ -228,7 +229,10 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     }
     pinned = client.get(path, params=address, headers=headers)
     assert pinned.headers["Cache-Control"] == "private, max-age=31536000, immutable"
-    assert sorted(row["canonical_value_numeric"] for row in pinned.json()["assay_results"]) == [
+    assert sorted(
+        row["canonical_value_numeric"]
+        for row in decode_assay_groups(pinned.json()["assay_results"])
+    ) == [
         0.5,
         pytest.approx(0.59044),
     ]
@@ -244,7 +248,9 @@ def test_a_species_formula_change_expires_the_immutable_run_data_address(
     assert stale.json()["detail"]["code"] == "run_data_revision_mismatch"
     assert stale.headers["Cache-Control"] == "private, no-store"
     current = client.get(path, params=selection, headers=headers).json()
-    assert [row["canonical_value_numeric"] for row in current["assay_results"]] == [0.5]
+    assert [
+        row["canonical_value_numeric"] for row in decode_assay_groups(current["assay_results"])
+    ] == [0.5]
     assert [
         (row["ineligibility_reason"], row["count"])
         for row in current["assay_eligibility_exclusions"]
@@ -293,7 +299,7 @@ def test_an_ammonium_header_mapped_to_ammonia_can_only_report_moles(
                 "text/csv",
             )
         },
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert uploaded.status_code == 202, uploaded.text
     job_id = uploaded.json()["job_id"]
@@ -307,7 +313,7 @@ def test_an_ammonium_header_mapped_to_ammonia_can_only_report_moles(
             worker.run_once()
 
     if unit == "mg/L":
-        job = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+        job = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
         assert (job["status"], job["error_code"]) == ("dead_letter", "assay_unit_incompatible")
         assert job["safe_error_message"] == (
             "Row 2 reports ammonium in mg/L under the ammonia_conc metric. "
@@ -396,6 +402,6 @@ def test_a_catalog_edit_during_csv_assay_resolution_keeps_the_attempt_retryable(
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
     job_id = response.json()["job_id"]
-    detail = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": ingest_env}).json()
+    detail = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": ingest_env}).json()
     assert (detail["status"], detail["error_code"]) == ("pending", "scientific_catalogue_changed")
     assert _stored(run_id) == []

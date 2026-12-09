@@ -25,11 +25,10 @@ from app.models.domain import (
     ArtifactEdgeKind,
     Run,
 )
+from app.schemas.artifact_kpi import KpiContributor, KpiPayload
 from app.schemas.artifacts import (
     RENDERER_PROFILE,
     ArtifactSpec,
-    KpiContributor,
-    KpiPayload,
     KpiSpec,
     MarkdownSpec,
     ResponseTablePayload,
@@ -63,6 +62,7 @@ from app.services.artifact_preparation import (
 from app.services.artifact_response_evidence import (
     frozen_cells,
     kpi_scope,
+    kpi_treatments,
     kpi_value,
     pinned_cells,
     prepared_manifest,
@@ -99,6 +99,7 @@ def _presentation(spec: ArtifactSpec) -> dict[str, object]:
             "statistic": spec.statistic,
             "block_label": spec.block_label,
             "sample_role": spec.sample_role,
+            **({"by_treatment": True} if spec.by_treatment else {}),
         }
     return {"title": spec.title}
 
@@ -169,7 +170,7 @@ def _prepare_response_table(
     db: Session, actor: Principal, spec: ResponseTableSpec
 ) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
-    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
+    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query, by_treatment=True)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
     warnings: list[dict[str, object]] = (
         [{"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}]
@@ -224,9 +225,24 @@ def _kpi_contributor(row: PreparedRun, cell: PreparedCell) -> KpiContributor:
 
 def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEvidence:
     workspace_id = active_workspace(actor).id
-    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
+    query = (
+        spec.query.model_copy(update={"sort_response_id": None})
+        if spec.by_treatment
+        else spec.query
+    )
+    study, cohort = build_prepared_study_and_cohort(
+        db, actor, query, by_treatment=spec.by_treatment, whole_cohort=spec.by_treatment
+    )
     summary, response = _summary_for(study, spec.response_id)
-    scope = kpi_scope(study, spec.response_id, spec)
+    treatments = kpi_treatments(study, response, spec) if spec.by_treatment else None
+    scope = kpi_scope(
+        study.rows,
+        spec.response_id,
+        spec,
+        treatment_run_ids={run_id for row in treatments for run_id in row.run_ids}
+        if treatments is not None
+        else None,
+    )
     value = kpi_value(summary, spec, scope)
     unit = summary.output_unit.symbol if summary.output_unit is not None else summary.balance_unit
     payload = KpiPayload(
@@ -238,12 +254,13 @@ def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEviden
         block_label=spec.block_label,
         all_blocks=True if spec.block_label is None else None,
         sample_role=spec.sample_role,
-        value=value,
+        value=value if treatments is None else None,
         unit_symbol=unit,
         candidate_count=scope.candidate_count,
         eligible_count=len(scope.entries),
         exclusions=scope.exclusions,
         contributors=[_kpi_contributor(row, cell) for row, cell in scope.entries],
+        treatments=treatments,
     )
     pinned = pinned_cells(study, cohort, {spec.response_id})
     cells = frozen_cells(pinned)
@@ -252,6 +269,8 @@ def _prepare_kpi(db: Session, actor: Principal, spec: KpiSpec) -> ArtifactEviden
     manifest["selection"]["statistic"] = spec.statistic
     manifest["selection"]["block_label"] = spec.block_label
     manifest["selection"]["sample_role"] = spec.sample_role
+    if spec.by_treatment:
+        manifest["selection"]["by_treatment"] = True
     return (
         payload.model_dump(mode="json"),
         _prepared_edges(db, workspace_id, study, pinned),

@@ -1,6 +1,7 @@
 """Bounded typed scientific queries over the shared series and prepared study services."""
 
 from dataclasses import dataclass
+from typing import TypedDict
 from uuid import UUID
 
 from fastapi import HTTPException, Response
@@ -17,7 +18,7 @@ from app.db.database import (
 )
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
-from app.models.domain import MeasurementType
+from app.models.domain import FactorDefinition, MeasurementType
 from app.schemas.auth import Principal
 from app.schemas.prepared_study import MATRIX_CONTROL_FIELDS, PreparedSelection, PreparedStudy
 from app.schemas.scientific_queries import (
@@ -86,7 +87,13 @@ class QueryRefused(Refusal):
         self.refusals = refusals
 
 
-def _timeouts() -> dict:
+class _QueryTimeouts(TypedDict):
+    statement_timeout_ms: int
+    transaction_timeout_ms: int
+    lock_timeout_ms: int
+
+
+def _timeouts() -> _QueryTimeouts:
     return {
         "statement_timeout_ms": SCIENTIFIC_STATEMENT_TIMEOUT_MS,
         "transaction_timeout_ms": SCIENTIFIC_READ_TIMEOUT_MS,
@@ -356,17 +363,37 @@ def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> Prepa
 
 
 def _read_prepared_and_cohort(
-    db: Session, actor: Principal, query: PreparedQuery
+    db: Session,
+    actor: Principal,
+    query: PreparedQuery,
+    *,
+    by_treatment: bool = False,
+    whole_cohort: bool = False,
 ) -> tuple[PreparedStudy, PreparedStudy]:
     try:
+        workspace_id = active_workspace(actor).id
         cohort = prepare_cohort(
             db,
-            active_workspace(actor).id,
+            workspace_id,
             query.experiment_id,
             _prepared_selection(query),
-            require_complete=False,
+            require_complete=whole_cohort,
         )
-        return page_matrix(project_matrix(cohort)), cohort
+        positions = None
+        if by_treatment:
+            factor = FactorDefinition
+            positions = dict(
+                db.execute(
+                    select(factor.id, factor.position).where(
+                        factor.workspace_id == workspace_id,
+                        factor.experiment_id == query.experiment_id,
+                    )
+                )
+                .tuples()
+                .all()
+            )
+        matrix = project_matrix(cohort, factor_positions=positions)
+        return (matrix if whole_cohort else page_matrix(matrix)), cohort
     except HTTPException as exc:
         if exc.status_code == 404:
             raise NotVisible() from exc
@@ -627,9 +654,14 @@ def run_responses_query(db: Session, actor: Principal, query: ResponsesQuery) ->
 
 
 def build_prepared_study_and_cohort(
-    db: Session, actor: Principal, query: PreparedQuery
+    db: Session,
+    actor: Principal,
+    query: PreparedQuery,
+    *,
+    by_treatment: bool = False,
+    whole_cohort: bool = False,
 ) -> tuple[PreparedStudy, PreparedStudy]:
-    """Read one bounded prepared page and every candidate run it was filtered from.
+    """Read a prepared matrix projection and every candidate run it was filtered from.
 
     Visibility is resolved before any refusal.
     """
@@ -637,7 +669,9 @@ def build_prepared_study_and_cohort(
     _assert_visible_experiment(db, actor, query.experiment_id)
     if refusals:
         raise QueryRefused(refusals)
-    prepared, cohort = _read_prepared_and_cohort(db, actor, query)
+    prepared, cohort = _read_prepared_and_cohort(
+        db, actor, query, by_treatment=by_treatment, whole_cohort=whole_cohort
+    )
     if cohort_refusals := _cohort_refusals(prepared):
         raise QueryRefused(cohort_refusals)
     return prepared, cohort

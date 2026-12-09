@@ -26,6 +26,7 @@ from app.api.refusals import (
 )
 from app.api.run_discovery import run_discovery_filters
 from app.core.authorization import (
+    active_workspace,
     parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_scientist,
@@ -65,6 +66,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.common import DIGEST_PATTERN
 from app.schemas.data_revision import parse_data_revision_wire
+from app.schemas.run_series import LiveSeriesRepresentation, RunComparisonSeries, RunDataVariable
 from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.schemas.runs import (
     MAX_SEED,
@@ -74,16 +76,15 @@ from app.schemas.runs import (
     ProcessPhaseCreate,
     ProcessPhaseListResponse,
     ProcessPhaseUpdate,
+    RunAssayPlotGroup,
     RunCommandReceiptRead,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
     RunComparisonRequest,
     RunComparisonResponse,
-    RunComparisonSeries,
     RunComparisonWarning,
     RunDataResponse,
-    RunDataVariable,
     RunDataWarning,
     RunDetail,
     RunEventCreate,
@@ -98,10 +99,6 @@ from app.schemas.runs import (
     RunSortOrder,
     RunSummary,
     RunUpdate,
-)
-from app.schemas.series import (
-    SERIES_REPRESENTATION,
-    SeriesRepresentation,
 )
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
@@ -135,6 +132,7 @@ from app.services.run_companions import (
     read_run_companions,
     run_event_summary,
 )
+from app.services.run_data_warnings import run_data_warnings
 from app.services.run_detail import run_detail_read
 from app.services.run_discovery import (
     DEFAULT_RUN_SORT,
@@ -146,7 +144,6 @@ from app.services.run_discovery import (
     apply_run_discovery_filters,
     facet_statements,
     facet_value,
-    run_data_warnings,
     run_sort_criteria,
     run_summary_query,
 )
@@ -159,6 +156,11 @@ from app.services.run_export import (
     parse_bundle_components,
     prepare_run_bundle,
 )
+from app.services.run_series_wire import (
+    pack_comparison_series,
+    pack_run_assay_groups,
+    pack_run_data_variable,
+)
 from app.services.run_summaries import (
     parse_summary_columns,
     summarize_runs,
@@ -166,13 +168,14 @@ from app.services.run_summaries import (
 )
 from app.services.scientific_catalog import (
     read_catalog_epoch,
+    run_data_catalog_fingerprint,
     scientific_catalog_fingerprint,
     scientific_metric_definitions,
 )
+from app.services.series_diagnostics import no_curated_measurement_diagnostics
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
-    no_curated_measurement_diagnostics,
     prepare_series,
     resolve_series_scope,
 )
@@ -218,7 +221,6 @@ def _run_list_item_from_row(row: Row[tuple[object, ...]]) -> RunListItem:
         product=row.product,
         model_key=row.model_key,
         operation_mode=row.operation_mode,
-        anomaly_profile=row.anomaly_profile,
         campaign=row.campaign,
         seed=row.seed,
         tags=row.tags,
@@ -492,7 +494,7 @@ def compare_runs(
         )
     identity = {
         "representation": "scientific-dataset-v2",
-        "series_representation": SERIES_REPRESENTATION,
+        "series_representation": comparison.series_representation,
         "request": comparison.model_dump(
             mode="json", exclude={"expected_revisions", "expected_catalog_fingerprint", "at_times"}
         ),
@@ -557,6 +559,7 @@ def compare_runs(
         output_series_count=len(prepared.series),
         output_point_count=prepared.retained_point_count,
     )
+    series = [pack_comparison_series(item) for item in prepared.series]
     transformation.finish()
 
     if comparison.compatibility_mode == "strict":
@@ -572,6 +575,8 @@ def compare_runs(
             )
 
     with performance_phase("db_fetch"):
+        events = read_cohort_events(db, comparison.run_ids, comparison_event_summary)
+        runs = [_run_summary_from_model(run) for run in scope.runs]
         warnings.extend(
             RunComparisonWarning(**vars(item))
             for item in no_curated_measurement_diagnostics(
@@ -584,9 +589,9 @@ def compare_runs(
 
     with performance_phase("response_model_validation") as phase:
         response = RunComparisonResponse(
-            series_representation=SERIES_REPRESENTATION,
+            series_representation=comparison.series_representation,
             request=comparison,
-            events=read_cohort_events(db, comparison.run_ids, comparison_event_summary),
+            events=events,
             event_alignment=prepared.event_alignment,
             anchor_origin=anchor_origin,
             occurrence_origin=occurrence_origin,
@@ -597,7 +602,7 @@ def compare_runs(
                 mode=comparison.alignment,
                 x_field=("timestamps" if comparison.alignment == "absolute" else "times"),
             ),
-            runs=[_run_summary_from_model(run) for run in scope.runs],
+            runs=runs,
             metrics=[
                 RunComparisonMetric(
                     measurement_category=metric_categories.get(metric.variable_name),
@@ -608,30 +613,7 @@ def compare_runs(
                 )
                 for metric in prepared.metrics
             ],
-            series=[
-                RunComparisonSeries(
-                    descriptor=item.descriptor,
-                    run_id=item.run_id,
-                    variable_name=item.variable_name,
-                    variable_display_name=item.variable_display_name,
-                    unit=item.unit,
-                    observation_origins=list(item.observation_origins),
-                    times=list(item.times),
-                    source_time_hours=list(item.source_time_hours),
-                    timestamps=list(item.timestamps),
-                    values=list(item.values),
-                    qualities=list(item.qualities),
-                    summary=item.summary,
-                    reading_notes=item.reading_notes,
-                    median_interval_hours=item.median_interval_hours,
-                    gap_after=list(item.gap_after),
-                    original_point_count=item.original_point_count,
-                    downsampled=item.excluded_point_count > 0,
-                    frame=item.frame,
-                    anchor_event_type=item.anchor_event_type,
-                )
-                for item in prepared.series
-            ],
+            series=[RunComparisonSeries.model_validate(item) for item in series],
             missing_series=[
                 RunComparisonMissingSeries(
                     run_id=item.run_id,
@@ -655,6 +637,11 @@ def compare_runs(
 @router.get(
     "/runs/{run_id}",
     response_model=RunDetail,
+    responses=refusal_responses(
+        503,
+        "The run detail read exceeded its budget",
+        coded_refusal("scientific_read_unavailable"),
+    ),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -664,17 +651,19 @@ def get_run(
     response: Response,
     if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunDetail | Response:
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
 
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
+    catalog_fingerprint = run_data_catalog_fingerprint(db)
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
+    citation = active_workspace(actor).dataset_citation
+    citation_stamp = "" if citation is None else citation.model_dump_json()
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
         f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
-        f"{organism_stamp}"
+        f"{organism_stamp}:{citation_stamp}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {
@@ -687,7 +676,7 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, run)
+    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
 
 
 @router.patch(
@@ -786,7 +775,7 @@ def get_run_data(
     request: Request,
     run_id: str,
     response: Response,
-    series_representation: Annotated[SeriesRepresentation, Query()],
+    series_representation: Annotated[LiveSeriesRepresentation, Query()],
     max_points: int = Query(1000, ge=10, le=10000),
     quality: str | None = Query(None, description="Comma-separated quality values."),
     metrics: Annotated[
@@ -810,8 +799,10 @@ def get_run_data(
     """Get time-series data for a run."""
     with performance_phase("db_fetch"):
         run = _get_scoped_run_or_404(db, run_id, actor)
-
-    catalog_fingerprint = scientific_catalog_fingerprint(db)
+        catalog_rows_fingerprint = scientific_catalog_fingerprint(db)
+        catalog_fingerprint = run_data_catalog_fingerprint(
+            db, catalog_rows_fingerprint=catalog_rows_fingerprint
+        )
     if (catalog is not None and catalog != catalog_fingerprint) or (
         release is not None and release != running_release()
     ):
@@ -872,6 +863,7 @@ def get_run_data(
             SeriesScope(
                 runs=(run,),
                 catalog_fingerprint=catalog_fingerprint,
+                catalog_rows_fingerprint=catalog_rows_fingerprint,
                 catalogue_epoch=read_catalog_epoch(db),
             ),
             SeriesSelection(
@@ -885,31 +877,25 @@ def get_run_data(
         )
         phase.annotate(row_count=prepared.hydrated_measurement_count)
         warnings = run_data_warnings(db, actor, run_id)
+        companions, assay_rows, censored_rows = read_run_companions(
+            db,
+            run.id,
+            run=run,
+            catalog_fingerprint=catalog_rows_fingerprint,
+            metric_codes=selected_metrics,
+            qualities=allowed_qualities,
+            start_hours=start_hours,
+            end_hours=end_hours,
+        )
+        metric_definitions = scientific_metric_definitions(db)
 
     transformation = performance_phase("python_transform")
-    variables = [
-        RunDataVariable(
-            descriptor=item.descriptor,
-            observation_origins=list(item.observation_origins),
-            variable_name=item.variable_name,
-            variable_display_name=item.variable_display_name,
-            unit=item.unit,
-            times=list(item.times),
-            values=list(item.values),
-            qualities=list(item.qualities),
-            reading_notes=item.reading_notes,
-            median_interval_hours=item.median_interval_hours,
-            gap_after=list(item.gap_after),
-            gap_reasons=list(item.gap_reasons),
-            terminal_gap_reason=item.terminal_gap_reason,
-            original_point_count=item.original_point_count,
-            downsampled=item.excluded_point_count > 0,
-        )
-        for item in prepared.series
-    ]
+    variables = [pack_run_data_variable(item) for item in prepared.series]
+    assay_groups = pack_run_assay_groups(assay_rows)
+    censored_groups = pack_run_assay_groups(censored_rows)
 
     units_by_metric: dict[str, set[str | None]] = {}
-    for variable in variables:
+    for variable in prepared.series:
         units_by_metric.setdefault(variable.variable_name, set()).add(variable.unit)
     mixed = {metric: units for metric, units in units_by_metric.items() if len(units) > 1}
     if mixed:
@@ -922,7 +908,7 @@ def get_run_data(
                 ),
                 count=sum(
                     variable.original_point_count
-                    for variable in variables
+                    for variable in prepared.series
                     if variable.variable_name in mixed
                 ),
                 detail=[
@@ -938,7 +924,7 @@ def get_run_data(
     # The union of per-variable grids, so it can exceed max_points by design.
     unified_time = sorted({time_hours for item in prepared.series for time_hours in item.times})
 
-    downsampled = any(variable.downsampled for variable in variables)
+    downsampled = any(item.excluded_point_count > 0 for item in prepared.series)
     transformation.annotate(
         input_row_count=prepared.hydrated_measurement_count,
         output_series_count=len(variables),
@@ -948,25 +934,20 @@ def get_run_data(
 
     with performance_phase("response_model_validation"):
         return RunDataResponse(
-            series_representation=SERIES_REPRESENTATION,
+            series_representation=series_representation,
             run_id=str(run.id),
             catalog_fingerprint=catalog_fingerprint,
-            **read_run_companions(
-                db,
-                run.id,
-                run=run,
-                catalog_fingerprint=catalog_fingerprint,
-                metric_codes=selected_metrics,
-                qualities=allowed_qualities,
-                start_hours=start_hours,
-                end_hours=end_hours,
-            ),
-            metric_definitions=scientific_metric_definitions(db),
+            **companions,
+            assay_results=[RunAssayPlotGroup.model_validate(group) for group in assay_groups],
+            assay_censored_results=[
+                RunAssayPlotGroup.model_validate(group) for group in censored_groups
+            ],
+            metric_definitions=metric_definitions,
             data_revision=run.data_revision,
             origin_ts_utc=run.origin_ts_utc,
             origin_kind=run.origin_kind,
             unified_time=unified_time,
-            variables=variables,
+            variables=[RunDataVariable.model_validate(variable) for variable in variables],
             quality_filter=list(allowed_qualities),
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),

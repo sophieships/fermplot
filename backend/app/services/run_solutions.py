@@ -175,7 +175,7 @@ def _validate_declaration(
             _refuse,
         )
         kind = metric.quantity_kind
-    if problem := rate_basis_problem(kind, declaration.rate_basis):
+    if (problem := rate_basis_problem(kind, declaration.rate_basis)) is not None:
         raise _refuse("rate_basis", f"Solution {declaration.name!r}. {problem}")
     if metric is not None and kind is not None and (rate := FEED_RATES.get(kind)):
         if rate_units(load_unit_resolver(db), metric.default_unit_id, rate.unit) is None:

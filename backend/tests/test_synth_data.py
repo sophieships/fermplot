@@ -348,7 +348,6 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
             "product",
             "model_key",
             "operation_mode",
-            "anomaly_profile",
             "seed",
             "tags",
         ):

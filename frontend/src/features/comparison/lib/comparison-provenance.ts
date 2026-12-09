@@ -1,21 +1,23 @@
 import { z } from 'zod';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import { RunDataRevisionSchema } from '@/lib/validation/common.schema';
-import { SERIES_REPRESENTATION, SeriesRepresentationSchema } from '@/lib/validation/series.schema';
+import { LIVE_SERIES_REPRESENTATION } from '@/lib/validation/runs.schema';
+import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { DEFAULT_COMPARE_ALIGNMENT, eventAlignmentId } from './compare-alignment';
 
 export const ComparisonSnapshotSchema = z.object({
-  series_representation: SeriesRepresentationSchema,
+  series_representation: z.literal([SERIES_REPRESENTATION, LIVE_SERIES_REPRESENTATION]),
   input_revisions: z.array(RunDataRevisionSchema).min(1),
   catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
 export type ComparisonSnapshot = z.infer<typeof ComparisonSnapshotSchema>;
+export type LiveComparisonSnapshot = ReturnType<typeof comparisonSnapshot>;
 
-export function comparisonSnapshot(comparison: RunComparisonResponse): ComparisonSnapshot {
+export function comparisonSnapshot(comparison: RunComparisonResponse) {
   return {
-    series_representation: SERIES_REPRESENTATION,
+    series_representation: comparison.series_representation,
     input_revisions: comparison.input_revisions,
     catalog_fingerprint: comparison.catalog_fingerprint,
     fingerprint: comparison.fingerprint,

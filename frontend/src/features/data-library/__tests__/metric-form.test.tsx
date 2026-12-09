@@ -55,6 +55,43 @@ describe('MetricForm', () => {
     mocks.update.mockReset().mockResolvedValue(glucose);
   });
 
+  it('offers the analysis roles and creates a metric with the selected role', async () => {
+    renderForm();
+
+    await userEvent.type(screen.getByLabelText('Display name'), 'Lactate concentration');
+    const role = screen.getByRole('combobox', { name: 'Analysis role' });
+    expect(role).toHaveTextContent('None');
+    await userEvent.click(role);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'None',
+      'Biomass',
+      'Product',
+      'Substrate',
+      'Peak',
+    ]);
+    await userEvent.click(screen.getByRole('option', { name: 'Product' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create metric' }));
+
+    expect(mocks.create).toHaveBeenCalledWith(
+      expect.objectContaining({ display_name: 'Lactate concentration', analysis_role: 'product' })
+    );
+  });
+
+  it('clears the stored role when None is selected on edit', async () => {
+    renderForm({ ...glucose, analysis_role: 'substrate' });
+
+    const role = screen.getByRole('combobox', { name: 'Analysis role' });
+    expect(role).toHaveTextContent('Substrate');
+    await userEvent.click(role);
+    await userEvent.click(screen.getByRole('option', { name: 'None' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.update).toHaveBeenCalledWith(
+      'glucose',
+      expect.objectContaining({ analysis_role: null })
+    );
+  });
+
   it('preserves unrecognized classifications when editing another metric field', async () => {
     renderForm({
       ...glucose,

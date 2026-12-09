@@ -19,6 +19,7 @@ from tests.artifact_fixtures import (
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import migrated_engine as migrated_engine
+from tests.response_fixtures import _activate_plan
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +28,7 @@ def _capture_spec(study, *, occurrence="first"):
     compare = study.client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": list(map(str, study.run_ids)),
             "event_anchor_kind": "temperature_shift",
             "occurrence": occurrence,
@@ -80,6 +81,28 @@ def test_stale_compare_create_requested_async_refuses_without_leaving_an_artifac
     assert saved.status_code == 201, saved.text
     detail = _detail(study, saved.json()["result"]["id"])
     assert detail["head_materialization"]["payload"]["series"][1]["times"] == [-2.0, -1.0, 0.0]
+
+
+def test_compare_capture_uses_the_active_plan_pin(series_study):
+    study = series_study
+    _record_shift(study, study.run_ids[0], 1)
+    old_spec = _capture_spec(study)
+
+    _activate_plan(study.engine, study.catalogue, absent_unit="adopt_canonical")
+
+    stale = _create(study, old_spec)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "compare_capture_inputs_changed"
+    spec = _capture_spec(study)
+    typed = study.client.post("/api/scientific-queries", json=spec["query"])
+    assert typed.status_code == 200, typed.text
+    assert typed.json()["catalog_fingerprint"] == spec["compare_capture"]["catalog_fingerprint"]
+    artifact_id = _created_artifact(study, spec)
+    payload = _detail(study, artifact_id)["head_materialization"]["payload"]
+    assert payload["compare_capture"] == spec["compare_capture"]
+    assert (
+        payload["catalog_fingerprint"] == payload["series"][0]["descriptor"]["catalog_fingerprint"]
+    )
 
 
 @pytest.mark.parametrize("preparation", ["inline", "async"])

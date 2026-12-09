@@ -203,7 +203,7 @@ def test_growth_defaults_to_inoculation(guarded_database, compare_env):
             response = client.post(
                 "/api/runs/compare",
                 json={
-                    "series_representation": "acquisition-v1",
+                    "series_representation": "acquisition-v2",
                     "run_ids": [run_id],
                     **options,
                 },

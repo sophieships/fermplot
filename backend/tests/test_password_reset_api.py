@@ -163,8 +163,8 @@ def test_reset_password_refuses_a_cross_origin_browser_request(api_client):
 
 
 def test_password_reset_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("API_KEY_HASH", "0" * 64)
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
     user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
     reset = issue_password_reset(user)

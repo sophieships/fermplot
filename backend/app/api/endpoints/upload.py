@@ -66,16 +66,14 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
-from app.core.layout_profile.admission import (
+from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
-    WORKBOOK_EXTENSIONS,
-    admit_name,
-)
-from app.core.layout_profile.refusal import (
     LAYOUT_PROFILE_INVALID,
     LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED,
     LAYOUT_WORKBOOK_PROFILE_REQUIRED,
+    WORKBOOK_EXTENSIONS,
     LayoutRefusal,
+    admit_name,
 )
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation

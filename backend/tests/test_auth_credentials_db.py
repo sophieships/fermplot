@@ -20,6 +20,7 @@ from app.core.tokens import (
 )
 from app.db.database import SessionLocal
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
+from app.workers.session_purge import purge_once
 from tests.factories.access_requests import commit_access_request, commit_workspace
 from tests.factories.access_requests import mail as mail
 from tests.factories.credentials import (
@@ -76,13 +77,16 @@ def _age_family(family_id, *, rotated: timedelta | None = None, created: timedel
         db.commit()
 
 
-def test_login_opens_one_family_and_sets_scoped_cookies(credential_client):
+@pytest.mark.core
+def test_login_opens_one_family_and_sets_only_the_two_session_cookies(credential_client):
     user_id = account()
 
     response = sign_in(credential_client)
 
     assert response.status_code == 200, response.text
     assert response.json()["email"] == "ada@example.com"
+    names = [header.split("=", 1)[0] for header in response.headers.get_list("set-cookie")]
+    assert sorted(names) == ["fermplot_access", "fermplot_refresh"]
     assert_session_cookies(response)
     [family] = families(user_id)
     assert family.revoked_at is None
@@ -154,6 +158,20 @@ def test_logout_without_a_live_family_writes_nothing(credential_client):
     assert response.status_code == 204
     assert credential_state() == before
     assert [family.revoked_reason for family in families(user_id)] == ["logout"]
+
+
+@pytest.mark.core
+def test_purge_deletes_the_signed_out_session_and_keeps_the_live_session(credential_client):
+    user_id = account()
+    _signed_in(credential_client)
+    assert credential_client.post(LOGOUT).status_code == 204
+    _signed_in(credential_client)
+    signed_out, live = families(user_id)
+    assert signed_out.revoked_at is not None
+
+    purge_once(SessionLocal)
+
+    assert [family.id for family in families(user_id)] == [live.id]
 
 
 def test_refresh_rotates_the_family(credential_client):

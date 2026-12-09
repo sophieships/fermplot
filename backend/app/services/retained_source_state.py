@@ -20,9 +20,9 @@ def retained_source_state(
     ``check_budget`` raises ``TimeoutError`` once the caller's deadline has passed; it is
     called between file chunks.
     """
-    if uploaded is None or not uploaded.file_path:
+    if uploaded is None or uploaded.file_path is None or uploaded.file_path == "":
         return "missing"
-    if not source.checksum or not re.fullmatch(r"[0-9a-fA-F]{64}", source.checksum):
+    if source.checksum is None or not re.fullmatch(r"[0-9a-fA-F]{64}", source.checksum):
         return "checksum_missing"
     try:
         path = resolve_upload_path(uploaded.file_path)

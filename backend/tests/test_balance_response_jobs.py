@@ -16,7 +16,7 @@ from app.models.domain import (
     SpeciesPart,
     SystemRecomputeState,
 )
-from app.services import scientific_balance
+from app.services.balance.evaluator import BALANCE_METHODS
 from tests.balance_response_fixtures import (
     _addition,
     _amount_growth,
@@ -245,6 +245,94 @@ def test_rate_units_match_in_definitions_plan_options_and_published_cells(jobs_l
         )
 
 
+@pytest.mark.parametrize(
+    ("window", "reported_points", "ivcc", "ivcd", "reported_ivcd", "reading_times"),
+    [
+        (None, {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 5.0e9, 4.75e9, 4.8e9, [0, 72]),
+        ((24, 72), {0: 0, 24: 0.8, 48: 2.3, 72: 4.8}, 4.25e9, 4.0e9, 4.0e9, [24, 72]),
+        (
+            (24, 72),
+            {12: 0.4, 36: 1.2, 60: 3.55, 84: 6.05},
+            4.25e9,
+            4.0e9,
+            4.0e9,
+            [12, 36, 60, 84],
+        ),
+        ((24, 72), {0: 0, 24: 0.8, 48: 2.3}, 4.25e9, 4.0e9, None, []),
+    ],
+    ids=["whole-run", "exact-bounds", "interpolated-bounds", "unbracketed-end"],
+)
+def test_viable_cell_integrals_publish_with_reported_ivcd(
+    jobs_lab, window, reported_points, ivcc, ivcd, reported_ivcd, reading_times
+):
+    lab = jobs_lab
+    with Session(lab.fixture.engine) as db, db.begin():
+        for code, unit in (
+            ("viable_cell_density", "cells/mL"),
+            ("ivcd", "10^6 cell day/mL"),
+            ("product_concentration", "g/L"),
+        ):
+            metric = db.scalars(select(MeasurementType).where(MeasurementType.code == code)).one()
+            metric.default_unit_id = lab.units[unit]
+            metric.is_reviewed = True
+            lab.metrics[code] = (metric.id, lab.units[unit])
+    process = {
+        0: "1,500000,0",
+        24: "1,1000000,0.05",
+        48: "1.05,2000000,0.15",
+        72: "1.1,3000000,0.3",
+    }
+    readings = "".join(
+        f"{time},{process.get(time, ',,')},{reported_points.get(time, '')}\n"
+        for time in sorted(process.keys() | reported_points.keys())
+    )
+    _online(
+        lab,
+        "viable-cells.csv",
+        readings,
+        {
+            "Volume": ("vessel_volume", "L"),
+            "Viable cells": ("viable_cell_density", "cells/mL"),
+            "Product": ("product_concentration", "g/L"),
+            "Imported IVCD": ("ivcd", "10^6 cell day/mL"),
+        },
+    )
+    _declare_probe(lab)
+    biomass = lab.metrics["viable_cell_density"][0]
+    integrals = balance_spec("viable_cell_integrals:v1", biomass=biomass)
+    if window is not None:
+        start, end = window
+        integrals["selection"] = {
+            "window": {"kind": "interval", "start_hours": start, "end_hours": end}
+        }
+    rate = balance_spec(
+        "specific_rate:v1", biomass=biomass, species=lab.metrics["product_concentration"][0]
+    )
+    rate["calculation"]["parameters"]["direction"] = "formation"
+    for spec in (integrals, rate):
+        spec["calculation"]["parameters"]["max_bracket_gap_hours"] = 24
+        for given in spec["inputs"].values():
+            given["source_kind"] = "measurements"
+    definitions = _define(lab, Integrals=integrals, Productivity=rate)
+    assert definitions["Productivity"]["active_spec"]["output_unit_symbol"] == "pg/cell/day"
+    _activate(lab)
+    _compute(lab, definitions)
+
+    cells = _cells(lab, definitions)
+    result = cells["Integrals"]["scalar"]
+    assert result["value"] == pytest.approx(ivcc)
+    assert result["viable_cell_integrals"]["ivcd_cell_days_per_l"] == pytest.approx(ivcd)
+    reported = result["viable_cell_integrals"]["reported"]
+    if reported_ivcd is None:
+        assert reported is None
+    else:
+        assert reported["value_cell_days_per_l"] == pytest.approx(reported_ivcd)
+        assert reported["reading_times_hours"] == reading_times
+        assert reported["time_hours"] == reading_times[-1]
+    assert cells["Productivity"]["scalar"]["value"] == pytest.approx(66.0688, abs=0.00005)
+    assert cells["Productivity"]["scalar"]["unit"] == "pg/cell/day"
+
+
 @pytest.mark.core
 def test_overlapping_weight_acquisitions_withhold_closure_and_keep_v1_titer(jobs_lab):
     lab = jobs_lab
@@ -346,9 +434,9 @@ def test_method_release_recomputes_only_its_cells(yielded, monkeypatch):
     _sweep(lab)
     before = _cells(lab, definitions)
     method = "net_formation:v1"
-    original = scientific_balance.BALANCE_METHODS[method]
+    original = BALANCE_METHODS[method]
     monkeypatch.setitem(
-        scientific_balance.BALANCE_METHODS,
+        BALANCE_METHODS,
         method,
         replace(original, version=original.version + 1),
     )

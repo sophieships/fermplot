@@ -112,7 +112,7 @@ def test_a_preview_withholds_each_series_as_run_data_withholds_its_readings(
     job_id = _promoted(client, previewing, staged_id, layout, "UTC", run_id)
     _ingest()
 
-    values, exclusions = run_data_admission(client, previewing["X-Api-Key"], run_id)
+    values, exclusions = run_data_admission(client, previewing["Authorization"], run_id)
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
     shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
     assert (series["withheld"], _stored_reasons(job_id)) == (reason, {reason})
@@ -158,7 +158,7 @@ def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(profil
     assert promoted.status_code == 202, promoted.text
     _ingest()
 
-    key = profiling.api_key()["X-Api-Key"]
+    key = profiling.admin["Authorization"]
     values, exclusions = run_data_admission(client, key, run_id)
     reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
     shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])

@@ -89,7 +89,6 @@ export function toRunView(summary: RunSummary): RunView {
     product: summary.product ?? undefined,
     modelKey: summary.model_key ?? undefined,
     operationMode: summary.operation_mode ?? undefined,
-    anomalyProfile: summary.anomaly_profile ?? undefined,
     campaign: summary.campaign ?? undefined,
     seed: summary.seed ?? undefined,
     tags: summary.tags ?? [],
@@ -155,7 +154,6 @@ function RunsViewContent() {
         ? { scale_l_min: scaleL, scale_l_max: scaleL }
         : {}),
       ...(filters.modelKey ? { model_key: filters.modelKey } : {}),
-      ...(filters.anomalyProfile ? { anomaly_profile: filters.anomalyProfile } : {}),
       ...(filters.tag.trim() ? { tag: [filters.tag.trim()] } : {}),
       ...(filters.organism ? { organism: filters.organism } : {}),
       ...(filters.product ? { product: filters.product } : {}),
@@ -169,7 +167,6 @@ function RunsViewContent() {
     }),
     [
       debouncedSearch,
-      filters.anomalyProfile,
       filters.campaign,
       filters.experimentId,
       filters.flagged,

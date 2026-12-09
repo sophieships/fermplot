@@ -157,7 +157,15 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
                 with connection.cursor() as cursor:
                     cursor.execute("SELECT set_config('statement_timeout', '5000', true)")
                     report = collect_worker_diagnostics(cursor, warning_seconds=1800)
-                    samples.append(report["signals"]["blocked_audit_inserts"])
+                    signals = report["signals"]
+                    count = (
+                        signals.get("blocked_audit_inserts") if isinstance(signals, dict) else None
+                    )
+                    if not isinstance(count, int):
+                        raise RuntimeError(
+                            "Worker diagnostics did not report blocked_audit_inserts"
+                        )
+                    samples.append(count)
                 connection.rollback()
                 stopped.wait(0.025)
         return samples
@@ -182,12 +190,21 @@ def measure_scenario(database_url: str, *, rows: int, writers: int) -> dict[str,
                     event.remove(Engine, "after_cursor_execute", after_execute)
                 samples = sampler.result(timeout=10)
             with Session(engine) as db:
-                generations = [db.get(IngestionJob, job_id) for job_id in job_ids]
+                generations = []
+                for job_id in job_ids:
+                    generation = db.get(IngestionJob, job_id)
+                    if generation is None:
+                        raise RuntimeError(f"Benchmark ingestion job {job_id} is missing")
+                    generations.append(generation)
             if any(generation.status != "completed" for generation in generations):
                 raise RuntimeError("Benchmark ingestion did not complete")
-            curated = sum(
-                generation.step_details["curate"]["rows_curated"] for generation in generations
-            )
+            curated = 0
+            for generation in generations:
+                if generation.step_details is None:
+                    raise RuntimeError(
+                        f"Benchmark ingestion job {generation.id} has no step_details"
+                    )
+                curated += generation.step_details["curate"]["rows_curated"]
             if curated != rows * writers * 3:
                 raise RuntimeError("Benchmark did not curate every expected measurement")
             return {

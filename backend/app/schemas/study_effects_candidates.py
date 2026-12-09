@@ -1,4 +1,4 @@
-"""Support, predictions, and limit verdicts for Effects confirmation candidates."""
+"""Surface, prediction support and limit verdicts for Effects fits."""
 
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -85,6 +85,18 @@ class EffectsCandidate(ClosedStrict):
     on_box_face: Annotated[bool, NotAChoice("Flags the tested numeric range boundary.")]
 
 
+class EffectsCandidateRefusal(ClosedStrict):
+    """Why a constrained search returned no confirmation candidate."""
+
+    reason: Annotated[
+        Literal[
+            "limited_response_not_fitted", "no_feasible_setting", "split_plot_candidate_search"
+        ],
+        NotAChoice("Reports why the constrained search found no candidate."),
+    ]
+    response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+
+
 @choice_bearing()
 class EffectsBlockSpread(ClosedStrict):
     """The largest block margin difference or ratio and its residual SD multiple."""
@@ -93,4 +105,43 @@ class EffectsBlockSpread(ClosedStrict):
     ratio: Annotated[FiniteFloat | None, NotAChoice("Reports the ratio of the log-scale margins.")]
     residual_sd_multiple: Annotated[
         FiniteFloat | None, NotAChoice("Reports the multiple, null for a zero residual SD.")
+    ]
+
+
+_CANONICAL_OUTPUT = NotAChoice("Reports the canonical analysis of the fitted surface.")
+
+
+class EffectsStationaryCoordinate(ClosedStrict):
+    """A stationary coordinate and its position relative to the planned range."""
+
+    factor: Annotated[str, _CANONICAL_OUTPUT]
+    coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
+    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
+    in_range: Annotated[bool, _CANONICAL_OUTPUT]
+
+
+class EffectsStationarySurface(ClosedStrict):
+    """The stationary point at one combination of categorical levels."""
+
+    levels: Annotated[list[str], _CANONICAL_OUTPUT]
+    stationary_point: Annotated[list[EffectsStationaryCoordinate] | None, _CANONICAL_OUTPUT]
+
+
+class EffectsCanonicalAnalysis(ClosedStrict):
+    """Shared curvature and stationary points of a fitted quadratic."""
+
+    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
+    eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
+    surfaces: list[EffectsStationarySurface]
+
+
+class EffectsFittedGrid(ClosedStrict):
+    """Fitted values over one or two numeric axes, in rows of the first axis."""
+
+    factors: Annotated[list[str], NotAChoice("Names the plotted factors.")] = Field(
+        min_length=1, max_length=2
+    )
+    axes: Annotated[list[list[FiniteFloat]], NotAChoice("Reports the plotted factor levels.")]
+    estimates: Annotated[
+        list[FiniteFloat | None], NotAChoice("Reports fitted values at the plotted levels.")
     ]

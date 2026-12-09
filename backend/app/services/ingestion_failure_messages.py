@@ -11,7 +11,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
-from app.core.layout_profile.refusal import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
+from app.core.layout_profile import CHANNEL_RULE_SETPOINT_MISMATCH, listed_rows
 from app.services.ambr_failure_messages import AMBR_FAILURE_MESSAGES
 from app.services.assay_failure_messages import assay_message
 from app.services.bio_ht_failure_messages import bio_ht_message
@@ -53,6 +53,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "assay_sample_metadata_conflict": "A sample conflicts with existing source metadata.",
         "time_inconsistent": "A sample's hours and timestamp disagree.",
         "attempt_lease_expired": "The worker running this ingestion stopped.",
+        "authority_revoked": ("The person who queued this job no longer has the required access."),
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
         ),

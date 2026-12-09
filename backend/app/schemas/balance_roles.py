@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 from app.core.composition import Formula
 from app.core.gas_references import MOLAR_FLOW_ROOT
-from app.core.quantity_kinds import GAS_FLOW_KINDS, QuantityKind
+from app.core.quantity_kinds import CELL_DENSITY_ROOT, GAS_FLOW_KINDS, QuantityKind
 from app.schemas.balance_specs import (
     OPTICAL_DENSITY_ROLES,
     SPECIES_ROLES,
@@ -18,6 +18,7 @@ from app.schemas.balance_specs import (
     EntryRole,
     MassClosureCalculation,
     ScientificSpecV2,
+    SpecificRateCalculation,
     entry_key,
 )
 from app.schemas.gas_specs import EXCHANGE_SPECIES, GAS_INPUT_UNITS, GasFormSpec, gas_inputs
@@ -51,13 +52,18 @@ class MetricIdentity(NamedTuple):
 
     ``molar`` marks a metric held in a molar unit, which the caller converts to grams
     through its species' formula with ``mass_from_amount``.
-    ``canonical_symbol`` identifies the unit in which the metric's values are held.
+    ``canonical_symbol`` identifies the metric's canonical unit or its cell density root.
     """
 
     quantity_kind: str | None
     species: str | None
     molar: bool = False
     canonical_symbol: str | None = None
+
+    @property
+    def cell_density(self) -> bool:
+        """Identify the cell-density dimension of the metric's unit."""
+        return self.canonical_symbol == CELL_DENSITY_ROOT
 
 
 class SpeciesIdentity(NamedTuple):
@@ -69,6 +75,35 @@ class SpeciesIdentity(NamedTuple):
 
 _NO_SPECIES: Mapping[str, SpeciesIdentity] = MappingProxyType({})
 type UnitCheck = Callable[[UUID, str], bool]
+CellSpecificUnit = Literal["pg/cell/day", "pmol/cell/day"]
+
+
+def cell_biomass_role(spec: ScientificSpecV2) -> BalanceRole | None:
+    """Return the role that can supply viable cell density for this calculation."""
+    if spec.calculation.method == "growth_rate_on_amounts:v1":
+        return "concentration"
+    if isinstance(spec.calculation, SpecificRateCalculation) or (
+        spec.calculation.method == "viable_cell_integrals:v1"
+    ):
+        return "biomass"
+    return None
+
+
+def cell_rate_unit(
+    spec: ScientificSpecV2,
+    identities: Mapping[UUID, MetricIdentity],
+    species: Mapping[str, SpeciesIdentity],
+) -> CellSpecificUnit | None:
+    """Return the reporting unit when a specific rate uses cell-count exposure."""
+    if not isinstance(spec.calculation, SpecificRateCalculation) or not (
+        identities[spec.inputs["biomass"].metric_id].cell_density
+    ):
+        return None
+    numerator = identities[spec.inputs["species"].metric_id].species
+    identity = species.get(numerator) if numerator is not None else None
+    return (
+        "pmol/cell/day" if identity is not None and identity.formula is not None else "pg/cell/day"
+    )
 
 
 def _kind_problem(identity: MetricIdentity, *kinds: str) -> str | None:
@@ -123,6 +158,20 @@ def balance_role_problems(
                 problems[role] = problem
         return problems | _gas_problems(spec, identities, species, unit_check)
     fitting = found.keys() - problems.keys()
+    if spec.calculation.method == "volumetric_productivity:v1" and found[
+        "concentration"
+    ].species in (None, ""):
+        problems.setdefault("concentration", "needs a metric that names a species")
+    biomass_role = cell_biomass_role(spec)
+    if (
+        biomass_role is not None
+        and biomass_role in fitting
+        and found[biomass_role].cell_density
+        and found[biomass_role].species != "viable_cells"
+    ):
+        problems[biomass_role] = "cell density is supported only for viable-cell biomass"
+    if spec.calculation.method == "viable_cell_integrals:v1" and not found["biomass"].cell_density:
+        problems.setdefault("biomass", "needs a viable cell density unit")
     for concentration, delivered in SPECIES_ROLES.items():
         if {concentration, delivered} <= fitting:
             expected, actual = found[concentration].species, found[delivered].species

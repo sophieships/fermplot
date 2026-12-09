@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
+import { GAS_METRICS } from '@/features/runs';
 import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
@@ -395,6 +396,10 @@ export default function CompareView() {
             <SelectItem value="rq">RQ</SelectItem>
             <SelectItem value="o2_uptake_total">Cumulative O₂ uptake</SelectItem>
             <SelectItem value="co2_release_total">Cumulative CO₂ release</SelectItem>
+            <SelectItem value="oxygen_transfer_capacity">
+              {GAS_METRICS.oxygen_transfer_capacity}
+            </SelectItem>
+            <SelectItem value="kla">{GAS_METRICS.kla}</SelectItem>
           </SelectContent>
         </Select>
       </div>

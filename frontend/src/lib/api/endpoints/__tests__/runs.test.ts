@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   comparisonRequestFixture,
   emptyRunFacets,
+  runDataWireFixture,
   runDetailFixture,
 } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
@@ -14,14 +15,12 @@ import {
   FIXTURE_SERIES_ID,
   fixtureDescriptor,
   fixtureOrigin,
-  fixtureRunReadFields,
   fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 import { apiClient } from '../../client';
 import { APIError, ValidationError } from '../../errors';
 import {
   type RunComparisonResponse,
-  type RunDataResponse,
   type RunDetail,
   type RunFacetsResponse,
   type RunListResponse,
@@ -57,7 +56,7 @@ function runReceipt(operation: 'run.update' | 'run.archive'): RunReceipt {
 const comparisonResponse: RunComparisonResponse = {
   quality_exclusions: [],
   eligibility_exclusions: [],
-  series_representation: 'acquisition-v1' as const,
+  series_representation: 'acquisition-v2' as const,
   request: comparisonRequestFixture({
     run_ids: [runAId, runBId],
     metrics: ['OD600'],
@@ -132,31 +131,6 @@ const comparisonResponse: RunComparisonResponse = {
     },
   ],
   missing_series: [],
-  warnings: [],
-};
-
-const runDataResponse: RunDataResponse = {
-  ...fixtureRunReadFields,
-  quality_exclusions: [],
-  run_id: runAId,
-  catalog_fingerprint: 'a'.repeat(64),
-  data_revision: '7',
-  origin_ts_utc: null,
-  origin_kind: null,
-  samples: [],
-  assay_results: [],
-  sample_total: 0,
-  assay_result_total: 0,
-  assay_censored_results: [],
-  assay_censored_total: 0,
-  events: [],
-  phases: [],
-  metric_definitions: [],
-  unified_time: [],
-  variables: [],
-  quality_filter: ['good', 'suspect'],
-  downsampled: false,
-  downsample_method: null,
   warnings: [],
 };
 
@@ -270,7 +244,7 @@ describe('runsAPI.getData', () => {
 
   beforeEach(() => {
     mockFetch.mockReset();
-    mockFetch.mockResolvedValue(jsonResponse(runDataResponse));
+    mockFetch.mockResolvedValue(jsonResponse(runDataWireFixture({ run_id: runAId })));
   });
 
   it('serializes metric selectors as repeated keys with both inclusive bounds', async () => {
@@ -290,7 +264,7 @@ describe('runsAPI.getData', () => {
         metrics: ['pH', 'DO percent'],
         start_hours: '1.5',
         end_hours: '24',
-        series_representation: 'acquisition-v1',
+        series_representation: 'acquisition-v2',
       },
     });
   });
@@ -299,7 +273,7 @@ describe('runsAPI.getData', () => {
     await runsAPI.getData(runAId);
 
     expect(requestUrl(mockFetch.mock.lastCall![0])).toMatchObject({
-      params: { series_representation: 'acquisition-v1' },
+      params: { series_representation: 'acquisition-v2' },
     });
   });
 });
@@ -312,7 +286,22 @@ describe('runsAPI.compare', () => {
   });
 
   it('posts a comparison without sending omitted alignment and point limit defaults', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(comparisonResponse));
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        ...comparisonResponse,
+        series: [
+          {
+            ...comparisonResponse.series[0],
+            observation_origins: {
+              kind: 'source_cell',
+              data_source_id: runAId,
+              column_name: 'OD600',
+              row_steps: [3],
+            },
+          },
+        ],
+      })
+    );
 
     const request = {
       run_ids: [runAId, runBId],
@@ -323,12 +312,15 @@ describe('runsAPI.compare', () => {
 
     expect(requestUrl(mockFetch.mock.lastCall![0]).path).toBe('/api/runs/compare');
     expect(JSON.parse(mockFetch.mock.lastCall![1].body)).toEqual({
-      series_representation: 'acquisition-v1',
+      series_representation: 'acquisition-v2',
       run_ids: ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'],
       metrics: ['OD600'],
       compatibility_mode: 'warn',
     });
     expect(result.series[0].values[0]).toBe(0.5);
+    expect(result.series[0].observation_origins).toEqual([
+      { kind: 'source_cell', data_source_id: runAId, column_name: 'OD600', row_index: 3 },
+    ]);
   });
 
   it('validates requests before sending them', async () => {

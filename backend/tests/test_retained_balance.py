@@ -1,5 +1,7 @@
 """Resolve stored balance inputs from the import and entry commands used by labs."""
 
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import response_preview as preview_endpoint
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.models.analysis_conventions import AnalysisConventionVersion
-from app.models.domain import AssayResult, ScientificManifestAcquisition
+from app.models.domain import AssayResult, MeasurementType, ScientificManifestAcquisition
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import admit_preparation, finish_preparation
 from tests.balance_response_fixtures import (
@@ -23,6 +25,7 @@ from tests.balance_response_fixtures import (
 from tests.retained_balance_fixtures import (
     _activate,
     _post_preview,
+    _probe,
     _replay,
     _retain_graph,
     _upload,
@@ -40,6 +43,52 @@ def _preview(lab, spec):
     response = _post_preview(lab, spec)
     assert response.status_code == 200, response.text
     return response.json()["snapshot"]["inputs"]
+
+
+@pytest.mark.core
+def test_range_error_excludes_an_assay_from_the_good_only_overlay_and_yield(lab):
+    with Session(lab.fixture.engine) as db:
+        metric = db.get_one(MeasurementType, lab.metrics["glucose"][0])
+        metric.valid_range_max = Decimal("20")
+        metric.quality_rules = [{"rule": "range", "params": {}, "severity": "error"}]
+        db.commit()
+    _upload(
+        lab,
+        "quality.csv",
+        _ASSAY
+        + "S0,0,lactate_conc,1,g/L,HPLC,I1\nS10,10,lactate_conc,6,g/L,HPLC,I1\n"
+        + "S0,0,glucose,10,g/L,HPLC,I1\nS10,10,glucose,5,g/L,HPLC,I1\n"
+        + "S10,10,glucose,30,g/L,HPLC,I2\n",
+    )
+    _probe(lab, readings="0,2\n10,2\n")
+    _activate(lab)
+
+    readings = lab.client.get(lab.url + "/assay-results").json()["assay_results"]
+    (excluded,) = [row for row in readings if row["value_numeric"] == 30]
+    assert excluded["quality"] == "suspect"
+    (flag,) = excluded["validation_flags"]
+    assert (flag["rule"], flag["severity"]) == ("above_range", "error")
+
+    overlay = lab.client.get(
+        lab.url + "/data",
+        params={
+            "metrics": ["glucose"],
+            "quality": "good",
+            "series_representation": "acquisition-v2",
+        },
+    )
+    assert overlay.status_code == 200, overlay.text
+    plotted = [
+        value for group in overlay.json()["assay_results"] for value in group["reported_values"]
+    ]
+    assert sorted(plotted) == [5, 10]
+    preview = _post_preview(lab, _yield_spec(lab))
+    assert preview.status_code == 200, preview.text
+    balance = preview.json()
+    accounting = balance["result"]["accounting"]["consumed_concentration"]
+    assert (accounting["included"], accounting["quality_excluded"]) == (2, 1)
+    assert balance["result"]["outcome"] == "value"
+    assert balance["result"]["value"] == pytest.approx(1)
 
 
 def test_yield_replays_two_assay_sets_and_censored_residual_after_current_rows_change(lab):
@@ -320,6 +369,21 @@ def test_balance_preview_refuses_when_interactive_preparation_is_busy(lab):
     with Session(lab.fixture.engine) as db, db.begin():
         finish_preparation(db, slots[0])
     assert _post_preview(lab, _yield_spec(lab)).status_code == 200
+
+
+def test_balance_preview_refuses_an_approved_catalogue_change(lab):
+    _activate(lab)
+    metric_id, _ = lab.metrics["glucose"]
+    with Session(lab.fixture.engine) as db, db.begin():
+        db.get_one(MeasurementType, metric_id).description = "Revised approved metric"
+
+    response = _post_preview(lab, _yield_spec(lab))
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == {
+        "code": "pilot_plan_stale",
+        "changed_rows": [{"table": "measurement_types", "key": str(metric_id)}],
+    }
+    assert response.headers["Cache-Control"] == "private, no-store"
 
 
 @pytest.mark.parametrize(

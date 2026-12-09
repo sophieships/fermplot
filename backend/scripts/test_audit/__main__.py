@@ -27,7 +27,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def run_report(arguments: argparse.Namespace) -> dict:
+def run_report(arguments: argparse.Namespace) -> dict[str, object]:
     """Build every output in ``arguments.out`` and return the report document."""
     started = time.perf_counter()
     root = arguments.source_root

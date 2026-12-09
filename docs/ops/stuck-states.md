@@ -137,14 +137,22 @@ aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-alarm-e
   --statistic Sum --period 300 --evaluation-periods 1 \
   --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data notBreaching \
   --alarm-actions arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-app-errors \
+  --alarm-description "Alpha's backend or worker logged an error (docs/ops/logs.md#configure-the-log-group-and-alarm)" \
+  --namespace fermplot/logs --metric-name app_errors \
+  --statistic Sum --period 300 --evaluation-periods 1 \
+  --threshold 1 --comparison-operator GreaterThanOrEqualToThreshold --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email \
+  --ok-actions arn:aws:lambda:us-east-1:<aws-account-id>:function:fermplot-alarm-email
 aws cloudwatch describe-alarms --region us-east-1 \
   --alarm-names fermplot-stuck-states fermplot-stuck-states-missed fermplot-root-disk-low \
-  fermplot-backup-missed fermplot-alarm-email-errors \
+  fermplot-backup-missed fermplot-alarm-email-errors fermplot-app-errors \
   --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
 ```
 
 After a change to `alarm_email.py`, zip it again and run `aws lambda update-function-code
 --region us-east-1 --function-name fermplot-alarm-email --zip-file fileb:///tmp/alarm_email.zip`.
+To verify the app error email, send the JSON test line in [Logs](logs.md#switch-to-json).
 To see an email while the alarm is `OK`, run `aws cloudwatch set-alarm-state --region us-east-1 --alarm-name
 fermplot-stuck-states-missed --state-value ALARM --state-reason test`; the next evaluation
 restores the computed state and sends the recovery email. A change from `INSUFFICIENT_DATA`

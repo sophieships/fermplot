@@ -64,6 +64,7 @@ else:
 # Upload modules resolve these at import time, so ambient paths must be replaced
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
+os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -511,7 +512,7 @@ def use_cached_selection_graphs(monkeypatch, cached_backend_graph, cached_fronte
 
 @pytest.fixture
 def effects_prediction_fit(monkeypatch):
-    from app.services import study_effects
+    from app.services.effects.fit import model as study_effects
     from tests.test_study_effects_reference import _fit
 
     fitted_margins = study_effects.fitted_margins
@@ -536,3 +537,21 @@ def effects_prediction_fit(monkeypatch):
         return (*fit, settings), result.factors
 
     return from_inputs
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    """Return a git runner for a new repository in ``tmp_path`` with one base commit on main."""
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("config", "user.email", "ci@example.test")
+    git("config", "user.name", "ci")
+    (tmp_path / "README.md").write_text("base\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "base")
+    return git

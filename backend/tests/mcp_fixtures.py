@@ -104,13 +104,20 @@ def body(result) -> dict:
 
 
 @contextmanager
-def live_api(app):
+def live_api(app, *, log_config=uvicorn.config.LOGGING_CONFIG):
     """Serve the app on a loopback port in a thread and yield its origin."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on")
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            lifespan="on",
+            log_config=log_config,
+        )
     )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

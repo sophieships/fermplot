@@ -234,7 +234,7 @@ def test_refresh_of_a_revoked_family_clears_both_cookies(credential_client):
     assert _attributes(response, JWT_REFRESH_COOKIE)["max-age"] == "0"
 
 
-def test_a_refused_sign_in_names_the_client_and_the_account_state(credential_client, caplog):
+def test_a_refused_sign_in_logs_account_state_without_client_details(credential_client, caplog):
     user_id = account(is_active=False)
 
     with caplog.at_level("WARNING"):
@@ -245,16 +245,17 @@ def test_a_refused_sign_in_names_the_client_and_the_account_state(credential_cli
         )
 
     assert coded(response) == INVALID_CREDENTIALS
-    assert "198.51.100.4" in caplog.text
+    assert "198.51.100.4" not in caplog.text
     assert "active=False" in caplog.text
     assert "verified=True" in caplog.text
     assert str(user_id) in caplog.text
     assert "ada@example.com" not in caplog.text
 
 
-def test_a_request_without_a_session_token_names_the_client_address(login_mode, caplog):
+def test_missing_session_token_warning_omits_the_client_address(login_mode, caplog):
     with TestClient(app, client=("203.0.113.7", 50000)) as client, caplog.at_level("WARNING"):
         response = client.get("/api/auth/me")
 
     assert response.status_code == 401
-    assert "missing session token from 203.0.113.7" in caplog.text
+    assert "Authentication failed: missing session token" in caplog.text
+    assert "203.0.113.7" not in caplog.text

@@ -1,5 +1,4 @@
 {
-  "anomaly_profile": "normal",
   "balance": {
     "base_volume_l": 0.11157,
     "carbon_biomass_mol": 1.15109,
@@ -270,6 +269,11 @@
       "removed_g": 9.323053029507825
     },
     "maximum_working_volume_l": 1.3952634678219502,
+    "product_yield": {
+      "end_hours": 72.0,
+      "start_hours": 20.0,
+      "value_g_per_g": 0.041222210064637166
+    },
     "sampled_volume_l": 0.248,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
     "species_ledger": {
@@ -557,7 +561,25 @@
       }
     },
     "vessel_capacity_l": 2.0,
-    "volume_closure_l": 0.0
+    "volume_closure_l": 0.0,
+    "volumetric_productivity": {
+      "analytical_sample_g": 0.5285494661,
+      "assay_column": "Product Concentration (g/L)",
+      "culture_average": 0.0637828443280561,
+      "elapsed_hours": 72.0,
+      "end_hours": 72.0,
+      "final_pre_harvest": 0.054243305555555545,
+      "final_pre_harvest_g": 5.417980617233999,
+      "final_pre_harvest_volume_l": 1.387263,
+      "opening_g": 0.0,
+      "opening_hours": 0.0,
+      "opening_source": "declared_zero",
+      "partial_harvest_g": 0.0,
+      "pool": "product",
+      "product_fed_g": 0.0,
+      "start_hours": 0.0,
+      "volume_time_l_h": 93.23087024387064
+    }
   },
   "events": [
     {

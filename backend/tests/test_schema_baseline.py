@@ -100,6 +100,78 @@ def _structural_rows(connection) -> dict[str, set]:
 
 
 @pytest.mark.integration
+def test_metric_alternative_names_and_titer_roles_round_trip(guarded_database):
+    previous = "analyser_metrics_20261209_01"
+    target = prepared_target(guarded_database, "metric_defaults", previous)
+    engine = create_engine(target.migration_database_url)
+    metrics = text("""
+        SELECT code, analysis_role, alternative_names FROM measurement_types
+        WHERE code IN ('product_active_titer', 'product_cell_content', 'product_mass_fraction')
+        ORDER BY code
+    """)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text("""
+                UPDATE measurement_types SET analysis_role = 'peak',
+                    alternative_names = '["Cell-bound product"]'::jsonb
+                WHERE code = 'product_cell_content'
+            """)
+            )
+            connection.execute(
+                text("""
+                UPDATE measurement_types SET alternative_names = 'null'::jsonb
+                WHERE code = 'product_mass_fraction'
+            """)
+            )
+
+        upgraded = _alembic(target, "upgrade", "head")
+        assert upgraded.returncode == 0, upgraded.stderr
+        with engine.begin() as connection:
+            assert connection.execute(metrics).all() == [
+                ("product_active_titer", "product", []),
+                ("product_cell_content", "peak", ["Cell-bound product"]),
+                ("product_mass_fraction", "product", []),
+            ]
+            assert (
+                connection.scalar(
+                    text("""
+                INSERT INTO measurement_types (code, name) VALUES ('alias_default', 'Alias default')
+                RETURNING alternative_names
+            """)
+                )
+                == []
+            )
+        with pytest.raises(IntegrityError, match="alternative_names"), engine.begin() as connection:
+            connection.execute(
+                text("""
+                INSERT INTO measurement_types (code, name, alternative_names)
+                VALUES ('null_aliases', 'Null aliases', NULL)
+            """)
+            )
+
+        rolled_back = _alembic(target, "downgrade", previous)
+        assert rolled_back.returncode == 0, rolled_back.stderr
+        with engine.begin() as connection:
+            assert connection.execute(metrics).all() == [
+                ("product_active_titer", None, []),
+                ("product_cell_content", "peak", ["Cell-bound product"]),
+                ("product_mass_fraction", None, []),
+            ]
+            assert (
+                connection.scalar(
+                    text("""
+                INSERT INTO measurement_types (code, name) VALUES ('alias_previous', 'Alias previous')
+                RETURNING alternative_names
+            """)
+                )
+                is None
+            )
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_database):
     target = prepared_target(guarded_database, "forward", FROZEN_BASELINE_REVISION)
     engine = create_engine(target.migration_database_url)

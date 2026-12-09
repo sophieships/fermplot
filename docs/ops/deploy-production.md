@@ -17,6 +17,10 @@ and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own fil
 
 ## (a) Topology
 
+AWS hosts alpha, stores its backups and logs, and sends its email. GitHub Pages hosts
+the landing site. Cloudflare carries traffic to both sites. If these providers or the
+data they handle change, update the [privacy notice](https://fermplot.com/privacy).
+
 ```
                     browser
                        |  https
@@ -90,7 +94,7 @@ Already on the box; do not redo:
 | Security group | `fermplot-alpha` |
 | Root volume | gp3 20 GB |
 | Data volume | gp3 40 GB, ext4, in `/etc/fstab` by UUID with `nofail`, mounted at `/srv/fermplot` |
-| S3 bucket | `s3://fermplot-backups-<aws-account-id>`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 35d / noncurrent 7d |
+| S3 bucket | `s3://fermplot-backups-<aws-account-id>`, us-east-1, versioning on, SSE-S3, block public access, lifecycle: current 28d / noncurrent 7d |
 | IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<alpha-origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
@@ -100,9 +104,8 @@ anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
 leaves Docker failed with `Dependency failed` and starts no container. Once the volume
 is attached, `sudo systemctl start docker` mounts it and starts the stack.
 
-Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
-three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`
-reads the rotated files too, and anything older is gone.
+Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
+root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
 
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
@@ -161,6 +164,10 @@ The box runs the CloudWatch agent with
 `cloudwatch:PutMetricData` only in that namespace. Read this memory history alongside
 the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 
+### Logs
+
+Alpha sends every container's log to CloudWatch Logs; see [logs.md](logs.md).
+
 ---
 
 ## (c) Publishing images (on the Mac)
@@ -200,7 +207,8 @@ publish it again: a rebuild gives a new digest, and the deploy log and the slot 
 name the old one.
 
 The frontend image holds no settings, so one image serves every deployment. The browser
-asks the backend for the auth mode, and `AUTH_MODE` in `.env.prod` sets it.
+asks the backend for the auth mode. Production uses `jwt`, the default when
+`AUTH_MODE` is unset.
 
 One-time push credential, Sophie's login:
 
@@ -341,6 +349,7 @@ JWT_SECRET=<openssl rand -base64 48>
 COMPOSE_PROJECT_NAME=fermplot-alpha
 PUBLIC_APP_URL=https://alpha.fermplot.com
 ALLOWED_ORIGINS=https://alpha.fermplot.com
+PRIVACY_NOTICE_URL=https://fermplot.com/privacy
 IMAGE_TAG=sha-<short>
 DEMO_USER_EMAIL=demo@fermplot.com
 EMAIL_BACKEND=ses
@@ -461,16 +470,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://alpha.fermplot.com/api/auth/me
 curl -sSI https://alpha.fermplot.com/ | grep -i '^cf-\|^server'                 # served by Cloudflare
 ```
 
-Prove the real client IP survives both proxy hops. The rate limiter buckets on it; if
-it is wrong, every visitor shares one bucket:
-
-```bash
-curl -sS -X POST https://alpha.fermplot.com/api/auth/login \
-  -H 'Content-Type: application/json' -H 'Origin: https://alpha.fermplot.com' \
-  -d '{"email":"nobody@example.com","password":"wrong"}'          # 401
-docker logs --tail 20 fermplot-backend | grep 'Sign-in refused'
-# The address logged must be your public IP, not 127.0.0.1 or a 172.x docker address.
-```
+Once an account exists, [check the client address](logs.md#check-the-client-address).
 
 ---
 
@@ -543,7 +543,12 @@ the account later holds more than `viewer` on one workspace, `/api/auth/demo` an
 Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
 address (each /64 for IPv6) has its own rate budget, and `/forgot-password` never mails
 the demo address. The worker deletes revoked, expired and over-cap session rows every
-`SESSION_PURGE_INTERVAL_SECONDS` (default 3600).
+`SESSION_PURGE_INTERVAL_SECONDS` (3600 seconds by default). If the interval changes,
+update the [privacy notice](https://fermplot.com/privacy).
+
+The [audit writer](../../backend/app/services/audit.py) stores the request IP address
+and browser name only on workspace audit rows.
+
 To close the demo, deactivate the account first, which also revokes every open demo
 session:
 
@@ -586,7 +591,7 @@ cat /tmp/fermplot.csr
 
 **API route.** The Origin CA endpoint authenticates with the account's *Origin CA Key*
 (Cloudflare dashboard > SSL/TLS > Origin Server > "Origin CA Key"), passed as
-`X-Auth-User-Service-Key`; not a normal API token, and not the global API key:
+`X-Auth-User-Service-Key`; which is separate from session and delegated credentials:
 
 ```bash
 # on the box; needs jq
@@ -777,8 +782,10 @@ logging to `/var/log/fermplot-backup.log`. It builds the bucket name from the ac
 its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 `scripts/ops/pg-restore-rehearsal.sh` does the same. It needs no AWS keys: the instance profile
 `fermplot-alpha-backup` carries `s3:PutObject` and `s3:ListBucket` on that bucket and no
-`s3:GetObject`. Versioning keeps an overwritten object for 7 days; the lifecycle rule
-expires current objects at 35.
+`s3:GetObject`.
+
+The bucket's lifecycle rule deletes each dump 35 days after upload
+([SQL backup retention](data-volume-recovery.md#sql-backup-retention)).
 
 Install (the script is synced to the box by (d)(2)). Use the
 [backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
@@ -941,6 +948,10 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
   [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
   retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
+- **One CloudWatch log group**, `fermplot-alpha` in `us-east-1`, with 30 days of
+  retention ([logs.md](logs.md)). Alpha wrote about 60 MB of log a month in December 2026,
+  and the free tier covers 5 GB. Watch
+  `aws logs describe-log-groups --region us-east-1 --log-group-name-prefix fermplot-alpha --query 'logGroups[].storedBytes'`.
 - **Image space.** Before pulling, `deploy.sh` checks free space on Docker's data
   volume against an estimate from local release images. After the stack is healthy,
   it removes unused fermPlot image tags and keeps the two newest releases and images
@@ -988,10 +999,9 @@ them in. Two settings shape what approval grants:
 
 **Alpha sends mail through SES.** Since 2026-10-09 alpha runs `EMAIL_BACKEND=ses` in
 us-east-1, so the notification and every invite and reset message are sent. Sending is
-best effort: the approve response still carries `invite_url` and `invite_expires_at`,
-and the review page shows the link after approving, to forward by hand when a message
-does not arrive. `EMAIL_BACKEND=console` writes messages to the backend log
-(`docker logs fermplot-backend`) instead of sending them.
+best effort: when a message does not arrive, forward `invite_url` from the approve
+response or the review page. With JSON logging, `EMAIL_BACKEND=console` sends nothing
+and logs only a notice, because invite links carry tokens.
 
 ### Sending through SES
 
@@ -1051,3 +1061,8 @@ recovery path for an expired, used, or superseded invite.
 
 Schema changes do not touch accounts: a revision is applied to the existing data by
 `alembic upgrade head` during a routine deploy (g), never by rebuilding the database.
+
+The deployment operator handles privacy requests through the
+[personal data runbook](personal-data-requests.md). The
+[privacy notice](https://fermplot.com/privacy) also promises an email to account holders
+about large changes.

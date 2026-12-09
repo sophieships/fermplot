@@ -57,7 +57,7 @@ def _stamps(client, headers, run_id: str, sample_id: str) -> dict:
 def test_an_assay_result_answers_the_utc_instant_it_was_created_at(
     client, requires_postgres, monkeypatch, tmp_path
 ):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     run_id = create_run("assay stamp")
     sample_id = _sample(client, headers, run_id)
     before = _database_clock()
@@ -81,7 +81,7 @@ def test_an_assay_result_answers_the_utc_instant_it_was_created_at(
 def test_records_written_and_read_in_a_non_utc_session_zone_keep_their_instant(
     client, requires_postgres, monkeypatch, tmp_path
 ):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
     run_id = create_run("zoned stamps")
     with force_session_timezone(engine, "Asia/Kolkata"):
         before = _database_clock()

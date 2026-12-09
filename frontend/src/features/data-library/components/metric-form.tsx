@@ -39,6 +39,13 @@ const CATEGORY_OPTIONS = [
 
 const UNCLASSIFIED = 'unclassified';
 const QUANTITY_KIND_OPTIONS = Object.entries(QUANTITY_KIND_LABELS) as [QuantityKind, string][];
+type AnalysisRole = NonNullable<Metric['analysis_role']>;
+const ANALYSIS_ROLE_LABELS = {
+  biomass: 'Biomass',
+  product: 'Product',
+  substrate: 'Substrate',
+  peak: 'Peak',
+} satisfies Record<AnalysisRole, string>;
 const SPECIES_CODE = /^[a-z][a-z0-9_]{0,49}$/;
 
 function parseFiniteNumber(value: string): number | null {
@@ -55,6 +62,7 @@ function getInitialFormState(metric?: Metric) {
       description: metric.description ?? '',
       category: metric.measurement_category ?? ('' as MeasurementCategory | ''),
       quantityKind: metric.quantity_kind ?? ('' as QuantityKind | ''),
+      analysisRole: metric.analysis_role ?? null,
       species: metric.species ?? '',
       isTimeseries: metric.is_timeseries,
       alternativeNames: metric.alternative_names,
@@ -68,6 +76,7 @@ function getInitialFormState(metric?: Metric) {
     description: '',
     category: '' as MeasurementCategory | '',
     quantityKind: '' as QuantityKind | '',
+    analysisRole: null,
     species: '',
     isTimeseries: true,
     alternativeNames: [] as string[],
@@ -125,6 +134,7 @@ function MetricFormFields({
     description,
     category,
     quantityKind,
+    analysisRole,
     species,
     isTimeseries,
     alternativeNames,
@@ -185,6 +195,7 @@ function MetricFormFields({
             species: takesSpecies(quantityKind) ? species.trim() : null,
           }
         : {}),
+      analysis_role: analysisRole,
       is_timeseries: isTimeseries,
       alternative_names: alternativeNames,
       sub_metrics: subMetrics,
@@ -291,6 +302,28 @@ function MetricFormFields({
           />
           {errors.species && <p className="text-sm text-destructive">{errors.species}</p>}
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="analysisRole">Analysis role</Label>
+        <Select
+          value={analysisRole ?? 'none'}
+          onValueChange={(value) =>
+            change('analysisRole', value === 'none' ? null : (value as AnalysisRole))
+          }
+        >
+          <SelectTrigger id="analysisRole">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">None</SelectItem>
+            {Object.entries(ANALYSIS_ROLE_LABELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex items-center space-x-2">

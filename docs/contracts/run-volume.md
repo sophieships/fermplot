@@ -58,6 +58,10 @@ evaporation form.
 Both commands go through `run_scoped_command`, take an `Idempotency-Key`, need the
 workspace scientist role, and answer a run command receipt (`kind: run`).
 
+The volume dialog sends `If-Match: "run:<run_id>:<data_revision>"` with either command,
+using the revision from its declaration read. When supplied, the server checks it
+under the run lock and refuses a stale revision with `412 precondition_failed`.
+
 | Route | Effect |
 | --- | --- |
 | `PUT /api/runs/{run_id}/volume-source` | Declares the source. Declaring what the run already declares changes nothing. A different declaration removes the old row and writes a new one. |
@@ -89,8 +93,9 @@ times. The balance refuses a gassed level.
 
 ## Read
 
-`GET /api/runs/{run_id}/volume-source` answers `run_id` and `volume_source`: null when the
-run declares none, otherwise the source, its metric (id, code and name), `reading`,
+`GET /api/runs/{run_id}/volume-source` answers `run_id`, `data_revision` and `volume_source`.
+The declaration is null when the run has none. Otherwise it includes the source, its
+metric (id, code and name), `reading`,
 `broth_mass_tared`, `density`, `gas_and_evaporation`, `evaporation`, metric references
 for any declared density and evaporation series, and who declared it and when.
 Any workspace viewer may read it. A run the caller
@@ -98,7 +103,7 @@ cannot see answers the generic `404 not_found` on every route.
 
 ## The balance input
 
-`working_volume` (`backend/app/services/reactor_volume_inputs.py`) builds `ReactorRecord.volume`
+`working_volume` (`backend/app/services/balance/run_facts/volume.py`) builds `ReactorRecord.volume`
 from the declaration and the run's channels by metric id, in litres for a volume, grams
 for a broth mass and g/L for a density: `MeasuredVolume`, `WeightOverDensity` (with
 `DensitySeries`, `DensityValue` or `DensityConstant`), `ControllerVolume` or
@@ -107,7 +112,7 @@ broth mass has no volume. A declared density series is a working volume input fo
 weight over density and reconstructed volume. Weight over density needs that channel
 when the density is a series.
 
-`load_run_facts` reads the declaration and the volume readings’ pinned profile sample
+`read_run_facts` reads the declaration and the volume readings’ pinned profile sample
 order. `apply_run_facts` binds the declaration to the admitted channels. With no agreed
 sample order, coincident readings use `reading_before_sample` and the record reports
 that assumption. For example, 2,060 and 2,163 g at a declared 1,030 g/L give 2.000 and

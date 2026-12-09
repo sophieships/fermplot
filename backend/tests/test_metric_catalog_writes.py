@@ -6,7 +6,7 @@ import pytest
 
 from tests.factories.catalogue_metrics import catalog_state, create_metric, link_sub_metric
 from tests.factories.catalogue_units import create_unit
-from tests.factories.platform_admins import commit_platform_admin, commit_service_memberships
+from tests.factories.platform_admins import commit_admin_memberships, commit_platform_admin
 
 pytestmark = pytest.mark.integration
 
@@ -412,6 +412,26 @@ def test_history_lists_revisions_newest_first(client):
     ]
 
 
+def test_unused_metric_role_can_be_assigned_and_cleared_with_revision_history(client):
+    create_metric("cw_unused")
+    path = "/api/metrics/cw_unused"
+
+    assigned = client.put(path, json={"analysis_role": "product"})
+    assert assigned.status_code == 200, assigned.text
+    assert assigned.json()["analysis_role"] == "product"
+
+    cleared = client.put(path, json={"analysis_role": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["analysis_role"] is None
+    assert cleared.json()["version"] == 3
+
+    history = client.get(f"{path}/history").json()
+    assert [(item["version"], item["snapshot"]["analysis_role"]) for item in history] == [
+        (2, "product"),
+        (1, None),
+    ]
+
+
 def test_detail_omits_inactive_sub_metrics(client):
     parent = create_metric("cw_parent")
     link_sub_metric(parent, create_metric("cw_kept"), 1)
@@ -426,7 +446,7 @@ def test_detail_omits_inactive_sub_metrics(client):
 def test_platform_admin_without_workspace_context_can_edit_the_catalog(
     admin, api_client, memberships
 ):
-    principal = commit_service_memberships(admin, memberships)
+    principal = commit_admin_memberships(admin, memberships)
     client = api_client(principal=principal)
 
     created = client.post("/api/metrics", json={"display_name": "Cw Free"})

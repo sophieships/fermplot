@@ -13,14 +13,15 @@ from typing import Literal
 from app.core.composition import Formula, FormulaKind, mass_from_amount, read_formula
 from app.schemas.balance_roles import SpeciesIdentity
 from app.schemas.balance_specs import (
+    BalanceRole,
     ClosureCalculation,
     ClosureParameters,
     ScientificSpecV2,
     SpeciesEntry,
 )
 from app.schemas.gas_specs import RatesGas
-from app.services.scientific_balance_results import BalanceResult
-from app.services.scientific_closure import evaluate_closure
+from app.schemas.scientific_specs import SpecInput
+from app.services.balance.evaluator import BalanceResult, evaluate_balance_spec
 from scripts.analysis_scoring.columns import (
     CER,
     DRY_CELL_WEIGHT,
@@ -96,7 +97,7 @@ class ClosureSpec:
         }
         volume_readings = run.channels.get(VOLUME)
         self.facts, self.channels = vessel_facts(run)
-        inputs = {}
+        inputs: dict[BalanceRole, SpecInput] = {}
         if SAMPLED_VOLUME in run.channels:
             sampled = run.channels[SAMPLED_VOLUME]
             self.columns.add(SAMPLED_VOLUME)
@@ -112,15 +113,19 @@ class ClosureSpec:
             formula = _run_biomass(run) if formula is None else formula
             self.species[code] = SpeciesIdentity(formula, "not_known")
             scale = mass_from_amount(formula, 1 / MMOL_PER_MOL) if molar else 1.0
-            entry = {"concentration": self.metrics.add("concentration", code, readings, scale)}
+            concentration = self.metrics.add("concentration", code, readings, scale)
             delivery_column = _DELIVERED_COLUMNS.get(code)
             if delivery_column is not None and delivery_column in run.channels:
                 self.columns.add(delivery_column)
                 kind = "cumulative_amount_delivered"
-                entry["delivered"] = self.metrics.add(
+                delivered = self.metrics.add(
                     kind, code, run.channels[delivery_column], GRAMS_PER_KG
                 )
-            entries.append(SpeciesEntry(inputs=entry))
+                entries.append(
+                    SpeciesEntry(inputs={"concentration": concentration, "delivered": delivered})
+                )
+            else:
+                entries.append(SpeciesEntry(inputs={"concentration": concentration}))
         gas = None
         if OUR in run.channels and CER in run.channels:
             self.columns.update((OUR, CER))
@@ -151,7 +156,7 @@ class ClosureSpec:
 
     def evaluate(self) -> BalanceResult:
         """Return ``closure:v1`` on the run's readings."""
-        return evaluate_closure(
+        return evaluate_balance_spec(
             self.spec,
             self.metrics.inputs(self.spec),
             self.metrics.identities,

@@ -16,19 +16,20 @@ from app.models.domain import (
     CommandReceipt,
     DataSource,
     Run,
-    ServicePrincipal,
     SourceClockAlignment,
     SourceProfile,
     SourceProfileRevision,
     UploadedFile,
+    User,
     Workspace,
 )
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
-    authorize_ingest_api_key,
     create_run,
+    ingest_session,
     keyed,
     prepare_ingest_env,
+    session_user,
 )
 
 pytestmark = pytest.mark.integration
@@ -49,7 +50,7 @@ INSERT_ALIGNMENT = text(
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
 def _source(
@@ -110,12 +111,9 @@ def _receipts(operation: str) -> list[CommandReceipt]:
         return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).all()
 
 
-def _principal(headers: dict[str, str]) -> ServicePrincipal:
-    import hashlib
-
-    api_key_hash = hashlib.sha256(headers["X-Api-Key"].encode()).hexdigest()
+def _principal(headers: dict[str, str]) -> User:
     with SessionLocal() as db:
-        return db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).one()
+        return db.get_one(User, session_user(headers["Authorization"]))
 
 
 def _declare(client, headers, source_id, body=RUN_ZERO, *, key: str | None = None):
@@ -154,7 +152,7 @@ def test_declaring_records_who_and_when_and_moves_the_run_revision_once(client, 
     assert (alignment.kind, alignment.principal_id, alignment.actor_name) == (
         "run_zero",
         principal.id,
-        principal.name,
+        principal.display_name,
     )
     assert alignment.declared_at is not None
     assert alignment.workspace_id == INGEST_WORKSPACE_ID
@@ -169,7 +167,7 @@ def test_declaring_records_who_and_when_and_moves_the_run_revision_once(client, 
         "data_source_id": str(source_id),
         "kind": "run_zero",
         "principal_id": str(principal.id),
-        "actor_name": principal.name,
+        "actor_name": principal.display_name,
         "declared_at": alignment.declared_at.isoformat(),
     }
 
@@ -263,10 +261,9 @@ def test_alignment_writes_below_technician_are_refused(client, headers, monkeypa
     source_id = _source()
     assert _declare(client, headers, source_id).status_code == 200
     declared = _alignment(source_id)
-    viewer = f"alignment-viewer-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
+    viewer = ingest_session("viewer")
 
-    response = write(client, {"X-Api-Key": viewer}, source_id)
+    response = write(client, {"Authorization": viewer}, source_id)
 
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == {"code": "workspace_permission_denied"}
@@ -351,7 +348,7 @@ def test_the_run_lists_the_declared_alignment_until_it_is_withdrawn(client, head
 
     assert declared[str(source_id)]["clock_alignment"] == {
         "kind": "run_zero",
-        "actor_name": principal.name,
+        "actor_name": principal.display_name,
         "declared_at": alignment.declared_at.isoformat().replace("+00:00", "Z"),
     }
     assert declared[str(other)]["clock_alignment"] is None
@@ -364,10 +361,9 @@ def test_the_run_lists_the_declared_alignment_until_it_is_withdrawn(client, head
 def test_a_viewer_reads_the_alignment(client, headers, monkeypatch):
     source_id = _source()
     assert _declare(client, headers, source_id).status_code == 200
-    viewer = f"alignment-reader-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
+    viewer = ingest_session("viewer")
 
-    listed = _listed(client, {"X-Api-Key": viewer}, _run_of(source_id))
+    listed = _listed(client, {"Authorization": viewer}, _run_of(source_id))
 
     assert listed[str(source_id)]["clock_alignment"]["kind"] == "run_zero"
 

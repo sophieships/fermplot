@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_catalog_command
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
@@ -27,6 +26,7 @@ from app.schemas.species import (
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.global_commands import lock_catalog, run_global_command
 from app.services.species import (
     CATALOG_LOCK,
     FIELDS,
@@ -160,7 +160,7 @@ def create_species(
     fields = species.model_dump()
     parts = _parts(fields.pop("gives"))
 
-    def stage() -> SpeciesRead:
+    def stage(_deadline: float) -> SpeciesRead:
         row = Species(**fields, current_version=1)
         stage_species(db, row, parts, new=True)
         log_event(
@@ -175,7 +175,13 @@ def create_species(
         db.refresh(row)
         return _read(db, [row])[0]
 
-    return run_catalog_command(db, actor, CATALOG_LOCK, stage, operation="species.create")
+    return run_global_command(
+        db,
+        actor,
+        handler=stage,
+        audit_operation="species.create",
+        serializer=lambda: lock_catalog(db, CATALOG_LOCK),
+    )
 
 
 @router.patch(
@@ -206,7 +212,7 @@ def update_species(
     changes = update.model_dump(exclude_unset=True)
     given = changes.pop("gives", None)
 
-    def stage() -> SpeciesRead:
+    def stage(_deadline: float) -> SpeciesRead:
         row = _species_or_404(db, species_code)
         parts_before = parts_of(db, row.code)
         before = snapshot(row, parts_before)
@@ -229,4 +235,10 @@ def update_species(
             db.refresh(row)
         return _read(db, [row])[0]
 
-    return run_catalog_command(db, actor, CATALOG_LOCK, stage, operation="species.update")
+    return run_global_command(
+        db,
+        actor,
+        handler=stage,
+        audit_operation="species.update",
+        serializer=lambda: lock_catalog(db, CATALOG_LOCK),
+    )

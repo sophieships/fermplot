@@ -9,18 +9,20 @@ import pytest
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Run, Sample
+from app.services.balance.run_facts import sample_withdrawals
 from app.services.ingestion_pipeline import AssayRowResolutionError
-from app.services.reactor_inputs import sample_withdrawals
+from tests.factories.users import commit_user, session_authorization
 from tests.test_curation_reprocess import _replace_stored_source
 from tests.unit_resolution_support import (
-    authorize_ingest_api_key,
     create_run,
     ingest,
+    ingest_session,
     keyed,
     prepare_ingest_env,
     run_ingestion_worker,
     upload,
 )
+from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
@@ -28,7 +30,123 @@ ASSAY_HEADER = "sample_code,sample_time_hours,sample_volume_ml,analyte,value,uni
 
 @pytest.fixture
 def headers(requires_postgres, monkeypatch, tmp_path):
-    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
+
+
+def test_manual_glucose_quality_flags_and_correction(client, headers):
+    run_id = create_run("manual assay quality")
+    results_path = f"/api/runs/{run_id}/assay-results"
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["result"]["id"]
+    assay_ids = []
+    for value in (-0.5, -0.03):
+        created = client.post(
+            f"/api/samples/{sample_id}/assay-results",
+            headers=keyed(headers),
+            json={
+                "measurement_type_code": "glucose",
+                "unit_symbol": "g/L",
+                "value_numeric": value,
+                "add_repeat": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+        assay_ids.append(created.json()["result"]["id"])
+    reply = client.get(results_path, headers=headers)
+    assert reply.status_code == 200, reply.text
+    readings = {row["id"]: row for row in reply.json()["assay_results"]}
+    flagged, noise = (readings[result_id] for result_id in assay_ids)
+    assert flagged["quality"] == "suspect"
+    (flag,) = flagged["validation_flags"]
+    assert (flag["rule"], flag["severity"]) == ("impossible", "warn")
+    assert (noise["quality"], noise["validation_flags"]) == ("good", None)
+
+    corrected = client.post(
+        f"/api/assay-results/{flagged['id']}/corrections",
+        headers=keyed(headers),
+        json={"value_numeric": -0.02, "reason": "Checked the assay output"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    reply = client.get(results_path, headers=headers, params={"result_id": flagged["id"]})
+    assert reply.status_code == 200, reply.text
+    (result,) = reply.json()["assay_results"]
+    assert (result["value_numeric"], result["quality"], result["validation_flags"]) == (
+        -0.02,
+        "good",
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit_symbol", "value", "bounds", "change", "rule"),
+    [
+        ("g/L", 150, {"validation_max": 200}, {"validation_max": 100}, "above_range"),
+        ("g/L", 150, {"validation_min": 100}, {"validation_min": 200}, "below_range"),
+        ("mg/L", 150_000, {"validation_max": 200}, {"default_unit_id": None}, "above_range"),
+    ],
+    ids=["upper-bound", "lower-bound", "default-unit"],
+)
+def test_metric_revision_refreshes_assay_range_flags(
+    client, headers, unit_symbol, value, bounds, change, rule
+):
+    admin = commit_user("assay-range-admin@example.test", platform_roles=("admin",))
+    admin_headers = {"Authorization": session_authorization(admin)}
+    metric_path = "/api/metrics/glucose"
+    initial = client.put(metric_path, headers=admin_headers, json=bounds)
+    assert initial.status_code == 200, initial.text
+    rules_path = f"/api/metric-types/{initial.json()['id']}/quality-rules"
+    cleared = client.put(rules_path, headers=admin_headers, json={"quality_rules": []})
+    assert cleared.status_code == 200, cleared.text
+
+    run_id = create_run("assay range revision")
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["result"]["id"]
+    assay = client.post(
+        f"/api/samples/{sample_id}/assay-results",
+        headers=keyed(headers),
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": unit_symbol,
+            "value_numeric": value,
+        },
+    )
+    assert assay.status_code == 201, assay.text
+    result_id = assay.json()["result"]["id"]
+
+    def read_assay():
+        reply = client.get(
+            f"/api/runs/{run_id}/assay-results", headers=headers, params={"result_id": result_id}
+        )
+        assert reply.status_code == 200, reply.text
+        (result,) = reply.json()["assay_results"]
+        return result
+
+    result = read_assay()
+    assert (result["quality"], result["validation_flags"]) == ("good", None)
+
+    revised = client.put(metric_path, headers=admin_headers, json=change)
+    assert revised.status_code == 200, revised.text
+    result = read_assay()
+    assert result["quality"] == "suspect"
+    (flag,) = result["validation_flags"]
+    assert (flag["rule"], flag["severity"]) == (rule, "warn")
+
+    restored = client.put(
+        metric_path, headers=admin_headers, json={field: initial.json()[field] for field in change}
+    )
+    assert restored.status_code == 200, restored.text
+    result = read_assay()
+    assert (result["quality"], result["validation_flags"]) == ("good", None)
 
 
 def test_corrections_survive_source_reprocess_on_the_same_observations(client, headers):
@@ -36,7 +154,7 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
     base = f"/api/runs/{run_id}"
     ingested = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "assay.csv",
         ASSAY_HEADER + "S-1,8,100,glucose,4200,mg/L\n",
         run_id,
@@ -90,10 +208,10 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
     data = client.get(
         f"{base}/data",
         headers=headers,
-        params={"metrics": ["glucose"], "series_representation": "acquisition-v1"},
+        params={"metrics": ["glucose"], "series_representation": "acquisition-v2"},
     )
     assert data.status_code == 200, data.text
-    (chart_assay,) = data.json()["assay_results"]
+    (chart_assay,) = decode_assay_groups(data.json()["assay_results"])
     (chart_sample,) = data.json()["samples"]
     assert chart_assay["canonical_value_numeric"] == 5.5
     assert chart_sample["sample_time_hours"] == 9
@@ -136,7 +254,7 @@ def test_replacement_reconciles_corrected_assay_results(client, headers, omit):
     recorded = "S-1,8,100,glucose,4,g/L\n"
     ingested = ingest(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "assay.csv",
         ASSAY_HEADER + recorded + retained,
         run_id,
@@ -258,15 +376,14 @@ def test_sample_correction_requires_a_scientist_and_valid_fields(client, headers
         response = client.post(path, headers=keyed(headers), json=body)
         assert response.status_code == 422, response.text
 
-    technician = "correction-technician"
-    authorize_ingest_api_key(monkeypatch, technician, role="technician")
+    technician = ingest_session("technician")
     response = client.post(
         path,
-        headers=keyed({"X-Api-Key": technician}),
+        headers=keyed({"Authorization": technician}),
         json={"volume_ml": 10, "reason": "Checked volume"},
     )
     assert response.status_code == 403, response.text
-    assert client.get(path, headers={"X-Api-Key": technician}).json() == {
+    assert client.get(path, headers={"Authorization": technician}).json() == {
         "observation_id": created.json()["result"]["id"],
         "corrections": [],
     }
@@ -285,7 +402,7 @@ def test_correcting_a_conflicting_sample_allows_the_failed_import_to_retry(clien
     sample_id = created.json()["result"]["id"]
     accepted = upload(
         client,
-        headers["X-Api-Key"],
+        headers["Authorization"],
         "conflicting-assay.csv",
         "sample_code,sample_time_hours,sample_volume_ml,analyte,value,unit\n"
         "S-1,8,125,glucose,4.2,g/L\n",

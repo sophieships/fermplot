@@ -65,15 +65,17 @@ def _mount_source(service: dict[str, object], target: str) -> str:
     raise AssertionError(f"service does not mount {target}")
 
 
-def _backend_services(config: dict[str, object]) -> dict[str, dict[str, object]]:
+def _object(value: object, name: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise AssertionError(f"{name} must be an object")
+    return value
+
+
+def _services(config: dict[str, object]) -> dict[str, dict[str, object]]:
     services = config.get("services")
     if not isinstance(services, dict):
         raise AssertionError("rendered compose has no services")
-    selected = {name: services[name] for name in ("backend", "worker")}
-    for name, service in selected.items():
-        if not isinstance(service, dict):
-            raise AssertionError(f"{name} service must be an object")
-    return selected
+    return {name: _object(service, f"{name} service") for name, service in services.items()}
 
 
 def verify_shared_storage(config: dict[str, object]) -> str:
@@ -82,7 +84,11 @@ def verify_shared_storage(config: dict[str, object]) -> str:
     Raises:
         AssertionError: A service mounts a different parent or stores uploads outside it.
     """
-    selected = _backend_services(config)
+    return _shared_storage(_services(config))
+
+
+def _shared_storage(services: dict[str, dict[str, object]]) -> str:
+    selected = {name: services[name] for name in ("backend", "worker")}
     shared = _mount_source(selected["backend"], STORAGE_PARENT)
     for name, service in selected.items():
         source = _mount_source(service, STORAGE_PARENT)
@@ -105,9 +111,9 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     Raises:
         AssertionError: A service, its shared storage mount or the budget has drifted.
     """
-    selected = _backend_services(config)
-    backend = selected["backend"]
-    worker = selected["worker"]
+    services = _services(config)
+    backend = services["backend"]
+    worker = services["worker"]
 
     assert worker.get("image") == backend.get("image")
     assert worker.get("command") == [DROP_OWNER_CREDENTIALS, "python", "-m", "app.workers"], (
@@ -119,39 +125,48 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         "database credentials"
     )
     assert worker.get("restart") == "unless-stopped"
-    assert worker.get("depends_on", {}).get("backend", {}).get("condition") == (
-        "service_healthy"
-    )
+    dependencies = _object(worker.get("depends_on", {}), "worker depends_on")
+    backend_dependency = _object(dependencies.get("backend", {}), "worker backend dependency")
+    assert backend_dependency.get("condition") == "service_healthy"
     assert worker.get("stop_grace_period"), (
         "without a grace period a stop kills a running job before it can requeue"
     )
 
-    shared = verify_shared_storage(config)
+    shared = _shared_storage(services)
     if not production:
-        for name, service in config["services"].items():
-            for port in service.get("ports", []):
-                assert ip_address(port.get("host_ip", "0.0.0.0")).is_loopback, (
+        for name, service in services.items():
+            ports = service.get("ports", [])
+            if not isinstance(ports, list):
+                raise AssertionError(f"{name} ports must be a list")
+            for binding in ports:
+                port = _object(binding, f"{name} port")
+                host_ip = port.get("host_ip", "0.0.0.0")
+                if not isinstance(host_ip, (str, bytes, int)):
+                    raise AssertionError(f"{name} port has an invalid host_ip")
+                assert ip_address(host_ip).is_loopback, (
                     f"{name} publishes port {port.get('published') or port.get('target')} "
                     "outside loopback"
                 )
         return f"Development compose workers verified: storage parent={shared}."
     unrestarted = sorted(
         name
-        for name, service in config["services"].items()
+        for name, service in services.items()
         if service.get("restart") != "unless-stopped"
     )
     assert not unrestarted, f"{', '.join(unrestarted)} would stay down after a host reboot"
-    unbounded = sorted(
-        name
-        for name, service in config["services"].items()
-        if (logging := service.get("logging") or {}).get("driver") not in ("json-file", "local")
-        or not {"max-size", "max-file"} <= set(logging.get("options") or {})
-    )
-    assert not unbounded, f"{', '.join(unbounded)} would log to the root volume without bound"
+    unbounded = []
+    for name, service in services.items():
+        logging = _object(service.get("logging") or {}, f"{name} logging")
+        options = _object(logging.get("options") or {}, f"{name} logging options")
+        if logging.get("driver") not in ("json-file", "local") or not {"max-size", "max-file"} <= options.keys():
+            unbounded.append(name)
+    assert not unbounded, f"{', '.join(sorted(unbounded))} would log to the root volume without bound"
+    networks = _object(config["networks"], "compose networks")
+    frontend_networks = _object(services["frontend"]["networks"], "frontend networks")
     routed = sorted(
         name
-        for name in config["services"]["frontend"]["networks"]
-        if not config["networks"][name].get("internal")
+        for name in frontend_networks
+        if not _object(networks[name], f"{name} network").get("internal")
     )
     assert not routed, f"the frontend reaches the internet and instance metadata via {routed}"
     assert worker.get("mem_limit") and worker.get("memswap_limit") == worker.get("mem_limit"), (
@@ -159,18 +174,19 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     )
     api_env = _environment(backend)
     worker_env = _environment(worker)
-    db_env = _environment(config["services"]["db"])
+    database = services["db"]
+    db_env = _environment(database)
     assert "JWT_SECRET" in api_env, "the API needs the production session signing key"
-    worker_credentials = {"JWT_SECRET", "API_KEY_HASH", "MIGRATION_DATABASE_URL", "POSTGRES_PASSWORD"}
+    worker_credentials = {"JWT_SECRET", "MIGRATION_DATABASE_URL", "POSTGRES_PASSWORD"}
     assert worker_credentials.isdisjoint(worker_env), (
         "the worker received API or database owner credentials"
     )
     assert "IMAGE_TAG" in worker_env, "the worker records IMAGE_TAG as job provenance"
-    db_credentials = {"JWT_SECRET", "API_KEY_HASH", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
+    db_credentials = {"JWT_SECRET", "DATABASE_URL", "MIGRATION_DATABASE_URL"}
     assert db_credentials.isdisjoint(db_env), (
         "the database received API or application connection credentials"
     )
-    assert config["services"]["db"]["environment"].get("PGDATA", "") is not None, (
+    assert _object(database["environment"], "db environment").get("PGDATA", "") is not None, (
         "an unset bare PGDATA removes the postgres image's data directory"
     )
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
@@ -210,8 +226,9 @@ def main() -> int:
     for name, (overlays, env_file, environment) in environments.items():
         config = _render_compose(overlays, env_file, environment=environment)
         if name == "prototype":
+            services = _services(config)
             for service in ("backend", "worker", "frontend"):
-                rendered = config["services"][service]
+                rendered = services[service]
                 image = "frontend" if service == "frontend" else "backend"
                 assert rendered["image"] == f"fermplot-{image}:compose-check"
                 assert rendered["pull_policy"] == "never"

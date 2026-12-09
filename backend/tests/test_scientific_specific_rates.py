@@ -1,12 +1,26 @@
 """Fitted and mean rates on integrated biomass through the balance evaluator."""
 
+from dataclasses import replace
+
 import pytest
 
+from app.core.composition import Formula
+from app.schemas.balance_roles import MetricIdentity, SpeciesIdentity
 from app.schemas.balance_specs import BalanceRole
-from app.services.reactor_inputs import Withdrawals
-from app.services.reactor_record import WithdrawalSource
+from app.services.balance.evaluator import evaluate_balance_spec, retain_balance_result
+from app.services.balance.kernel import WithdrawalSource
+from app.services.balance.run_facts import Withdrawals
 from app.services.scientific_methods import Observation
-from tests.scientific_balance_fixtures import ACQUISITION, balance_spec, evaluate_fixture, run_input
+from tests.scientific_balance_fixtures import (
+    ACQUISITION,
+    OTHER_RUN,
+    RUN,
+    UNIT,
+    balance_spec,
+    evaluate_fixture,
+    run_input,
+    vessel_facts,
+)
 from tests.scientific_balance_fixtures import balance_value as _value
 from tests.scientific_balance_fixtures import evaluate_run as _evaluate
 
@@ -79,3 +93,97 @@ def test_specific_rate_exposure_follows_the_lower_volume_after_a_sample():
     assert _value(result) == pytest.approx(
         (4.0 * 0.5 + 1.0 * 0.5) / (1 * (4.0 + 4.0) / 2 + 1 * (4.0 + 2.0) / 2 + 2 * (2.0 + 2.0) / 2)
     )
+
+
+def _evaluate_cell_reference(method, *, end=72, volume=True, numerator="product", species=None):
+    density = run_input([(0, 0.5), (24, 1.0), (48, 2.0), (72, 3.0)])
+    concentrations = run_input([(0, 0.0), (24, 0.05), (48, 0.15), (72, 0.30)])
+    is_specific = method in ("specific_rate:v1", "mean_specific_rate:v1")
+    if is_specific:
+        inputs = {"biomass": density, "species": concentrations}
+    else:
+        inputs = {"concentration" if method == "growth_rate_on_amounts:v1" else "biomass": density}
+    spec = balance_spec(
+        method,
+        inputs,
+        window={"kind": "interval", "start_hours": 0, "end_hours": end},
+        gap=24,
+        direction="formation" if is_specific else None,
+    )
+    if is_specific:
+        spec.inputs["species"] = spec.inputs["species"].model_copy(update={"metric_id": OTHER_RUN})
+    facts, channels = vessel_facts(RUN, UNIT, [(0, 1.00), (24, 1.00), (48, 1.05), (72, 1.10)])
+    if not volume:
+        facts, channels = replace(facts, volume=None), {}
+    return retain_balance_result(
+        evaluate_balance_spec(
+            spec,
+            inputs,
+            {
+                UNIT: MetricIdentity(
+                    "concentration", "viable_cells", canonical_symbol="10^6 cells/mL"
+                ),
+                OTHER_RUN: MetricIdentity("concentration", numerator),
+            },
+            species or {},
+            facts=facts,
+            channels=channels,
+        )
+    )
+
+
+@pytest.mark.core
+def test_viable_cell_reference_case():
+    fitted = _evaluate_cell_reference("specific_rate:v1")
+    mean = _evaluate_cell_reference("mean_specific_rate:v1")
+    assert (fitted.unit, mean.unit) == ("pg/cell/day", "pg/cell/day")
+    assert fitted.value == pytest.approx(66.0688, abs=0.00005)
+    assert mean.value == pytest.approx(66.0000)
+
+    for end, amount in ((24, 0.05), (48, 0.1575), (72, 0.33)):
+        formation = _evaluate(
+            "net_formation:v1",
+            {
+                "volume": [(0, 1.00), (24, 1.00), (48, 1.05), (72, 1.10)],
+                "concentration": [(0, 0.0), (24, 0.05), (48, 0.15), (72, 0.30)],
+            },
+            window={"kind": "interval", "start_hours": 0, "end_hours": end},
+            gap=24,
+        )
+        assert _value(formation) == pytest.approx(amount)
+
+    first = _evaluate_cell_reference("viable_cell_integrals:v1", end=24)
+    second = _evaluate_cell_reference("viable_cell_integrals:v1", end=48)
+    full = _evaluate_cell_reference("viable_cell_integrals:v1")
+    assert (first.value, second.value, full.value) == pytest.approx((7.5e8, 2.3e9, 5.0e9))
+    assert full.unit == "cells·day"
+    assert full.viable_cell_integrals is not None
+    assert full.viable_cell_integrals.ivcd_cell_days_per_l == pytest.approx(4.75e9)
+    assert full.viable_cell_integrals.reported is None
+    assert first.value is not None
+    assert first.value * 24 == pytest.approx(1.8000e10)
+    assert first.value * 24 / 1.7312e10 - 1 == pytest.approx(0.040, abs=0.0005)
+
+
+def test_viable_cell_growth_uses_amounts():
+    growth = _evaluate_cell_reference("growth_rate_on_amounts:v1")
+    assert growth.unit == "1/h"
+    assert growth.value == pytest.approx(0.0266797762)
+
+
+def test_viable_cell_specific_rate_requires_working_volume():
+    result = _evaluate_cell_reference("specific_rate:v1", volume=False)
+    assert (result.outcome, result.reason, result.role) == (
+        "missing",
+        "no_volume_channel",
+        "volume",
+    )
+
+
+def test_viable_cell_specific_rate_uses_moles_for_a_species_with_a_formula():
+    glucose = SpeciesIdentity(Formula({"C": 6, "H": 12, "O": 6}), "yes")
+    result = _evaluate_cell_reference(
+        "mean_specific_rate:v1", numerator="glucose", species={"glucose": glucose}
+    )
+    assert result.unit == "pmol/cell/day"
+    assert result.value == pytest.approx(0.366348, abs=0.00001)

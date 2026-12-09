@@ -1,5 +1,8 @@
 """Shared lazy query doubles and stored channels for run export tests."""
 
+import io
+import json
+import zipfile
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from types import SimpleNamespace
@@ -7,18 +10,36 @@ from typing import ClassVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import numpy as np
+import pytest
 
-from app.models.domain import CHANNEL_QUALITY_CODES
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType
 from app.schemas.series import AcquisitionRead
 from app.services import run_export
+from app.services.run_export import iter_run_bundle
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def stub_run_export_catalog(monkeypatch, request):
+    """Keep bundle tests focused on exported component contents."""
+    for module in (
+        "app.services.run_export",
+        "app.services.series_queries",
+    ):
+        monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
+    monkeypatch.setattr("app.services.run_detail.run_data_catalog_fingerprint", lambda db: "a" * 64)
+    if request.node.get_closest_marker("integration") is None:
+        monkeypatch.setattr("app.services.run_export.unit_evidence_fingerprints", lambda db: {})
+    if request.node.get_closest_marker("integration") is None:
+        use_channel_doubles(monkeypatch)
 
 
 def export_run(**overrides):
     values = {
         "id": uuid4(),
         "workspace_id": uuid4(),
+        "vessel_id": None,
         "name": "Fed-batch #7",
         "description": "pilot",
         "status": "completed",
@@ -89,7 +110,7 @@ class FakeQuery:
 class FakeExportDB:
     """DB double that dispatches export queries by their selected entities."""
 
-    DISPATCH: ClassVar[dict] = {
+    DISPATCH: ClassVar[dict[tuple[str, ...], str]] = {
         (
             "MeasurementType.code",
             "MeasurementChannel.measurement_type_version",
@@ -121,6 +142,8 @@ class FakeExportDB:
         return query
 
     def scalar(self, statement):
+        if statement.column_descriptions[0].get("entity") is MeasurementType:
+            return None
         return bool(self.rows.get("channels") or self.rows.get("assays"))
 
 
@@ -176,3 +199,14 @@ def _channel(times, values=None, *, code="od600", display=None, reason=None, qua
         quality=np.full(times.size, CHANNEL_QUALITY_CODES.index(quality), dtype=np.int16),
         reason=reason,
     )
+
+
+def _bundle(principal_factory, db, run, include, actor=None):
+    chunks = list(iter_run_bundle(db, actor or principal_factory("admin"), run, include))
+    archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
+    assert archive.testzip() is None
+    return chunks, archive
+
+
+def _manifest(archive):
+    return json.loads(archive.read("manifest.json"))

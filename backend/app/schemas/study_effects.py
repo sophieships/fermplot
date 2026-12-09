@@ -14,9 +14,13 @@ from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import ClosedStrict, Digest, FiniteFloat, ResponseModel, Revision
 from app.schemas.prepared_study import Freshness, FreshnessReason, RefreshStatus
 from app.schemas.retained_inputs import RetainedUnit
+from app.schemas.study_effects_anova import EffectsTerm, EffectsWholePlotError
 from app.schemas.study_effects_candidates import (
     EffectsBlockSpread,
     EffectsCandidate,
+    EffectsCandidateRefusal,
+    EffectsCanonicalAnalysis,
+    EffectsFittedGrid,
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_confirmations import EffectsConfirmation
@@ -45,6 +49,14 @@ EffectsRefusalReason = Literal[
     "rank_deficient",
     "interaction_not_estimable",
     "comparison_family_too_large",
+    "split_plot_whole_factor_varies",
+    "split_plot_unequal_size",
+    "split_plot_missing_unit",
+    "split_plot_factor_strata",
+    "split_plot_with_blocks",
+    "split_plot_unbalanced_treatments",
+    "split_plot_no_error_df",
+    "split_plot_quadratic_not_estimable",
 ]
 WithheldReason = Literal[
     "responses_not_current", "no_current_values", "method_not_runnable", "censored_response"
@@ -53,28 +65,6 @@ EffectAdjustment = Literal["dunnett", "hsu", "tukey_kramer", "pointwise"]
 EffectPriority = Literal["primary", "secondary"]
 EffectBestCall = Literal["best", "not_best", "could_be_best"]
 _COMPARISON_VALUE = NotAChoice("Reports a value or identifier from the fitted comparison.")
-
-
-class EffectsTerm(ClosedStrict):
-    """One term's nested test; ``factors`` is empty for the block."""
-
-    factors: Annotated[
-        list[str], NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    sum_of_squares: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    numerator_df: Annotated[int, NotAChoice("Reports a value or identifier from the fitted model.")]
-    denominator_df: Annotated[
-        int, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    f_statistic: Annotated[
-        FiniteFloat | None, NotAChoice("Reports a value or identifier from the fitted model.")
-    ] = Field(description="Null when the residual is exactly zero.")
-    p_value: Annotated[
-        FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
-    ]
-    resolved: Annotated[bool, NotAChoice("Reports a value or identifier from the fitted model.")]
 
 
 class EffectsCell(ClosedStrict):
@@ -122,6 +112,9 @@ class EffectsEffect(ClosedStrict):
     estimate: Annotated[FiniteFloat, _COMPARISON_VALUE]
     low: Annotated[FiniteFloat, _COMPARISON_VALUE]
     high: Annotated[FiniteFloat, _COMPARISON_VALUE]
+    standard_error: Annotated[FiniteFloat | None, _COMPARISON_VALUE] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     resolution_threshold: FiniteFloat | None
     detectable_effect: FiniteFloat | None
     resolved: Annotated[bool, NotAChoice("Reports the significance decision for this contrast.")]
@@ -204,6 +197,7 @@ class EffectsOutlierUnavailable(ClosedStrict):
             "zero_residual_sum_of_squares",
             "exact_fit_without_one_unit",
             "no_defined_residuals",
+            "split_plot",
         ],
         NotAChoice("Reports a value or identifier from the fitted model."),
     ]
@@ -229,6 +223,9 @@ class EffectsDesignPoint(ClosedStrict):
 
     unit_id: Annotated[str, NotAChoice("Identifies the design unit.")]
     block: Annotated[str | None, NotAChoice("Reports the design unit's declared block.")]
+    whole_plot_label: Annotated[str | None, NotAChoice("Names the unit's whole plot.")] = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     center: Annotated[bool, NotAChoice("Reports the design unit's center point designation.")]
     levels: Annotated[list[str], NotAChoice("Reports planned levels in factor order.")]
     coded: Annotated[list[FiniteFloat | str], NotAChoice("Reports coordinates in factor order.")]
@@ -241,6 +238,7 @@ FitCheckReason = Literal[
     "no_lack_of_fit_df",
     "curvature_not_applicable",
     "curvature_not_estimable",
+    "split_plot",
 ]
 FitWarning = Literal["lack_of_fit_resolved", "curvature_resolved", "blocks_differ"]
 
@@ -263,33 +261,6 @@ class EffectsFitChecks(ClosedStrict):
     pure_error: EffectsFitCheck
     lack_of_fit: EffectsFitCheck
     curvature: EffectsFitCheck
-
-
-_CANONICAL_OUTPUT = NotAChoice("Reports the canonical analysis of the fitted surface.")
-
-
-class EffectsStationaryCoordinate(ClosedStrict):
-    """A stationary coordinate and its position relative to the planned range."""
-
-    factor: Annotated[str, _CANONICAL_OUTPUT]
-    coded: Annotated[FiniteFloat, _CANONICAL_OUTPUT]
-    natural: Annotated[Decimal, _CANONICAL_OUTPUT]
-    in_range: Annotated[bool, _CANONICAL_OUTPUT]
-
-
-class EffectsStationarySurface(ClosedStrict):
-    """The stationary point at one combination of categorical levels."""
-
-    levels: Annotated[list[str], _CANONICAL_OUTPUT]
-    stationary_point: Annotated[list[EffectsStationaryCoordinate] | None, _CANONICAL_OUTPUT]
-
-
-class EffectsCanonicalAnalysis(ClosedStrict):
-    """Shared curvature and stationary points of a fitted quadratic."""
-
-    classification: Annotated[Literal["maximum", "minimum", "saddle", "ridge"], _CANONICAL_OUTPUT]
-    eigenvalues: Annotated[list[FiniteFloat], _CANONICAL_OUTPUT]
-    surfaces: list[EffectsStationarySurface]
 
 
 class EffectsEquivalenceResult(ClosedStrict):
@@ -317,7 +288,7 @@ class EffectsEquivalence(ClosedStrict):
 
 @choice_bearing()
 class EffectsFit(ClosedStrict):
-    """The fitted model, with the field names of ``app.services.study_effects``."""
+    """The fitted model, with the field names of ``app.services.effects.fit``."""
 
     model_version: Annotated[int, NotAChoice("Identifies the version of the fitted model.")]
     model: EffectsModel
@@ -346,6 +317,9 @@ class EffectsFit(ClosedStrict):
     residual_sum_of_squares: Annotated[
         FiniteFloat, NotAChoice("Reports a value or identifier from the fitted model.")
     ]
+    whole_plot_error: Annotated[
+        EffectsWholePlotError | None, NotAChoice("Reports the whole-plot error stratum.")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
     terms: list[EffectsTerm]
     omitted_interactions: list[EffectsOmittedInteraction]
     cells: list[EffectsCell]
@@ -359,7 +333,10 @@ class EffectsFit(ClosedStrict):
         EffectsOutlierTest | EffectsOutlierUnavailable, Field(discriminator="kind")
     ]
     fit_checks: EffectsFitChecks
-    canonical_analysis: Annotated[EffectsCanonicalAnalysis | None, _CANONICAL_OUTPUT]
+    canonical_analysis: EffectsCanonicalAnalysis | None
+    fitted_grid: EffectsFittedGrid | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     warnings: Annotated[list[FitWarning], NotAChoice("Reports fit and prediction warnings.")]
     supported_region: EffectsSupportedRegion | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -369,6 +346,9 @@ class EffectsFit(ClosedStrict):
     )
     candidates: list[EffectsCandidate] = Field(
         default_factory=list, exclude_if=lambda value: not value
+    )
+    candidate_refusal: EffectsCandidateRefusal | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     confirmations: list[EffectsConfirmation] = Field(
         default_factory=list, exclude_if=lambda value: not value

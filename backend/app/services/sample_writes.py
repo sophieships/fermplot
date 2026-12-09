@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.assay_rows import Censoring
 from app.core.clock import utc_now
+from app.core.quality import ASSAY_QUALITY_BEFORE_RULES, classify_reading
 from app.core.withdrawal_kinds import (
     WITHDRAWAL_KIND_DEFAULT,
     WITHDRAWAL_KIND_ORIGIN,
@@ -25,6 +27,7 @@ from app.models.domain import (
     Unit,
 )
 from app.services.acquisitions import assay_result_origin, ensure_manual_acquisition
+from app.services.quality_rules import RuleEngine, RulePoints
 from app.services.run_frame_hours import hours_on_origin
 from app.services.scientific_eligibility import UnitFingerprints, record_assay_unit_evidence
 from app.services.unit_resolution import (
@@ -32,6 +35,17 @@ from app.services.unit_resolution import (
     assay_canonical_value,
     assay_species_basis,
 )
+
+
+def lock_assay_metrics(db: Session, metric_ids: Collection[UUID]) -> None:
+    """Hold the resolved metrics stable while the caller writes results and checks the epoch."""
+    if metric_ids:
+        db.execute(
+            select(MeasurementType.id)
+            .where(MeasurementType.id.in_(metric_ids))
+            .order_by(MeasurementType.id)
+            .with_for_update(read=True)
+        )
 
 
 def withdrawal_kind_origin(kind: WithdrawalKind | None, actor: str) -> dict[str, str | int]:
@@ -233,7 +247,7 @@ def convert_assay_value(
         catalogue_fingerprint = species_fingerprints.through_species[str(metric.id)]
     result.canonical_value_numeric = canonical_value
     result.canonical_unit_id = (
-        canonical_unit.id if canonical_unit and canonical_value is not None else None
+        canonical_unit.id if canonical_unit is not None and canonical_value is not None else None
     )
     record_assay_unit_evidence(
         result,
@@ -243,3 +257,26 @@ def convert_assay_value(
         catalogue_fingerprint=catalogue_fingerprint,
         basis=basis,
     )
+    apply_assay_quality_rules(result, metric)
+
+
+def apply_assay_quality_rules(result: AssayResult, metric: MeasurementType) -> None:
+    """Refresh metric flags and derive quality from the assay's reported quality."""
+    value = (
+        result.value_numeric if metric.default_unit_id is None else result.canonical_value_numeric
+    )
+    evaluations = (
+        RuleEngine().evaluate(
+            RulePoints.of([0.0], [value]), metric, metric.quality_rules, single_value_only=True
+        )
+        if result.censoring is None and classify_reading(value) == "finite"
+        else []
+    )
+    metadata = dict(result.result_metadata or {})
+    original_quality = metadata.pop(ASSAY_QUALITY_BEFORE_RULES, result.quality or "good")
+    result.quality = original_quality
+    if original_quality == "good" and any(flag["removes_reading"] for flag in evaluations):
+        metadata[ASSAY_QUALITY_BEFORE_RULES] = original_quality
+        result.quality = "suspect"
+    result.validation_flags = [flag["flag"] for flag in evaluations] or None
+    result.result_metadata = metadata or None

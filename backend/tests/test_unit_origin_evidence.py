@@ -28,12 +28,12 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     with SessionLocal() as db:
         ph = db.query(MeasurementType).filter(MeasurementType.code == "ph").one()
         ph.default_unit_id = db.query(Unit.id).filter(Unit.symbol == "pH").scalar()
         db.commit()
-    return api_key
+    return auth
 
 
 def _symbol(unit_id) -> str | None:
@@ -110,20 +110,20 @@ def test_a_blank_ph_unit_records_the_metric_default_without_claiming_a_reported_
     assert evidence["unit_origin"] == "metric_default"
 
 
-def _declare_and_reprocess(client, api_key, run_id, column, data_source_id, unit, *, confirm=True):
+def _declare_and_reprocess(client, auth, run_id, column, data_source_id, unit, *, confirm=True):
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, column).id}",
         json={**unit, "confirm": confirm},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 200, response.text
     assert mapping_for(run_id, column).unit_origin == "mapping"
-    _reprocess(client, api_key, data_source_id)
+    _reprocess(client, auth, data_source_id)
 
 
-def _reprocess(client, api_key, data_source_id):
+def _reprocess(client, auth, data_source_id):
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"Authorization": auth})
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:
@@ -177,7 +177,7 @@ def test_a_metric_only_remap_preserves_an_explicit_unit_clear(ingest_env, client
         client, ingest_env, "remap.csv", f"Time (h),{column},pH\n0,1.0,7.0\n", run_id
     )["data_source_id"]
     adopt_default_units({"lactate_conc": "mg/L"})
-    headers = {"X-Api-Key": ingest_env}
+    headers = {"Authorization": ingest_env}
     cleared = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, column).id}",
         json={"clear_unit": True},
@@ -244,7 +244,7 @@ def test_removing_the_default_leaves_reprocessed_unitless_evidence_without_an_or
     response = client.patch(
         f"/api/metric-mappings/{original.id}",
         json={"confirm": True},
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code == 200, response.text
     assert _evidence(run_id, "pH")["unit_origin"] == "metric_default"

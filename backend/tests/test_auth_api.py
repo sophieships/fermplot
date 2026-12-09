@@ -1,6 +1,5 @@
 """Tests for auth principal resolution and the auth API."""
 
-import hashlib
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -17,7 +16,6 @@ from app.core.auth import (
     JWT_ACCESS_COOKIE,
     MISSING_SESSION_TOKEN_DETAIL,
     PRINCIPAL_DEACTIVATED_DETAIL,
-    _resolve_service_principal,
     require_auth,
 )
 from app.core.tokens import (
@@ -27,7 +25,10 @@ from app.core.tokens import (
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
-from app.models.domain import ServicePrincipal, User, UserRole, UserSession
+from app.models.domain import User, UserRole, UserSession
+from tests.delegated_fixtures import _mint
+from tests.delegated_fixtures import delegated as delegated
+from tests.factories.users import commit_user, session_authorization
 from tests.identity_doubles import ROLE_IDS, FakeIdentityDB
 from tests.password_fixtures import suite_password_hash
 
@@ -38,219 +39,23 @@ def _cookie_header(cookies: dict[str, str] | None) -> list[tuple[bytes, bytes]]:
     return [(b"cookie", "; ".join(f"{name}={value}" for name, value in cookies.items()).encode())]
 
 
-def _make_db(
-    service_principal: ServicePrincipal | None = None,
-    roles: list[str] | None = None,
-) -> MagicMock:
-    db = MagicMock()
-    principal_query = MagicMock()
-    principal_query.filter.return_value.first.return_value = service_principal
-
-    if service_principal is None:
-        db.query.return_value = principal_query
-        return db
-
-    role_query = MagicMock()
-    role_query.join.return_value.filter.return_value.order_by.return_value.all.return_value = [
-        (role_name,) for role_name in (roles or [])
-    ]
-    workspace_query = MagicMock()
-    workspace_result = workspace_query.join.return_value.join.return_value.filter.return_value.order_by.return_value
-    workspace_result.all.return_value = []
-    db.query.side_effect = [principal_query, role_query, workspace_query]
-    return db
-
-
 @pytest.fixture
 def auth_client(api_client):
     return api_client()
-
-
-@pytest.mark.parametrize(
-    ("x_api_key", "authorization"),
-    [
-        pytest.param("service-key", None, id="x-api-key-header"),
-        pytest.param(None, "Bearer service-key", id="bearer-header"),
-    ],
-)
-def test_require_auth_returns_service_principal(
-    monkeypatch: pytest.MonkeyPatch,
-    x_api_key: str | None,
-    authorization: str | None,
-    http_request,
-):
-    api_key_hash = hashlib.sha256(b"service-key").hexdigest()
-    service_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Automation Worker",
-        api_key_hash=api_key_hash,
-        is_active=True,
-    )
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    principal = require_auth(
-        request=http_request(path="/api/auth/me"),
-        x_api_key=x_api_key,
-        authorization=authorization,
-        db=_make_db(service_principal=service_principal, roles=["admin", "viewer"]),
-    )
-
-    assert principal.id == service_principal.id
-    assert principal.display_name == "Automation Worker"
-    assert principal.principal_type == "service"
-    assert principal.roles == ["admin", "viewer"]
-    assert principal.credential_type == "api_key"
-    assert principal.api_key_hash == api_key_hash
-    assert "api_key_hash" not in principal.model_dump()
-
-
-def test_require_auth_returns_synthetic_principal_without_record(
-    monkeypatch: pytest.MonkeyPatch,
-    http_request,
-):
-    api_key = "legacy-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    principal = require_auth(
-        request=http_request(path="/api/auth/me"),
-        x_api_key=api_key,
-        authorization=None,
-        db=_make_db(),
-    )
-
-    assert principal.display_name == f"api_key:{api_key_hash[:12]}"
-    assert principal.principal_type == "service"
-    assert principal.roles == []
-
-
-def test_require_auth_returns_503_on_principal_lookup_db_error(
-    monkeypatch: pytest.MonkeyPatch,
-    http_request,
-):
-    api_key = "legacy-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    db = MagicMock()
-    principal_query = MagicMock()
-    principal_query.filter.side_effect = SQLAlchemyError("db hiccup")
-    db.query.return_value = principal_query
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(path="/api/auth/me"),
-            x_api_key=api_key,
-            authorization=None,
-            db=db,
-        )
-
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.detail == "Authentication service temporarily unavailable"
-
-
-def test_resolve_service_principal_returns_503_on_role_lookup_db_error():
-    api_key_hash = hashlib.sha256(b"service-key").hexdigest()
-    service_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Automation Worker",
-        api_key_hash=api_key_hash,
-        is_active=True,
-    )
-    principal_query = MagicMock()
-    principal_query.filter.return_value.first.return_value = service_principal
-    role_query = MagicMock()
-    role_query.join.return_value.filter.return_value.order_by.return_value.all.side_effect = (
-        SQLAlchemyError("role query failed")
-    )
-    db = MagicMock()
-    db.query.side_effect = [principal_query, role_query]
-
-    with pytest.raises(HTTPException) as exc_info:
-        _resolve_service_principal(db, api_key_hash)
-
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.detail == "Authentication service temporarily unavailable"
-
-
-@pytest.mark.parametrize(
-    ("x_api_key", "detail"),
-    [
-        pytest.param("wrong-key", "Invalid API key", id="wrong-key"),
-        pytest.param(None, "Missing API key", id="no-key"),
-    ],
-)
-def test_require_auth_rejects_an_unusable_api_key(
-    monkeypatch: pytest.MonkeyPatch,
-    x_api_key: str | None,
-    detail: str,
-    http_request,
-):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
-
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(path="/api/auth/me"),
-            x_api_key=x_api_key,
-            authorization=None,
-            db=MagicMock(),
-        )
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == detail
-
-
-def test_require_auth_rejects_inactive_service_principal(
-    monkeypatch: pytest.MonkeyPatch,
-    http_request,
-):
-    api_key = "service-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    inactive_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Disabled Worker",
-        api_key_hash=api_key_hash,
-        is_active=False,
-    )
-
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-
-    with pytest.raises(HTTPException) as exc_info:
-        require_auth(
-            request=http_request(path="/api/auth/me"),
-            x_api_key=api_key,
-            authorization=None,
-            db=_make_db(service_principal=inactive_principal),
-        )
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == "Principal deactivated"
 
 
 @pytest.mark.core
 @pytest.mark.parametrize(
     ("mode", "env", "expected"),
     [
-        ("api_key", "production", {"mode": "api_key"}),
-        ("jwt", "production", {"mode": "jwt"}),
-        ("disabled", "development", {"mode": "disabled"}),
+        ("jwt", "production", {"mode": "jwt", "privacy_notice_url": None}),
+        ("disabled", "development", {"mode": "disabled", "privacy_notice_url": None}),
     ],
 )
 def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, expected):
     monkeypatch.setenv("AUTH_MODE", mode)
     monkeypatch.setenv("ENV", env)
+    monkeypatch.delenv("PRIVACY_NOTICE_URL", raising=False)
 
     response = api_client().get("/api/auth/mode")
 
@@ -258,58 +63,83 @@ def test_get_auth_mode_works_before_sign_in(monkeypatch, api_client, mode, env, 
     assert response.json() == expected
 
 
-def test_get_auth_me_returns_resolved_principal(
-    auth_client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    api_key = "service-key"
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    service_principal = ServicePrincipal(
-        id=uuid4(),
-        name="Automation Worker",
-        api_key_hash=api_key_hash,
-        is_active=True,
-    )
+def test_auth_mode_gives_the_privacy_notice_link(monkeypatch, api_client):
+    monkeypatch.setenv("PRIVACY_NOTICE_URL", "https://example.org/privacy")
 
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    app.dependency_overrides[get_db] = lambda: _make_db(
-        service_principal=service_principal,
-        roles=["admin"],
-    )
+    response = api_client().get("/api/auth/mode")
 
-    response = auth_client.get("/api/auth/me", headers={"X-API-Key": api_key})
+    assert response.json()["privacy_notice_url"] == "https://example.org/privacy"
 
-    assert response.status_code == 200
-    assert response.json() == {
-        "id": str(service_principal.id),
-        "display_name": "Automation Worker",
-        "principal_type": "service",
-        "roles": ["admin"],
-        "email": None,
-        "platform_roles": ["admin"],
-        "workspaces": [],
-        "active_workspace": None,
-        "context_required": False,
-        "demo": False,
-        "example_workspace_id": None,
-    }
+
+@pytest.mark.parametrize("value", ["example.org/privacy", "javascript:alert(1)", "https://"])
+def test_startup_refuses_a_privacy_notice_link_that_is_not_a_web_address(monkeypatch, value):
+    monkeypatch.setenv("PRIVACY_NOTICE_URL", value)
+
+    with pytest.raises(RuntimeError, match="PRIVACY_NOTICE_URL"):
+        with TestClient(app):
+            pass
 
 
 def test_get_auth_me_requires_auth(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
     monkeypatch.setenv("ENV", "production")
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(b"correct-key").hexdigest())
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     response = auth_client.get("/api/auth/me")
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Missing API key"
+    assert response.json()["detail"] == MISSING_SESSION_TOKEN_DETAIL
+
+
+@pytest.mark.integration
+@pytest.mark.core
+def test_unset_mode_accepts_a_jwt_session(requires_postgres, api_client, monkeypatch):
+    monkeypatch.delenv("AUTH_MODE", raising=False)
+    user_id = commit_user()
+    auth = session_authorization(user_id)
+    client = api_client()
+    assert client.get("/api/auth/mode").json()["mode"] == "jwt"
+    response = client.get("/api/auth/me", headers={"Authorization": auth})
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == str(user_id)
+    assert response.json()["principal_type"] == "user"
+
+
+@pytest.mark.core
+@pytest.mark.integration
+@pytest.mark.parametrize("header", ["X-API-Key", "Authorization"])
+@pytest.mark.parametrize("secret", ["unregistered", "fp_" + "z" * 43])
+def test_unregistered_credential_is_refused(
+    requires_postgres, api_client, jwt_session_mode, monkeypatch, header, secret
+):
+    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
+    value = f"Bearer {secret}" if header == "Authorization" else secret
+    response = api_client().get("/api/runs", headers={header: value})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.core
+@pytest.mark.integration
+def test_revoked_delegated_credential_is_refused(delegated):
+    client, _ = delegated
+    secret, issued = _mint(client)
+    credential = issued["credential"]
+    workspace = {"X-Workspace-ID": credential["workspace_id"]}
+    headers = {**workspace, "X-API-Key": secret}
+    assert client.get("/api/runs", headers=headers).status_code == 200
+
+    revoked = client.post(
+        f"/api/api-tokens/{credential['id']}/revoke",
+        headers=workspace,
+    )
+    assert revoked.status_code == 200, revoked.text
+    response = client.get("/api/runs", headers=headers)
+    assert response.status_code == 401
+    assert response.json() == {"detail": {"code": "invalid_token"}}
 
 
 JWT_TEST_SECRET = "session-token-secret-of-sufficient-length"
@@ -356,7 +186,6 @@ def test_require_auth_rejects_an_unusable_session_token(
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=http_request(path="/api/auth/me", headers=_cookie_header(cookies)),
-            x_api_key=None,
             authorization=None,
             db=MagicMock(),
         )
@@ -373,7 +202,6 @@ def test_require_auth_rejects_a_token_for_an_unknown_user(jwt_mode, http_request
                 path="/api/auth/me",
                 headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             ),
-            x_api_key=None,
             authorization=None,
             db=_credentials_db(None),
         )
@@ -391,7 +219,6 @@ def test_require_auth_rejects_a_deactivated_user(jwt_mode, http_request):
                 path="/api/auth/me",
                 headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(user.id)}),
             ),
-            x_api_key=None,
             authorization=None,
             db=_credentials_db(user),
         )
@@ -411,7 +238,6 @@ def test_require_auth_reports_an_unreadable_identity_store(jwt_mode, http_reques
                 path="/api/auth/me",
                 headers=_cookie_header({JWT_ACCESS_COOKIE: issue_access_token(uuid4())}),
             ),
-            x_api_key=None,
             authorization=None,
             db=db,
         )
@@ -438,7 +264,6 @@ def test_require_auth_rejects_an_unsigned_token(jwt_mode, http_request):
             request=http_request(
                 path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: unsigned})
             ),
-            x_api_key=None,
             authorization=None,
             db=_credentials_db(user),
         )
@@ -489,8 +314,8 @@ def test_login_is_unavailable_outside_jwt_mode(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("ENV", "development")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     response = auth_client.post(
@@ -611,8 +436,8 @@ def test_refresh_is_unavailable_outside_jwt_mode(
     auth_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
-    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    monkeypatch.setenv("ENV", "development")
     app.dependency_overrides[get_db] = lambda: MagicMock()
 
     response = auth_client.post("/api/auth/refresh")
@@ -723,7 +548,6 @@ def test_a_deactivated_dev_persona_is_not_resolved(monkeypatch: pytest.MonkeyPat
     with pytest.raises(HTTPException) as exc_info:
         require_auth(
             request=http_request(path="/api/auth/me"),
-            x_api_key=None,
             authorization=None,
             db=_credentials_db(deactivated),
         )

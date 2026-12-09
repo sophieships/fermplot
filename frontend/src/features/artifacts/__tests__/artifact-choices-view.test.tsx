@@ -87,6 +87,44 @@ function choiceEvidence(resultId: string): ArtifactChoiceEvidence {
 }
 
 describe('saved artifact choices', () => {
+  it('shows per-treatment values and their eligible counts in capture order', async () => {
+    const payload = KpiPayloadSchema.parse(artifactFixture('kpi-v1'));
+    read.mockResolvedValue(
+      versionedDetail({
+        artifact: artifactRead({ kind: payload.kind }),
+        head_materialization: materializationRead({
+          payload: {
+            ...payload,
+            value: null,
+            unit_symbol: 'g/L',
+            treatments: [
+              { level: '0.5', value: 1.2, contributor: payload.contributors[0] },
+              { level: '1.5', value: 2.4, contributor: payload.contributors[1] },
+            ].map(({ level, value, contributor }) => ({
+              levels: [
+                { factor_version_id: ids.artifact, factor_name: 'Methanol setpoint', level },
+              ],
+              value,
+              eligible_count: 1,
+              run_ids: [contributor.run_id],
+            })),
+          },
+        }),
+      })
+    );
+
+    await render();
+    const headline = await screen.findByRole('region', { name: 'Reported statistic' });
+    expect(Array.from(headline.querySelectorAll('dt'), (term) => term.textContent)).toEqual([
+      'Methanol setpoint 0.5',
+      'Methanol setpoint 1.5',
+    ]);
+    expect(Array.from(headline.querySelectorAll('dd'), (detail) => detail.textContent)).toEqual([
+      '1.2 g/L (n=1)',
+      '2.4 g/L (n=1)',
+    ]);
+  });
+
   it('shows a choice marker only on the saved table cell that used an override', async () => {
     const payload = ResponseTablePayloadSchema.parse(artifactFixture('response-table-v1'));
     const resultId = payload.matrix.rows[0].cells[0].analysis_result_id!;

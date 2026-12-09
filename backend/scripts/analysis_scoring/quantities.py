@@ -30,10 +30,10 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import Series
+from app.services.balance.run_facts import SolutionFacts
 from app.services.growth_suggestion import SuggestionPoint, suggest_growth
-from app.services.reactor_record import Series
-from app.services.run_balance_inputs import SolutionFacts
-from app.services.scientific_mass import evaluate_mass_closure
 from app.services.scientific_methods import Outcome, ScalarResult, evaluate
 from app.services.solution_strengths import Strengths
 from scripts.analysis_scoring.amounts import (
@@ -77,8 +77,9 @@ from scripts.analysis_scoring.corpus import (
     signature,
     truth_window,
 )
+from scripts.analysis_scoring.productivity import score_productivity
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
-from scripts.analysis_scoring.specific_rates import score_specific_rate
+from scripts.analysis_scoring.specific_rates import score_cho_qp, score_specific_rate
 from scripts.synth_data.observations import observation_aliases
 from scripts.synth_data.organisms.balance import expected_closure
 from scripts.synth_data.organisms.chemistry import biomass
@@ -151,10 +152,9 @@ def growth_interval_coverage(run: CorpusRun) -> RunScore:
 
 
 def _yield_on_glucose(run: CorpusRun, formed: Readings | None) -> Measured | Refused:
-    inputs = withdrawal_input(run) | {
-        "formed_concentration": run_input(formed),
-        "consumed_concentration": run_input(run.channels.get(GLUCOSE)),
-    }
+    inputs = withdrawal_input(run)
+    inputs["formed_concentration"] = run_input(formed)
+    inputs["consumed_concentration"] = run_input(run.channels.get(GLUCOSE))
     if GLUCOSE_DELIVERED in run.channels:
         inputs["consumed_delivered"] = run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
     result = evaluate_run_balance(run, "yield:v1", inputs, AllWindow(kind="all"))
@@ -304,8 +304,8 @@ def broth_mass_closure(run: CorpusRun) -> RunScore:
         ),
         solutions=tuple(solutions),
     )
-    result = evaluate_mass_closure(
-        spec, metrics.inputs(spec), metrics.identities, facts=facts, channels=channels
+    result = evaluate_balance_spec(
+        spec, metrics.inputs(spec), metrics.identities, {}, facts=facts, channels=channels
     )
     if result.value is None:
         return Refused(str(result.reason))
@@ -325,6 +325,12 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("net_formation", net_formation),
     Quantity("specific_rate", partial(score_specific_rate, method="specific_rate:v1")),
     Quantity("mean_specific_rate", partial(score_specific_rate, method="mean_specific_rate:v1")),
+    Quantity("cho_qp", score_cho_qp),
+    Quantity("volumetric_productivity", partial(score_productivity, variant="final_pre_harvest")),
+    Quantity(
+        "volumetric_productivity_culture_average",
+        partial(score_productivity, variant="culture_average"),
+    ),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("carbon_closure", carbon_closure),

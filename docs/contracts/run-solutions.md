@@ -119,10 +119,10 @@ stocks.
 
 ## The balance input
 
-`load_run_facts` reads the declared solutions with flattened strengths and converts stated
-additions to per-species amounts. `apply_run_facts` uses `reactor_inputs.py` to compute
-cumulative grams from the admitted channels. The reader supplies bottle weights and
-cumulative weighed amounts in grams, and cumulative pumped amounts in liters.
+`read_run_facts` reads the declared solutions with flattened strengths and converts stated
+additions to per-species amounts. `apply_run_facts` uses `services/balance/run_facts/terms.py`
+to compute cumulative grams from the admitted channels. The reader supplies bottle weights
+and cumulative weighed amounts in grams, and cumulative pumped amounts in liters.
 
 A rate channel uses its metric's canonical unit. The run reader converts it to a
 rate in grams or liters per hour, with the litre denominator retained for a

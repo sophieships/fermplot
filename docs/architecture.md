@@ -19,10 +19,9 @@ Run data readers and workspace commands answer two questions.
 Read `GLOSSARY.md` for terms such as run, observation, acquisition, and audit trail.
 The terms below describe the architecture and appear in the ADRs.
 
-- **Principal.** Whoever acts: a signed-in user, or a service principal that holds an API
-  key. The local MCP adapter acts as the user who issued its delegated credential. A
-  principal becomes a member of a workspace with one **role**: viewer, technician,
-  scientist or admin.
+- **Principal.** An authenticated user or the system service principal that recomputes
+  responses. The local MCP adapter acts as the user who issued its delegated credential.
+  A workspace membership gives a user one **role**: viewer, technician, scientist or admin.
 - **Platform.** The part of the system no workspace owns: metrics, units, organisms,
   roles, settings and user accounts. Platform data is global to the deployment.
 - **Deployment.** One running copy of fermPlot with its own database. A deployment serves
@@ -196,7 +195,7 @@ The list covers worker, loader and maintenance transactions as well as some rout
 Rule: `docs/agents/write-path.md` and `docs/contracts/workspace-writer-inventory.md`.
 Reason: ADR-0002.
 
-## Platform commands and credential commands have their own runners
+## Platform and credential writes share one runner
 
 See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
 
@@ -282,7 +281,7 @@ Rule: `docs/contracts/ingestion-worker.md`. Reason: ADR-0010.
 
 `EXPERIMENT_ACTIONS` in `core/experiment_status.py` lists the moves that each action
 makes. A binding, or a move of a run into a `planned` experiment, makes the `start` move.
-Nothing moves an experiment into `legacy`. A trigger on `experiments` refuses any other move.
+A trigger on `experiments` refuses any other move.
 
 Rule: `docs/contracts/study-planning.md`. Reason: ADR-0010.
 
@@ -292,6 +291,14 @@ The analysis choice register sits in backend core. The read API exposes the regi
 through closed response models. Scientific services apply the choices where they
 calculate results or prepare reads. See the [analysis choices contract](contracts/analysis-choices.md)
 and [ADR-0013](adr/0013-one-register-for-analysis-choices.md).
+
+## Balance packages
+
+The `app.services.balance.retained` package resolves and prepares balance
+responses. The `evaluator` applies scientific methods and projects their results.
+The `run_facts` package reads declarations and builds reactor records that the
+`kernel` computes on. Each layer exposes its package as its public module.
+Import contracts enforce that boundary and the order of dependencies.
 
 ## A job changes only along declared moves
 

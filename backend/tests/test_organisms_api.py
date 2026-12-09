@@ -11,7 +11,7 @@ from app.db.seeds.od_dry_weight_factors import DRY_WEIGHT_FACTORS
 from app.models.domain import AuditLog, Run, Workspace
 from tests.delegated_fixtures import HUMAN, _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
-from tests.factories.platform_admins import commit_platform_admin, commit_service_memberships
+from tests.factories.platform_admins import commit_admin_memberships, commit_platform_admin
 
 pytestmark = pytest.mark.integration
 
@@ -21,7 +21,7 @@ FAKE_TAXON = 2_000_000_001
 
 @pytest.fixture
 def admin(requires_postgres):
-    return commit_service_memberships(commit_platform_admin("Organism Admin"), 1)
+    return commit_admin_memberships(commit_platform_admin("Organism Admin"), 1)
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_published_factors_use_the_catalog_not_found_refusal(client):
 def test_published_factors_require_catalog_authentication(
     requires_postgres, api_client, monkeypatch
 ):
-    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("AUTH_MODE", "jwt")
     client = api_client()
 
     catalogue = client.get("/api/organisms")

@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.origins import UNTRUSTED_ORIGIN_DETAIL, untrusted_origin_reason
+from app.core.request_logging import json_logging_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ class TrustedOriginMiddleware:
             await self.app(scope, receive, send)
             return
 
-        logger.warning("Refused a request to %s: %s", request.url.path, reason)
+        if json_logging_enabled():
+            logger.warning("Refused a request: %s", reason)
+        else:
+            logger.warning("Refused a request to %s: %s", request.url.path, reason)
         response = JSONResponse(status_code=403, content={"detail": UNTRUSTED_ORIGIN_DETAIL})
         await response(scope, receive, send)

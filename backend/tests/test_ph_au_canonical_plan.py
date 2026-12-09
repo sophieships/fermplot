@@ -16,7 +16,8 @@ from app.db.seeds.runner import seed_metrics
 from app.models.domain import MeasurementType, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.pilot_catalogue_plans import active_plan, register_pilot_plan
+from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.pilot_plan_selection import active_plan
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.catalogue_units import read_canonical_unit_plan

@@ -12,6 +12,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
 )
 
@@ -36,11 +37,11 @@ def csv(**columns: list[float]) -> str:
 
 def prepare(monkeypatch, tmp_path) -> str:
     """Return an API key for a catalogue whose biomass metrics have reviewed units."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(
         {"dry_cell_weight": "g/L", "viable_cell_density": "cells/mL", "od_600": "AU"}
     )
-    return api_key
+    return auth
 
 
 def relate_celsius_to_kelvin() -> None:
@@ -57,13 +58,32 @@ def relate_celsius_to_kelvin() -> None:
     adopt_default_units({"temperature": "C"})
 
 
-def seed_run(client, api_key: str, *files: str) -> str:
+def seed_run(client, auth: str, *files: str) -> str:
     """Create a run and ingest each file into it as its own data source."""
     run_id = create_run("Growth suggestion")
     for index, content in enumerate(files):
-        detail = ingest(client, api_key, f"growth-{index}.csv", content, run_id)
+        detail = ingest(client, auth, f"growth-{index}.csv", content, run_id)
         assert detail["status"] == "completed", detail
     return run_id
+
+
+def record_assay(
+    client, auth: str, run_id: str, *, sample_time: dict[str, float | str], **result: float | str
+) -> dict:
+    """Record a manual sample and assay through the run API."""
+    headers = {"Authorization": auth}
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "Growth sample", **sample_time},
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["result"]["id"]
+    assay = client.post(
+        f"/api/samples/{sample_id}/assay-results", headers=keyed(headers), json=result
+    )
+    assert assay.status_code == 201, assay.text
+    return assay.json()["result"]
 
 
 def source_id(run_id: str) -> str:
@@ -76,7 +96,7 @@ def metric_id(code: str) -> str:
         return str(db.query(MeasurementType.id).filter(MeasurementType.code == code).scalar())
 
 
-def suggestion(client, api_key: str, run_id: str, **params: str):
+def suggestion(client, auth: str, run_id: str, **params: str):
     return client.get(
-        f"/api/runs/{run_id}/growth-suggestion", params=params, headers={"X-Api-Key": api_key}
+        f"/api/runs/{run_id}/growth-suggestion", params=params, headers={"Authorization": auth}
     )

@@ -7,12 +7,6 @@ export const DCW_METRIC = {
   code: 'dcw',
   name: 'Dry Cell Weight',
 };
-export const VCD_METRIC = {
-  id: '123e4567-e89b-42d3-a456-426614174011',
-  code: 'vcd',
-  name: 'Viable Cell Density',
-};
-
 export function fixtureSuggestionAcquisition(
   id: string,
   channelLabel: string | null = null
@@ -40,7 +34,9 @@ export function fixtureGrowthSuggestion(
     data_revision: '3',
     quality: ['good'],
     evaluator_version: 1,
+    available_metrics: [],
     outcome: 'no_biomass_metric',
+    message: null,
     metric: null,
     acquisition: null,
     unit: null,
@@ -58,6 +54,7 @@ export function fixtureSuggestedGrowth(
 ): GrowthSuggestion {
   return fixtureGrowthSuggestion({
     outcome: 'suggested',
+    available_metrics: [DCW_METRIC],
     metric: DCW_METRIC,
     acquisition: fixtureSuggestionAcquisition('123e4567-e89b-42d3-a456-426614174020'),
     unit: 'g/L',

@@ -247,7 +247,7 @@ def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
 
 def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
     """Decode a refresh cookie for a best-effort revoke, returning ``None`` for any dud."""
-    if not raw_token:
+    if raw_token is None or raw_token == "":
         return None
     try:
         return decode_token(raw_token, TokenType.REFRESH)
@@ -260,6 +260,7 @@ def purge_dead_sessions(db: Session) -> int:
 
     A family is dead once it is no longer live or, for the demo account, once it is
     older than the demo cap plus one access token's life.
+    Update https://fermplot.com/privacy if sign-in record retention changes.
     """
     dead = not_(session_live())
     try:

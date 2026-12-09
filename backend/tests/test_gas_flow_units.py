@@ -57,8 +57,8 @@ REFERENCES = {
 }
 
 
-def _choices(client, api_key: str, code: str) -> set[str]:
-    headers = {"X-Api-Key": api_key}
+def _choices(client, auth: str, code: str) -> set[str]:
+    headers = {"Authorization": auth}
     canonical = client.get(f"/api/metrics/{code}", headers=headers).json()["default_unit_id"]
     units = {unit["id"]: unit for unit in client.get("/api/units", headers=headers).json()}
 
@@ -297,7 +297,7 @@ def test_a_bare_flow_resolves_to_no_metric_and_a_sampler_flow_is_stored_as_one(
     units, flows = stored_unit_values(run_id, "analyser_sample_flow")
     assert (units, flows) == ({"mol/h"}, pytest.approx([0.249427] * 2, abs=5e-6))
     metric = client.get(
-        "/api/metrics/analyser_sample_flow", headers={"X-Api-Key": gas_flow_ingest_env}
+        "/api/metrics/analyser_sample_flow", headers={"Authorization": gas_flow_ingest_env}
     )
     assert (
         metric.json()["display_name"],
@@ -327,7 +327,7 @@ def test_a_setpoint_header_cannot_enter_measured_airflow_through_unit_review(
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, header).id}",
         json={"unit_symbol": "NL/min 0°C 1 atm", "confirm": True},
-        headers=keyed({"X-Api-Key": gas_flow_ingest_env}),
+        headers=keyed({"Authorization": gas_flow_ingest_env}),
     )
     assert response.status_code == 422, response.text
     assert stored_unit_values(run_id, "airflow_lpm") == (

@@ -27,6 +27,7 @@ def response_read(
     row: ExperimentResponseDefinition,
     version: ExperimentResponseSpecVersion,
     inputs: list[ResponseSpecMetricRead] | None = None,
+    output_symbol: str | None = None,
 ) -> ResponseDefinitionRead:
     """Render a response definition with its active spec and metric pins."""
     decimal = lambda value: None if value is None else format(value, "f")  # noqa: E731
@@ -50,7 +51,7 @@ def response_read(
     if isinstance(spec, ScientificSpecV1):
         active_spec = SpecVersionV1Read.model_validate(fields)
     else:
-        unit, basis = balance_output_identity(spec.calculation.method)
+        unit, basis = balance_output_identity(spec.calculation.method, output_symbol)
         active_spec = SpecVersionV2Read.model_validate(
             dict(fields, inputs=inputs or [], output_unit_symbol=unit, output_basis=basis)
         )

@@ -11,9 +11,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from app.core.layout_profile.blocks import Blocks, ReadBlock
-from app.core.layout_profile.columns import Column, Elapsed, TimeColumn, UnreadColumn, ValueColumn
-from app.core.layout_profile.grammar import DelimitedContainer
+from app.core.layout_profile import (
+    Blocks,
+    Column,
+    DelimitedContainer,
+    Elapsed,
+    ReadBlock,
+    TimeColumn,
+    UnreadColumn,
+    ValueColumn,
+)
 from scripts.synth_data.answer_key import Answer, answer_profile
 from scripts.synth_data.run_table import CONTROLLED, RunTable, split_unit
 
@@ -41,8 +48,7 @@ def _quoted(cells: Sequence[str]) -> str:
 
 def _line(cells: Sequence[Cell]) -> str:
     return ";".join(
-        '""' if cell is None else _number(cell) if isinstance(cell, float) else cell
-        for cell in cells
+        cell if isinstance(cell, str) else '""' if cell is None else _number(cell) for cell in cells
     )
 
 

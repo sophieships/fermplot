@@ -10,7 +10,14 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.value_fidelity_oracle import FILE_SPECS, FIXTURE_DIR, observe_file
+from tests.unit_resolution_support import ingest_auth as ingest_auth
+from tests.value_fidelity_oracle import (
+    FILE_SPECS,
+    FIXTURE_DIR,
+    decode_assay_groups,
+    decode_variable,
+    observe_file,
+)
 
 pytestmark = pytest.mark.core
 
@@ -99,7 +106,7 @@ def _assert_series_provenance(series, origins):
 
 def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
     expected = EXPECTED[filename]["run_data"]
-    assert actual["series_representation"] == "acquisition-v1"
+    assert actual["series_representation"] == "acquisition-v2"
     _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
     assert actual["assay_projection_count"] == 0
     assert actual["assay_eligibility_exclusions"] == actual["assay_quality_exclusions"] == []
@@ -197,7 +204,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
     assert sum(len(series["times"]) for series in actual["series"]) + sum(
         excluded["count"] for excluded in actual["eligibility_exclusions"]
     ) == len(EXPECTED[filename]["measurements"])
-    assert actual["series_representation"] == "acquisition-v1"
+    assert actual["series_representation"] == "acquisition-v2"
     _assert_unit_exclusion(filename, actual["eligibility_exclusions"])
     assert [
         {key: value for key, value in row.items() if key != "descriptor"}
@@ -273,6 +280,46 @@ def _assert_comparison_matches_run_data(
             assert {series_key: series[column]} == {series_key: variable[column]}
 
 
+def _assert_retained_points_match_storage(observed):
+    for series in observed["comparison"]["series"]:
+        column = series["observation_origins"][0]["column_name"]
+        stored = sorted(
+            (row for row in observed["measurements"] if row["variable"] == column),
+            key=lambda row: (row["time_hours"], row["row_index"]),
+        )
+        assert [
+            (
+                origin,
+                time,
+                value,
+                quality,
+                datetime.fromisoformat(timestamp) if timestamp else None,
+            )
+            for origin, time, value, quality, timestamp in zip(
+                series["observation_origins"],
+                series["source_time_hours"],
+                series["values"],
+                series["qualities"],
+                series["timestamps"],
+                strict=True,
+            )
+        ] == [
+            (
+                {
+                    "kind": "source_cell",
+                    "data_source_id": observed["data_source_id"],
+                    "column_name": column,
+                    "row_index": row["row_index"],
+                },
+                row["time_hours"],
+                row["value_numeric"],
+                row["quality"],
+                datetime.fromisoformat(row["ts_utc"]) if row["ts_utc"] else None,
+            )
+            for row in stored
+        ]
+
+
 def _source_utc(raw: str, timezone_name: str) -> datetime:
     parsed = datetime.fromisoformat(raw)
     if parsed.tzinfo is None:
@@ -316,9 +363,9 @@ def test_values_round_trip_through_storage_and_run_data(
     filename: str,
     requires_postgres,
     client,
-    monkeypatch: pytest.MonkeyPatch,
+    ingest_auth,
 ) -> None:
-    observed = observe_file(client, filename, setenv=monkeypatch.setenv)
+    observed = observe_file(client, filename, ingest_auth)
 
     _assert_rows(filename, "measurements_raw", observed["measurements_raw"])
     _assert_rows(filename, "measurements_normalized", observed["measurements_normalized"])
@@ -333,13 +380,98 @@ def test_comparison_series_match_the_fidelity_oracle_and_run_data(
     filename: str,
     requires_postgres,
     client,
-    monkeypatch: pytest.MonkeyPatch,
+    ingest_auth,
 ) -> None:
-    observed = observe_file(client, filename, setenv=monkeypatch.setenv)
+    observed = observe_file(client, filename, ingest_auth)
 
     _assert_comparison(filename, observed["comparison"])
+    _assert_retained_points_match_storage(observed)
     _assert_comparison_matches_run_data(
         filename,
         observed["comparison"],
         observed["run_data"],
     )
+
+
+@pytest.mark.integration
+def test_decoded_run_data_matches_stored_points_and_assays(requires_postgres, client, ingest_auth):
+    from sqlalchemy import select, update
+
+    from app.db.database import SessionLocal
+    from app.models.domain import AssayResult, MeasurementType, Unit
+    from tests.unit_resolution_support import ingest
+
+    filename = "relative.csv"
+    run_id = str(FILE_SPECS[filename]["run_id"])
+    observed = observe_file(client, filename, ingest_auth)
+    uploaded = ingest(
+        client,
+        ingest_auth,
+        "plot-assays.csv",
+        "sample_code,sample_time_hours,analyte,value,unit\n"
+        "S-1,0.5,glucose,2,g/L\n"
+        "S-2,1,glucose,3,g/L\n"
+        "S-3,1.5,glucose,4,g/L\n",
+        run_id,
+        file_kind="assay",
+    )
+    assert uploaded["status"] == "completed", uploaded
+    with SessionLocal() as db:
+        db.execute(
+            update(AssayResult)
+            .where(AssayResult.run_id == run_id, AssayResult.value_numeric == 4)
+            .values(censoring="right")
+        )
+        db.commit()
+        stored = db.execute(
+            select(AssayResult, MeasurementType, Unit.symbol)
+            .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
+            .join(Unit, Unit.id == AssayResult.unit_id)
+            .where(AssayResult.run_id == run_id)
+            .order_by(AssayResult.id)
+        ).all()
+
+    response = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v2", "max_points": 10000},
+        headers={"Authorization": ingest_auth},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    for variable in data["variables"]:
+        assert isinstance(variable["observation_origins"], dict)
+    data["variables"] = [decode_variable(variable) for variable in data["variables"]]
+    _assert_comparison_matches_run_data(filename, observed["comparison"], data)
+    _assert_retained_points_match_storage(observed)
+
+    plotted = decode_assay_groups(data["assay_results"])
+    censored = decode_assay_groups(data["assay_censored_results"])
+    assert data["assay_result_total"] == len(plotted) == 2
+    assert data["assay_censored_total"] == len(censored) == 1
+    assert len(data["assay_results"]) == 1
+    for lane, is_censored in ((plotted, False), (censored, True)):
+        assert [
+            {key: value for key, value in row.items() if key != "descriptor"} for row in lane
+        ] == [
+            {
+                "acquisition_id": str(result.acquisition_id),
+                "metric_code": metric.code,
+                "metric_display_name": metric.name,
+                "canonical_status": "converted",
+                "unit_symbol": symbol,
+                "id": str(result.id),
+                "sample_id": str(result.sample_id),
+                "observation_origin": result.observation_origin,
+                "value_numeric": result.value_numeric,
+                "canonical_value_numeric": result.canonical_value_numeric,
+                "quality": result.quality,
+                "censoring": result.censoring,
+            }
+            for result, metric, symbol in stored
+            if (result.censoring is not None) == is_censored
+        ]
+        for row in lane:
+            assert row["descriptor"]["acquisition"]["id"] == row["acquisition_id"]
+            assert row["descriptor"]["acquisition"]["run_id"] == run_id
+            assert row["descriptor"]["view"]["frame"] == "run_relative"
+            assert row["descriptor"]["unit_symbol"] == "g/L"

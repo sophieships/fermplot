@@ -1,6 +1,5 @@
 """Shared setup for the unit-resolution ingestion tests (#634, #637)."""
 
-import hashlib
 import io
 import json
 from datetime import datetime, timezone
@@ -8,10 +7,9 @@ from fractions import Fraction
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Depends
 from sqlalchemy import func, select
 
-from app.core.authorization import require_workspace_role
+from app.core.tokens import TokenType, decode_token
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -24,9 +22,7 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     MetricMapping,
-    Role,
     Run,
-    ServicePrincipal,
     Unit,
     UploadedFile,
     Workspace,
@@ -37,6 +33,11 @@ from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers.ingestion import IngestionWorker
+from tests.factories.users import (
+    commit_membership,
+    commit_user,
+    session_authorization,
+)
 from tests.ingestion_job_fixtures import ingestion_job_loop
 
 MICRO_SIGN = "\u00b5"
@@ -68,30 +69,27 @@ def prepare_catalog() -> None:
         db.commit()
 
 
-def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
-    """Register the API key as a service principal with one active workspace membership."""
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+def ingest_session(role: str = "admin", *, name: str = "Ingest Tester") -> str:
+    """Commit a workspace member and return its Authorization value."""
     with SessionLocal() as db:
         if db.get(Workspace, INGEST_WORKSPACE_ID) is None:
             db.add(
                 Workspace(id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests")
             )
-        if db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).first() is None:
-            principal = ServicePrincipal(
-                id=uuid4(), name=f"ingest-{api_key_hash[:12]}", api_key_hash=api_key_hash
-            )
-            db.add(principal)
-            db.flush()
-            db.add(
-                WorkspaceMembership(
-                    id=uuid4(),
-                    workspace_id=INGEST_WORKSPACE_ID,
-                    role_id=db.query(Role.id).filter(Role.name == role).scalar(),
-                    service_principal_id=principal.id,
-                )
-            )
-        db.commit()
-    return INGEST_WORKSPACE_ID
+            db.commit()
+    user_id = commit_user(f"ingest-{uuid4().hex}@example.test", display_name=name)
+    commit_membership(user_id, INGEST_WORKSPACE_ID, role)
+    return session_authorization(user_id)
+
+
+@pytest.fixture
+def ingest_auth(requires_postgres):
+    return ingest_session()
+
+
+def session_user(auth: str) -> UUID:
+    """Read the account id from a test session's Authorization value."""
+    return decode_token(auth.removeprefix("Bearer "), TokenType.ACCESS).subject
 
 
 def keyed(headers: dict[str, str], key: str | None = None) -> dict[str, str]:
@@ -99,30 +97,24 @@ def keyed(headers: dict[str, str], key: str | None = None) -> dict[str, str]:
     return {**headers, "Idempotency-Key": key or str(uuid4())}
 
 
-def authorize_ingest_api_key(monkeypatch, api_key: str, *, role: str = "admin") -> None:
-    """Accept ``api_key`` on the API and register its ingest principal."""
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key, role=role)
-
-
-def ingest_principal(api_key: str, role: str) -> Principal:
-    """Return the registered principal of ``api_key`` as admission builds it."""
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+def ingest_principal(role: str) -> Principal:
+    """Commit a session and workspace membership for a direct command test."""
+    auth = ingest_session(role)
+    claims = decode_token(auth.removeprefix("Bearer "), TokenType.ACCESS)
     workspace = WorkspaceAccess(
         id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests", role=role
     )
-    with SessionLocal() as db:
-        principal = db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).one()
-        return Principal(
-            id=principal.id,
-            display_name=principal.name,
-            principal_type="service",
-            roles=[role],
-            workspaces=[workspace],
-            active_workspace=workspace,
-            credential_type="api_key",
-            api_key_hash=api_key_hash,
-        )
+    return Principal(
+        id=claims.subject,
+        display_name="Ingest Tester",
+        principal_type="user",
+        roles=[],
+        workspaces=[workspace],
+        active_workspace=workspace,
+        credential_type="session",
+        session_id=claims.session_id,
+        credential_expires_at=claims.expires_at,
+    )
 
 
 def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
@@ -170,30 +162,17 @@ def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
         return run_id, source.id, [job.id for job in jobs]
 
 
-def membership_removed_after_admission(role: str):
-    """Return an admission dependency that deactivates the caller's membership once admitted."""
-    admitted = require_workspace_role(role)
-
-    def dependency(actor: Principal = Depends(admitted)) -> Principal:
-        with SessionLocal() as db:
-            db.query(WorkspaceMembership).filter(
-                WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
-                WorkspaceMembership.service_principal_id == actor.id,
-            ).update({"is_active": False})
-            db.commit()
-        return actor
-
-    return dependency
-
-
-def register_scientist_key(monkeypatch) -> tuple[str, str]:
-    """Register a fresh API key as a scientist in the ingest workspace; return it and its name."""
-    api_key = f"curation-scientist-{uuid4()}"
-    authorize_ingest_api_key(monkeypatch, api_key, role="scientist")
-    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+def remove_ingest_membership(auth: str) -> None:
+    """Deactivate the workspace membership of the account named by the test session."""
     with SessionLocal() as db:
-        name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
-    return api_key, name
+        membership = db.scalars(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
+                WorkspaceMembership.user_id == session_user(auth),
+            )
+        ).one()
+        membership.is_active = False
+        db.commit()
 
 
 def create_run(name: str) -> str:
@@ -210,7 +189,7 @@ def create_run(name: str) -> str:
         return str(run.id)
 
 
-def upload(client, api_key, filename, csv_content, run_id, *, file_kind=None):
+def upload(client, auth, filename, csv_content, run_id, *, file_kind=None):
     data = {"timezone": "UTC", "run_id": run_id}
     if file_kind is not None:
         data["file_kind"] = file_kind
@@ -219,19 +198,19 @@ def upload(client, api_key, filename, csv_content, run_id, *, file_kind=None):
         "/api/upload",
         data=data,
         files=files,
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
-def ingest(client, api_key, filename, csv_content, run_id, *, file_kind=None) -> dict:
+def ingest(client, auth, filename, csv_content, run_id, *, file_kind=None) -> dict:
     """Upload one file, run the worker once, and return the public job detail."""
-    response = upload(client, api_key, filename, csv_content, run_id, file_kind=file_kind)
+    response = upload(client, auth, filename, csv_content, run_id, file_kind=file_kind)
     assert response.status_code == 202, response.text
     payload = response.json()
     assert ingestion_job_loop(engine).run_once()
     detail = client.get(
         f"/api/ingestions/{payload['job_id']}",
-        headers={"X-Api-Key": api_key},
+        headers={"Authorization": auth},
     )
     assert detail.status_code == 200, detail.text
     return detail.json()
@@ -252,22 +231,22 @@ def run_ingestion_worker() -> IngestionJob | None:
         return IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
 
-def choose_mapping_and_reprocess(client, api_key, run_id, column, data_source_id, body) -> None:
+def choose_mapping_and_reprocess(client, auth, run_id, column, data_source_id, body) -> None:
     """Confirm a mapping edit and reprocess the source through the worker."""
-    headers = keyed({"X-Api-Key": api_key})
+    headers = keyed({"Authorization": auth})
     response = client.patch(
         f"/api/metric-mappings/{mapping_for(run_id, column).id}",
         json={**body, "confirm": True},
         headers=headers,
     )
     assert response.status_code == 200, response.text
-    reprocess_ingestion(client, api_key, data_source_id)
+    reprocess_ingestion(client, auth, data_source_id)
 
 
-def reprocess_ingestion(client, api_key, data_source_id) -> None:
+def reprocess_ingestion(client, auth, data_source_id) -> None:
     """Queue a public reprocess and require the worker to complete it."""
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"Authorization": auth})
     )
     assert response.status_code in {200, 202}, response.text
     job = run_ingestion_worker()
@@ -348,21 +327,18 @@ def stored_unit_values(run_id: str, code: str) -> tuple[set[str], list[float]]:
 
 
 def prepare_ingest_env(monkeypatch, tmp_path) -> str:
-    """Set an API key, isolate the upload directory, seed the catalog, and return the key."""
-    api_key = "test-unit-resolution-key"
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    """Isolate uploads, seed the catalog, and return a workspace session."""
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     tmp_path.mkdir(exist_ok=True)
     prepare_catalog()
-    register_ingest_principal(api_key)
-    return api_key
+    return ingest_session()
 
 
 @pytest.fixture
 def gas_flow_ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units(GAS_UNITS)
-    return api_key
+    return auth
 
 
 def adopt_default_units(units: dict[str, str]) -> None:
@@ -432,11 +408,11 @@ def seed_mapping(**fields) -> UUID:
         return mapping.id
 
 
-def run_data_admission(client, api_key, run_id):
+def run_data_admission(client, auth, run_id):
     """Return the run's admitted values by variable and its eligibility exclusions."""
     response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-        headers={"X-Api-Key": api_key},
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     data = response.json()
@@ -474,3 +450,74 @@ def glucose_plan(db) -> PilotCataloguePlan:
             }
         )
     )
+
+
+def _run_gas_channels(run):
+    with SessionLocal() as db:
+        rows = db.execute(
+            select(MeasurementType.code, MeasurementChannel.acquisition_id, MeasurementType.id)
+            .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
+            .where(MeasurementChannel.run_id == UUID(run))
+            .distinct()
+        )
+        return {
+            code: {
+                "metric_id": str(metric_id),
+                "source_kind": "measurements",
+                "assay_method": None,
+                "acquisition_selection": {
+                    "policy": "explicit_per_run:v1",
+                    "bindings": [{"run_id": run, "acquisition_id": str(acquisition_id)}],
+                },
+            }
+            for code, acquisition_id, metric_id in rows
+        }
+
+
+def ingest_run_gas(client, key, run, flow_header, rows, extra_header=""):
+    adopt_default_units(
+        {
+            "o2_percent": "%",
+            "co2_percent": "%",
+            "inlet_o2_percent": "%",
+            "vessel_volume": "L",
+            "h2o_percent": "%",
+            "o2_flow": "mol/h",
+            "off_gas_flow": "mol/h",
+        }
+    )
+    job = ingest(
+        client,
+        key,
+        "off-gas.csv",
+        f"Time (h),{flow_header},O2 (%),CO2 (%),Inlet O2 (%),Vessel Volume (L),rq (mol/mol){extra_header}\n"
+        + rows,
+        run,
+    )
+    assert job["status"] == "completed", job
+    return _run_gas_channels(run)
+
+
+def dry_gas_source(channels):
+    return {
+        "form": "composition",
+        "lines": {
+            "air": {
+                "flow": channels["airflow_lpm"],
+                "flow_basis": "dry",
+                "fraction_basis": "dry",
+                "oxygen": {"constant": 0.2095},
+                "carbon_dioxide": {"constant": 0.0004},
+                "inert": None,
+                "water": None,
+            },
+        },
+        "outlet": {
+            "fraction_basis": "dry",
+            "oxygen": channels["o2_percent"],
+            "carbon_dioxide": channels["co2_percent"],
+            "flow": None,
+            "inert": None,
+            "water": None,
+        },
+    }

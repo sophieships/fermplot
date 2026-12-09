@@ -10,15 +10,13 @@ from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, RunSolution, Species, Unit
 from app.schemas.balance_roles import MetricIdentity
 from app.schemas.balance_specs import ScientificSpecV2
-from app.services.reactor_record import Series
-from app.services.run_balance_inputs import read_run_facts
-from app.services.scientific_balance import evaluate_balance
-from app.services.scientific_closure import evaluate_closure
-from app.services.scientific_mass import evaluate_mass_closure
+from app.services.balance.evaluator import evaluate_balance_spec
+from app.services.balance.kernel import Series
+from app.services.balance.run_facts import read_run_facts
 from tests import scientific_closure_fixtures as closure
 from tests.balance_response_fixtures import DENSITY, ORIGIN
 from tests.scientific_balance_fixtures import GROWTH, NET, YIELD, balance_value, run_input
-from tests.unit_resolution_support import authorize_ingest_api_key, create_run, keyed
+from tests.unit_resolution_support import create_run, ingest_session, keyed
 
 pytestmark = pytest.mark.integration
 HOURS = (0, 10)
@@ -26,11 +24,14 @@ GLUCOSE = {"kind": "species", "species": "glucose", "unit": "g/L"}
 
 
 @pytest.fixture
-def declared_run(client, requires_postgres, monkeypatch):
-    key = "run-balance-facts"
-    authorize_ingest_api_key(monkeypatch, key, role="scientist")
+def auth(requires_postgres):
+    return ingest_session("scientist")
+
+
+@pytest.fixture
+def declared_run(client, auth):
     run = UUID(create_run("Declared balance"))
-    headers = {"X-Api-Key": key}
+    headers = {"Authorization": auth}
 
     def write(method, suffix, status, **body):
         response = client.request(
@@ -114,10 +115,11 @@ def _evaluate(case, method, channels, roles, *, gap=10, **parameters):
             },
         }
     )
-    return evaluate_balance(
+    return evaluate_balance_spec(
         spec,
         {role: run_input(points, run=run) for role, (_, points) in roles.items()},
         dict(metrics.values()),
+        {},
         facts=_facts(run),
         channels=channels,
     )
@@ -450,23 +452,23 @@ def test_mean_specific_uptake_uses_the_runs_biomass_amount(declared_run):
 
 @pytest.mark.core
 @pytest.mark.parametrize("mode", ["fed_batch", "continuous", "perfusion", None])
-def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(declared_run, client, mode):
+def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(
+    declared_run, client, mode, auth
+):
     run, _, metrics = declared_run
     channels = _probe(declared_run, (1, 1, 1), (0, 5, 10))
     if mode is not None:
-        detail = client.get(f"/api/runs/{run}", headers={"X-Api-Key": "run-balance-facts"})
+        detail = client.get(f"/api/runs/{run}", headers={"Authorization": auth})
         revision = detail.json()["data_revision"]
         response = client.put(
             f"/api/runs/{run}/operation-mode",
             json={"operation_mode": mode},
-            headers=keyed(
-                {"X-Api-Key": "run-balance-facts", "If-Match": f'"run:{run}:{revision}"'}
-            ),
+            headers=keyed({"Authorization": auth, "If-Match": f'"run:{run}:{revision}"'}),
         )
         assert response.status_code == 200, response.text
     facts = _facts(run)
     species = closure.ANAEROBIC | closure.CARBON_DIOXIDE
-    carbon = evaluate_closure(
+    carbon = evaluate_balance_spec(
         closure.closure_spec("carbon", species),
         {role: replace(given, run_id=run) for role, given in closure.run_inputs(species).items()},
         closure.IDENTITIES,
@@ -485,7 +487,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(declared
         broth_mass_tared=True,
         density=DENSITY,
     )
-    mass = evaluate_mass_closure(
+    mass = evaluate_balance_spec(
         ScientificSpecV2.model_validate(
             {
                 "schema_version": 2,
@@ -497,6 +499,7 @@ def test_closures_record_operation_mode_and_withhold_for_liquid_outflow(declared
                 },
             }
         ),
+        {},
         {},
         {},
         facts=_facts(run),

@@ -76,7 +76,7 @@ _PARTICIPLES = (
     r"paid|read|run|seen|sent|set|shown|taken|told|wed|written"
 )
 PASSIVE = re.compile(
-    rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b",
+    rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b(?![-‐‑]\w)",
     re.IGNORECASE,
 )
 # A participle that describes a state has no actor to name.
@@ -269,7 +269,8 @@ def _git(root: Path, *args: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
-def _checked(name: str) -> bool:
+def is_checked(name: str) -> bool:
+    """Return whether the style check reads the Markdown file at this repository path."""
     return name.endswith(".md") and not any(fnmatch(name, pattern) for pattern in NOT_CHECKED)
 
 
@@ -321,7 +322,9 @@ def _named(root: Path, args: list[str]) -> dict[str, str]:
 def _staged(root: Path) -> dict[str, str]:
     names = _git(root, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z") or ""
     return {
-        name: _git(root, "show", f":{name}") or "" for name in names.split("\0") if _checked(name)
+        name: _git(root, "show", f":{name}") or ""
+        for name in names.split("\0")
+        if is_checked(name)
     }
 
 
@@ -332,7 +335,7 @@ def _tree(root: Path) -> dict[str, str] | None:
     return {
         name: _read(root / name)
         for name in names.split("\0")
-        if _checked(name) and (root / name).is_file()
+        if is_checked(name) and (root / name).is_file()
     }
 
 
@@ -344,7 +347,7 @@ def main(argv: list[str]) -> int:
     mode = argv.pop(0) if argv[:1] in (["--staged"], ["--prune"]) else None
     exempt_path = root / EXEMPT
     if argv:
-        total = _report(_named(root, argv), {})
+        total = _report(_named(root, argv), set())
     elif mode == "--staged":
         total = _report(_staged(root), _read_exempt(_git(root, "show", f":{EXEMPT}")))
     else:

@@ -29,13 +29,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import Sha256Stream
-from app.core.layout_profile.executor import execute
-from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer, parse_profile
-from app.core.layout_profile.proposal import answer
-from app.core.layout_profile.proposer import propose
-from app.core.layout_profile.refusal import LayoutRefusal
-from app.core.layout_profile.workbook_proposer import propose_workbook
-from app.core.layout_profile.workbook_survey import Survey, survey_workbook
+from app.core.layout_profile import (
+    LayoutProfile,
+    LayoutRefusal,
+    Survey,
+    WorkbookContainer,
+    answer,
+    execute,
+    parse_profile,
+    propose,
+    propose_workbook,
+    survey_workbook,
+)
 from tests.layout_profile_fixtures import reach
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -229,7 +234,7 @@ def workbook_reader(data: bytes, plan: SheetPlan) -> str:
     if result["success"]:
         records = result["raw_records"]
         columns = {record["column_position"] for record in records}
-        stated = {record["column_position"] for record in records if record["unit_raw"]}
+        stated = {record["column_position"] for record in records if record["unit_raw"] is not None}
         return f"read: {len(records)} records; {len(stated)} of {len(columns)} columns state a unit"
     context = result.get("error_context") or {}
     rule = context.get("rule") or result.get("error") or ""

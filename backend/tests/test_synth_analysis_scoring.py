@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from itertools import pairwise
 
@@ -18,10 +19,38 @@ from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.organisms import chemistry
 from scripts.synth_data.simulator import simulate_campaign, simulate_recipe
+from tests.corpus_loader_fixtures import PREVIEW_DIR
 
 pytestmark = pytest.mark.synth
 
 HOLDOUT_SEED_OFFSET = 9_120_000
+
+
+def test_productivity_scores_both_variants_on_the_checked_in_preview():
+    rows, results = score_corpus(PREVIEW_DIR)
+    keys = {"volumetric_productivity", "volumetric_productivity_culture_average"}
+    pooled = {row.quantity: row for row in rows if row.model == ALL_MODELS and row.quantity in keys}
+    assert pooled.keys() == keys
+    for row in pooled.values():
+        assert row.n == 12 and row.refused == 0
+        assert row.judged == {"median"}
+    assert exit_status(list(pooled.values())) == 0, render(rows, results)
+
+
+def test_preview_productivity_truth_records_the_clean_harvest_accounting(tmp_path):
+    run = build_campaign("company_history_preview").runs[0]
+    recipe = RunRecipe.model_validate({**run.overrides, "seed": run.seed, "model_key": run.recipe})
+    artifact = simulate_recipe(recipe, tmp_path)
+    truth = json.loads(artifact.truth_path.read_text())["balance"]["volumetric_productivity"]
+
+    assert truth["opening_hours"] == truth["opening_g"] == 0.0
+    assert truth["end_hours"] == 48.0
+    assert truth["final_pre_harvest_g"] == pytest.approx(4.21331366313)
+    assert truth["analytical_sample_g"] == pytest.approx(0.15913874)
+    assert truth["final_pre_harvest_volume_l"] == pytest.approx(1.320759)
+    assert truth["volume_time_l_h"] == pytest.approx(59.135991669)
+    assert truth["final_pre_harvest"] == pytest.approx(0.066459791667)
+    assert truth["culture_average"] == pytest.approx(0.073938937688)
 
 
 def _yeast_run(directory):
@@ -89,10 +118,11 @@ def test_a_seeded_campaign_scores_within_the_tolerance_file(tmp_path):
     assert scored["growth_rate_chosen_window"] == len(holdout.runs)
     assert scored["mass_closure"] == len(holdout.runs)
     rates_count = sum(run.recipe != "cho_fed_batch" for run in holdout.runs)
+    assert scored["cho_qp"] == len(holdout.runs) - rates_count
     specific_rates = {"specific_rate", "mean_specific_rate"}
     for key in specific_rates:
         assert scored[key] == rates_count
-    assert all(row.refused == 0 for row in rows if row.quantity in specific_rates)
+    assert all(row.refused == 0 for row in rows if row.quantity in specific_rates | {"cho_qp"})
     judged = [
         row
         for row in rows

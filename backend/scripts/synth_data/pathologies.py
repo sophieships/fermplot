@@ -17,6 +17,10 @@ def apply_pathologies(
             continue
         if spec.kind == "spike":
             point = min(points, key=lambda row: abs(row.time_h - spec.start_h))
+            if point.value is None:
+                raise ValueError(
+                    f"Cannot spike a missing {spec.metric} reading at {point.time_h} h"
+                )
             point.value += spec.magnitude if spec.magnitude is not None else 30.0
             expected.append(
                 ExpectedFlag(

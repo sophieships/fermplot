@@ -161,37 +161,34 @@ describe('publication dialog', () => {
     );
   });
 
-  it.each(['api_key', 'delegated'] as const)(
-    'shows the exact reviewed narrative author for %s',
-    async (credential) => {
-      const reviewed = versionRead({
-        id: boardIds.narrativeVersion,
-        artifact_id: boardIds.narrativeArtifact,
-      });
-      reviewed.author = {
-        ...reviewed.author,
-        actor_name: 'Analysis Assistant',
-        principal_type: credential === 'delegated' ? 'user' : 'service',
-        credential_kind: credential,
-      };
-      vi.mocked(artifactsAPI.versions)
-        .mockResolvedValueOnce({
-          schema_version: 1,
-          items: [versionRead()],
-          next_cursor: 'older-page',
-        })
-        .mockResolvedValueOnce({ schema_version: 1, items: [reviewed], next_cursor: null });
-      await openReview();
-      expect(screen.getByText(/^Analysis Assistant/)).toHaveTextContent(
-        credential === 'delegated' ? 'Drafted by an agent credential' : 'Written by an agent'
-      );
-      expect(artifactsAPI.versions).toHaveBeenLastCalledWith(
-        boardIds.narrativeArtifact,
-        { cursor: 'older-page' },
-        { signal: expect.any(AbortSignal) }
-      );
-    }
-  );
+  it('shows the exact reviewed narrative author under delegation', async () => {
+    const reviewed = versionRead({
+      id: boardIds.narrativeVersion,
+      artifact_id: boardIds.narrativeArtifact,
+    });
+    reviewed.author = {
+      ...reviewed.author,
+      actor_name: 'Analysis Assistant',
+      principal_type: 'user',
+      credential_kind: 'delegated',
+    };
+    vi.mocked(artifactsAPI.versions)
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [versionRead()],
+        next_cursor: 'older-page',
+      })
+      .mockResolvedValueOnce({ schema_version: 1, items: [reviewed], next_cursor: null });
+    await openReview();
+    expect(screen.getByText(/^Analysis Assistant/)).toHaveTextContent(
+      'Drafted by an agent credential'
+    );
+    expect(artifactsAPI.versions).toHaveBeenLastCalledWith(
+      boardIds.narrativeArtifact,
+      { cursor: 'older-page' },
+      { signal: expect.any(AbortSignal) }
+    );
+  });
 
   it('withholds the confirmation and says why when the narrative version cannot be found', async () => {
     vi.mocked(artifactsAPI.versions).mockResolvedValue({

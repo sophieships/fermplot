@@ -15,10 +15,13 @@ from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from app.core.layout_profile.columns import (
+from app.core.layout_profile import (
     Column,
+    DelimitedContainer,
+    Delimiter,
     Elapsed,
     ElapsedUnit,
+    Encoding,
     IdentifierColumn,
     SeriesKeyColumn,
     TagColumn,
@@ -26,9 +29,9 @@ from app.core.layout_profile.columns import (
     TimeEncoding,
     Timestamp,
     UnitColumn,
+    Units,
     ValueColumn,
 )
-from app.core.layout_profile.grammar import DelimitedContainer, Delimiter, Encoding, Units
 from scripts.synth_data import workbook_layouts
 from scripts.synth_data.answer_key import Answer, answer_profile
 from scripts.synth_data.block_layouts import StackedBlocks
@@ -140,7 +143,10 @@ class _SideBySide:
     def _time(self, run: RunTable, hours: float) -> str:
         if isinstance(self.time, Elapsed):
             return _number(_in_unit(hours, self.time.unit), self.decimal)
-        assert self.zone is not None
+        if not isinstance(self.time, Timestamp):
+            raise ValueError(f"Unsupported time encoding: {self.time!r}")
+        if self.zone is None:
+            raise ValueError("A timestamp layout requires a zone")
         return _wall(run.instant(hours), self.zone, _PATTERNS[self.time.format])
 
     def _header(self, run: RunTable) -> list[str]:

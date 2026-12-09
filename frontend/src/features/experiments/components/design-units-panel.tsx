@@ -72,6 +72,7 @@ function UnitTable({
               <td className="px-3 py-3">{humanizeCode(unit.design_role)}</td>
               <td className="max-w-56 px-3 py-3 break-words">
                 <p>Block: {unit.block_label || 'Not declared'}</p>
+                {unit.whole_plot_label && <p>Whole plot: {unit.whole_plot_label}</p>}
                 <p>Group: {unit.replicate_group || 'Not declared'}</p>
                 <p>{humanizeCode(unit.replicate_kind)}</p>
               </td>

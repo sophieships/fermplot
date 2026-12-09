@@ -18,6 +18,7 @@ from typing import Self
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.core.access_log import route_template
 from app.core.env import env_bool
 
 logger = logging.getLogger(__name__)
@@ -225,7 +226,7 @@ class PerformanceTimingMiddleware:
             report = {
                 "event": "http_performance",
                 "method": scope.get("method", ""),
-                "route": _route_template(scope),
+                "route": route_template(scope),
                 "response_started": response_started,
                 "status_code": status_code,
                 "response_bytes": response_bytes if response_started else None,
@@ -253,12 +254,6 @@ class PerformanceTimingMiddleware:
             except BaseException:
                 if not application_failed:
                     raise
-
-
-def _route_template(scope: Scope) -> str:
-    route = scope.get("route")
-    path = getattr(route, "path", None)
-    return path if isinstance(path, str) else "<unmatched>"
 
 
 def process_memory_bytes(

@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cached_property
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
@@ -30,17 +31,14 @@ from app.schemas.experiment_responses import RESPONSE_SPEC, ResponseSpec
 from app.schemas.prepared_study import FreshnessReason, JobStateName, PreparedResponse, PreparedSpec
 from app.schemas.scientific_specs import MethodName
 from app.services import retained_execution, scientific_methods
-from app.services.pilot_catalogue_plans import (
-    active_plan_registration,
-    changed_plan_rows,
-    current_schema,
-    registered_plan,
-)
-from app.services.response_balance_inputs import (
+from app.services.balance.evaluator import BALANCE_METHODS
+from app.services.balance.retained import (
     BalanceRunInputs,
     ResponsePlanAdmission,
     balance_approvals,
 )
+from app.services.pilot_catalogue_plans import changed_plan_rows, registered_plan
+from app.services.pilot_plan_selection import active_plan_registration, current_schema
 from app.services.response_implementations import response_implementation_digests
 from app.services.response_input_digests import (
     ResponseCatalogue,
@@ -48,7 +46,6 @@ from app.services.response_input_digests import (
     balance_approval_digest,
     plan_approval_digest,
 )
-from app.services.scientific_balance import BALANCE_METHODS
 
 
 @dataclass(frozen=True)
@@ -150,7 +147,7 @@ class ResponseDependencies(ClosedStrict):
         """Return the canonical identity shared by admission and prepared reads."""
         return canonical_digest(self.model_dump(mode="json"), ASCII_COMPACT_FINITE)
 
-    def job_fields(self) -> dict:
+    def job_fields(self) -> dict[str, str | int]:
         """Return immutable admission pins stored on a new response job."""
         return {
             "implementation_digest": self.evaluator_implementation_digest,
@@ -230,7 +227,7 @@ def prepared_refresh_dependencies(
             reference = references.get(run["id"]) if run["membership"] == "reference" else None
             if run["archived"] or (reference is not None and reference.removed_at is not None):
                 continue
-            if admission.run_refusal(workspace_id, run["id"], spec.spec):
+            if admission.run_refusal(workspace_id, run["id"], spec.spec) is not None:
                 continue
             result[run["id"], response.id] = current_response_dependencies(
                 workspace_id=workspace_id,
@@ -306,7 +303,9 @@ def consumed_dependencies(
 class CurrentResponseDigests:
     """Recheck consumed inputs with caches scoped to one catalogue and plan read."""
 
-    def __init__(self, db: Session, epoch: int, plan_id: UUID | None, plan: dict | None) -> None:
+    def __init__(
+        self, db: Session, epoch: int, plan_id: UUID | None, plan: dict[str, Any] | None
+    ) -> None:
         self.db = db
         self.epoch = epoch
         self.plan_id = plan_id

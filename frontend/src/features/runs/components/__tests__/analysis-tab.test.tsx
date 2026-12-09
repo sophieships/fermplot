@@ -23,10 +23,7 @@ vi.mock(
   '@/lib/api/endpoints/runs',
   () =>
     ({
-      runsAPI: {
-        growthSuggestion: vi.fn(),
-        getData: vi.fn<typeof runsAPI.getData>(() => new Promise(() => {})),
-      },
+      runsAPI: { growthSuggestion: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));

@@ -127,7 +127,6 @@ const run: RunListItem = {
   product: null,
   model_key: null,
   operation_mode: null,
-  anomaly_profile: null,
   campaign: null,
   seed: null,
 };

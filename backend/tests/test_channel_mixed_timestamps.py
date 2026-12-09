@@ -53,7 +53,7 @@ INSTANT_OF = {
 
 
 @pytest.fixture
-def api_key(requires_postgres, monkeypatch, tmp_path):
+def auth(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
 
 
@@ -62,19 +62,19 @@ def actor(principal_factory):
     return principal_factory("viewer", workspace_id=INGEST_WORKSPACE_ID)
 
 
-def _ingest_in_berlin(client, api_key, content: str) -> tuple[str, dict]:
+def _ingest_in_berlin(client, auth, content: str) -> tuple[str, dict]:
     run_id = create_run("mixed timestamps")
     response = client.post(
         "/api/upload",
         data={"timezone": "Europe/Berlin", "run_id": run_id},
         files={"file": ("mixed.csv", io.BytesIO(content.encode()), "text/csv")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     detail = client.get(
-        f"/api/ingestions/{response.json()['job_id']}", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{response.json()['job_id']}", headers={"Authorization": auth}
     )
     assert detail.status_code == 200, detail.text
     return run_id, detail.json()
@@ -105,24 +105,24 @@ def _channel_zones(job_id: str) -> list[str | None]:
 @pytest.mark.parametrize(
     "content", [NAIVE_FIRST, OFFSET_FIRST], ids=["naive-first", "offset-first"]
 )
-def test_a_mixed_column_reads_every_point_at_its_instant(client, api_key, actor, content):
-    run_id, detail = _ingest_in_berlin(client, api_key, content)
+def test_a_mixed_column_reads_every_point_at_its_instant(client, auth, actor, content):
+    run_id, detail = _ingest_in_berlin(client, auth, content)
 
     assert detail["status"] == "completed", detail
     assert _series_instants(actor, run_id) == INSTANT_OF
     assert _channel_zones(detail["id"]) == ["Europe/Berlin"]
 
 
-def test_a_column_of_offsets_only_names_no_zone(client, api_key, actor):
-    run_id, detail = _ingest_in_berlin(client, api_key, OFFSET_ONLY)
+def test_a_column_of_offsets_only_names_no_zone(client, auth, actor):
+    run_id, detail = _ingest_in_berlin(client, auth, OFFSET_ONLY)
 
     assert detail["status"] == "completed", detail
     assert _series_instants(actor, run_id) == {0.2: INSTANT_OF[0.2], 0.4: INSTANT_OF[0.4]}
     assert _channel_zones(detail["id"]) == [None]
 
 
-def test_points_placed_in_two_zones_are_refused(client, api_key):
-    _run_id, detail = _ingest_in_berlin(client, api_key, NAIVE_FIRST)
+def test_points_placed_in_two_zones_are_refused(client, auth):
+    _run_id, detail = _ingest_in_berlin(client, auth, NAIVE_FIRST)
     job_id = UUID(detail["id"])
 
     with SessionLocal() as db:

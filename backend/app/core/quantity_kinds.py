@@ -20,6 +20,7 @@ SpeciesQuantityKind = Literal[
     "vessel_consumption_rate",
     "vessel_evolution_rate",
     "optical_density",
+    "partial_pressure",
 ]
 GasFlowQuantityKind = Literal[
     "inlet_gas_flow",
@@ -43,8 +44,13 @@ QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]
 SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
 GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))
+CUMULATIVE_KINDS: frozenset[str] = frozenset(
+    kind for kind in (*SPECIES_KINDS, *PLAIN_KINDS) if kind.startswith("cumulative_")
+)
 
 TITER_MASS_CONCENTRATION_UNIT = "g/L"
+CELL_DENSITY_ROOT = "10^6 cells/mL"
+REPORTED_IVCD_ROOT = "10^6 cell day/mL"
 PAIRED_TITER_SOURCE_UNITS = {"cell_content": "g/g", "mass_fraction": "wt%"}
 PAIRED_TITER_PARTNER_UNITS = {
     "cell_content": TITER_MASS_CONCENTRATION_UNIT,

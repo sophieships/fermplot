@@ -398,12 +398,9 @@ the design while the experiment is `planned` or `active`.
 - `active`: the experiment has started. A scientist starts it. The first run that a scientist
   assigns to a planned unit, or moves into the experiment, also starts it.
 - `completed`: a scientist wrote a conclusion and completed the experiment. Nobody can change
-  the design until a scientist opens the experiment again. An admin can also give this status
-  to a `legacy` experiment.
+  the design until a scientist opens the experiment again.
 - `archived`: an admin set the experiment aside. fermPlot does not delete it. An admin can
   restore it.
-- `legacy`: a person made the experiment before fermPlot had experiment designs. It stays `legacy`
-  until an admin gives it one of the other statuses.
 
 **Completion snapshot**:
 A fixed copy of the conclusion, design, runs and available response evidence at experiment

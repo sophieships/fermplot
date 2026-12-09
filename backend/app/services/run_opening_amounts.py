@@ -25,10 +25,9 @@ from app.models.domain import (
 )
 from app.schemas.run_opening_amounts import RunOpeningAmountDeclare, RunOpeningAmountRead
 from app.services.audit import stage_required_audit
+from app.services.balance.kernel import OpeningContext, RefusalReason
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import experiment_command_result, visible_experiment
-from app.services.reactor_record import OpeningContext
-from app.services.reactor_refusals import RefusalReason
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
 
@@ -106,7 +105,7 @@ def check_opening_amount(db: Session, workspace_id: UUID, run_id: UUID, species:
             Sample.sample_time_hours.between(inoculation, inoculation + OPENING_ASSAY_MAX_HOURS),
         )
     )
-    if not db.scalar(select(assay.exists())):
+    if db.scalar(select(assay.exists())) is not True:
         raise Refusal(RefusalKind.CONFLICT, RefusalReason.OPENING_AMOUNT_MISSING, species=species)
 
 

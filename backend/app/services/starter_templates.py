@@ -42,7 +42,7 @@ class TemplateItem:
     item_key: str
     kind: ArtifactKindName
     title: str
-    spec: dict
+    spec: dict[str, object]
     cites: tuple[str, ...] = ()
 
 
@@ -57,7 +57,7 @@ class StarterTemplate:
     slots: tuple[TemplateSlot, ...]
     items: tuple[TemplateItem, ...]
 
-    def definition(self) -> dict:
+    def definition(self) -> dict[str, object]:
         """Return the canonical declarative definition the template hash covers."""
         return {
             "key": self.key,
@@ -91,7 +91,7 @@ class StarterTemplate:
         return canonical_digest(self.definition(), ARTIFACT_V1)
 
 
-def _series_spec(title: str) -> dict:
+def _series_spec(title: str) -> dict[str, object]:
     return {
         "kind": "timeseries:v1",
         "title": {"$titled": title},
@@ -105,7 +105,7 @@ def _series_spec(title: str) -> dict:
     }
 
 
-def _table_query() -> dict:
+def _table_query() -> dict[str, str | dict[str, str]]:
     return {
         "kind": "table",
         "experiment_id": {"$slot": "experiment_id"},
@@ -113,7 +113,7 @@ def _table_query() -> dict:
     }
 
 
-def _narrative_spec(title: str) -> dict:
+def _narrative_spec(title: str) -> dict[str, object]:
     return {
         "kind": "markdown:v1",
         "title": {"$titled": title},

@@ -31,9 +31,10 @@ stages required audit atomically. Current mapping edits or an enqueued repair ca
 approve an older generation. Replayed metadata from another normalized row does not
 carry approval into a replacement generation.
 
-The existing `scientific_catalog_fingerprint` remains unchanged: chart evidence pins
-metric and unit content; the pilot validator separately freezes aliases and the full
-reviewed catalogue. Changing a stored unit/metric definition invalidates creation and
+The unit-evidence fingerprint pins metric and unit content. The pilot validator freezes
+aliases and the full reviewed catalogue. The broader
+[Run Data cache fingerprint](run-data.md#revision-addressed-cache) also pins the active
+registration. Changing a stored unit or metric definition invalidates creation and
 safe-review evidence conservatively. These checks do not enable an unapproved pilot
 metric or replace retained input and publication fences.
 
@@ -172,7 +173,9 @@ reprocessing is its repair.
 
 Only an exact catalogue match of the header, once its unit suffix is removed, is
 `exact`. A single candidate at or above the fuzzy threshold binds its metric with
-method `fuzzy` and waits for confirmation; several candidates leave the column unbound.
+method `fuzzy` and waits for confirmation. A column with zero or several candidates
+stays unbound. Header matching considers a metric with a cumulative quantity kind
+only for an exact match on its code, name or alternative name.
 
 The evidence schema version stays 1. Evidence written before this amendment has no
 `mapping_resolution_method` and proves no exact match: its row is admitted only when

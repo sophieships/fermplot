@@ -44,10 +44,10 @@ from app.models.domain import (
     ScientificManifestSource,
     TargetType,
 )
+from app.schemas.artifact_kpi import KpiPayload
 from app.schemas.artifacts import (
     ArtifactAttribution,
     ArtifactPayload,
-    KpiPayload,
     MarkdownPayload,
     ResponseTablePayload,
     SeriesPayload,
@@ -109,11 +109,10 @@ class PublicationRefused(HTTPException):
 
 
 def assert_human_publisher(actor: Principal) -> None:
-    """Refuse every credential that is not a human's own session.
+    """Require a human session or a development persona.
 
     Raises:
-        HTTPException: 403 ``human_publisher_required`` for a service principal, an API
-            key or any delegated credential, whatever role its membership carries.
+        HTTPException: 403 ``human_publisher_required`` for any other actor.
     """
     if actor.principal_type != "user" or actor.credential_type not in (None, "session"):
         raise PublicationRefused(403, "human_publisher_required")
@@ -252,7 +251,7 @@ def _assert_conspicuous_outcomes(item: PinnedItem) -> None:
         isinstance(payload, SeriesPayload) and (_retained_points(item) == 0 or not payload.series)
     ) or (
         isinstance(payload, KpiPayload)
-        and (payload.value is None or payload.eligible_count == 0 or not payload.contributors)
+        and (not payload.has_result or payload.eligible_count == 0 or not payload.contributors)
     )
     if empty:
         raise PublicationRefused(409, "publication_item_empty", item_key=item.pin.item_key)
@@ -308,7 +307,7 @@ def _assert_coherent(items: list[PinnedItem]) -> None:
         HTTPException: 409 ``publication_items_incoherent`` naming the identity kinds
             that disagree across items.
     """
-    observed: dict[tuple[str, object], set] = defaultdict(set)
+    observed: dict[tuple[str, object], set[int | str | UUID | None]] = defaultdict(set)
     for item in items:
         if isinstance(item.payload, EffectsPayload):
             for edge in item.edges:

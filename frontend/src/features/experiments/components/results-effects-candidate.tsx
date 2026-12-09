@@ -99,18 +99,30 @@ function Setting({
 
 function Candidates({ fit, response }: { fit: EffectsFit; response: ResponseEffects }) {
   const heading = useId();
-  if (!fit.candidates?.length) return null;
+  const { candidates = [], candidate_refusal: refusal } = fit;
+  if (!candidates.length && !refusal) return null;
+  const limitedResponses = refusal?.response_labels.join(', ') || 'the limited response';
+  const limitLabel = (refusal?.response_labels.length ?? 0) > 1 ? 'limits' : 'limit';
   return (
     <section aria-labelledby={heading} className="space-y-2 text-sm">
       <h4 id={heading} className="font-medium">
         Candidate for confirmation
       </h4>
-      {fit.candidates.some((candidate) => candidate.limits.length > 0) && (
+      {refusal && (
+        <p className="text-muted-foreground">
+          {refusal.reason === 'split_plot_candidate_search'
+            ? 'Candidate search is unavailable for split plots.'
+            : refusal.reason === 'limited_response_not_fitted'
+              ? `Could not fit ${limitedResponses} for the candidate search.`
+              : `No setting within the tested region meets the ${limitLabel} for ${limitedResponses}.`}
+        </p>
+      )}
+      {candidates.some((candidate) => candidate.limits.length > 0) && (
         <p className="text-muted-foreground">
           each limit at {percent(1 - fit.test_level)} for one new run
         </p>
       )}
-      {fit.candidates.map((candidate) => (
+      {candidates.map((candidate) => (
         <div key={JSON.stringify(candidate.coded)} className="rounded-md border bg-card">
           <Setting fit={fit} setting={candidate} />
           <div className="overflow-x-auto">

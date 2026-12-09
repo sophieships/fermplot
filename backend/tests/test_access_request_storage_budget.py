@@ -45,7 +45,7 @@ def approval(guarded_database, tmp_path, monkeypatch, api_client):
         with Session(engine) as db:
             yield db
 
-    operator = commit_platform_admin("Operator", human=True)
+    operator = commit_platform_admin("Operator")
     client = api_client(principal=operator, overrides={get_db: session})
     try:
         yield SimpleNamespace(client=client, engine=engine, root=tmp_path)
@@ -88,7 +88,6 @@ def _reserve_scalar(fixture, user_id: UUID, workspace_id: UUID) -> UUID:
         display_name="Ada Lovelace",
         principal_type="user",
         roles=[],
-        registered=True,
         active_workspace=WorkspaceAccess(id=workspace_id, slug="lab", name="Lab", role="admin"),
     )
     return storage.reserve_scientific_storage(

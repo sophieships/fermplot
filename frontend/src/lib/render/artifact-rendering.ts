@@ -123,6 +123,13 @@ export interface RenderKpi {
   statistic: string;
   scope: string;
   status: RenderStatus;
+  treatments?: {
+    key: string;
+    label: string;
+    text: string;
+    eligibleCount: number;
+    runLabels: string[];
+  }[];
 }
 
 interface RenderNarrative {

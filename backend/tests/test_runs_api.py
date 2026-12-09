@@ -1,13 +1,12 @@
 """Tests for run-centric API endpoints and authentication."""
 
-import hashlib
 import inspect
 import math
-import os
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import numpy as np
@@ -19,18 +18,16 @@ from starlette.requests import Request
 
 from app.api.endpoints.runs import get_run
 from app.core import performance
-from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.kernel.refusals import Refusal
 from app.models.domain import CHANNEL_QUALITY_CODES, Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.data_revision import parse_data_revision_wire
+from app.schemas.run_series import RunComparisonSeries, RunDataVariable
 from app.schemas.runs import (
     RunComparisonAlignment,
     RunComparisonRequest,
-    RunComparisonSeries,
     RunDataResponse,
-    RunDataVariable,
     RunSummary,
     RunUpdate,
 )
@@ -91,8 +88,7 @@ def _run_data_variable(**fields) -> RunDataVariable:
             for index in range(len(times))
         ],
         median_interval_hours=None,
-        gap_after=[False] * len(times),
-        gap_reasons=[None] * len(times),
+        breaks=[],
         qualities=fields.pop("qualities", ["good"] * len(times)),
         **fields,
     )
@@ -100,7 +96,7 @@ def _run_data_variable(**fields) -> RunDataVariable:
 
 def _run_data_response(**fields) -> RunDataResponse:
     return RunDataResponse(
-        series_representation="acquisition-v1",
+        series_representation="acquisition-v2",
         catalog_fingerprint="a" * 64,
         metric_definitions=[],
         samples=[],
@@ -138,80 +134,6 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
         frame=fields.pop("frame", "run_relative"),
         **fields,
     )
-
-
-class TestAuthMode:
-    """Tests for the get_auth_mode function."""
-
-    @pytest.mark.parametrize(
-        ("auth_mode", "env", "expected"),
-        [
-            ("api_key", "production", AuthMode.API_KEY),
-            ("disabled", "development", AuthMode.DISABLED),
-            (None, None, AuthMode.API_KEY),
-        ],
-        ids=["api_key", "disabled_in_development", "unset"],
-    )
-    def test_get_auth_mode_reads_the_environment(
-        self, monkeypatch: pytest.MonkeyPatch, auth_mode, env, expected
-    ):
-        for name, value in (("AUTH_MODE", auth_mode), ("ENV", env)):
-            if value is None:
-                monkeypatch.delenv(name, raising=False)
-            else:
-                monkeypatch.setenv(name, value)
-
-        assert get_auth_mode() == expected
-
-    @pytest.mark.parametrize(
-        ("auth_mode", "message"),
-        [
-            ("disabled", "AUTH_MODE=disabled only allowed"),
-            (
-                "not-a-mode",
-                "Invalid AUTH_MODE='not-a-mode'. Valid values: api_key, jwt, disabled.",
-            ),
-        ],
-        ids=["disabled_outside_development", "unknown_mode"],
-    )
-    def test_get_auth_mode_rejects_an_unusable_mode(
-        self, monkeypatch: pytest.MonkeyPatch, auth_mode, message
-    ):
-        monkeypatch.setenv("AUTH_MODE", auth_mode)
-        monkeypatch.setenv("ENV", "production")
-
-        with pytest.raises(RuntimeError, match=message):
-            get_auth_mode()
-
-
-class TestApiKeyVerification:
-    """Tests for API key verification."""
-
-    @pytest.mark.parametrize(
-        ("configured_key", "supplied_key", "expected"),
-        [
-            ("test-secret-key-12345", "test-secret-key-12345", True),
-            ("correct-key", "wrong-key", False),
-            ("correct-key", "", False),
-        ],
-        ids=["matching_key", "wrong_key", "empty_key"],
-    )
-    def testverify_api_key(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        configured_key: str,
-        supplied_key: str,
-        expected: bool,
-    ):
-        monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(configured_key.encode()).hexdigest())
-
-        assert verify_api_key(supplied_key) is expected
-
-    def testverify_api_key_no_hash_configured(self):
-        with patch.dict(os.environ, {}, clear=True):
-            os.environ.pop("API_KEY_HASH", None)
-            os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-            assert verify_api_key("any-key") is False
 
 
 class TestRunSchemas:
@@ -388,7 +310,7 @@ class TestRunSchemas:
 
     def test_run_comparison_request_normalizes_ids_metrics_and_quality(self):
         request = RunComparisonRequest(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             run_ids=[f" {RUN_A_ID.upper()} ", RUN_B_ID],
             metrics=["OD600", " pH ", "OD600"],
             quality=["good", "suspect", "good"],
@@ -407,7 +329,7 @@ class TestRunSchemas:
     def test_run_comparison_request_rejects_an_empty_quality_list(self):
         with pytest.raises(ValidationError, match="quality must include at least one value"):
             RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], quality=[]
+                series_representation="acquisition-v2", run_ids=[RUN_A_ID], quality=[]
             )
 
     def test_run_data_variable_rejects_qualities_not_paired_with_times(self):
@@ -454,19 +376,19 @@ class TestRunSchemas:
     def test_run_comparison_request_rejects_duplicate_ids(self):
         with pytest.raises(ValueError, match="must not contain duplicates"):
             RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_A_ID]
+                series_representation="acquisition-v2", run_ids=[RUN_A_ID, RUN_A_ID]
             )
 
     def test_run_comparison_request_rejects_invalid_run_id(self):
         with pytest.raises(ValidationError, match="invalid UUID"):
-            RunComparisonRequest(series_representation="acquisition-v1", run_ids=["run-a"])
+            RunComparisonRequest(series_representation="acquisition-v2", run_ids=["run-a"])
 
     @pytest.mark.acceptance
     def test_run_comparison_request_rejects_thirteenth_run(self):
         run_ids = [f"00000000-0000-4000-8000-{index:012d}" for index in range(13)]
 
         with pytest.raises(ValidationError, match="at most 12"):
-            RunComparisonRequest(series_representation="acquisition-v1", run_ids=run_ids)
+            RunComparisonRequest(series_representation="acquisition-v2", run_ids=run_ids)
 
     @pytest.mark.parametrize("seed", [-(2**63) - 1, 2**63])
     def test_run_summary_rejects_seed_outside_signed_bigint(self, seed):
@@ -503,7 +425,7 @@ class TestRunSchemas:
     def test_run_comparison_request_rejects_empty_context_fields(self):
         with pytest.raises(ValidationError, match="comparison context fields"):
             RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], phase_filter=" "
+                series_representation="acquisition-v2", run_ids=[RUN_A_ID], phase_filter=" "
             )
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
@@ -570,15 +492,22 @@ class TestRunEndpointsWithMocks:
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
             monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)
         monkeypatch.setattr(
+            "app.api.endpoints.runs.run_data_catalog_fingerprint", lambda db, **kwargs: "a" * 64
+        )
+        monkeypatch.setattr("app.services.scientific_catalog.active_plan", lambda db: None)
+        monkeypatch.setattr(
             "app.api.endpoints.runs.read_run_companions",
-            lambda db, run_id, **kwargs: {
-                "samples": [],
-                "assay_results": [],
-                "events": [],
-                "phases": [],
-                "sample_total": 0,
-                "assay_result_total": 0,
-            },
+            lambda db, run_id, **kwargs: (
+                {
+                    "samples": [],
+                    "events": [],
+                    "phases": [],
+                    "sample_total": 0,
+                    "assay_result_total": 0,
+                },
+                [],
+                [],
+            ),
         )
 
         def read_for_test(db, _actor, *, run_ids, **_kwargs):
@@ -677,6 +606,7 @@ class TestRunEndpointsWithMocks:
     def _create_mock_run(self, **overrides):
         run = MagicMock()
         run.id = overrides.get("id", uuid4())
+        run.vessel_id = overrides.get("vessel_id")
         run.name = overrides.get("name", "Test Run")
         run.status = overrides.get("status", "completed")
         run.data_revision = overrides.get("data_revision", 0)
@@ -695,7 +625,6 @@ class TestRunEndpointsWithMocks:
             "product",
             "model_key",
             "operation_mode",
-            "anomaly_profile",
             "campaign",
             "scale_l",
             "seed",
@@ -846,7 +775,6 @@ class TestRunEndpointsWithMocks:
                 product=None,
                 model_key=None,
                 operation_mode=None,
-                anomaly_profile=None,
                 campaign=None,
                 seed=None,
                 scale_l_min=None,
@@ -877,7 +805,6 @@ class TestRunEndpointsWithMocks:
             product=None,
             model_key=None,
             operation_mode=None,
-            anomaly_profile=None,
             campaign=None,
             seed=None,
             scale_l_min=None,
@@ -921,6 +848,7 @@ class TestRunEndpointsWithMocks:
         from app.api.endpoints.runs import get_run
 
         mock_db = MagicMock()
+        mock_db.scalar.return_value = None
         mock_query = MagicMock()
         mock_run = self._create_mock_run()
         mock_query.filter.return_value.filter.return_value.first.return_value = mock_run
@@ -1017,7 +945,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1080,7 +1008,7 @@ class TestRunEndpointsWithMocks:
 
         wire_response = Response()
         result = get_run_data(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             request=make_mock_request(),
             run_id=str(mock_run.id),
             response=wire_response,
@@ -1129,7 +1057,7 @@ class TestRunEndpointsWithMocks:
 
         with pytest.raises(HTTPException) as exc:
             get_run_data(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 request=make_mock_request(),
                 run_id=str(mock_run.id),
                 response=Response(),
@@ -1201,7 +1129,7 @@ class TestRunEndpointsWithMocks:
         if endpoint == "detail":
             read = partial(
                 get_run_data,
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_id=RUN_A_ID,
                 response=Response(),
                 max_points=10,
@@ -1211,7 +1139,7 @@ class TestRunEndpointsWithMocks:
             read = partial(
                 compare_runs,
                 comparison=RunComparisonRequest(
-                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                    series_representation="acquisition-v2", run_ids=[RUN_A_ID]
                 ),
             )
         with pytest.raises(RuntimeError, match="retained selector failed"):
@@ -1219,7 +1147,7 @@ class TestRunEndpointsWithMocks:
 
         assert all(Measurement not in call.args for call in mock_db.query.call_args_list)
 
-    @pytest.mark.parametrize("component", [None, "acquisition-v0"])
+    @pytest.mark.parametrize("component", [None, "acquisition-v0", "acquisition-v1"])
     def test_scientific_reads_reject_unaddressed_series_representation(
         self, component, api_client, principal_factory
     ):
@@ -1254,7 +1182,7 @@ class TestRunEndpointsWithMocks:
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(
             f"/api/runs/{RUN_A_ID}/data",
-            params={"series_representation": "acquisition-v1", "catalog": catalog},
+            params={"series_representation": "acquisition-v2", "catalog": catalog},
         )
 
         assert response.status_code == status, response.text
@@ -1270,7 +1198,7 @@ class TestRunEndpointsWithMocks:
         mock_db = MagicMock()
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(
-            f"/api/runs/run-1/data?series_representation=acquisition-v1&max_points={max_points}"
+            f"/api/runs/run-1/data?series_representation=acquisition-v2&max_points={max_points}"
         )
 
         assert response.status_code == 422
@@ -1286,7 +1214,7 @@ class TestRunEndpointsWithMocks:
 
         client = self._client_with_db(api_client, principal_factory, mock_db)
         response = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v1&quality=questionable"
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v2&quality=questionable"
         )
 
         assert response.status_code == 422
@@ -1368,7 +1296,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 metrics=["OD600", "pH"],
             ),
@@ -1432,7 +1360,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment="absolute",
@@ -1478,7 +1406,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 max_points_per_series=10,
@@ -1543,7 +1471,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment="absolute",
@@ -1603,7 +1531,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID, RUN_B_ID]
+                series_representation="acquisition-v2", run_ids=[RUN_A_ID, RUN_B_ID]
             ),
             actor=self.actor,
             db=mock_db,
@@ -1656,7 +1584,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID, RUN_B_ID],
                 requested_unit="g/L",
             ),
@@ -1698,7 +1626,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 requested_unit="g/L",
             ),
@@ -1727,7 +1655,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID], metrics=["OD600"]
+                series_representation="acquisition-v2", run_ids=[RUN_A_ID], metrics=["OD600"]
             ),
             actor=self.actor,
             db=mock_db,
@@ -1765,7 +1693,7 @@ class TestRunEndpointsWithMocks:
             result = compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(
-                    series_representation="acquisition-v1", run_ids=[RUN_A_ID]
+                    series_representation="acquisition-v2", run_ids=[RUN_A_ID]
                 ),
                 actor=self.actor,
                 db=mock_db,
@@ -1823,7 +1751,7 @@ class TestRunEndpointsWithMocks:
         return compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 alignment=alignment,
@@ -1894,7 +1822,7 @@ class TestRunEndpointsWithMocks:
             compare_runs(
                 request=make_mock_request(),
                 comparison=RunComparisonRequest(
-                    series_representation="acquisition-v1",
+                    series_representation="acquisition-v2",
                     run_ids=[RUN_A_ID],
                     metrics=["OD600"],
                     phase_filter="production",
@@ -1936,7 +1864,7 @@ class TestRunEndpointsWithMocks:
         result = compare_runs(
             request=make_mock_request(),
             comparison=RunComparisonRequest(
-                series_representation="acquisition-v1",
+                series_representation="acquisition-v2",
                 run_ids=[RUN_A_ID],
                 metrics=["OD600"],
                 phase_filter="production",
@@ -1954,7 +1882,7 @@ class TestRunEndpointsWithMocks:
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [RUN_A_ID],
                 "max_points_per_series": 9,
             },
@@ -1993,6 +1921,8 @@ class TestRunEndpointsWithMocks:
 class FakeRunMutationDB:
     """DB double recording staged audit rows, flushes, commits, and refreshes."""
 
+    no_autoflush = nullcontext()
+
     def __init__(self, run=None):
         self.run = run
         self.query_object = None
@@ -2010,11 +1940,12 @@ class FakeRunMutationDB:
         if statement.is_select:
             result = MagicMock()
             result.mappings.return_value.all.return_value = []
+            result.one.return_value = (None, 0)
             return result
         self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
 
     def scalar(self, statement):
-        return False
+        return None
 
     def flush(self):
         self.flushes += 1
@@ -2033,6 +1964,7 @@ def _stored_run(**overrides):
         "id": uuid4(),
         "workspace_id": uuid4(),
         "experiment_id": None,
+        "vessel_id": None,
         "name": "Fed-batch 12",
         "description": "Original description",
         "status": "completed",
@@ -2118,13 +2050,13 @@ def test_immutable_dataset_fields_have_declared_freshness_owners():
 def test_comparison_expectations_reject_numeric_revisions_and_wrong_order():
     with pytest.raises(ValidationError, match="canonical decimal string"):
         RunComparisonRequest(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             run_ids=[RUN_A_ID],
             expected_revisions=[{"run_id": RUN_A_ID, "expected_data_revision": 0}],
         )
     with pytest.raises(ValidationError, match="must match run_ids in order"):
         RunComparisonRequest(
-            series_representation="acquisition-v1",
+            series_representation="acquisition-v2",
             run_ids=[RUN_A_ID, RUN_B_ID],
             expected_revisions=[
                 {"run_id": RUN_B_ID, "expected_data_revision": "0"},

@@ -154,23 +154,33 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
     sites = tuple(SITE_TIMEZONES)
     for idx in range(run_count):
         program = PROGRAMS[idx % len(PROGRAMS)]
+        program_name = program["program"]
+        model_key = program["model_key"]
+        base_feed_start_h = program["feed_start_h"]
+        base_induction_h = program["induction_h"]
+        if not isinstance(program_name, str) or not isinstance(model_key, str):
+            raise ValueError(f"Expected text for program and model_key in {program!r}")
+        if not isinstance(base_feed_start_h, (int, float)) or not isinstance(
+            base_induction_h, (int, float)
+        ):
+            raise ValueError(f"Expected numbers for feed_start_h and induction_h in {program!r}")
         site = sites[(idx // len(PROGRAMS)) % len(sites)]
         scale_l = SCALES_L[(idx // (len(PROGRAMS) * len(sites))) % len(SCALES_L)]
         anomaly_profile = _anomaly_profile(idx)
         seed = 300_000 + idx + 1
         run_number = idx + 1
-        run_name = f"{program['program'].lower()}_{site.split()[0].lower()}_{run_number:04d}"
+        run_name = f"{program_name.lower()}_{site.split()[0].lower()}_{run_number:04d}"
         pathologies = _pathologies(run_number, anomaly_profile)
         tags = [
             "company_history",
-            program["model_key"],
+            model_key,
             anomaly_profile,
             f"scale_{int(scale_l)}l",
             site.lower().replace(" ", "_"),
         ]
-        feed_start_h = program["feed_start_h"] * (0.94 + 0.012 * (idx % 9))
-        induction_h = program["induction_h"] * (0.95 + 0.01 * ((idx + 3) % 9))
-        if program["induction_h"] >= program["feed_start_h"]:
+        feed_start_h = base_feed_start_h * (0.94 + 0.012 * (idx % 9))
+        induction_h = base_induction_h * (0.95 + 0.01 * ((idx + 3) % 9))
+        if base_induction_h >= base_feed_start_h:
             # Independent jitters can put induction before feed start when base hours tie
             # (#549); clamp to keep the program's ordering.
             induction_h = max(induction_h, feed_start_h)
@@ -193,7 +203,7 @@ def _build_company_history(name: str, run_count: int) -> CampaignRecipe:
                 name=run_name,
                 seed=seed,
                 corpus_run_key=f"company_history:{run_number:04d}",
-                recipe=program["model_key"],
+                recipe=model_key,
                 overrides=overrides,
                 pathologies=pathologies,
             )

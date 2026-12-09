@@ -33,10 +33,12 @@ export const ReasonCodeSchema = z.enum([
 ]);
 export const BalanceMethodSchema = z.enum([
   'net_formation:v1',
+  'volumetric_productivity:v1',
   'yield:v1',
   'growth_rate_on_amounts:v1',
   'specific_rate:v1',
   'mean_specific_rate:v1',
+  'viable_cell_integrals:v1',
   'closure:v1',
   'mass_closure:v1',
 ]);
@@ -177,7 +179,16 @@ export const RetainedBalanceResultSchema = z
     solution: z.string().nullable(),
     size_g: z.number().nullable(),
     evaluator_version: CountSchema,
-    unit: z.enum(['1', 'g', '1/h', 'g/(g·h)']),
+    unit: z.enum([
+      '1',
+      'g',
+      '1/h',
+      'g/(g·h)',
+      'g/(L·h)',
+      'pg/cell/day',
+      'pmol/cell/day',
+      'cells·day',
+    ]),
     basis: z.enum(['g/g', 'mol/mol']).nullable(),
     bounds: z
       .object({
@@ -252,6 +263,29 @@ export const RetainedBalanceResultSchema = z
     closure: EvidenceRecordSchema.nullable(),
     mass_closure: EvidenceRecordSchema.nullable(),
     gas: EvidenceRecordSchema.nullable(),
+    productivity: z
+      .strictObject({
+        sample_share: z.number().min(0),
+        turnaround_label: z.literal('excludes turnaround').nullable().optional(),
+        start_event_id: UuidSchema.nullable().optional(),
+        start_event_kind: z.string().nullable().optional(),
+      })
+      .nullable()
+      .optional(),
+    viable_cell_integrals: z
+      .strictObject({
+        ivcc_cell_days: z.number(),
+        ivcd_cell_days_per_l: z.number(),
+        reported: z
+          .strictObject({
+            time_hours: z.number(),
+            value_cell_days_per_l: z.number(),
+            reading_times_hours: z.array(z.number()).optional(),
+          })
+          .nullable(),
+      })
+      .nullable()
+      .optional(),
   })
   .refine(balanceOutcomeMatchesPayload, 'The balance outcome must match its value or bounds.');
 

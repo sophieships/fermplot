@@ -47,12 +47,12 @@ TEMP = "Temp (°C)"
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    auth = prepare_ingest_env(monkeypatch, tmp_path)
     adopt_default_units({"temperature": "C", "ph": "pH", "do": "%"})
-    return api_key
+    return auth
 
 
-def _upload(client, api_key, run_id, data, layout, *, filename="export.csv", **form):
+def _upload(client, auth, run_id, data, layout, *, filename="export.csv", **form):
     fields = {"run_id": run_id, "timezone": "UTC", **form}
     if layout is not None:
         fields["layout_profile"] = layout if isinstance(layout, str) else json.dumps(layout)
@@ -60,12 +60,12 @@ def _upload(client, api_key, run_id, data, layout, *, filename="export.csv", **f
         "/api/upload",
         data=fields,
         files={"file": (filename, data, "text/csv")},
-        headers=keyed({"X-Api-Key": api_key}),
+        headers=keyed({"Authorization": auth}),
     )
 
 
-def _job(client, api_key, job_id) -> dict:
-    response = client.get(f"/api/ingestions/{job_id}", headers={"X-Api-Key": api_key})
+def _job(client, auth, job_id) -> dict:
+    response = client.get(f"/api/ingestions/{job_id}", headers={"Authorization": auth})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -80,11 +80,11 @@ def _run_worker(*, refusal: str | None = None) -> None:
                 worker.run_once()
 
 
-def _import(client, api_key, run_id, name, layout, **form) -> dict:
-    response = _upload(client, api_key, run_id, stress_bytes(name), layout, **form)
+def _import(client, auth, run_id, name, layout, **form) -> dict:
+    response = _upload(client, auth, run_id, stress_bytes(name), layout, **form)
     assert response.status_code == 202, response.text
     _run_worker()
-    detail = _job(client, api_key, response.json()["job_id"])
+    detail = _job(client, auth, response.json()["job_id"])
     assert detail["status"] == "completed", detail
     return detail
 
@@ -104,11 +104,11 @@ def _records(job_id: str) -> list[tuple]:
         )
 
 
-def _run_data(client, api_key, run_id) -> dict:
+def _run_data(client, auth, run_id) -> dict:
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
-        headers={"X-Api-Key": api_key},
+        params={"series_representation": "acquisition-v2"},
+        headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
     return {
@@ -262,7 +262,7 @@ def test_reprocess_reads_the_stored_profile_into_the_same_records(ingest_env, cl
 
     response = client.post(
         f"/api/ingestions/{first['data_source_id']}/reprocess",
-        headers=keyed({"X-Api-Key": ingest_env}),
+        headers=keyed({"Authorization": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     _run_worker()
@@ -425,7 +425,7 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
 
     assert plain.status_code == 400, plain.text
     assert profiled.status_code == 202, profiled.text
-    limits = client.get("/api/upload/limits", headers={"X-Api-Key": ingest_env}).json()
+    limits = client.get("/api/upload/limits", headers={"Authorization": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
     assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".xlsx"]
     assert "text/tab-separated-values" in limits["layout_profile_media_types"]

@@ -12,10 +12,9 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGrowthSuggestion } from '@/features/runs/hooks/use-growth-suggestion';
-import { useRunData } from '@/features/runs/hooks/use-run-data';
 import type { GrowthSuggestion } from '@/lib/api/endpoints/runs';
 import { acquisitionTitleSuffixes } from '@/lib/series-identity';
-import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
+import { formatUnitSymbol } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
 
 function rounded(value: number): string {
@@ -40,10 +39,19 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
 
 function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactElement | null {
   if (suggestion.outcome === 'no_biomass_metric') {
-    return <p className="text-sm text-muted-foreground">No biomass metric on this run</p>;
+    return <p className="text-sm text-muted-foreground">{suggestion.message}</p>;
   }
   if (suggestion.outcome === 'metric_choice_required') {
-    return <p className="text-sm text-muted-foreground">More than one biomass metric</p>;
+    return (
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">More than one biomass metric</p>
+        <ul className="text-sm" aria-label="Biomass candidates">
+          {suggestion.candidates.map(({ metric }) => (
+            <li key={metric.id}>{metric.name}</li>
+          ))}
+        </ul>
+      </div>
+    );
   }
   if (suggestion.outcome === 'series_choice_required') {
     const series = suggestion.candidates.flatMap((candidate) =>
@@ -122,24 +130,16 @@ export function GrowthSuggestionCard({
 }: GrowthSuggestionCardProps): React.ReactElement {
   const [metricId, setMetricId] = useState<string | null>(null);
   const [includeSuspect, setIncludeSuspect] = useState(false);
-  const suggestion = useGrowthSuggestion(runId, dataRevision, { metricId, includeSuspect });
-  const { availableVariables } = useRunData(runId, dataRevision, { catalog: catalogFingerprint });
-
+  const initial = useGrowthSuggestion(runId, dataRevision, catalogFingerprint, {
+    metricId: null,
+    includeSuspect: false,
+  });
+  const suggestion = useGrowthSuggestion(runId, dataRevision, catalogFingerprint, {
+    metricId,
+    includeSuspect,
+  });
   const answered = suggestion.data;
-  const metrics = new Map<string, string>();
-  for (const metric of [
-    ...(answered?.metric ? [answered.metric] : []),
-    ...(answered?.candidates ?? []).map((candidate) => candidate.metric),
-  ]) {
-    metrics.set(metric.id, metric.name);
-  }
-  for (const variable of availableVariables) {
-    const id = variable.descriptor.metric_id;
-    if (!metrics.has(id)) {
-      metrics.set(id, metricNameWithoutUnit(variable.variable_display_name, variable.unit ?? null));
-    }
-  }
-  const options = [...metrics].sort(([, left], [, right]) => left.localeCompare(right));
+  const options = answered?.available_metrics ?? initial.data?.available_metrics ?? [];
 
   let body: React.ReactNode;
   if (suggestion.isError) {
@@ -162,7 +162,7 @@ export function GrowthSuggestionCard({
               <SelectValue placeholder="Choose a metric" />
             </SelectTrigger>
             <SelectContent>
-              {options.map(([id, name]) => (
+              {options.map(({ id, name }) => (
                 <SelectItem key={id} value={id}>
                   {name}
                 </SelectItem>

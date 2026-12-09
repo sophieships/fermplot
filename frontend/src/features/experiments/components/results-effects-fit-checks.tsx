@@ -17,6 +17,7 @@ const FIT_CHECK_REASONS: Record<NonNullable<FitChecks['pure_error']['reason']>, 
   no_lack_of_fit_df: 'No lack-of-fit degrees of freedom',
   curvature_not_applicable: 'Requires two non-center levels per numeric factor and a center run',
   curvature_not_estimable: 'The design and model cannot isolate curvature',
+  split_plot: 'Unavailable for split plots',
 };
 
 const FIT_WARNINGS: Record<Exclude<EffectsFit['warnings'][number], 'blocks_differ'>, string> = {

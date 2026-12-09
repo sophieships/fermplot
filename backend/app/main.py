@@ -87,6 +87,7 @@ from app.api.endpoints import (
     units,
     upload,
     users,
+    vessels,
 )
 from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import (
@@ -97,7 +98,7 @@ from app.api.refusals import (
     refusal_response,
 )
 from app.core.access_log import install_access_log_redaction
-from app.core.auth_config import get_auth_mode
+from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.mail import email_backend
@@ -105,6 +106,7 @@ from app.core.origins import allowed_origins
 from app.core.passwords import warm_password_hasher
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled
 from app.core.rate_limit import limiter
+from app.core.tokens import validate_token_config
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import (
@@ -134,8 +136,12 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         RuntimeError: If ``EMAIL_BACKEND`` names no known backend. The first send runs
             as a background task after a 202, where a typo would lose the notification
             silently.
+        RuntimeError: If ``PRIVACY_NOTICE_URL`` is not an absolute http or https URL.
+            The sign-in pages would otherwise fail to load.
     """
-    get_auth_mode()
+    if get_auth_mode() == AuthMode.JWT:
+        validate_token_config()
+    privacy_notice_url()
     configured_capabilities()
     email_backend()
     warm_password_hasher()
@@ -361,6 +367,7 @@ app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
+app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
 app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
 app.include_router(run_opening_amounts.router, prefix="/api", tags=["runs"])

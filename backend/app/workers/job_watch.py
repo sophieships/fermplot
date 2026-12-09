@@ -14,6 +14,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from contextvars import copy_context
 from time import monotonic
 from typing import Any
 
@@ -134,15 +135,15 @@ def run_watched(
         end_on_failed_heartbeat=exit_process if heartbeat_failure_exits else None,
     )
     name = threading.current_thread().name
-    watcher = threading.Thread(target=watch.run, name=f"{name}-watch")
+    watcher = threading.Thread(target=copy_context().run, args=(watch.run,), name=f"{name}-watch")
     # A timer of its own, so a heartbeat blocked on a dead connection cannot hold the
     # overrun back; it stays armed until the watch has returned for the same reason.
     backstop = None
     if deadline is not None:
         backstop = threading.Timer(
             max(deadline + TERMINATE_GRACE_SECONDS - monotonic(), 0),
-            _end_overrun,
-            (exit_process,),
+            copy_context().run,
+            (_end_overrun, exit_process),
         )
         backstop.name = f"{name}-backstop"
         backstop.daemon = True

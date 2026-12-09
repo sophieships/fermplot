@@ -8,18 +8,17 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.endpoints.metric_reads import (
     METRIC_MISSING,
     build_metric_response,
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
-from app.api.refusals import TEXT, coded_refusal, validation_responses
+from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -47,7 +46,9 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 from app.services.gas_flow_check import canonical_unit_problem
+from app.services.global_commands import lock_catalog, run_global_command
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
+from app.services.scientific_catalog import METRIC_ROLE_IN_USE, require_unused_harvest_titer_metric
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -192,15 +193,12 @@ def _run_catalog_command[ResultT](
     operation: str,
     conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
-    def lock_catalogue() -> None:
-        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK})
-
-    return run_platform_command(
+    return run_global_command(
         db,
         actor,
-        operation=operation,
+        audit_operation=operation,
         handler=lambda _deadline: stage(),
-        serializer=lock_catalogue,
+        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
         errors=_integrity_conflict(*conflict),
     )
 
@@ -391,6 +389,7 @@ def create_metric(
             wavelength=metric_data.wavelength,
             assay_type=metric_data.assay_type,
             quantity_kind=metric_data.quantity_kind,
+            analysis_role=metric_data.analysis_role,
             species=metric_data.species,
             reported_as=metric_data.reported_as,
             is_timeseries=metric_data.is_timeseries,
@@ -434,8 +433,14 @@ def _stage_metric_update(
     db: Session, actor: Principal, audit: AuditContext, code: str, metric_data: MetricUpdate
 ) -> MetricResponse:
     metric = get_metric_or_404(code, db)
-    pre_change_snapshot = metric_snapshot(db, metric)
     update_data = metric_data.model_dump(exclude_unset=True)
+    if (
+        "analysis_role" in update_data
+        and metric.analysis_role == "product"
+        and metric_data.analysis_role != "product"
+    ):
+        require_unused_harvest_titer_metric(db, metric.id)
+    pre_change_snapshot = metric_snapshot(db, metric)
     update_data.pop("sub_metrics", None)
     skipped_fields: list[tuple[str, str]] = []
 
@@ -475,7 +480,15 @@ def _stage_metric_update(
     "/metrics/{code}",
     response_model=MetricResponse,
     response_model_by_alias=False,
-    responses={**validation_responses(*_CATALOGUE_REFUSALS), **METRIC_MISSING},
+    responses={
+        **validation_responses(*_CATALOGUE_REFUSALS),
+        **METRIC_MISSING,
+        **refusal_responses(
+            409,
+            "Metric update conflict",
+            coded_refusal(METRIC_ROLE_IN_USE, message=TEXT, response_count=INTEGER),
+        ),
+    },
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)

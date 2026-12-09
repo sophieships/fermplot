@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import threading
-from time import monotonic, sleep
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.api.endpoints import api_tokens
 from app.db.ensure_demo_user import deactivate_demo_user
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -20,7 +20,7 @@ from app.db.seeds.workspaces import (
 from app.models.domain import DelegatedCredential
 from app.services.command_receipts import advisory_lock_key
 from app.services.delegated_credentials import ISSUANCE_LOCK
-from tests.database_synchronization import wait_for_advisory_lock_waiter
+from tests.database_synchronization import wait_for_advisory_lock_waiter, wait_for_lock_waiters
 from tests.delegated_fixtures import (
     ADMIN,
     HUMAN,
@@ -110,6 +110,78 @@ def test_deactivating_and_reactivating_a_user_leaves_the_credential_revoked(mint
     assert deactivated.status_code == 200, deactivated.text
     assert reactivated.status_code == 200, reactivated.text
     _assert_revoked(client, engine, secret, token_id, "user_deactivated")
+
+
+@pytest.mark.parametrize("reason", ["membership_revoked", "user_deactivated"])
+def test_a_credential_minted_while_its_authority_is_removed_is_revoked(delegated, reason):
+    client, engine = delegated
+    admin = _signed_in(ADMIN)
+    user = f"/api/users/{DEVELOPER_USER_ID}"
+    issuance = advisory_lock_key(DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, ISSUANCE_LOCK)
+
+    def remove():
+        if reason == "membership_revoked":
+            return admin.delete(f"{user}/memberships/{SANDBOX}")
+        return admin.patch(user, json={"is_active": False})
+
+    with ThreadPoolExecutor(max_workers=2) as pool, Session(engine) as blocker:
+        blocker.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": issuance})
+        minting = pool.submit(_mint, client)
+        wait_for_advisory_lock_waiter(blocker, issuance)
+        removing = pool.submit(remove)
+        wait_for_lock_waiters(blocker, minimum_waiters=2)
+        blocker.rollback()
+        secret, payload = minting.result(timeout=10)
+        removed = removing.result(timeout=10)
+
+    assert removed.status_code == 200, removed.text
+    if reason == "membership_revoked":
+        restored = admin.post(
+            f"{user}/memberships", json={"workspace_id": SANDBOX, "role": "scientist"}
+        )
+    else:
+        restored = admin.patch(user, json={"is_active": True})
+    assert restored.status_code == 200, restored.text
+    _assert_revoked(client, engine, secret, payload["credential"]["id"], reason)
+
+
+@pytest.mark.parametrize("change", ["membership_removed", "account_reactivated"])
+def test_a_mint_refuses_authority_lost_after_request_admission(delegated, monkeypatch, change):
+    client, engine = delegated
+    admin = _signed_in(ADMIN)
+    create_credential = api_tokens.create_credential
+    user = f"/api/users/{DEVELOPER_USER_ID}"
+
+    def remove_then_mint(*args, **kwargs):
+        if change == "membership_removed":
+            removed = admin.delete(f"{user}/memberships/{SANDBOX}")
+            assert removed.status_code == 200, removed.text
+        else:
+            deactivated = admin.patch(user, json={"is_active": False})
+            reactivated = admin.patch(user, json={"is_active": True})
+            assert deactivated.status_code == reactivated.status_code == 200
+        return create_credential(*args, **kwargs)
+
+    monkeypatch.setattr(api_tokens, "create_credential", remove_then_mint)
+    response = client.post(
+        "/api/api-tokens",
+        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
+        json={
+            "name": "queued agent",
+            "scopes": ["data:read"],
+            "role_ceiling": "viewer",
+            "resource_mode": "workspace",
+        },
+    )
+
+    if change == "membership_removed":
+        assert response.status_code == 404, response.text
+        assert response.json() == NOT_FOUND
+    else:
+        assert response.status_code == 401, response.text
+        assert response.json() == {"detail": {"code": "credential_revoked"}}
+    with Session(engine) as db:
+        assert db.query(DelegatedCredential).count() == 0
 
 
 def test_closing_the_demo_account_revokes_its_credentials(delegated):
@@ -217,57 +289,3 @@ def test_the_holder_still_revokes_their_own_credential(minted):
 
     assert revoked.status_code == 200, revoked.text
     _assert_revoked(client, engine, secret, token_id, "revoked_by_holder")
-
-
-def _wait_for_waiters(observer: Session, count: int) -> None:
-    deadline = monotonic() + 10
-    waiting = text("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted")
-    while observer.scalar(waiting) < count:
-        assert monotonic() < deadline, f"fewer than {count} sessions waited"
-        sleep(0.01)
-
-
-def test_a_credential_minted_while_the_membership_is_removed_is_revoked(delegated):
-    client, engine = delegated
-    admin = _signed_in(ADMIN)
-    issuance = advisory_lock_key(DEVELOPMENT_SANDBOX_ID, DEVELOPER_USER_ID, ISSUANCE_LOCK)
-    answers: dict[str, object] = {}
-
-    def mint() -> None:
-        answers["mint"] = client.post(
-            "/api/api-tokens",
-            headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-            json={
-                "name": "racing agent",
-                "scopes": ["data:read"],
-                "role_ceiling": "viewer",
-                "resource_mode": "workspace",
-            },
-        )
-
-    def remove() -> None:
-        answers["remove"] = admin.delete(f"/api/users/{DEVELOPER_USER_ID}/memberships/{SANDBOX}")
-
-    with Session(engine) as blocker:
-        blocker.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": issuance})
-        minting = threading.Thread(target=mint)
-        minting.start()
-        wait_for_advisory_lock_waiter(blocker, issuance)
-        removing = threading.Thread(target=remove)
-        removing.start()
-        _wait_for_waiters(blocker, 2)
-        blocker.rollback()
-    minting.join(timeout=10)
-    removing.join(timeout=10)
-
-    assert answers["mint"].status_code == 201, answers["mint"].text
-    assert answers["remove"].status_code == 200, answers["remove"].text
-    with Session(engine) as db:
-        held = db.scalars(
-            select(DelegatedCredential.id).where(
-                DelegatedCredential.user_id == DEVELOPER_USER_ID,
-                DelegatedCredential.workspace_id == DEVELOPMENT_SANDBOX_ID,
-            )
-        ).all()
-    assert [str(token_id) for token_id in held] == [answers["mint"].json()["credential"]["id"]]
-    _assert_recorded(engine, held[0], "membership_revoked")

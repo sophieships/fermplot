@@ -281,11 +281,11 @@ _INSERT_ATTRIBUTED_BOARD = text(
     INSERT INTO boards (
         id, workspace_id, title, item_count,
         principal_id, principal_type, actor_name, credential_kind,
-        session_id, credential_expires_at, api_key_fingerprint
+        session_id, credential_expires_at
     ) VALUES (
         :id, :workspace_id, 'Delegated board', 0,
         :principal_id, :principal_type, 'Bench agent', :credential_kind,
-        :session_id, :credential_expires_at, :api_key_fingerprint
+        :session_id, :credential_expires_at
     )
     """
 )
@@ -302,7 +302,6 @@ def test_a_board_records_the_same_credential_kinds_an_artifact_does(populated):
         "credential_kind": "delegated",
         "session_id": None,
         "credential_expires_at": datetime(2030, 1, 1, tzinfo=timezone.utc),
-        "api_key_fingerprint": None,
     }
     with engine.begin() as connection:
         connection.execute(_INSERT_ATTRIBUTED_BOARD, delegated)

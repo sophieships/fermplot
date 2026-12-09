@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -25,7 +25,7 @@ from tests.test_curation_reprocess import (
     _run_reprocess,
     _upload_and_ingest,
 )
-from tests.unit_resolution_support import authorize_ingest_api_key, keyed, seen_channel
+from tests.unit_resolution_support import ingest_session, keyed, seen_channel
 
 GLUCOSE = "Glucose (g/L)"
 OD = "OD 600"
@@ -37,10 +37,9 @@ class Curation:
     """The curation API as one scientist drives it."""
 
     def __init__(self, client, monkeypatch):
-        api_key = f"point-overrides-{uuid4()}"
-        authorize_ingest_api_key(monkeypatch, api_key)
+        auth = ingest_session()
         self._client = client
-        self._headers = {"X-Api-Key": api_key}
+        self._headers = {"Authorization": auth}
 
     def post(self, path: str, **body) -> str:
         response = self._client.post(

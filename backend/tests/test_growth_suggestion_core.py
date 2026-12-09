@@ -20,8 +20,8 @@ from tests.growth_suggestion_support import (
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
-def _stored(client, api_key, run_id):
-    headers = {"X-Api-Key": api_key}
+def _stored(client, auth, run_id):
+    headers = {"Authorization": auth}
     analyses = client.get("/api/analysis-runs", params={"run_id": run_id}, headers=headers)
     run = client.get(f"/api/runs/{run_id}", headers=headers)
     assert analyses.status_code == 200, analyses.text
@@ -32,23 +32,23 @@ def _stored(client, api_key, run_id):
 def test_a_suggestion_stores_no_analysis_and_leaves_the_revision(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare(monkeypatch, tmp_path)
-    run_id = seed_run(client, api_key, csv(**{DCW: GROWING}))
-    before = _stored(client, api_key, run_id)
+    auth = prepare(monkeypatch, tmp_path)
+    run_id = seed_run(client, auth, csv(**{DCW: GROWING}))
+    before = _stored(client, auth, run_id)
 
-    response = suggestion(client, api_key, run_id)
+    response = suggestion(client, auth, run_id)
 
     assert response.status_code == 200, response.text
     assert response.json()["outcome"] == "suggested"
     assert response.json()["data_revision"] == before[1]
-    assert _stored(client, api_key, run_id) == before
+    assert _stored(client, auth, run_id) == before
     assert before[0]["total"] == 0
 
 
 def test_a_run_of_another_workspace_reads_as_not_found(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    api_key = prepare(monkeypatch, tmp_path)
+    auth = prepare(monkeypatch, tmp_path)
     with SessionLocal() as db:
         workspace = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other lab")
         run = Run(id=uuid4(), workspace_id=workspace.id, name="Hidden", status="completed")
@@ -58,7 +58,7 @@ def test_a_run_of_another_workspace_reads_as_not_found(
         db.commit()
         hidden = str(run.id)
 
-    responses = [suggestion(client, api_key, run_id) for run_id in (hidden, str(uuid4()))]
+    responses = [suggestion(client, auth, run_id) for run_id in (hidden, str(uuid4()))]
 
     assert [response.status_code for response in responses] == [404, 404]
     assert responses[0].json() == responses[1].json() == {"detail": {"code": "not_found"}}

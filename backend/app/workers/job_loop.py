@@ -20,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.clock import database_now
+from app.core.request_logging import RequestLogContext, request_id_context
 from app.services.scientific_admission import expire_preparations
 from app.workers import job_backends, job_queue
 from app.workers.job_backends import WORKER_STOPPED
@@ -101,6 +102,8 @@ class KindLoop:
         self.current = claimed.token
         policy = self._kind.policy
         outcome: JobRefused | None = JobRefused("internal_error")
+        context = RequestLogContext(claimed.request_id) if claimed.request_id else None
+        request_token = request_id_context.set(context)
         try:
             deadline = (
                 self._deadline_monotonic(claimed.claimed_at + self._wall)
@@ -147,6 +150,7 @@ class KindLoop:
                     )
             finally:
                 self.current = None
+                request_id_context.reset(request_token)
 
     def _outcome(
         self, claimed: JobClaim, stop: threading.Event, deadline: float | None
