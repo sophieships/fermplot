@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from app.db.corpus.loader import load_corpus, read_manifest
 from app.db.seeds.runner import seed_metrics
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
@@ -41,7 +42,6 @@ from scripts.synth_data.demo_recipes import (
     build_sandbox_manifest,
 )
 from scripts.synth_data.demo_reset import reset_workspace
-from scripts.synth_data.load_corpus import load_corpus, read_manifest
 
 
 def test_checked_in_sandbox_manifest_is_reproducible(tmp_path):

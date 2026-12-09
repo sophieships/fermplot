@@ -7,11 +7,10 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from app.db.corpus.loader import refresh_development_preview
+from app.db.corpus.loader import CorpusLoadSummary, load_corpus, refresh_development_preview
 from app.models.domain import Workspace
 from scripts.synth_data.campaign_factory import build_campaign
 from scripts.synth_data.demo_recipes import SANDBOX_MANIFEST
-from scripts.synth_data.load_corpus import CorpusLoadSummary, load_corpus
 from scripts.synth_data.models import RunRecipe
 from scripts.synth_data.simulator import simulate_campaign
 
