@@ -369,7 +369,7 @@ def _iter_members(
             _write_json(
                 archive,
                 "run.json",
-                run_detail_read(db, run).model_dump(mode="json", by_alias=True),
+                run_detail_read(db, actor, run).model_dump(mode="json", by_alias=True),
             )
             yield from _write_json_array(
                 archive, buffer, "curation_actions.json", _curation_actions(db, run)

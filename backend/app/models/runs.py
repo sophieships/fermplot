@@ -47,6 +47,7 @@ class Run(Base):
         id: Primary key UUID, auto-generated.
         workspace_id: Required direct workspace owner.
         experiment_id: Optional reference to parent experiment.
+        vessel_id: Optional vessel in the run's workspace.
         name: Run name/identifier.
         description: Run description.
         status: Run status (draft, running, completed, archived).
@@ -129,6 +130,17 @@ class Run(Base):
         Index("idx_runs_workspace_name", "workspace_id", "name"),
         Index("idx_runs_experiment_id", "experiment_id"),
         Index("idx_runs_status", "status"),
+        Index(
+            "idx_runs_workspace_vessel",
+            "workspace_id",
+            "vessel_id",
+            postgresql_where=text("vessel_id IS NOT NULL"),
+        ),
+        ForeignKeyConstraint(
+            ["vessel_id", "workspace_id"],
+            ["vessels.id", "vessels.workspace_id"],
+            name="runs_vessel_id_fkey",
+        ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
@@ -149,6 +161,7 @@ class Run(Base):
         UUID(as_uuid=True),
         nullable=True,
     )
+    vessel_id: Mapped[uuid.UUID | None]
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="draft")

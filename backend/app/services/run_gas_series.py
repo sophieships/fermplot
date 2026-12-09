@@ -18,7 +18,12 @@ from app.models.domain import MeasurementType, RunVolumeSource, Unit
 from app.schemas.auth import Principal
 from app.schemas.gas_specs import GAS_INPUT_UNITS, CompositionGas, gas_inputs
 from app.schemas.run_gas import GasPoint, GasSeries, RunGasSeriesRead
-from app.schemas.run_volumes import DensityFromConstant, DensityFromSeries, DensityFromValue
+from app.schemas.run_volumes import (
+    DensityDeclaration,
+    DensityFromConstant,
+    DensityFromSeries,
+    DensityFromValue,
+)
 from app.schemas.scientific_specs import SpecInput
 from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
 from app.services.channel_series import ChannelSeries, read_channel_series
@@ -130,12 +135,41 @@ def _trace(db: Session, channels: Sequence[ChannelSeries], target_symbol: str) -
     return _Trace.build(times, [value for _, value in points])
 
 
-def _volume_reader(
+def channel_reader(
+    db: Session, series: Sequence[ChannelSeries], metric: UUID | str, symbol: str
+) -> ValueAt | None:
+    """Read one eligible acquisition in the requested unit, within its observed times."""
+    candidates = [
+        item
+        for item in series
+        if item.eligible
+        and metric in (item.identity.measurement_type_id, item.identity.variable_name)
+    ]
+    trace = _trace(db, candidates, symbol)
+    return None if trace is None else trace.at
+
+
+def declared_density_reader(
+    db: Session, series: Sequence[ChannelSeries], declaration: DensityDeclaration | None
+) -> ValueAt | None:
+    """Return the declared density in grams per liter at an elapsed hour."""
+    match declaration:
+        case DensityFromSeries(metric_id=metric_id):
+            return channel_reader(db, series, metric_id, "g/L")
+        case DensityFromConstant(g_per_l=value):
+            return _constant(value)
+        case DensityFromValue(g_per_l=value, start_hours=start, end_hours=end):
+            return lambda time: value if start <= time <= end else None
+    return None
+
+
+def working_volume_reader(
     db: Session,
     source: RunVolumeSource | None,
     fixed: float | None,
     series: Sequence[ChannelSeries],
 ) -> ValueAt | None:
+    """Read the declared volume in liters without extrapolating beyond the readings."""
     if fixed is not None:
         return _constant(fixed)
     if source is None:
@@ -143,31 +177,10 @@ def _volume_reader(
     declared = volume_declaration(source)
     if declared.reading == "gassed_level":
         return None
-
-    def read(metric: UUID, symbol: str) -> ValueAt | None:
-        candidates = [
-            item for item in series if item.identity.measurement_type_id == metric and item.eligible
-        ]
-        trace = _trace(db, candidates, symbol)
-        return None if trace is None else trace.at
-
     if declared.source != "weight_over_density":
-        return read(declared.metric_id, "L")
-    mass = read(declared.metric_id, "g")
-
-    def density_at(time: float) -> float | None:
-        match declared.density:
-            case DensityFromConstant(g_per_l=value):
-                return value
-            case DensityFromValue(g_per_l=value, start_hours=start, end_hours=end):
-                return value if start <= time <= end else None
-        return None
-
-    density = (
-        read(declared.density.metric_id, "g/L")
-        if isinstance(declared.density, DensityFromSeries)
-        else density_at
-    )
+        return channel_reader(db, series, declared.metric_id, "L")
+    mass = channel_reader(db, series, declared.metric_id, "g")
+    density = declared_density_reader(db, series, declared.density)
 
     if mass is None or density is None:
         return None
@@ -344,7 +357,7 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
     derived = derived_gas_series(
         outlet.times,
         rates,
-        _volume_reader(db, volume, declaration.volume_l, channels),
+        working_volume_reader(db, volume, declaration.volume_l, channels),
         outlet.breaks,
     )
     quotient = next(item for item in derived if item.metric == "rq")

@@ -128,6 +128,11 @@ The revision and its experiment change commit under the same receipt. Commands t
 first use analysis conventions write the first-use pin with their existing experiment
 change. See the [analysis plan contract](analysis-plan.md).
 
+Vessels use `vessels.create`, `vessels.update` and `vessels.delete` for equipment
+records and `run.vessel.set` for the run link. Vessel commands audit under `vessel`.
+The assignment audits under `run`. A demo reset deletes the workspace's vessels
+after its runs and clears the vessel command receipts.
+
 ## System commands
 
 `system_recompute_state` is a global singleton. Migration 0141 seeds it and
@@ -276,6 +281,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | Run solution addition commands (`app/services/run_solution_additions.py`) | A stated addition is added to or removed from a solution without a channel (`run-solutions.md`). |
 | Opening amount commands (`app/services/run_opening_amounts.py`) | A single-run or experiment declaration writes `run_opening_amounts` through `run_scoped_command`. The command advances each changed run's data revision and writes its run audit entry in the receipt transaction. |
 | Run calibration commands (`app/services/run_calibrations.py`) | `declare_calibration` and `remove_calibration` write `run_calibrations` through `run_scoped_command`. A declaration, replacement, or removal writes one `run_calibration` audit row and advances the run's data revision once. An identical declaration leaves the revision unchanged ([Run calibrations](run-calibrations.md)). The inline pH and [DO](reactor-gas.md#oxygen-transfer) declarations write the run through the same runner, with before and after values in the run audit. |
+| Vessel commands (`app/services/vessels.py`) | An assignment changes the run's vessel, or an edit changes a vessel named by the run. Identical writes leave the run's revision unchanged ([Run calibrations](run-calibrations.md#vessels-and-scale-descriptors)). |
 | Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `services/unit_evidence_restamp.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or

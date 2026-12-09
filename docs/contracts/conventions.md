@@ -246,7 +246,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 
 | Name | Owner | Advances when |
 | --- | --- | --- |
-| `record_revision` | an experiment, board, artifact or source profile | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([experiment planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md)) |
+| `record_revision` | an experiment, board, artifact, source profile or vessel | every change to the record, including those that advance `context_revision`. The revision supplies the `If-Match` ETag for edits ([experiment planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md), [vessels](run-calibrations.md#vessels-and-scale-descriptors)). |
 | `context_revision` | an experiment | its scientific context changes: design, membership, references, responses, run bindings or analysis plan revisions ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
 | Analysis plan `revision` | an experiment's analysis plan | first pin at 1, then once per authored change ([analysis plan](analysis-plan.md)) |
 | `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |

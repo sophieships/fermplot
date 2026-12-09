@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { renderPage } from '@/__tests__/run-detail-page';
 import type { RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
@@ -57,30 +58,12 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
 function run(hasData = true): RunDetail {
-  return {
-    description: null,
-    server_release: null,
-    timezone: null,
-    run_start_ts_utc: null,
-    run_end_ts_utc: null,
-    duration_hours: null,
-    organism: null,
-    operation_mode: null,
-    operation_mode_origin: null,
-    strain: null,
-    experiment_id: null,
+  return runDetailFixture({
     id: runId,
-    name: 'Run A',
+    description: null,
     status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,
     has_curated_generation: hasData,
-    catalog_fingerprint: 'a'.repeat(64),
-    data_revision: '0',
-    origin_ts_utc: null,
-    origin_kind: null,
-    created_at: '2026-08-17T00:00:00Z',
-    updated_at: '2026-08-17T00:00:00Z',
-    metadata: {},
-  };
+  });
 }
 
 function renderOverview() {

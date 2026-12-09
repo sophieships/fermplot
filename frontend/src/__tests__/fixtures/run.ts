@@ -32,6 +32,10 @@ export function runListItemFixture(overrides: Partial<RunListItem> = {}): RunLis
   };
 }
 
+function missingScaleDescriptor(unit: string) {
+  return { value: null, unit, reason: 'no_vessel' as const, inputs: {} };
+}
+
 export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail {
   return {
     server_release: null,
@@ -49,6 +53,15 @@ export function runDetailFixture(overrides: Partial<RunDetail> = {}): RunDetail 
     description: 'The first run',
     status: RunStatus.COMPLETED,
     has_curated_generation: true,
+    vessel_id: null,
+    scale_descriptors: {
+      power: missingScaleDescriptor('W'),
+      power_per_volume: missingScaleDescriptor('W/m³'),
+      tip_speed: missingScaleDescriptor('m/s'),
+      vvm: missingScaleDescriptor('vvm'),
+      superficial_gas_velocity: missingScaleDescriptor('m/s'),
+      reynolds_number: missingScaleDescriptor('1'),
+    },
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,

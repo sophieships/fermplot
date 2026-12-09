@@ -59,6 +59,7 @@ from app.schemas.series import (
     SeriesSummary,
     TerminalGapReason,
 )
+from app.schemas.vessels import RunScaleDescriptors
 
 RunComparisonAlignmentMode = Literal["relative", "absolute"]
 RunComparisonCompatibilityMode = Literal["warn", "strict"]
@@ -138,7 +139,7 @@ class RunListItem(RunSummary):
 
 # Part of the run detail ETag: a body shape change with no run write behind it, such as a
 # backfilled column, must not revalidate a cached body that lacks the change.
-RUN_DETAIL_REPRESENTATION = "run-detail-v5"
+RUN_DETAIL_REPRESENTATION = "run-detail-v6"
 
 
 class OrganismRef(BaseModel):
@@ -159,6 +160,8 @@ class RunDetail(ResponseModel):
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool
+    vessel_id: UUID | None
+    scale_descriptors: RunScaleDescriptors
     catalog_fingerprint: str
     server_release: Optional[str] = None
     data_revision: DataRevision

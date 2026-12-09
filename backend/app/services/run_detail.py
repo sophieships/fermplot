@@ -4,12 +4,16 @@ from sqlalchemy.orm import Session
 
 from app.core.release import running_release
 from app.models.domain import Run
+from app.schemas.auth import Principal
 from app.schemas.runs import OrganismRef, RunDetail
+from app.services.run_scale_descriptors import read_scale_descriptors
 from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import run_data_catalog_fingerprint
 
 
-def run_detail_read(db: Session, run: Run, *, catalog_fingerprint: str | None = None) -> RunDetail:
+def run_detail_read(
+    db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
+) -> RunDetail:
     """Project one run's detail record, the shape the API and the export bundle both serve."""
     return RunDetail(
         catalog_fingerprint=catalog_fingerprint or run_data_catalog_fingerprint(db),
@@ -20,6 +24,8 @@ def run_detail_read(db: Session, run: Run, *, catalog_fingerprint: str | None = 
         status=run.status,
         has_curated_generation=has_curated_generation(db, run.id),
         data_revision=run.data_revision,
+        vessel_id=run.vessel_id,
+        scale_descriptors=read_scale_descriptors(db, actor, run),
         timezone=run.timezone,
         origin_ts_utc=run.origin_ts_utc,
         origin_kind=run.origin_kind,

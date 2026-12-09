@@ -87,6 +87,7 @@ from app.api.endpoints import (
     units,
     upload,
     users,
+    vessels,
 )
 from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import (
@@ -366,6 +367,7 @@ app.include_router(runs.router, prefix="/api", tags=["runs"])
 app.include_router(run_facts.router, prefix="/api", tags=["runs"])
 app.include_router(run_gas.router, prefix="/api", tags=["runs"])
 app.include_router(run_volumes.router, prefix="/api", tags=["runs"])
+app.include_router(vessels.router, prefix="/api", tags=["vessels"])
 app.include_router(run_solutions.router, prefix="/api", tags=["runs"])
 app.include_router(run_calibrations.router, prefix="/api", tags=["runs"])
 app.include_router(run_opening_amounts.router, prefix="/api", tags=["runs"])

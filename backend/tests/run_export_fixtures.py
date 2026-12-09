@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 import numpy as np
 import pytest
 
-from app.models.domain import CHANNEL_QUALITY_CODES
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementType
 from app.schemas.series import AcquisitionRead
 from app.services import run_export
 from app.services.run_export import iter_run_bundle
@@ -39,6 +39,7 @@ def export_run(**overrides):
     values = {
         "id": uuid4(),
         "workspace_id": uuid4(),
+        "vessel_id": None,
         "name": "Fed-batch #7",
         "description": "pilot",
         "status": "completed",
@@ -141,6 +142,8 @@ class FakeExportDB:
         return query
 
     def scalar(self, statement):
+        if statement.column_descriptions[0].get("entity") is MeasurementType:
+            return None
         return bool(self.rows.get("channels") or self.rows.get("assays"))
 
 
