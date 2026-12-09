@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { downloadBlob } from '@/features/runs/lib/export';
 import { CommandError } from '@/features/upload/components/layout-review-approve';
 import type { BatchFile, BatchReason } from '@/lib/api/endpoints/source-files';
+import { downloadFile } from '@/lib/download';
 import { humanizeCode } from '@/lib/status';
 import { useBatchIngest } from '../hooks/use-batch-ingest';
 import { failuresCsv } from '../lib/batch-failures';
@@ -71,7 +71,7 @@ export function BatchOutcome({ batchId }: { batchId: string }) {
   const total = STATUSES.reduce((sum, status) => sum + batch[status], 0);
   const reasons = [...batch.reasons].sort((a, b) => b.count - a.count);
   const download = () =>
-    downloadBlob(
+    downloadFile(
       new Blob([failuresCsv(batch.files)], { type: 'text/csv;charset=utf-8' }),
       `batch-${batchId}-failures.csv`
     );

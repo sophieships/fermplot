@@ -6,7 +6,6 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { downloadBlob } from '@/features/runs/lib/export';
 import type { CompletionSnapshotDetail } from '@/lib/api/endpoints/experiment-actions';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
@@ -14,6 +13,7 @@ import type { ExperimentDetail, ExperimentReceipt } from '@/lib/api/endpoints/ex
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, NetworkError } from '@/lib/api/errors';
+import { downloadFile } from '@/lib/download';
 import { RunStatus } from '@/lib/run-status';
 import { CompletionEvidence } from '../components/experiment-completions';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
@@ -78,7 +78,7 @@ vi.mock(
       typeof import('@/lib/api/endpoints/runs')
     >
 );
-vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
+vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 const id = 'ffffffff-1111-4222-8333-444444444444';
 const otherId = 'eeeeeeee-1111-4222-8333-444444444444';
 const runId = 'aaaaaaaa-1111-4222-8333-444444444444';
@@ -566,7 +566,7 @@ it('exports an explicit historical source and exposes bounded selection metadata
   await user.click(screen.getByRole('button', { name: 'Export retained design' }));
   expect(screen.getByText(/Downloads up to 50 units/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));
-  await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
   expect(experimentActionsAPI.export).toHaveBeenLastCalledWith(
     id,
     {

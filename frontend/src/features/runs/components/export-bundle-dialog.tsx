@@ -17,8 +17,8 @@ import { Label } from '@/components/ui/label';
 import { apiClient } from '@/lib/api/client';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { downloadBlob } from '../lib/export';
 import { roleLevel, WORKSPACE_ROLE_LEVEL } from '../lib/workspace-role';
 
 // An id the server does not list is a 422.
@@ -109,7 +109,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
         if (blob.size === 0) {
           throw new Error('The export came back empty. Try again, or select fewer components.');
         }
-        downloadBlob(blob, filename ?? `run-${run.id}.zip`);
+        downloadFile(blob, filename ?? `run-${run.id}.zip`);
         setOpen(false);
       })
       .catch((error: unknown) => {

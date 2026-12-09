@@ -1,14 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, assert, expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
-import { downloadBlob } from '@/features/runs/lib/export';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';
 import type { components } from '@/lib/api/generated/openapi';
+import { downloadFile } from '@/lib/download';
 import { ExperimentDesignExport } from '../components/experiment-design-export';
 import { ExperimentDuplicate } from '../components/experiment-duplicate';
 
@@ -16,7 +16,7 @@ vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-moc
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({ can: () => true, retains: () => true }),
 }));
-vi.mock('@/features/runs/lib/export', () => ({ downloadBlob: vi.fn() }));
+vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -219,7 +219,7 @@ it.each([200, 204])(
       )
     ).toBeVisible();
     expect(download).toBeEnabled();
-    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
   }
 );
 
@@ -240,7 +240,7 @@ it('rejects an unsupported design document version before starting a download', 
       'Could not download the selected design. Review your selection and try again.'
     )
   ).toBeInTheDocument();
-  expect(downloadBlob).not.toHaveBeenCalled();
+  expect(downloadFile).not.toHaveBeenCalled();
 });
 
 it('downloads only the portable design document fields', async () => {
@@ -260,8 +260,9 @@ it('downloads only the portable design document fields', async () => {
   await user.click(screen.getByRole('button', { name: 'Export design' }));
   await user.click(screen.getByRole('button', { name: 'Download JSON' }));
 
-  await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
-  const [blob] = vi.mocked(downloadBlob).mock.calls[0];
+  await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
+  const [blob] = vi.mocked(downloadFile).mock.calls[0];
+  assert(blob instanceof Blob);
   const doc: typeof manifest = JSON.parse(await blob.text());
   expect(Object.keys(doc).sort()).toEqual([
     'completion',

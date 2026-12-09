@@ -4,11 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { downloadBlob } from '@/features/runs/lib/export';
 import type { BlobDownload } from '@/lib/api/client';
 import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
+import { downloadFile } from '@/lib/download';
 import { type MatrixSelection, matrixParams } from '../hooks/use-study-results';
 import { designSelectClass } from '../lib/design-utils';
 
@@ -81,7 +81,7 @@ function MatrixDownload({
     try {
       const file = await request(format, active.signal);
       if (!mounted.current || active.signal.aborted) return;
-      downloadBlob(file.blob, file.filename ?? filename(format));
+      downloadFile(file.blob, file.filename ?? filename(format));
       setMessage(success);
     } catch (failure) {
       if (!mounted.current || active.signal.aborted) return;

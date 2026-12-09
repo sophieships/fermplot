@@ -9,6 +9,7 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { lightChartTheme } from '@/lib/chart-theme';
+import { downloadFile } from '@/lib/download';
 import { pngWithProvenance, type ScientificProvenance } from './chart-export-provenance';
 import { buildMetricPanelOption, type MetricPanelInput } from './metric-panel-option';
 
@@ -35,18 +36,6 @@ function slug(runName: string): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'run'
   );
-}
-
-function triggerDownload(href: string, filename: string): void {
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = filename;
-  document.body.appendChild(link);
-  try {
-    link.click();
-  } finally {
-    link.remove();
-  }
 }
 
 const PANEL_EXPORT_WIDTH_PX = 900;
@@ -87,7 +76,7 @@ export function exportMetricPanelChart({
       pixelRatio: EXPORT_PIXEL_RATIO,
       backgroundColor: theme.card,
     });
-    triggerDownload(
+    downloadFile(
       provenance ? pngWithProvenance(png, provenance) : png,
       `${slug(runName)}-${slug(chart.metricName)}-${new Date().toISOString().slice(0, 10)}.png`
     );

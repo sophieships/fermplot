@@ -1,16 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
+import { downloadFile } from '@/lib/download';
 import { processStatusMeta, runStatusMeta } from '@/lib/status';
 import { exportRuns } from '../lib/export';
 import { generateTestRun } from './test-utils';
 
+vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.useFakeTimers();
-});
-afterEach(() => {
-  vi.clearAllTimers();
-  vi.useRealTimers();
-  vi.restoreAllMocks();
+  vi.mocked(downloadFile).mockClear();
 });
 
 describe('run export', () => {
@@ -34,12 +30,6 @@ describe('run export', () => {
       ['-inf', "'-inf"],
       ...['BPR-2024-001', 'completed', '-5', '+1.5', '-1e-3'].map((value) => [value, value]),
     ];
-    let downloadName = '';
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement
-    ) {
-      downloadName = this.download;
-    });
     const runs = cases.map(([name]) =>
       generateTestRun({
         name,
@@ -53,7 +43,8 @@ describe('run export', () => {
     runs.push(generateTestRun({ name: 'Dated run' }));
     await exportRuns(runs, { format: 'csv' });
 
-    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+    const [blob, downloadName] = vi.mocked(downloadFile).mock.calls[0];
+    assert(blob instanceof Blob);
     expect(blob.type).toBe('text/csv');
     expect(await blob.text()).toBe(
       [
@@ -62,25 +53,15 @@ describe('run export', () => {
         'Dated run,completed,2024-01-15T08:00:00.000Z,2024-01-22T20:30:00.000Z,2024-01-14T10:00:00.000Z,test-exp-1',
       ].join('\n')
     );
-    expect(click).toHaveBeenCalledOnce();
     expect(downloadName).toMatch(/^bioprocess-runs-\d{4}-\d{2}-\d{2}\.csv$/);
-    expect(document.querySelector('a[download]')).toBeNull();
-    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('mock-object-url');
   });
 
   it('downloads JSON with run dates, timezone and experiment identity', async () => {
-    let downloadName = '';
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement
-    ) {
-      downloadName = this.download;
-    });
     await exportRuns([generateTestRun({ name: 'Run A', timezone: 'Europe/Zurich' })], {
       format: 'json',
     });
-    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+    const [blob, downloadName] = vi.mocked(downloadFile).mock.calls[0];
+    assert(blob instanceof Blob);
     expect(blob.type).toBe('application/json');
     expect(JSON.parse(await blob.text())).toEqual([
       {
@@ -93,13 +74,12 @@ describe('run export', () => {
         timezone: 'Europe/Zurich',
       },
     ]);
-    expect(click).toHaveBeenCalledOnce();
     expect(downloadName).toMatch(/\.json$/);
   });
 
   it('refuses an empty export before creating a download', async () => {
     await expect(exportRuns([], { format: 'csv' })).rejects.toThrow('No runs to export');
-    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(downloadFile).not.toHaveBeenCalled();
   });
 });
 

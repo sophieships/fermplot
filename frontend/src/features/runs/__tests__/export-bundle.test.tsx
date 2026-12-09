@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
   getEvents: vi.fn<typeof runsAPI.getEvents>(),
   getBlob: vi.fn(),
   listAnalysisRuns: vi.fn(),
-  downloadBlob: vi.fn(),
+  downloadFile: vi.fn(),
   role: 'admin' as string | undefined,
 }));
 
@@ -54,10 +54,7 @@ vi.mock('@/providers/auth-provider', () => ({
   }),
 }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('@/features/runs/lib/export', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/runs/lib/export')>()),
-  downloadBlob: state.downloadBlob,
-}));
+vi.mock('@/lib/download', () => ({ downloadFile: state.downloadFile }));
 
 function run(): RunDetail {
   return {
@@ -97,7 +94,7 @@ beforeEach(() => {
   state.role = 'admin';
   state.getBlob.mockReset();
   vi.spyOn(apiClient, 'getBlob').mockImplementation(state.getBlob);
-  state.downloadBlob.mockReset();
+  state.downloadFile.mockReset();
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
@@ -150,7 +147,7 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() =>
-      expect(state.downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'run-a-1234abcd.zip')
+      expect(state.downloadFile).toHaveBeenCalledWith(expect.any(Blob), 'run-a-1234abcd.zip')
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -217,7 +214,7 @@ describe('export bundle dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Download' }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(state.downloadBlob).not.toHaveBeenCalled();
+    expect(state.downloadFile).not.toHaveBeenCalled();
   });
 
   it('explains a 403 rather than saving the error page', async () => {
@@ -229,7 +226,7 @@ describe('export bundle dialog', () => {
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('Exporting this run needs access to its workspace.')
     );
-    expect(state.downloadBlob).not.toHaveBeenCalled();
+    expect(state.downloadFile).not.toHaveBeenCalled();
   });
 
   it('tells a non-admin the audit trail is withheld', async () => {
@@ -270,7 +267,7 @@ describe('export bundle dialog', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(signal?.aborted).toBe(true);
-    expect(state.downloadBlob).not.toHaveBeenCalled();
+    expect(state.downloadFile).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -311,6 +308,6 @@ describe('export bundle dialog', () => {
     expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
 
     release({ blob: new Blob(['PK']), filename: 'run-a.zip' });
-    await waitFor(() => expect(state.downloadBlob).toHaveBeenCalled());
+    await waitFor(() => expect(state.downloadFile).toHaveBeenCalled());
   });
 });

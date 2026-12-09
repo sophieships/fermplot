@@ -81,7 +81,6 @@ src/features/data-library/data-library-view.tsx -> src/features/upload/hooks/use
 src/features/experiments/__tests__/completion-evidence.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/design-unit-upload-link.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-actions.test.tsx -> src/features/runs/__tests__/test-utils.tsx
-src/features/experiments/__tests__/experiment-actions.test.tsx -> src/features/runs/lib/export.ts
 src/features/experiments/__tests__/experiment-activity.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-authoring.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-design.test.tsx -> src/features/runs/__tests__/test-utils.tsx
@@ -89,7 +88,6 @@ src/features/experiments/__tests__/experiment-detail-view.test.tsx -> src/featur
 src/features/experiments/__tests__/experiment-membership.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-responses.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/experiment-wire.test.tsx -> src/features/runs/__tests__/test-utils.tsx
-src/features/experiments/__tests__/experiment-wire.test.tsx -> src/features/runs/lib/export.ts
 src/features/experiments/__tests__/experiments-view.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-history.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/response-input-pickers.test.tsx -> src/features/runs/__tests__/test-utils.tsx
@@ -100,9 +98,7 @@ src/features/experiments/__tests__/study-results-effects.test.tsx -> src/feature
 src/features/experiments/__tests__/study-results-matrix.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/study-results-save-evidence.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/experiments/__tests__/study-results-summary.test.tsx -> src/features/runs/__tests__/test-utils.tsx
-src/features/experiments/components/experiment-design-export.tsx -> src/features/runs/lib/export.ts
 src/features/experiments/components/experiment-runs-table.tsx -> src/features/runs/lib/run-utils.ts
-src/features/experiments/components/results-export.tsx -> src/features/runs/lib/export.ts
 src/features/experiments/components/study-results.tsx -> src/features/artifacts/lib/save-evidence.ts
 src/features/experiments/components/study-results.tsx -> src/features/boards/components/save-evidence-dialog.tsx
 src/features/experiments/hooks/use-experiment-runs.ts -> src/features/runs/lib/run-sort.ts
@@ -119,14 +115,12 @@ src/features/settings/__tests__/agent-credentials.test.tsx -> src/features/runs/
 src/features/source-profiles/__tests__/source-profiles-view.test.tsx -> src/features/runs/__tests__/test-utils.tsx
 src/features/source-profiles/hooks/use-source-profiles.ts -> src/features/upload/hooks/use-plain-upload.ts
 src/features/source-profiles/source-profile-view.tsx -> src/features/runs/lib/workspace-role.ts
-src/features/upload-batch/__tests__/batch-view.test.tsx -> src/features/runs/lib/export.ts
 src/features/upload-batch/batch-view.tsx -> src/features/source-profiles/hooks/use-source-profiles.ts
 src/features/upload-batch/batch-view.tsx -> src/features/upload/components/layout-review-approve.tsx
 src/features/upload-batch/components/batch-controls.tsx -> src/features/experiments/hooks/use-experiment-list.ts
 src/features/upload-batch/components/batch-controls.tsx -> src/features/experiments/lib/design-utils.ts
 src/features/upload-batch/components/batch-controls.tsx -> src/features/experiments/lib/experiment-utils.ts
 src/features/upload-batch/components/batch-controls.tsx -> src/features/upload/components/upload-read-options.tsx
-src/features/upload-batch/components/batch-outcome.tsx -> src/features/runs/lib/export.ts
 src/features/upload-batch/components/batch-outcome.tsx -> src/features/upload/components/layout-review-approve.tsx
 src/features/upload-batch/components/batch-table.tsx -> src/features/experiments/lib/design-utils.ts
 src/features/upload-batch/components/batch-table.tsx -> src/features/upload/components/layout-review-approve.tsx
