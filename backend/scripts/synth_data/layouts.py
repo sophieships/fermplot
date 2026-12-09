@@ -140,7 +140,10 @@ class _SideBySide:
     def _time(self, run: RunTable, hours: float) -> str:
         if isinstance(self.time, Elapsed):
             return _number(_in_unit(hours, self.time.unit), self.decimal)
-        assert self.zone is not None
+        if not isinstance(self.time, Timestamp):
+            raise ValueError(f"Unsupported time encoding: {self.time!r}")
+        if self.zone is None:
+            raise ValueError("A timestamp layout requires a zone")
         return _wall(run.instant(hours), self.zone, _PATTERNS[self.time.format])
 
     def _header(self, run: RunTable) -> list[str]:

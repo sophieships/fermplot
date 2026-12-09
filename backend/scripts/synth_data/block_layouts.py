@@ -41,8 +41,7 @@ def _quoted(cells: Sequence[str]) -> str:
 
 def _line(cells: Sequence[Cell]) -> str:
     return ";".join(
-        '""' if cell is None else _number(cell) if isinstance(cell, float) else cell
-        for cell in cells
+        cell if isinstance(cell, str) else '""' if cell is None else _number(cell) for cell in cells
     )
 
 

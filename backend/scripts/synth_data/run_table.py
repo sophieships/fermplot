@@ -51,9 +51,9 @@ class Clock:
         """Return the elapsed hours and value of every reading one metric has."""
         position = self.metrics.index(metric)
         return [
-            (hours, row[position])
+            (hours, value)
             for hours, row in zip(self.times, self.rows, strict=True)
-            if row[position] is not None
+            if (value := row[position]) is not None
         ]
 
 
@@ -112,6 +112,8 @@ def read_run(directory: Path, entry: SyntheticRunManifest) -> RunTable:
         ValueError: When the tidy CSV's header is not the truth sidecar's series groups
             side by side, or a group has a reading below its last time.
     """
+    if entry.truth_path is None:
+        raise ValueError(f"{entry.csv_path}: missing truth_path in the manifest")
     truth = json.loads((directory / entry.truth_path).read_text())
     groups = [SeriesGroup.model_validate(group) for group in truth["series_groups"]]
     with (directory / entry.csv_path).open(newline="") as handle:

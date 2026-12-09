@@ -156,17 +156,22 @@ def _recorded_values(
 
 
 def _campaign_conclusion(study: StudyDefinition, by_key: dict[str, Artifact]) -> str:
-    limits = {
-        response.metric_code: (response.range_low, response.range_high)
-        for response in study.responses
-        if response.objective == "within_range"
-    }
+    limits = {}
+    for response in study.responses:
+        if response.objective != "within_range":
+            continue
+        low, high = response.range_low, response.range_high
+        if low is None or high is None:
+            raise ValueError(f"{response.metric_code}: both response range limits are required")
+        limits[response.metric_code] = (low, high)
     columns = {
         "product_concentration": "Product Concentration (g/L)",
         "viability_percent": "Viability (%)",
     }
     failures = []
     for unit in study.units:
+        if unit.corpus_run_key is None:
+            raise ValueError(f"{unit.label}: missing corpus run key")
         artifact = by_key[unit.corpus_run_key]
         endpoints: dict[str, tuple[float, float, int]] = {}
         with artifact.csv_path.open(newline="") as handle:

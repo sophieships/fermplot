@@ -51,7 +51,7 @@ def answer_profile(
         container=container,
         header=Header(find=tuple(find)),
         units=units,
-        number=NumberFormat(decimal=decimal),
+        number=NumberFormat.model_validate({"decimal": decimal}),
         columns=tuple(columns),
         shape="long" if long else "wide",
         series=None if select is None else Series(select=select),
