@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import symtable
 import sys
+import tomllib
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -322,19 +324,26 @@ def constant_asserts(root: Path) -> Iterator[Finding]:
         yield from sorted(scan(_parse(path, package), relative), key=lambda finding: finding.line)
 
 
-def read_allowlist(path: Path) -> Counter[str]:
-    """Return each listed site with the number of lines that name it."""
-    return Counter(
-        stripped
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if (stripped := line.strip()) and not stripped.startswith("#")
-    )
+def read_allowlist(root: Path) -> Counter[str]:
+    """Count allowlist entries after validating them against the ratchet pattern."""
+    with (root / ".repo-gates.toml").open("rb") as config_file:
+        config = tomllib.load(config_file)
+    pattern = re.compile(config["metrics"]["ignore_list"]["review_rules_allowlist"]["pattern"])
+    listed: Counter[str] = Counter()
+    text = (root / ALLOWLIST).read_text(encoding="utf-8")
+    # The ratchet's multiline pattern recognizes only LF line boundaries.
+    for number, line in enumerate(text.split("\n"), start=1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not pattern.fullmatch(line):
+            raise ValueError(f"{ALLOWLIST}:{number}: invalid allowlist entry {line!r}")
+        listed[line] += 1
+    return listed
 
 
-def problems(root: Path) -> list[str]:
+def problems(root: Path, listed: Counter[str]) -> list[str]:
     """Return one message per site the allowlist does not account for exactly."""
     found = Counter(finding.key for finding in constant_asserts(root))
-    listed = read_allowlist(root / ALLOWLIST)
     messages: list[str] = []
     for key in sorted(found.keys() | listed.keys()):
         if found[key] > listed[key]:
@@ -356,11 +365,16 @@ def main(argv: list[str] | None = None) -> int:
         "--list", action="store_true", help="List findings with file and line numbers."
     )
     args = parser.parse_args(argv)
+    try:
+        listed = read_allowlist(args.root)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     if args.list:
         for finding in constant_asserts(args.root):
             print(f"{finding.path}:{finding.line}: {finding.key}")
         return 0
-    messages = problems(args.root)
+    messages = problems(args.root, listed)
     for message in messages:
         print(message, file=sys.stderr)
     if messages:

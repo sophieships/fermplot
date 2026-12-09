@@ -49,6 +49,7 @@ from app.reexports import LIMIT as upload_limit
 
 def _check(tmp_path: Path, source: str, allowlist: str = "", *args: str) -> int:
     files = {
+        ".repo-gates.toml": (REPO_ROOT / ".repo-gates.toml").read_text(encoding="utf-8"),
         TEST_FILE: source,
         "backend/app/limits.py": APPLICATION,
         "backend/app/reexports/__init__.py": "from ..limits import UPLOAD_LIMIT as LIMIT\n",
@@ -171,7 +172,23 @@ def test_a_listed_site_passes_and_a_stale_line_fails(tmp_path, capsys):
     source = "from app.limits import BOUND\nassert BOUND == -2\n"
     key = "constant-assert backend/tests/test_things.py::<module>\n"
 
-    assert _check(tmp_path, source, key) == 0
+    assert _check(tmp_path, source, f"# Existing findings\n  \n{key}") == 0
     assert _check(tmp_path, source, key * 2) == 1
 
     assert "delete the stale line" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "line", [" {key}", "{key} ", "{key}\u2028{key}", "constant-assert invalid"]
+)
+@pytest.mark.parametrize("args", [(), ("--list",)])
+def test_a_malformed_allowlist_entry_reports_its_line(tmp_path, capsys, line, args):
+    source = "from app.limits import BOUND\nassert BOUND == -2\n"
+    key = "constant-assert backend/tests/test_things.py::<module>"
+    allowlist = f"# Existing findings\n{line.format(key=key)}\n"
+
+    assert _check(tmp_path, source, allowlist, *args) == 1
+
+    assert (
+        "scripts/review-rules-allowlist.txt:2: invalid allowlist entry" in capsys.readouterr().err
+    )
