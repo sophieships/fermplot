@@ -437,6 +437,9 @@ def test_ensure_demo_author_twice_keeps_one_account_membership_and_password(
     assert membership.is_active and membership.workspace_id == workspace_id
     assert session.get(Role, membership.role_id).name == "scientist"
     audits = session.scalars(select(AuditLog).where(AuditLog.target_id == str(user.id))).all()
+    assert [(row.actor, row.principal_id) for row in audits if row.action == "create"] == [
+        ("ensure_demo_author", None)
+    ]
     assert [
         row.after_json["role"]
         for row in audits

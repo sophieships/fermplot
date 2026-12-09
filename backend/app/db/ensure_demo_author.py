@@ -107,7 +107,7 @@ def _provision(db: Session, workspace_selector: str, path: Path) -> None:
             raise DemoAuthorError("The demo author account holds a platform role.")
         _check_credentials(path, user)
 
-    audit = AuditContext(actor_name=user.display_name, source="system", principal_id=user.id)
+    audit = AuditContext(actor_name="ensure_demo_author", source="system")
     if password is not None:
         record_user_created(
             db, audit, user, platform_roles=[], via="ensure_demo_author", strict=True
