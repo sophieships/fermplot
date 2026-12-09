@@ -85,24 +85,6 @@
         "startColumn": 12,
         "endColumn": 41,
         "lineCount": 1
-      },
-      {
-        "rule": "import-not-found",
-        "startColumn": 9,
-        "endColumn": 21,
-        "lineCount": 1
-      },
-      {
-        "rule": "import-not-found",
-        "startColumn": 9,
-        "endColumn": 21,
-        "lineCount": 1
-      },
-      {
-        "rule": "import-not-found",
-        "startColumn": 11,
-        "endColumn": 23,
-        "lineCount": 1
       }
     ],
     "tests/contract_conformance/_artifact_conditions.py": [
@@ -3463,14 +3445,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_changed_test_file_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
-        "lineCount": 1
-      }
-    ],
     "tests/test_channel_decimation.py": [
       {
         "rule": "missing-attribute",
@@ -3977,14 +3951,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_conformance_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
-        "lineCount": 1
-      }
-    ],
     "tests/test_contract_conformance_transport.py": [
       {
         "rule": "invalid-argument-type",
@@ -3996,14 +3962,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 56,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_core_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
         "lineCount": 1
       }
     ],
@@ -5206,14 +5164,6 @@
         "rule": "not-subscriptable",
         "startColumn": 11,
         "endColumn": 46,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_golden_fixture_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
         "lineCount": 1
       }
     ],
@@ -11965,14 +11915,6 @@
         "lineCount": 1
       }
     ],
-    "tests/test_scientific_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
-        "lineCount": 1
-      }
-    ],
     "tests/test_scientific_specs.py": [
       {
         "rule": "missing-union-attribute",
@@ -12008,14 +11950,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 11,
         "endColumn": 42,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_script_test_selection.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 16,
         "lineCount": 1
       }
     ],
@@ -15342,14 +15276,6 @@
         "rule": "missing-attribute",
         "startColumn": 69,
         "endColumn": 78,
-        "lineCount": 1
-      }
-    ],
-    "tests/test_test_changed.py": [
-      {
-        "rule": "import-not-found",
-        "startColumn": 7,
-        "endColumn": 19,
         "lineCount": 1
       }
     ],
