@@ -85,6 +85,7 @@ export function firstUseLabel(operation: string | null): string {
 
 const fieldLabels: Record<string, string> = {
   '/convention_version': 'Convention version',
+  '/document/constrain_candidates': 'Constrain candidates by response limits',
   '/document/effects_model': 'Effects model',
   '/document/equivalence_targets': 'Equivalence targets',
   '/document/factor_codings': 'Factor coding',
