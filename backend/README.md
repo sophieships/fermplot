@@ -1,9 +1,9 @@
 # Backend
 
 FastAPI 0.135 on Python 3.13, SQLAlchemy 2 with PostgreSQL 16, Alembic migrations,
-pandas/numpy/scipy for ingestion and analysis, uvicorn. Dependencies are managed with
-[uv](https://docs.astral.sh/uv/) in `pyproject.toml` (PEP 735 groups: `test`, `docs`,
-`dev` = both plus openpyxl; `dev` is synced by default).
+pandas/numpy/scipy for ingestion and analysis, uvicorn. [uv](https://docs.astral.sh/uv/)
+manages the dependencies in `pyproject.toml`. The PEP 735 groups are `test`, `docs`,
+and `dev`, which includes both other groups and openpyxl. uv syncs `dev` by default.
 
 ## Setup
 
@@ -41,12 +41,16 @@ uv run alembic upgrade head
 cd docs/sphinx && make html             # model docs + ER diagram, output in _build/html
 ```
 
-From the repo root, the Makefile wraps these with the right environment: `make ci-backend`
-(unit + ruff + model-docstring validation), `make ci-integration` (Postgres lane; defaults
-`TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` to the compose `fermplot_test`),
-`make test-db-reset`, `make dev-db-rebuild` (guarded rebuild of a disposable local
-development database), `make db-inventory`, `make db-backup`. `../docs/verification-commands.md`
-has the full list.
+From the repository root, the Makefile runs these commands with the appropriate environment.
+
+- `make ci-backend` runs unit tests, Ruff and model docstring validation.
+- `make ci-integration` runs the PostgreSQL checks. It defaults `TEST_DATABASE_URL` and
+  `TEST_MIGRATION_DATABASE_URL` to the Compose `fermplot_test` database.
+- `make test-db-reset` resets the test database.
+- `make dev-db-rebuild` runs a guarded rebuild of a disposable local development database.
+- The Makefile also provides `make db-inventory` and `make db-backup`.
+
+`../docs/verification-commands.md` has the full list.
 
 Schema changes are new Alembic revisions on top of the frozen baseline
 `pre_user_20260827_01`; never edit the baseline files or a merged revision. Rules:
