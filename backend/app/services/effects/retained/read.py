@@ -372,15 +372,15 @@ def study_effects(
         for item in study.responses:
             if response_ids is not None and item.id not in response_ids:
                 continue
-            response = responses[item.id]
-            report_candidates(
-                response,
+            response = report_candidates(
+                responses[item.id],
                 item.objective,
                 responses,
                 predictors,
                 plan.response_limits,
                 constrain=plan.constrain_candidates,
             )
+            responses[item.id] = response
             if design.validation and isinstance(response.fit, EffectsFit):
                 report_confirmations(
                     response,

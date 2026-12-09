@@ -11343,6 +11343,33 @@
         "title": "EffectsCandidatePrediction",
         "type": "object"
       },
+      "EffectsCandidateRefusal": {
+        "additionalProperties": false,
+        "description": "Why a constrained search returned no confirmation candidate.",
+        "properties": {
+          "reason": {
+            "enum": [
+              "limited_response_not_fitted",
+              "no_feasible_setting"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "response_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Response Labels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reason",
+          "response_labels"
+        ],
+        "title": "EffectsCandidateRefusal",
+        "type": "object"
+      },
       "EffectsCanonicalAnalysis": {
         "additionalProperties": false,
         "description": "Shared curvature and stationary points of a fitted quadratic.",
@@ -12081,6 +12108,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/EffectsBlockSpread"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsCandidateRefusal"
               },
               {
                 "type": "null"

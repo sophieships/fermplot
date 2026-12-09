@@ -469,6 +469,8 @@ each active limited response to support the setting and to pass. It keeps each
 prediction bound at least 10⁻⁹ × max(1, |limit|) inside its declared limit, with a
 feasibility tolerance of 10⁻¹² on that relative margin. If it finds no feasible setting
 in a categorical combination, it reports no candidate there.
+If a constrained search has no candidate, it names the limited responses that
+could not be fitted or whose limits could not be met together within the tested region.
 
 The block warning applies when the largest difference between block margins on the
 analysis scale exceeds `s`. It gives the difference in response units for a raw

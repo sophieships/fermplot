@@ -20,7 +20,7 @@ from app.services.effects.fit.predictions import (
     predict_setting,
 )
 
-__all__ = ["SettingOptimum", "search_optima"]
+__all__ = ["SettingOptimum", "search_optima", "supports_optimum_search"]
 
 OBJECTIVE_TIE_TOLERANCE = 1e-9
 SETTING_TOLERANCE = 1e-6
@@ -112,6 +112,17 @@ def _search(
     return _pick(np.array(supported), scaled_linear, scaled_quadratic, sign) if supported else None
 
 
+def supports_optimum_search(
+    design: EffectsDesign, model: EffectsModel, objective: ResponseObjective | None
+) -> bool:
+    """Report whether the fitted model and objective admit a confirmation search."""
+    return (
+        model == "full_quadratic"
+        and objective in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
+        and bool(design.codes)
+    )
+
+
 def search_optima(
     design: EffectsDesign,
     fit: EffectsOLS,
@@ -125,11 +136,7 @@ def search_optima(
 
     Supply only the (block, levels) pairs that contributed to the response fit.
     """
-    if (
-        model != "full_quadratic"
-        or objective not in (ResponseObjective.MAXIMIZE, ResponseObjective.MINIMIZE)
-        or not design.codes
-    ):
+    if not supports_optimum_search(design, model, objective):
         return {}
     sign = -1 if objective is ResponseObjective.MAXIMIZE else 1
     region = FittedRegion(design, fit, fitted_settings)

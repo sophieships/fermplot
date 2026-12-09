@@ -260,6 +260,12 @@ const fit = z.strictObject({
     })
     .optional(),
   candidates: z.array(candidate).optional(),
+  candidate_refusal: z
+    .strictObject({
+      reason: z.enum(['limited_response_not_fitted', 'no_feasible_setting']),
+      response_labels: labels,
+    })
+    .optional(),
   confirmations: z.array(confirmation).optional(),
   blocks_differ: z
     .strictObject({

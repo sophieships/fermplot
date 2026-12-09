@@ -13,10 +13,11 @@ from app.schemas.study_effects_candidates import (
     EffectsCandidate,
     EffectsCandidateLimit,
     EffectsCandidatePrediction,
+    EffectsCandidateRefusal,
     EffectsSupportedRegion,
 )
 from app.schemas.study_effects_prediction import EffectsPredictionLimit, PredictionUnavailable
-from app.services.effects.fit.optimum import search_optima
+from app.services.effects.fit.optimum import search_optima, supports_optimum_search
 from app.services.effects.fit.predictions import (
     EffectsPredictor,
     FittedRegion,
@@ -99,6 +100,14 @@ def _limit_payload(
     )
 
 
+def _candidate_refused(
+    response: ResponseEffects, fit: EffectsFit, refusal: EffectsCandidateRefusal
+) -> ResponseEffects:
+    return response.model_copy(
+        update={"fit": fit.model_copy(update={"candidate_refusal": refusal})}
+    )
+
+
 def report_candidates(
     response: ResponseEffects,
     objective: ResponseObjective | None,
@@ -107,14 +116,24 @@ def report_candidates(
     limits: Mapping[UUID, AnalysisPlanResponseLimit],
     *,
     constrain: bool = False,
-) -> None:
-    """Search one response and evaluate the plan limits at its supported candidates."""
+) -> ResponseEffects:
+    """Return the response with its candidates and limit verdicts or search refusal."""
     fit = response.fit
     if not isinstance(fit, EffectsFit):
-        return
+        return response
     predictor = predictors[response.response_id]
-    if constrain and limits.keys() - predictors.keys():
-        return
+    if not supports_optimum_search(predictor.design, fit.model, objective):
+        return response
+    limited = [responses[identity] for identity in limits if identity in responses]
+    if constrain and (missing := limits.keys() - predictors.keys()):
+        return _candidate_refused(
+            response,
+            fit,
+            EffectsCandidateRefusal(
+                reason="limited_response_not_fitted",
+                response_labels=[item.label for item in limited if item.response_id in missing],
+            ),
+        )
 
     def constraint_slack(setting: Mapping[str, str | float]) -> float:
         return min(
@@ -130,7 +149,15 @@ def report_candidates(
         objective=objective,
         constraint=constraint_slack if constrain and limits else None,
     )
-    limited = [responses[identity] for identity in limits if identity in responses]
+    if constrain and limits and not optima:
+        return _candidate_refused(
+            response,
+            fit,
+            EffectsCandidateRefusal(
+                reason="no_feasible_setting",
+                response_labels=[item.label for item in limited],
+            ),
+        )
     for optimum in optima.values():
         verdicts = []
         for item in limited:
@@ -162,6 +189,7 @@ def report_candidates(
         )
         if limited:
             response.choices.append(choice_record("effects_limit_verdict", "One new run"))
+    return response
 
 
 def _limit_slack(limit: AnalysisPlanResponseLimit, prediction: SettingPrediction) -> float:

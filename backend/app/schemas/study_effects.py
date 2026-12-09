@@ -17,6 +17,7 @@ from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_effects_candidates import (
     EffectsBlockSpread,
     EffectsCandidate,
+    EffectsCandidateRefusal,
     EffectsCanonicalAnalysis,
     EffectsFittedGrid,
     EffectsSupportedRegion,
@@ -347,6 +348,9 @@ class EffectsFit(ClosedStrict):
     )
     candidates: list[EffectsCandidate] = Field(
         default_factory=list, exclude_if=lambda value: not value
+    )
+    candidate_refusal: EffectsCandidateRefusal | None = Field(
+        default=None, exclude_if=lambda value: value is None
     )
     confirmations: list[EffectsConfirmation] = Field(
         default_factory=list, exclude_if=lambda value: not value

@@ -132,6 +132,45 @@ def test_candidate_search_can_require_a_second_response_to_pass(study):
     assert constrained["prediction"]["estimate"] < unconstrained["prediction"]["estimate"]
 
 
+@pytest.mark.parametrize("study", [("box-behnken", "maximize")], indirect=True)
+@pytest.mark.parametrize(
+    ("refresh_limit", "verdict", "reason"),
+    [
+        (False, "unknown", "limited_response_not_fitted"),
+        (True, "fail", "no_feasible_setting"),
+    ],
+    ids=["unfitted-limit", "infeasible-limit"],
+)
+def test_limited_search_explains_why_it_found_no_candidate(study, refresh_limit, verdict, reason):
+    peak = _versions(study.client, study.experiment_id)["Peak"]["id"]
+    other = add_other_response(study, study.experiment_id, primary=False)
+    limits = {**EMPTY, "response_limits": [{"response_id": other, "upper": 2}]}
+    saved = _revise(study.client, study.experiment_id, limits)
+    assert saved.status_code == 200, saved.text
+    refresh_effects_reference(study, "F")
+    if refresh_limit:
+        study.refresh(study.run_ids, "Other response")
+
+    def read_fit():
+        result = study.client.get(study.root + "/effects", params={"response_ids": peak})
+        assert result.status_code == 200, result.text
+        [response] = result.json()["responses"]
+        assert response["outcome"] == "fitted"
+        return response["fit"]
+
+    [candidate] = read_fit()["candidates"]
+    assert candidate["limits"][0]["verdict"] == verdict
+    saved = _revise(study.client, study.experiment_id, {**limits, "constrain_candidates": True})
+    assert saved.status_code == 200, saved.text
+
+    fit = read_fit()
+    assert not fit.get("candidates")
+    assert fit["candidate_refusal"] == {
+        "reason": reason,
+        "response_labels": ["Other response"],
+    }
+
+
 @pytest.mark.parametrize("study", [("blocked-composite", "maximize")], indirect=True)
 def test_block_spread_warns_in_response_units_and_as_a_noise_multiple(study):
     refresh_effects_reference(study, "E2")

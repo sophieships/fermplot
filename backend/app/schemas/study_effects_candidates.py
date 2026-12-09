@@ -85,6 +85,16 @@ class EffectsCandidate(ClosedStrict):
     on_box_face: Annotated[bool, NotAChoice("Flags the tested numeric range boundary.")]
 
 
+class EffectsCandidateRefusal(ClosedStrict):
+    """Why a constrained search returned no confirmation candidate."""
+
+    reason: Annotated[
+        Literal["limited_response_not_fitted", "no_feasible_setting"],
+        NotAChoice("Reports why the constrained search found no candidate."),
+    ]
+    response_labels: Annotated[list[str], NotAChoice("Names the limited responses.")]
+
+
 @choice_bearing()
 class EffectsBlockSpread(ClosedStrict):
     """The largest block margin difference or ratio and its residual SD multiple."""
