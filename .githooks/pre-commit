@@ -3,6 +3,27 @@ ROOT="$(git rev-parse --show-toplevel)"
 CONFIG="$ROOT/.repo-gates.toml"
 # A branch from before repo-gates has none; CI checks its merge with main.
 [ -f "$CONFIG" ] || exit 0
+if git -c core.quotePath=false diff --cached --name-only --no-renames \
+    | grep -qE '^(backend|scripts)/.*\.py$|^backend/(ty-baseline\.json|pyproject\.toml)$'; then
+    if [ -x "$ROOT/backend/.venv/bin/ty" ]; then
+        # ty checks an export of the index, so unstaged and untracked files cannot change the verdict.
+        snapshot=$(mktemp -d) || exit 1
+        trap 'rm -rf "${snapshot:?}"; exit 130' INT TERM
+        git ls-files -z -- backend scripts Makefile make .repo-gates.toml \
+            | xargs -0 git checkout-index --ignore-skip-worktree-bits --prefix="$snapshot/" -- \
+            && types=$(UV_PROJECT_ENVIRONMENT="$ROOT/backend/.venv" \
+                make -s -C "$snapshot" ci-backend-types CI_ENV_READY=1 2>&1)
+        rc=$?
+        rm -rf "${snapshot:?}"
+        trap - INT TERM
+        if [ "$rc" -ne 0 ]; then
+            printf '%s\n' "$types"
+            exit 1
+        fi
+    else
+        echo "pre-commit: no type check, because backend/.venv has no ty. Run 'make backend-env'." >&2
+    fi
+fi
 # shellcheck source=.githooks/repo-gates-python.sh
 . "$ROOT/.githooks/repo-gates-python.sh"
 "$REPO_GATES_PY" -m repo_gates file-size --staged || exit 1
