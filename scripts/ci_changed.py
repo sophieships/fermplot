@@ -37,6 +37,7 @@ BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
     "scripts/check_scientific_versions.py",
     "scripts/check_session_commits.py",
+    "scripts/check_http_exceptions.py",
     "scripts/check_string_refusals.py",
     "scripts/check_review_rules.py",
     "scripts/review-rules-allowlist.txt",

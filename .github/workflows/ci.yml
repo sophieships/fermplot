@@ -733,6 +733,9 @@ jobs:
       - name: Session commits outside the runners
         run: make lint-session-commits
 
+      - name: HTTPException raises outside the allowlist
+        run: make lint-http-exceptions
+
       - name: Plain-string 422 refusals
         run: make lint-string-refusals
 
