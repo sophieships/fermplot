@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.digests import sha256_hex, short_fingerprint
 from app.db.corpus.loader import load_corpus
-from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus
+from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus, main
 from app.models.domain import (
     AuditLog,
     CorpusLoad,
@@ -26,7 +26,12 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.upload_storage import resolve_upload_storage_dir
-from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_demo_author, _seed_workspace
+from tests.corpus_loader_fixtures import (
+    DEMO_AUTHOR_EMAIL,
+    _one_entry_manifest,
+    _seed_demo_author,
+    _seed_workspace,
+)
 
 REPLACED_ON = date(2026, 10, 14)
 
@@ -288,11 +293,14 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(session, tmp_path):
+def test_replace_audits_workspace_retirement_as_system_and_content_as_author(
+    session, tmp_path, monkeypatch
+):
     old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
     digest = sha256_hex(b"fp_retired-workspace-credential")
+    credential_id = uuid4()
     credential = DelegatedCredential(
-        id=uuid4(),
+        id=credential_id,
         workspace_id=old_id,
         user_id=viewer_id,
         name="retired agent",
@@ -305,28 +313,23 @@ def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(sess
     session.add(credential)
     session.commit()
 
-    _replace(session, tmp_path, retire_user_content=True)
+    manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
+    monkeypatch.setattr("app.db.database.SessionLocal", lambda: session, raising=False)
+    assert main(["--manifest", str(manifest), "--workspace", "example-studies", "--replace"]) == 0
 
-    session.expire_all()
-    revoked = session.get(DelegatedCredential, credential.id)
+    revoked = session.get(DelegatedCredential, credential_id)
     assert revoked.revoked_at is not None
     assert revoked.revoked_reason == "workspace_archived"
     audited = session.scalars(
         select(AuditLog).where(
             AuditLog.target_type == "delegated_credential",
-            AuditLog.target_id == str(credential.id),
+            AuditLog.target_id == str(credential_id),
         )
     ).all()
-    assert [(row.actor, row.workspace_id, row.after_json["revoked_reason"]) for row in audited] == [
-        ("fermPlot demo data", old_id, "workspace_archived")
-    ]
-
-
-@pytest.mark.integration
-def test_replace_records_each_moved_membership(session, tmp_path):
-    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
-
-    _replace(session, tmp_path, retire_user_content=True)
+    assert [
+        (row.actor, row.principal_id, row.workspace_id, row.after_json["revoked_reason"])
+        for row in audited
+    ] == [("load_demo_corpus", None, old_id, "workspace_archived")]
 
     current_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
     audited = session.scalars(
@@ -334,13 +337,23 @@ def test_replace_records_each_moved_membership(session, tmp_path):
         .where(AuditLog.target_type == "user", AuditLog.target_id == str(viewer_id))
         .order_by(AuditLog.id)
     ).all()
-    assert [(row.actor, row.after_json) for row in audited] == [
+    assert [(row.actor, row.principal_id, row.after_json) for row in audited] == [
         (
-            "fermPlot demo data",
+            "load_demo_corpus",
+            None,
             {"event": "membership_revoked", "workspace_id": str(old_id), "role": None},
         ),
         (
-            "fermPlot demo data",
+            "load_demo_corpus",
+            None,
             {"event": "membership_assigned", "workspace_id": str(current_id), "role": "viewer"},
         ),
     ]
+    run_id = session.scalars(select(Run.id).where(Run.workspace_id == current_id)).one()
+    author_id = session.scalar(select(User.id).where(User.email == DEMO_AUTHOR_EMAIL))
+    run_audits = session.scalars(
+        select(AuditLog).where(AuditLog.target_type == "run", AuditLog.target_id == str(run_id))
+    ).all()
+    assert {(row.actor, row.principal_id) for row in run_audits} == {
+        ("fermPlot demo data", author_id)
+    }

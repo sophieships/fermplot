@@ -281,15 +281,20 @@ def load_demo_corpus(
     audit = AuditContext(actor_name=author.display_name, source="system", principal_id=author.id)
     inventory = build_inventory(db, manifest_path, workspace, limit=limit)
     if replace:
-        if not dry_run:
-            _validate_before_retiring(db, manifest_path, workspace, audit, timezone_name, limit)
+        replacement_audit = AuditContext(actor_name="load_demo_corpus", source="system")
+        if dry_run:
+            audit = replacement_audit
+        else:
+            _validate_before_retiring(
+                db, manifest_path, workspace, replacement_audit, timezone_name, limit
+            )
         try:
             retirement = retire_for_replacement(
                 db,
                 workspace,
                 corpus_name=inventory.corpus_name,
                 corpus_fingerprint=inventory.corpus_fingerprint,
-                audit=audit,
+                audit=replacement_audit,
                 today=today or utc_now().date(),
                 dry_run=dry_run,
                 retire_user_content=retire_user_content,
