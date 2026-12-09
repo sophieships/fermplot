@@ -43,6 +43,9 @@ QuantityKind = Literal[SpeciesQuantityKind, PlainQuantityKind]
 SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
 GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))
+CUMULATIVE_KINDS: frozenset[str] = frozenset(
+    kind for kind in (*SPECIES_KINDS, *PLAIN_KINDS) if kind.startswith("cumulative_")
+)
 
 TITER_MASS_CONCENTRATION_UNIT = "g/L"
 CELL_DENSITY_ROOT = "10^6 cells/mL"

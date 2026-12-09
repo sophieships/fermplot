@@ -173,7 +173,9 @@ reprocessing is its repair.
 
 Only an exact catalogue match of the header, once its unit suffix is removed, is
 `exact`. A single candidate at or above the fuzzy threshold binds its metric with
-method `fuzzy` and waits for confirmation; several candidates leave the column unbound.
+method `fuzzy` and waits for confirmation. A column with zero or several candidates
+stays unbound. Header matching considers a metric with a cumulative quantity kind
+only for an exact match on its code, name or alternative name.
 
 The evidence schema version stays 1. Evidence written before this amendment has no
 `mapping_resolution_method` and proves no exact match: its row is admitted only when

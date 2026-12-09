@@ -39,6 +39,8 @@ def _rules(layout: Layout, run: RunTable) -> dict[str, dict[str, str]]:
         return {f"Temperature {run.name} (C)": metric_rule("temperature", "C")}
     if layout is Layout.VESSEL_BLOCKS:
         return {"Unit 1.Temperature.PV [°C]": metric_rule("temperature", "C")}
+    if layout is Layout.VENDOR:
+        return {"Sampled Volume.PV [L]": metric_rule("sampled_volume", "L")}
     return {}
 
 
