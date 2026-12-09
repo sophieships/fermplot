@@ -3,14 +3,14 @@
 Alpha does not need a corpus reload. Downgrade requires no split-plot declarations.
 
 Revision ID: split_plot_design_20261209
-Revises: analyser_metrics_20261209_01
+Revises: metric_titer_defaults_20261209
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "split_plot_design_20261209"
-down_revision = "analyser_metrics_20261209_01"
+down_revision = "metric_titer_defaults_20261209"
 branch_labels = None
 depends_on = None
 
