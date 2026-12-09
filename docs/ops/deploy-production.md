@@ -104,10 +104,8 @@ anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
 leaves Docker failed with `Dependency failed` and starts no container. Once the volume
 is attached, `sudo systemctl start docker` mounts it and starts the stack.
 
-Production without the CloudWatch overlay keeps up to three 10 MB `json-file` logs per
-service on the root volume. `docker logs <container>` reads those files. Alpha uses the
-CloudWatch overlay with the local cache disabled. Read its container logs in
-[CloudWatch](logs.md#read-the-logs).
+Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
+root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
 
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
@@ -472,30 +470,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://alpha.fermplot.com/api/auth/me
 curl -sSI https://alpha.fermplot.com/ | grep -i '^cf-\|^server'                 # served by Cloudflare
 ```
 
-Once an account exists, check that the backend sees the real client IP through both
-proxy hops. Sign in to alpha from a private browser window. In the Network panel, copy
-the `X-Request-ID` response header from the successful `POST /api/auth/login`. In the
-same window, check your public address in the `ip=` line at
-`https://alpha.fermplot.com/cdn-cgi/trace`.
+Once an account exists, [check the client address](logs.md#check-the-client-address).
 
-From your workstation, find the session ID in the sign-in message:
-
-```bash
-aws logs tail fermplot-alpha --region us-east-1 --since 10m --log-stream-names fermplot-backend \
-  --filter-pattern '{ $.request_id = "<request-id>" && $.message = "Signed in user *" }'
-```
-
-On the box, from the deploy directory, read that session's address. It must match the
-public address from your browser. Sign-in records and the rate limiter use the same
-client address resolver.
-
-```bash
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T -e PGOPTIONS='-c default_transaction_read_only=on' db \
-  sh -c 'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v session_id="$1"' sh '<session-id>' <<'SQL'
-SELECT ip_address FROM user_sessions WHERE id = :'session_id'::uuid;
-SQL
-```
 ---
 
 ## (e) First administrator, then the demo corpus
@@ -1020,10 +996,9 @@ them in. Two settings shape what approval grants:
 
 **Alpha sends mail through SES.** Since 2026-10-09 alpha runs `EMAIL_BACKEND=ses` in
 us-east-1, so the notification and every invite and reset message are sent. Sending is
-best effort. If an invite email does not arrive, use `invite_url` from the approve
-response or copy it from the review page after approving. The response also gives
-`invite_expires_at`. With production JSON logging, `EMAIL_BACKEND=console` suppresses
-delivery and logs only a suppression notice because invite links carry tokens.
+best effort: when a message does not arrive, forward `invite_url` from the approve
+response or the review page. With JSON logging, `EMAIL_BACKEND=console` sends nothing
+and logs only a notice, because invite links carry tokens.
 
 ### Sending through SES
 

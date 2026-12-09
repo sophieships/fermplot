@@ -59,6 +59,29 @@ fields @timestamp, @logStream, logger, message
 
 Worker jobs queued outside an HTTP request have an empty `request_id`.
 
+## Check the client address
+
+After a deploy, once an account exists, check that the backend sees the real client IP
+through both proxy hops. Sign in from a private window, copy the `X-Request-ID` header of
+`POST /api/auth/login`, and note the `ip=` line at
+`https://alpha.fermplot.com/cdn-cgi/trace`. Find the session ID in the sign-in message:
+
+```bash
+aws logs tail fermplot-alpha --region us-east-1 --since 10m --log-stream-names fermplot-backend \
+  --filter-pattern '{ $.request_id = "<request-id>" && $.message = "Signed in user *" }'
+```
+
+On the box, from the deploy directory, read that session's address. It must match the
+`ip=` line; sign-in records and the rate limiter use the same address resolver.
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec -T -e PGOPTIONS='-c default_transaction_read_only=on' db \
+  sh -c 'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v session_id="$1"' sh '<session-id>' <<'SQL'
+SELECT ip_address FROM user_sessions WHERE id = :'session_id'::uuid;
+SQL
+```
+
 ## Configure the log group and alarm
 
 The `app-errors` metric filter counts error lines from application code and unhandled
