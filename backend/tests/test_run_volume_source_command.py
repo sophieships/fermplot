@@ -91,6 +91,41 @@ def run_id(auth) -> UUID:
     return UUID(create_run("Volume source command"))
 
 
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+def test_stale_volume_writes_leave_the_new_declaration_in_place(auth, client, run_id, method):
+    original = _weight_over_density()
+    if method == "PUT":
+        first = _put(auth, client, run_id, original)
+        assert first.status_code == 200, first.text
+    before = client.get(PATH.format(run_id), headers={"Authorization": auth})
+    assert before.status_code == 200, before.text
+    revision = before.json()["data_revision"]
+    changed = _put(
+        auth,
+        client,
+        run_id,
+        {"source": "measured", "metric_id": _metric("vessel_volume"), "reading": "gassed_level"},
+    )
+    assert changed.status_code == 200, changed.text
+
+    stale = client.request(
+        method,
+        PATH.format(run_id),
+        headers={
+            "Authorization": auth,
+            "Idempotency-Key": f"volume-{uuid4()}",
+            "If-Match": f'"run:{run_id}:{revision}"',
+        },
+        json=original if method == "PUT" else None,
+    )
+
+    assert stale.status_code == 412, stale.text
+    assert stale.json()["detail"]["code"] == "precondition_failed"
+    read = client.get(PATH.format(run_id), headers={"Authorization": auth}).json()
+    assert read["data_revision"] == ("2" if method == "PUT" else "1")
+    assert read["volume_source"]["reading"] == "gassed_level"
+
+
 def test_a_declaration_is_stored_read_back_and_moves_the_revision_once(auth, client, run_id):
     body = _weight_over_density()
 
@@ -144,7 +179,7 @@ def test_a_changed_source_replaces_the_row_and_removing_it_leaves_none(auth, cli
     assert removed_again.json()["result"]["data_revision"] == "3"
     assert _rows(run_id) == []
     assert _audits(run_id) == ["create", "update", "delete"]
-    assert read.json() == {"run_id": str(run_id), "volume_source": None}
+    assert read.json() == {"run_id": str(run_id), "data_revision": "3", "volume_source": None}
 
 
 def test_a_density_series_and_a_density_value_are_stored_in_their_forms(auth, client, run_id):
@@ -334,7 +369,7 @@ def test_a_viewer_reads_but_cannot_declare(requires_postgres, client, monkeypatc
 
     assert refused.status_code == 403, refused.text
     assert refused.json()["detail"]["code"] == "workspace_permission_denied"
-    assert read.json() == {"run_id": str(run_id), "volume_source": None}
+    assert read.json() == {"run_id": str(run_id), "data_revision": "0", "volume_source": None}
     assert _rows(run_id) == []
 
 
