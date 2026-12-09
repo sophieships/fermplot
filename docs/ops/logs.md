@@ -32,7 +32,10 @@ aws logs tail fermplot-alpha --region us-east-1 --since 1d --log-stream-name-pre
 ```
 
 Create the group, the policy and the filter once, then add `FERMPLOT_LOG_GROUP=fermplot-alpha`
-to `.env.prod`. The next deploy starts the containers with the new driver.
+to `.env.prod`. The next deploy starts the containers with the new driver. That deploy also
+restarts the database container, because its log setting changes, so requests fail for a few
+seconds. A manual `docker compose up` must also name `-f docker-compose.cloudwatch.yml`, or
+the containers it starts go back to the local log.
 
 ```bash
 aws logs create-log-group --region us-east-1 --log-group-name fermplot-alpha
