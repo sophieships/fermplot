@@ -38,6 +38,7 @@ from scripts.synth_data.truth_writer import (
     sampled_cho_qp_truth,
     sampled_product_yield_truth,
     specific_rate_truth,
+    volumetric_productivity_truth,
     write_truth,
 )
 
@@ -73,6 +74,9 @@ def simulate_recipe(
     product_yield = sampled_product_yield_truth(clean.rows, series, recipe.model_key)
     if product_yield is not None:
         balance["product_yield"] = product_yield
+    balance["volumetric_productivity"] = volumetric_productivity_truth(
+        clean, series, recipe.model_key
+    )
     truth: dict[str, object] = {
         "recipe": recipe.name,
         "seed": recipe.seed,
