@@ -51,8 +51,8 @@ rows after ingestion (`workspace-writer-inventory.md`, "Measurement writers"):
 ## Quality and validation flags
 
 Quality has three values: `good`, `suspect` and `bad` (`QUALITY_VALUES`,
-`core/quality.py`). A CHECK constraint keeps these three values on `measurements`,
-`measurements_normalized` and `measurement_point_overrides`. The channel row's `quality`
+`core/quality.py`). CHECK constraints keep these three values on `measurements`,
+`measurements_normalized`, `measurement_point_overrides` and `assay_results`. The channel row's `quality`
 codes index the same list. NULL channel `quality` means every reading is `good`.
 
 Ingestion gives each reading `good` or `suspect`. A unit conversion failure gives
@@ -85,8 +85,19 @@ The optional `message` supplies the flag text. See the seeded values in
 A configured rule with no severity uses `info`. A metric with no configured rules
 gets a physical range check at severity `warn`.
 
-Assay quality comes from the instrument report, the imported quality column, or
-the quality recorded with a manual result.
+Assay quality starts with the instrument report, the imported quality column, or
+the quality recorded with a manual result. The single-value rules (`impossible`,
+`range` and `threshold`) evaluate each finite, uncensored value during entry,
+ingestion, correction and reprocessing. They use the canonical value when the metric
+defines a canonical unit and the reported value otherwise. The series rules (`spike`,
+`flatline` and `warmup`) apply only to channels because assay sampling is sparse.
+Assays use the same parameters, flags and severity policy as channels. A rule
+that removes a reading changes `good` to `suspect` and preserves the reported
+quality for later evaluation.
+
+A revision to a metric's quality rules, physical range bounds, or canonical unit
+refreshes existing independent assay flags and quality. The refresh runs in the
+revision transaction. Channel flags refresh when ingestion reprocesses their source.
 
 A validation flag is an object with these four keys:
 
@@ -101,7 +112,7 @@ Ingestion copies each normalized reading's quality to its curated row and into t
 `quality` codes of its channel row. Readers take the quality and flags from the channel
 row.
 
-A rule and the duplicate-time check read the readings of one group as arrays in time
+Channel rules and the duplicate-time check read the readings of one group as arrays in time
 order (`RulePoints`, `services/quality_rules/base.py`). A group is one acquisition,
 metric, unit and native time frame. A flag names a reading by its position in these
 arrays. A reading whose time comes from the run origin

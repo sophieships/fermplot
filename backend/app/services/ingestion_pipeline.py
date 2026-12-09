@@ -116,7 +116,11 @@ from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine, RulePoints
 from app.services.run_time_frame_publication import RunOriginChanged, publish_ingestion_time_frame
-from app.services.sample_writes import create_assay_result
+from app.services.sample_writes import (
+    apply_assay_quality_rules,
+    create_assay_result,
+    lock_assay_metrics,
+)
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
@@ -1577,9 +1581,13 @@ class IngestionPipeline:
         summary = summarize_assay_csv(parsed)
 
         sample_metadata_by_code = resolve_sample_metadata(rows)
+        frame = self._db.execute(
+            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
+        ).one()
         catalogue_epoch = read_catalog_epoch(self._db)
         metrics_by_code, resolver = self._resolve_assay_lookups(rows)
         unit_fingerprints = unit_evidence_fingerprints(self._db)
+        lock_assay_metrics(self._db, [metric.id for metric in metrics_by_code.values()])
         self._check_catalogue_epoch(job, step, catalogue_epoch, "assay conversion")
         try:
             refuse_incompatible_assay_units(
@@ -1592,9 +1600,6 @@ class IngestionPipeline:
             self._fail_step(job, step, str(exc), code=exc.code, context=exc.context)
             raise AssayRowResolutionError(str(exc), code=exc.code, context=exc.context) from exc
 
-        frame = self._db.execute(
-            select(Run.origin_ts_utc, Run.origin_kind).where(Run.id == run_id).with_for_update()
-        ).one()
         origin = frame.origin_ts_utc
         origin_declared = frame.origin_kind == RunOriginKind.DECLARED
         source = self._db.get(DataSource, data_source_id)
@@ -1687,6 +1692,7 @@ class IngestionPipeline:
             correction = corrected.get((sample.id, metric.id, row.repeat_identity))
             if correction is not None:
                 if matches_corrected_value(correction, row, unit.id):
+                    apply_assay_quality_rules(correction, metric)
                     correction.ingestion_job_id = job.id
                 else:
                     conflicts.append(f"{row.sample_code} / {row.analyte} (row {row.row_number})")

@@ -24,6 +24,7 @@ class WarmupRule:
     """
 
     code = "warmup"
+    single_value = False
     _SUPPORTED_PARAMS = ("duration_hours", "min_deviation")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:

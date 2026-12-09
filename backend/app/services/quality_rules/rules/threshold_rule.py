@@ -17,6 +17,7 @@ class ThresholdRule:
     """Flag readings outside configured thresholds for review."""
 
     code = "threshold"
+    single_value = True
 
     def _config(self, params: Mapping[str, Any]) -> tuple[float | None, float | None, str | None]:
         reject_unknown_params(self.code, params, ("min", "max", "message"))

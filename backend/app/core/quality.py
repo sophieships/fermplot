@@ -16,6 +16,7 @@ ReadingClass = Literal["missing", "nonfinite", "finite"]
 FLAGGED_QUALITIES = ("suspect", "bad")
 INVALID_QUALITY_FILTER = "invalid_quality_filter"
 VALIDATION_FLAG_SEVERITIES = ("info", "warn", "error")
+ASSAY_QUALITY_BEFORE_RULES = "quality_before_metric_rules"
 
 
 def classify_reading(value: float | None) -> ReadingClass:
