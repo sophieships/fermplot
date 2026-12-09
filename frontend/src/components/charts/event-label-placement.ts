@@ -85,6 +85,9 @@ interface Candidate extends EventLabelRequest {
   side: 'right' | 'left';
   preferred: 'right' | 'left';
   width: number;
+  /** The nearest rules either side, which a slid label may not pass. */
+  previousRulePx: number;
+  nextRulePx: number;
 }
 
 function preferredSide(rulePx: number, width: number, plot: PlotSpan): 'right' | 'left' {
@@ -101,23 +104,23 @@ function besideRule({ rulePx, side, width }: Candidate): number {
  * Lefts for labels in rule order, each slid only away from its rule and never past the next
  * rule, so no leader crosses a rule; null when they cannot all fit on the line.
  */
-function arrange(
-  labels: readonly Candidate[],
-  rulesPx: readonly number[],
-  plot: PlotSpan
-): number[] | null {
+function arrange(labels: readonly Candidate[], plot: PlotSpan): number[] | null {
   const bounds = labels.map((label) => {
     const beside = besideRule(label);
     if (label.side === 'right') {
-      const next = rulesPx.find((px) => px > label.rulePx) ?? Number.POSITIVE_INFINITY;
       return {
         low: beside,
-        high: Math.min(plot.right - label.width, Math.max(beside, next - EVENT_LABEL_PAD_PX)),
+        high: Math.min(
+          plot.right - label.width,
+          Math.max(beside, label.nextRulePx - EVENT_LABEL_PAD_PX)
+        ),
       };
     }
-    const previous = rulesPx.findLast((px) => px < label.rulePx) ?? Number.NEGATIVE_INFINITY;
     return {
-      low: Math.max(plot.left, Math.min(beside, previous + EVENT_LABEL_PAD_PX - label.width)),
+      low: Math.max(
+        plot.left,
+        Math.min(beside, label.previousRulePx + EVENT_LABEL_PAD_PX - label.width)
+      ),
       high: beside,
     };
   });
@@ -163,35 +166,54 @@ export function layoutEventLabels(
   plot: PlotSpan,
   fontFamily: string
 ): PlacedEventLabel[] {
-  const rules = [...rulesPx].sort((left, right) => left - right);
+  const rules = rulesPx.filter(Number.isFinite).sort((left, right) => left - right);
   let kept: Candidate[] = [];
   let lefts: number[] = [];
+  let keptCost = 0;
 
   requests.forEach((request, index) => {
-    if (request.rulePx < plot.left || request.rulePx > plot.right) return;
+    if (!(request.rulePx >= plot.left && request.rulePx <= plot.right)) return;
     const width = eventLabelWidthPx(request.text, fontFamily);
     const preferred = preferredSide(request.rulePx, width, plot);
-    const own: Candidate = { ...request, index, side: preferred, preferred, width };
+    const own: Candidate = {
+      ...request,
+      index,
+      side: preferred,
+      preferred,
+      width,
+      previousRulePx: rules.findLast((px) => px < request.rulePx) ?? Number.NEGATIVE_INFINITY,
+      nextRulePx: rules.find((px) => px > request.rulePx) ?? Number.POSITIVE_INFINITY,
+    };
     const before = kept.findLastIndex((label) => label.rulePx <= request.rulePx);
-    const neighbours = [before, before + 1].filter((i) => i >= 0 && i < kept.length);
+    const turned = (from: number, to: number, side?: 'left' | 'right') =>
+      kept.map((label, i) =>
+        i < from || i > to ? label : side ? { ...label, side } : flip(label)
+      );
+    // Labels near the new one turned: a neighbour either way, or a run of neighbours turned
+    // away from it, since a crowded line makes room only when several turn together.
     const others = [
       kept,
-      ...neighbours.map((n) => kept.map((label, i) => (i === n ? flip(label) : label))),
+      ...[before, before + 1].filter((i) => i >= 0 && i < kept.length).map((i) => turned(i, i)),
+      ...kept.slice(0, before + 1).map((_, j) => turned(before - j, before, 'left')),
+      ...kept.slice(before + 1).map((_, j) => turned(before + 1, before + 1 + j, 'right')),
     ];
 
     let best: { labels: Candidate[]; lefts: number[]; cost: number } | null = null;
     for (const rest of others) {
       for (const candidate of [own, flip(own)]) {
         const labels = [...rest, candidate].sort((left, right) => left.rulePx - right.rulePx);
-        const arranged = arrange(labels, rules, plot);
+        const arranged = arrange(labels, plot);
         if (!arranged) continue;
         const cost = displacement(labels, arranged);
         if (!best || cost < best.cost) best = { labels, lefts: arranged, cost };
       }
+      // The new label fits beside its rule on its own side and nothing else moved.
+      if (best && best.cost - keptCost < EVENT_LABEL_MOVED_PX) break;
     }
     if (!best) return;
     kept = best.labels;
     lefts = best.lefts;
+    keptCost = best.cost;
   });
 
   return kept.map((label, i) => ({

@@ -698,6 +698,30 @@ describe('buildMetricPanelOption', () => {
     expectNoLabelOverlap(geometry);
   });
 
+  it('turns several labels to make room for the last', () => {
+    const width = 313;
+    const geometry = eventGeometry(
+      renderSvg(
+        buildMetricPanelOption(
+          input({
+            xDomain: [0, 48],
+            productionBand: null,
+            events: [
+              { hours: 25, label: 'Feed start' },
+              { hours: 36, label: 'Sample' },
+              { hours: 43, label: 'Harvest' },
+            ],
+          })
+        ),
+        width
+      )
+    );
+
+    expect(geometry.labels.map(({ text }) => text)).toEqual(['Feed start', 'Sample', 'Harvest']);
+    expectInsidePlot(geometry, width);
+    expectNoLabelOverlap(geometry);
+  });
+
   it('draws every rule of a crowded run and only the labels that fit', () => {
     const events = [
       { hours: 46, label: 'Feed start' },
