@@ -116,7 +116,16 @@ python-platform = "linux"
 extra-paths = ["../scripts", "../scripts/layout_skeleton"]
 
 [tool.ty.rules]
+missing-type-argument = "error"
 possibly-unresolved-reference = "error"
+truthiness-test-of-none-union = "error"
+
+[[tool.ty.overrides]]
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+missing-type-argument = "ignore"
+truthiness-test-of-none-union = "ignore"
 
 [tool.ruff]
 line-length = 100
