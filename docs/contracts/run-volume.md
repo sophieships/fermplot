@@ -102,7 +102,8 @@ from the declaration and the run's channels by metric id, in litres for a volume
 for a broth mass and g/L for a density: `MeasuredVolume`, `WeightOverDensity` (with
 `DensitySeries`, `DensityValue` or `DensityConstant`), `ControllerVolume` or
 `ReconstructedVolume`. A run with no declaration or no channel for its volume or
-broth mass has no volume. Weight over density also needs its declared density channel
+broth mass has no volume. A declared density series is a working volume input for
+weight over density and reconstructed volume. Weight over density needs that channel
 when the density is a series.
 
 `load_run_facts` reads the declaration and the volume readings’ pinned profile sample

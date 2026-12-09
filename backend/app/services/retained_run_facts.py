@@ -156,7 +156,9 @@ def run_fact_channels(
     if spec.calculation.method != "mass_closure:v1":
         if volume is not None:
             given["run.volume"] = _measurement(volume.metric_id)
-            if isinstance(volume.density, DensityFromSeries):
+            if volume.source in ("weight_over_density", "reconstructed") and isinstance(
+                volume.density, DensityFromSeries
+            ):
                 given["run.density"] = _measurement(volume.density.metric_id)
             if volume.gas_and_evaporation == "not_counted":
                 if isinstance(volume.evaporation, EvaporationFromSeries):
