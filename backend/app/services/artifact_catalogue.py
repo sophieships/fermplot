@@ -4,11 +4,11 @@ from typing import TypedDict
 
 from app.core.artifact_vocabulary import ArtifactKindName
 from app.models.domain import ArtifactKind
+from app.schemas.artifact_kpi import KpiPayload
 from app.schemas.artifacts import (
     PAYLOAD_SCHEMA_BUILD,
     RENDERER_PROFILE,
     ArtifactScope,
-    KpiPayload,
     KpiSpec,
     MarkdownPayload,
     MarkdownSpec,

@@ -111,6 +111,7 @@ def test_the_plan_covers_every_artifact_kind_and_three_boards():
     assert len(aligned["metric_ids"]) == 1
     grouped = _spec(plan, "lead-responses")["query"]
     assert (grouped["group_by"], grouped["condition_kind"]) == ("treatment", "planned")
+    assert _spec(plan, "kpi-mean")["by_treatment"] is True
     assert "group_by" not in _spec(plan, "kpi-mean")["query"]
     assert _spec(plan, "review-responses")["query"]["experiment_id"] == demo_uuid(
         f"study:{INDUCTION['name']}"

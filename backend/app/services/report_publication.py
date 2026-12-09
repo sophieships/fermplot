@@ -44,10 +44,10 @@ from app.models.domain import (
     ScientificManifestSource,
     TargetType,
 )
+from app.schemas.artifact_kpi import KpiPayload
 from app.schemas.artifacts import (
     ArtifactAttribution,
     ArtifactPayload,
-    KpiPayload,
     MarkdownPayload,
     ResponseTablePayload,
     SeriesPayload,
@@ -251,7 +251,7 @@ def _assert_conspicuous_outcomes(item: PinnedItem) -> None:
         isinstance(payload, SeriesPayload) and (_retained_points(item) == 0 or not payload.series)
     ) or (
         isinstance(payload, KpiPayload)
-        and (payload.value is None or payload.eligible_count == 0 or not payload.contributors)
+        and (not payload.has_result or payload.eligible_count == 0 or not payload.contributors)
     )
     if empty:
         raise PublicationRefused(409, "publication_item_empty", item_key=item.pin.item_key)

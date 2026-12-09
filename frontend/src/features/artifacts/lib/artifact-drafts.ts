@@ -74,6 +74,7 @@ export interface KpiDraft extends TableDraftFields {
   statistic: KpiStatistic;
   blockLabel: string;
   sampleRole: '' | 'treatment' | 'control';
+  byTreatment: boolean;
 }
 
 export interface EffectsDraft {
@@ -152,6 +153,7 @@ export function emptyDraft(kind: ArtifactKindName): ArtifactDraft {
       statistic: 'mean',
       blockLabel: '',
       sampleRole: '',
+      byTreatment: false,
     };
   }
   return {
@@ -569,6 +571,7 @@ export function draftBody(draft: ArtifactDraft): unknown {
       statistic: draft.statistic,
       block_label: optionalText(draft.blockLabel),
       sample_role: draft.sampleRole === '' ? null : draft.sampleRole,
+      ...(draft.byTreatment && { by_treatment: true }),
     };
   }
   return {
@@ -669,6 +672,7 @@ export function specToDraft(spec: ArtifactSpec): ArtifactDraft {
       statistic: spec.statistic,
       blockLabel: spec.block_label ?? '',
       sampleRole: spec.sample_role ?? '',
+      byTreatment: spec.by_treatment ?? false,
     };
   }
   const citations: CitedEvidence[] = [];

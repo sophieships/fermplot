@@ -291,19 +291,22 @@ def _lead_artifacts(
             }
         )
     artifacts.append(_table_artifact("lead-responses", lead))
-    artifacts += [
-        {
-            "slug": f"kpi-{statistic}",
-            "spec": {
-                "kind": "kpi:v1",
-                "title": f"{primary['label']}, {phrase}",
-                "query": _table_query(lead, grouped=False),
-                "response_id": primary["id"],
-                "statistic": statistic,
-            },
-        }
-        for statistic, phrase in KPI_STATISTICS
-    ]
+    for statistic, phrase in KPI_STATISTICS:
+        by_treatment = statistic == "mean" and lead["condition_kind"] is not None
+        label = "mean by treatment" if by_treatment else phrase
+        artifacts.append(
+            {
+                "slug": f"kpi-{statistic}",
+                "spec": {
+                    "kind": "kpi:v1",
+                    "title": f"{primary['label']}, {label}",
+                    "query": _table_query(lead, grouped=False),
+                    "response_id": primary["id"],
+                    "statistic": statistic,
+                    **({"by_treatment": True} if by_treatment else {}),
+                },
+            }
+        )
     artifacts.append({"slug": "review-notes", "spec": _notes_spec(lead, alignment, finding)})
     return artifacts
 
@@ -323,11 +326,19 @@ def _notes_spec(
 ) -> dict[str, object]:
     primary = lead["responses"][0]
     grouping = (
-        f"grouped by {', '.join(lead['factors'])}" if lead["condition_kind"] else "one row per run"
+        f"ordered by {', '.join(lead['factors'])}, block, and run"
+        if lead["condition_kind"]
+        else "one row per run"
     )
     checks = [
         [_text(f"Primary response: {primary['label']} ({primary['objective']}).")],
-        [_text("Read the eligible count on each indicator before quoting its value.")],
+        [
+            _text(
+                "The mean indicator shows the eligible run count for each treatment."
+                if lead["condition_kind"]
+                else "Read the eligible count before quoting an indicator."
+            )
+        ],
     ]
     if alignment is not None:
         checks.insert(
@@ -395,6 +406,11 @@ def _template(
 
 def _review_template(api: StudyApi, study: dict[str, Any]) -> dict[str, JsonValue]:
     primary = study["responses"][0]
+    conditions = (
+        f"The table shows {', '.join(study['factors'])} and orders runs by factor level and block. "
+        if study["condition_kind"]
+        else ""
+    )
     return _template(
         api,
         "study-review",
@@ -405,6 +421,7 @@ def _review_template(api: StudyApi, study: dict[str, Any]) -> dict[str, JsonValu
             "title": f"{study['name']} review",
             "narrative": (
                 f"Retained responses for the {len(study['run_ids'])} runs of {study['name']}. "
+                f"{conditions}"
                 f"{primary['label']} is the primary response. The indicator is its mean "
                 "over the runs with an eligible result."
             ),

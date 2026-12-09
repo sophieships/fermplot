@@ -92,8 +92,8 @@ downgrade removes every table, trigger and function it added.
 | Kind | Definition | Saved evidence |
 | --- | --- | --- |
 | `timeseries:v1` | A `SeriesQuery` from the typed query contract plus its presentation | Exact sparse equal-length times, timestamps, values, qualities and gap markers per series, per-series original/retained/excluded counts, descriptors, each series' run label and condition and each parsed source's retained SHA-256 as they stood at capture, missing-series reasons, quality filter, reduction algorithm and version, the consumed run revisions, the catalogue fingerprint and epoch at capture, and the plotted metrics' catalogue scopes |
-| `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, planned context, retained scalar cells and their execution, result and manifest pins |
-| `kpi:v1` | One approved summary statistic of one response across the selected study cohort, with optional block and role filters | The named value, its scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
+| `response_table:v1` | A `TableQuery` over the prepared experiment matrix | The frozen `PreparedStudy` page with its complete cohort totals, factor columns, retained scalar cells and their execution, result and manifest pins |
+| `kpi:v1` | One approved summary statistic of one response across the selected study cohort or per treatment, with optional block and role filters | The named values, their scope and unit, the cohort denominators and exclusions, and every contributing run's label, sample role and block as they stood at capture (a null role when the run had no planned unit), execution, result and retained manifest |
 | `effects:v1` | One response of one experiment | The exact Effects outcome, the capture ID and its first cause, the analysis plan revision, convention and model versions, and inputs digest |
 | `markdown:v1` | A sanitized declarative narrative AST | The same AST plus every citation resolved to an exact materialization and its frozen payload hash |
 
@@ -113,15 +113,29 @@ The series payload and its descriptors record the catalog row fingerprint for re
 publication. Earlier materializations retain their original decisions. Every publication
 checks the usual artifact input fence.
 
+The response table captures factor columns in the study's declared factor order. It uses
+planned conditions when available, then recorded conditions. An explicit condition or
+column selection takes precedence. The default row order compares factor levels in
+column order, using numeric order for numeric levels and text order for categorical
+levels, then compares block labels and run names. Missing levels and blocks sort last.
+Run ID breaks ties. An explicit sort takes precedence. The capture orders the entire
+selected cohort before it takes the requested page when the cohort is complete.
+
 There is no expression engine. `kpi:v1` names a statistic the prepared experiment summary
 already computes (`run_count`, `minimum`, `median`, `maximum`, `mean`, `eligible_count`,
 `candidate_count`, `below_range_count`, `within_range_count`, `above_range_count`) and
 pins the scalars that produced it; it never evaluates a formula and never recomputes a
 scalar. A named `block_label` selects one declared block. An unset `block_label` uses the
 summary's whole-cohort statistics, including unblocked runs. The same scope applies to
-the candidate count, eligible count and exclusions. A response with a within-range
-objective supports range counts at either scope. Table and KPI evidence is read through
-the prepared experiment reader only. Neither
+the candidate count, eligible count and exclusions. Set `by_treatment` to capture one
+value and eligible run count per complete combination of factor levels, in factor-level
+order. The statistic uses the full selected cohort and the same condition source as the
+response table. Blocks pool unless the spec names a block. Runs without a complete
+assignment contribute no treatment value.
+The arithmetic mean uses one eligible retained value per run, as the Results summary
+does. See the [NIST handbook's measures of location](https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm).
+A within-range response supports range counts for these scopes. Table and KPI evidence
+is read through the prepared experiment reader only. Neither
 kind touches `measurements`, `measurements_raw`, `measurements_normalized` or
 `assay_results`, which a SQL trap with a positive control asserts.
 
