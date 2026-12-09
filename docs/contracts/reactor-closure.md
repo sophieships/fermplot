@@ -60,9 +60,9 @@ calculation units before the gas exchange enters these terms.
 
 Withhold the ratio with `too_little_consumed_to_judge` when the amount consumed is zero
 or below 5 % of `in`. The consumed amount can be a small difference between large
-measurements, so its relative uncertainty can be large. For example, independent 1 %
-standard uncertainties on 210 mol in and 200 mol out give about 3 mol of uncertainty
-in the 10 mol consumed. The result still gives the signed unaccounted amount in moles
+measurements, so its relative uncertainty can be large. For example, take one species
+with 210 mol in, 200 mol out and none left at the end. Independent 1 % standard
+uncertainties on in and out give about 3 mol of uncertainty in the 10 mol consumed. The result still gives the signed unaccounted amount in moles
 of the element. A positive amount can indicate a by-product nobody measured. A negative
 amount can indicate an uncounted source or an overestimated term.
 
