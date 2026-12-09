@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -326,6 +326,7 @@ def load_corpus(
     *,
     workspace: Workspace,
     actor: str,
+    principal_id: UUID | None = None,
     timezone_name: str = "America/Los_Angeles",
     dry_run: bool = False,
     limit: int | None = None,
@@ -355,7 +356,7 @@ def load_corpus(
         db,
         manifest_path,
         workspace=workspace,
-        actor=actor,
+        audit=AuditContext(actor_name=actor, source="system", principal_id=principal_id),
         timezone_name=timezone_name,
         dry_run=dry_run,
         limit=limit,
@@ -384,7 +385,7 @@ def refresh_development_preview(
         db,
         manifest_path,
         workspace=workspace,
-        actor=actor,
+        audit=AuditContext(actor_name=actor, source="system"),
         timezone_name=timezone_name,
         dry_run=dry_run,
         storage_root=storage_root,
@@ -397,7 +398,7 @@ def _load_corpus(
     manifest_path: Path,
     *,
     workspace: Workspace,
-    actor: str,
+    audit: AuditContext,
     timezone_name: str,
     dry_run: bool,
     storage_root: Path | None,
@@ -406,7 +407,7 @@ def _load_corpus(
     progress_hook: ProgressHook | None = None,
     development_preview: bool = False,
 ) -> CorpusLoadSummary:
-    if not actor.strip():
+    if not audit.actor_name.strip():
         raise ValueError("actor label must not be empty")
     entries = read_manifest(manifest_path)
     workspace = _validate_target_workspace(db, workspace)
@@ -443,7 +444,7 @@ def _load_corpus(
         ledger = _initialize_load_ledger(
             db,
             workspace=workspace,
-            actor=actor,
+            actor=audit.actor_name,
             entries=entries,
             summary=summary,
             development_preview=development_preview,
@@ -464,7 +465,7 @@ def _load_corpus(
                 ledger_id=ledger.id,
                 timeline=timeline,
                 workspace=workspace,
-                actor=actor,
+                audit=audit,
                 timezone_name=timezone_name,
                 base_dir=base_dir,
                 entry=entry,
@@ -521,7 +522,7 @@ def _load_or_resume_entry(
     ledger_id: UUID,
     timeline: CorpusTimeline,
     workspace: Workspace,
-    actor: str,
+    audit: AuditContext,
     timezone_name: str,
     base_dir: Path,
     entry: dict[str, Any],
@@ -595,7 +596,7 @@ def _load_or_resume_entry(
                         truth_path,
                         entry,
                         SITE_TIMEZONES.get(entry["site"], timezone_name),
-                        actor,
+                        audit,
                         workspace,
                         run_start=timeline.run_start(entry),
                         assay_upload=assay_upload,
@@ -888,7 +889,7 @@ def _load_entry(
     truth_path: Path | None,
     entry: dict[str, Any],
     timezone_name: str,
-    actor: str,
+    audit: AuditContext,
     workspace: Workspace,
     *,
     run_start: datetime,
@@ -960,13 +961,14 @@ def _load_entry(
         data_source_id=str(source.id),
         run_id=str(run.id),
         timezone=timezone_name,
-        actor=actor,
+        actor=audit.actor_name,
+        ctx=audit,
         workspace_id=workspace.id,
     )
     uploaded.status = "completed" if job.status == "completed" else "failed"
     if job.status != "completed":
         raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
-    create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
+    create_events_and_phases(db, run, entry, timezone_name, run_start, audit.actor_name)
     if assay_upload is not None:
         ingest_assay_upload(
             db,
@@ -975,13 +977,14 @@ def _load_entry(
             assay_upload.content,
             csv_path=csv_path,
             timezone_name=timezone_name,
-            actor=actor,
+            audit=audit,
             workspace=workspace,
             retained_source_id=write.source_id,
             storage_root=storage_root,
         )
     db.flush()
-    audit = AuditContext(actor_name=actor, source="system", principal_id=SYSTEM_PRINCIPAL_ID)
+    if audit.principal_id is None:
+        audit = replace(audit, principal_id=SYSTEM_PRINCIPAL_ID)
     declare_corpus_volume(db, run, audit)
     if (inlet_co2 := entry.get("dry_inlet_co2_fraction")) is not None:
         record_clock_alignment(db, run, source, "run_zero", audit)

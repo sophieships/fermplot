@@ -143,6 +143,8 @@ INSERTS = {
 
 CHOSEN = {
     "archived_from_status": "completed",
+    "completed_at": func.now(),
+    "started_at": func.now(),
     "lease_token": uuid4(),
     "lease_owner": "machine",
     "claimed_at": func.now(),

@@ -6,7 +6,7 @@ generated on the Mac, copied to the box, and loaded by a command inside the back
 container reading the read-only `/corpus` bind mount that `docker-compose.prod.yml`
 declares.
 
-**Check all four first:**
+**Check these before loading:**
 
 1. **Disk.** PostgreSQL grows by about 10-11 GB for the full 1,000 runs (about 11 MB per
    run: measurements plus raw/normalized siblings and their indexes), plus about 70 MB
@@ -35,6 +35,9 @@ declares.
    after the current `docker-compose.prod.yml` has been synced and the backend
    container recreated (`up -d`; a running container never gains a volume) with an
    image that contains `app.db.load_demo_corpus`. Both are an ordinary deploy ([deploy-production.md](deploy-production.md) (g)).
+5. **The demo author exists.** Set `DEMO_AUTHOR_EMAIL` in the deployment environment and
+   run `python -m app.db.ensure_demo_author --workspace demo-lab --credentials /tmp/demo-author.json`
+   in the backend container before loading.
 
 **Run it from the Mac as one command:**
 
@@ -47,7 +50,7 @@ It generates `backend/generated-data/company_history_1k/` if absent (about 3 min
 git-ignored; it refuses to write anywhere git tracks), `rsync`s it to
 `/srv/fermplot/corpus/company_history_1k/`, then starts the container-side load
 **detached** under `setsid` and tails its log. Flags: `--skip-workspace` (skip the `ssh`
-workspace step when it has already run), `--corpus-host-dir`, `--actor`,
+workspace step when it has already run), `--corpus-host-dir`,
 `--load-timeout-hours`.
 
 **Duration.** The load walks every run through the full ingestion pipeline one at a
@@ -71,7 +74,7 @@ already loaded (after re-verifying their checksums) and retrying the ones that f
 To run the loader directly in the container, without the copy step:
 
 ```bash
-ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab --actor sophie'
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/company_history_1k/manifest.jsonl --workspace demo-lab'
 ```
 
 Its flags: `--dry-run` (validate the manifest, every checksum, the metric catalog and

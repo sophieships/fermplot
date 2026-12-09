@@ -12,12 +12,11 @@ from app.db.adapt_demo_studies import (
     apply_study_plan,
     build_plan,
     build_study_plan,
-    load_sidecar,
     refresh_existing_study,
-    resolve_corpus_runs,
     verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar
+from app.db.demo_study_inputs import load_sidecar, resolve_corpus_runs
 from app.db.study_api import Journal, StudyApi
 from scripts.synth_data.select_demo_corpus import select_entries
 from tests.study_adapter_fixtures import (
@@ -356,6 +355,51 @@ def _sidecar_with(edit) -> StudiesSidecar:
     document = designed_sidecar().model_dump()
     edit(document)
     return StudiesSidecar.model_validate(document)
+
+
+def test_apply_dates_a_completed_experiment_from_its_bound_june_runs(tmp_path):
+    api = FakeStudyApi(
+        run_dates={
+            "demo:U01": {
+                "run_start_ts_utc": "2026-06-07T09:00:00Z",
+                "run_end_ts_utc": "2026-06-08T11:00:00Z",
+            },
+            "demo:U02": {
+                "run_start_ts_utc": "2026-06-06T09:00:00Z",
+                "run_end_ts_utc": "2026-06-09T15:00:00Z",
+            },
+            "history:X-0001": {
+                "run_start_ts_utc": "2026-05-01T09:00:00Z",
+                "run_end_ts_utc": "2026-07-01T11:00:00Z",
+            },
+        }
+    )
+    sidecar = _sidecar_with(
+        lambda payload: payload["studies"][0].update(
+            lifecycle={"status": "completed", "conclusion": "All runs reviewed."}
+        )
+    )
+    study_api = cast(StudyApi, api)
+    plan = build_study_plan(
+        sidecar, resolve_corpus_runs(study_api, sidecar), {"metrics": METRIC_IDS, "units": UNIT_IDS}
+    )
+    apply_study_plan(study_api, plan, Journal(tmp_path / "journal.json", {"plan_digest": "d"}))
+    study_path = "/api/experiments/exp-demo-doe"
+    commands = [
+        (
+            path.rsplit("/", 1)[-1],
+            body.get("action"),
+            body.get("started_at"),
+            body.get("completed_at"),
+        )
+        for method, path, body, _ in api.calls
+        if method == "POST" and path in (study_path + "/runs", study_path + "/transitions")
+    ]
+    assert commands == [
+        ("transitions", "start", "2026-06-06T09:00:00+00:00", None),
+        ("runs", None, None, None),
+        ("transitions", "complete", None, "2026-06-09T15:00:00+00:00"),
+    ]
 
 
 def test_study_plan_refuses_a_non_finite_condition_before_any_command():

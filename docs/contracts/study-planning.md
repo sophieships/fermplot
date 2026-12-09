@@ -150,9 +150,8 @@ approved alpha users who joined it as viewers. Assignment of an owner is unchang
 ## Lifecycle moves through one table (2026-11-07)
 
 Binding or moving a run into a planned experiment starts it through the lifecycle transition
-table, setting the fields `start` sets (`status`, and `started_at` when it is unset). The
-start is part of the binding's one change, audit row and receipt, so revisions still
-advance once.
+table, setting `status` and `started_at`. The start is part of the binding's one change,
+audit row and receipt, so revisions still advance once.
 
 Completion refuses an experiment with no non-archived home run (409
 `completion_requires_home_execution`). The frontend offers `complete` on any active experiment
@@ -199,13 +198,18 @@ each action's source states to `docs/contracts/fixtures/golden/experiment-action
 (`make golden-openapi` regenerates it), and a frontend test checks that the frontend offers
 each action from exactly those states for every status in the golden OpenAPI snapshot.
 
-## Lifecycle times are the database clock (2026-11-07)
+## Lifecycle timestamps
 
 Decided for issue #1874 under ADR-0010. Each lifecycle move, including the start
-that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. So
-`started_at`, `completed_at` and `archived_at` are the database clock of the move's
-transaction, the clock its change and audit rows use, not the API process's clock. Each
-move's declaration names every column it writes. The change and audit rows record those fields.
+that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. A planned
+experiment has no start time. A `start` request may supply `started_at`, which subsequent
+moves preserve. A `complete` request may supply `completed_at`. Both timestamps require
+a time zone and may be no later than the database clock of the transaction. An authored
+completion may be no earlier than the study's start, if one is set. The API reports an
+invalid date with a 422 and a pointer to its field. Without an authored timestamp, the move
+uses the database clock of its transaction. Change and audit rows always use the transaction's
+time. Each move's declaration names the columns it writes, including
+`started_at` on start and `completed_at` on completion.
 
 
 ## Effects captures

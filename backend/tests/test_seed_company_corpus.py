@@ -41,7 +41,7 @@ def _main(corpus_dir):
         [
             "--profile", "company-full", "--skip-workspace", "--corpus-dir", str(corpus_dir),
             "--ssh-host", "deploy", "--corpus-host-dir", "/srv/corpus",
-            "--workspace-slug", "history", "--actor", "seeder",
+            "--workspace-slug", "history",
         ]
     )  # fmt: skip
 
@@ -56,7 +56,7 @@ def test_the_company_profile_loads_the_corpus_it_copied(remote, tmp_path, capsys
     assert copy[-1] == f"deploy:{REMOTE_DIR}/"
     assert probe[:2] == start[:2] == ["ssh", "deploy"]
     assert "/corpus/company_history_1k/manifest.jsonl" in start[2]
-    assert "history" in start[2] and "seeder" in start[2]
+    assert "--workspace history" in start[2]
     assert followed == ["/srv/corpus/load-company_history_1k.log"]
     assert "Company-history corpus loaded into history." in capsys.readouterr().out
 

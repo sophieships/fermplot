@@ -10,6 +10,7 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.core.clock import transaction_time
 from app.core.digests import sha256_hex
 from app.core.experiment_status import (
     EXPERIMENT_ACTIONS,
@@ -36,6 +37,7 @@ from app.services.experiment_context import capture_experiment_context, encoded_
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.experiments import (
     assert_experiment_revision,
+    authored_experiment_timestamp,
     experiment_command_result,
     record_experiment_change,
     visible_experiment,
@@ -88,9 +90,22 @@ def apply_transition(
     move = EXPERIMENT_STATUS.move(source, target)
     if move is None:
         raise MoveRefused(EXPERIMENT_STATUS, source, target)
-    kept = {"started_at"} if experiment.started_at is not None else set()
-    written = [name for name in move.sets if name not in kept]
+    written = (*move.sets, *sorted(move.chosen))
     before = {"status": source, **{name: _iso(getattr(experiment, name)) for name in written}}
+    values = {name: body.get(name) for name in move.chosen}
+    if action in ("start", "complete"):
+        field = "started_at" if action == "start" else "completed_at"
+        timestamp = body.get(field)
+        values[field] = (
+            authored_experiment_timestamp(
+                db,
+                field,
+                str(timestamp),
+                started_at=experiment.started_at if action == "complete" else None,
+            )
+            if timestamp is not None
+            else transaction_time()
+        )
     moved = transition(
         db,
         EXPERIMENT_STATUS,
@@ -103,6 +118,7 @@ def apply_transition(
             if action in ADMIN_TRANSITIONS
             else ExperimentStatusActor.SCIENTIST
         ),
+        values=values,
     )
     if moved is None:
         raise HTTPException(409, detail={"code": "experiment_transition_conflict"})

@@ -336,7 +336,7 @@ does:
 - Delegated credentials: `docs/contracts/delegated-credentials.md` holds who may mint and
   revoke them and which identity writes revoke them in the same transaction.
 - Operator commands that grant, re-role or reactivate a membership (`db/bootstrap_admin.py`,
-  `db/ensure_demo_workspace.py`, `db/ensure_demo_user.py`) record it through
+  `db/ensure_demo_workspace.py`, `db/ensure_demo_user.py`, `db/ensure_demo_author.py`) record it through
   `assign_recorded_membership` (`app/services/users.py`), with `strict=True`, in their own
   transaction; a grant that changes nothing records nothing. A corpus replacement
   (`db/corpus/replace.py`) records each account's move as `membership_revoked` in the

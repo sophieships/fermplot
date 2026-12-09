@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -13,6 +14,7 @@ from pydantic import (
     TypeAdapter,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.digests import ASCII_SPACED, canonical_bytes
 from app.core.listing import OffsetPage
@@ -30,6 +32,7 @@ class StartExperiment(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["start"]
+    started_at: AwareDatetime | MISSING = MISSING
 
 
 class CompleteExperiment(BaseModel):
@@ -40,6 +43,7 @@ class CompleteExperiment(BaseModel):
     conclusion: Conclusion
     acknowledge_incomplete: StrictBool = False
     reason: Reason | None = None
+    completed_at: AwareDatetime | MISSING = MISSING
 
 
 class ReasonedTransition(BaseModel):

@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.digests import sha256_hex, short_fingerprint
 from app.db.corpus.loader import load_corpus
-from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus
+from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus, main
 from app.models.domain import (
     AuditLog,
     CorpusLoad,
@@ -26,7 +26,12 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.upload_storage import resolve_upload_storage_dir
-from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+from tests.corpus_loader_fixtures import (
+    DEMO_AUTHOR_EMAIL,
+    _one_entry_manifest,
+    _seed_demo_author,
+    _seed_workspace,
+)
 
 REPLACED_ON = date(2026, 10, 14)
 
@@ -43,8 +48,11 @@ def session():
         engine.dispose()
 
 
-def _loaded_workspace(db, tmp_path):
+@pytest.fixture()
+def loaded_workspace(session, tmp_path, monkeypatch):
+    db = session
     workspace = _seed_workspace(db, "example-studies")
+    _seed_demo_author(db, monkeypatch, workspace)
     workspace.name = "Example experiments"
     viewer = User(id=uuid4(), email="tester@example.com", display_name="Tester", is_active=True)
     db.add(viewer)
@@ -62,7 +70,6 @@ def _loaded_workspace(db, tmp_path):
         db,
         manifest_path=_one_entry_manifest(tmp_path / "old"),
         workspace_selector="example-studies",
-        actor="first-load",
         stream=io.StringIO(),
     )
     old_run_id = db.scalar(select(Run.id).where(Run.workspace_id == workspace.id))
@@ -76,7 +83,6 @@ def _replace(db, tmp_path, selector="example-studies", revision=1, **options):
             tmp_path / f"revision-{revision}", appended_newlines=revision
         ),
         workspace_selector=selector,
-        actor="replacement",
         stream=io.StringIO(),
         replace=True,
         today=REPLACED_ON,
@@ -85,8 +91,10 @@ def _replace(db, tmp_path, selector="example-studies", revision=1, **options):
 
 
 @pytest.mark.integration
-def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(session, tmp_path):
-    old_id, viewer_id, old_run_id = _loaded_workspace(session, tmp_path)
+def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(
+    session, tmp_path, loaded_workspace
+):
+    old_id, viewer_id, old_run_id = loaded_workspace
     user_run = Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0)
     session.add(user_run)
     session.commit()
@@ -113,7 +121,7 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
     }
     assert (
         session.scalar(select(CorpusLoad.actor_label).where(CorpusLoad.workspace_id == old_id))
-        == "first-load"
+        == "fermPlot demo data"
     )
     memberships = {
         (row.workspace_id, row.is_active)
@@ -127,8 +135,10 @@ def test_replace_loads_into_a_fresh_workspace_and_archives_the_old_one_intact(se
 
 
 @pytest.mark.integration
-def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(session, tmp_path):
-    first_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(
+    session, tmp_path, loaded_workspace
+):
+    first_id, viewer_id, _ = loaded_workspace
     _replace(session, tmp_path, revision=1)
     second_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
 
@@ -170,8 +180,8 @@ def test_a_second_replace_on_the_same_day_archives_under_the_next_free_slug(sess
 
 
 @pytest.mark.integration
-def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path, loaded_workspace):
+    old_id, _, _ = loaded_workspace
 
     summary = _replace(session, tmp_path, selector=str(old_id))
 
@@ -183,8 +193,10 @@ def test_replace_by_workspace_id_loads_into_the_replacement(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, _ = loaded_workspace
     manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
     csv_path = next((tmp_path / "new").glob("*.csv"))
     csv_path.write_bytes(csv_path.read_bytes() + b"tampered\n")
@@ -194,7 +206,6 @@ def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session
             session,
             manifest_path=manifest,
             workspace_selector="example-studies",
-            actor="replacement",
             stream=io.StringIO(),
             replace=True,
             today=REPLACED_ON,
@@ -206,8 +217,10 @@ def test_a_corrupt_new_corpus_is_refused_before_the_workspace_is_retired(session
 
 
 @pytest.mark.integration
-def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(session, tmp_path):
-    old_id, _, old_run_id = _loaded_workspace(session, tmp_path)
+def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, old_run_id = loaded_workspace
     session.add(Run(workspace_id=old_id, name="Uploaded by a tester", data_revision=0))
     session.commit()
 
@@ -222,14 +235,14 @@ def test_replace_refuses_and_writes_nothing_when_the_workspace_holds_user_runs(s
 
 
 @pytest.mark.integration
-def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
+def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path, monkeypatch):
     slug = "s" * 90
     workspace = _seed_workspace(session, slug)
+    _seed_demo_author(session, monkeypatch, workspace)
     load_demo_corpus(
         session,
         manifest_path=_one_entry_manifest(tmp_path / "old"),
         workspace_selector=slug,
-        actor="first-load",
         stream=io.StringIO(),
     )
 
@@ -242,15 +255,16 @@ def test_replace_refuses_when_the_retired_slug_would_not_fit(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, tmp_path):
-    old_id, _, _ = _loaded_workspace(session, tmp_path)
+def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(
+    session, tmp_path, loaded_workspace
+):
+    old_id, _, _ = loaded_workspace
     out = io.StringIO()
 
     load_demo_corpus(
         session,
         manifest_path=_one_entry_manifest(tmp_path / "new", appended_newlines=1),
         workspace_selector="example-studies",
-        actor="replacement",
         stream=out,
         replace=True,
         dry_run=True,
@@ -258,21 +272,22 @@ def test_a_dry_run_replace_describes_the_retirement_and_writes_nothing(session, 
     )
 
     assert "retired as:    example-studies-retired-20261014" in out.getvalue()
-    assert "members moved: 1" in out.getvalue()
+    assert "members moved: 2" in out.getvalue()
     session.expire_all()
     assert session.get(Workspace, old_id).status == "active"
     assert session.scalar(select(Workspace.id).where(Workspace.slug.like("%retired%"))) is None
 
 
 @pytest.mark.integration
-def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
+def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path, monkeypatch):
     workspace = _seed_workspace(session, "example-studies")
+    _seed_demo_author(session, monkeypatch, workspace)
     manifest = _one_entry_manifest(tmp_path / "same")
     load_corpus(
         session,
         manifest,
         workspace=workspace,
-        actor="first-load",
+        actor="fermPlot demo data",
         storage_root=tmp_path / "retained",
     )
 
@@ -280,7 +295,6 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
         session,
         manifest_path=manifest,
         workspace_selector="example-studies",
-        actor="again",
         stream=io.StringIO(),
         replace=True,
         today=REPLACED_ON,
@@ -293,11 +307,14 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
 
 
 @pytest.mark.integration
-def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(session, tmp_path):
-    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+def test_replace_audits_workspace_retirement_as_system_and_content_as_author(
+    session, tmp_path, monkeypatch, loaded_workspace
+):
+    old_id, viewer_id, _ = loaded_workspace
     digest = sha256_hex(b"fp_retired-workspace-credential")
+    credential_id = uuid4()
     credential = DelegatedCredential(
-        id=uuid4(),
+        id=credential_id,
         workspace_id=old_id,
         user_id=viewer_id,
         name="retired agent",
@@ -310,28 +327,23 @@ def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(sess
     session.add(credential)
     session.commit()
 
-    _replace(session, tmp_path, retire_user_content=True)
+    manifest = _one_entry_manifest(tmp_path / "new", appended_newlines=1)
+    monkeypatch.setattr("app.db.database.SessionLocal", lambda: session, raising=False)
+    assert main(["--manifest", str(manifest), "--workspace", "example-studies", "--replace"]) == 0
 
-    session.expire_all()
-    revoked = session.get(DelegatedCredential, credential.id)
+    revoked = session.get(DelegatedCredential, credential_id)
     assert revoked.revoked_at is not None
     assert revoked.revoked_reason == "workspace_archived"
     audited = session.scalars(
         select(AuditLog).where(
             AuditLog.target_type == "delegated_credential",
-            AuditLog.target_id == str(credential.id),
+            AuditLog.target_id == str(credential_id),
         )
     ).all()
-    assert [(row.actor, row.workspace_id, row.after_json["revoked_reason"]) for row in audited] == [
-        ("replacement", old_id, "workspace_archived")
-    ]
-
-
-@pytest.mark.integration
-def test_replace_records_each_moved_membership(session, tmp_path):
-    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
-
-    _replace(session, tmp_path, retire_user_content=True)
+    assert [
+        (row.actor, row.principal_id, row.workspace_id, row.after_json["revoked_reason"])
+        for row in audited
+    ] == [("load_demo_corpus", None, old_id, "workspace_archived")]
 
     current_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
     audited = session.scalars(
@@ -339,10 +351,23 @@ def test_replace_records_each_moved_membership(session, tmp_path):
         .where(AuditLog.target_type == "user", AuditLog.target_id == str(viewer_id))
         .order_by(AuditLog.id)
     ).all()
-    assert [(row.actor, row.after_json) for row in audited] == [
-        ("replacement", {"event": "membership_revoked", "workspace_id": str(old_id), "role": None}),
+    assert [(row.actor, row.principal_id, row.after_json) for row in audited] == [
         (
-            "replacement",
+            "load_demo_corpus",
+            None,
+            {"event": "membership_revoked", "workspace_id": str(old_id), "role": None},
+        ),
+        (
+            "load_demo_corpus",
+            None,
             {"event": "membership_assigned", "workspace_id": str(current_id), "role": "viewer"},
         ),
     ]
+    run_id = session.scalars(select(Run.id).where(Run.workspace_id == current_id)).one()
+    author_id = session.scalar(select(User.id).where(User.email == DEMO_AUTHOR_EMAIL))
+    run_audits = session.scalars(
+        select(AuditLog).where(AuditLog.target_type == "run", AuditLog.target_id == str(run_id))
+    ).all()
+    assert {(row.actor, row.principal_id) for row in run_audits} == {
+        ("fermPlot demo data", author_id)
+    }

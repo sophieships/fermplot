@@ -5,7 +5,8 @@ import json
 import time
 import uuid
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +15,15 @@ from pydantic import JsonValue
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.db.corpus.loader import read_manifest
 from app.db.corpus.studies import ConditionValue, StudiesSidecar, StudyDefinition, condition_text
+from app.db.demo_study_inputs import (
+    load_catalog,
+    load_sidecar,
+    manifest_run_keys,
+    resolve_corpus_runs,
+)
 from app.db.study_api import Journal, StudyApi, active_scalar_responses, preview_with_backoff
 from app.schemas.experiment_design import ConditionBatch, FactorBatch, UnitBatch
-from app.schemas.experiment_lifecycle import CompleteExperiment
+from app.schemas.experiment_lifecycle import CompleteExperiment, StartExperiment
 from app.schemas.experiment_membership import ExecutionBindingBatch
 from app.schemas.experiment_references import ReferenceRunAdd
 from app.schemas.experiment_responses import ResponseBatch
@@ -31,6 +38,21 @@ QA_NAMES = (
 COMPARISON_NAMES = tuple(f"run_{2000 + i}_comparison_run_{i:02}" for i in range(1, 4))
 # The server's default RATE_LIMIT_WRITE is 30 per minute per principal.
 WRITE_INTERVAL_S = 60 / 30
+
+
+def _run_times(runs: Iterable[Mapping[str, object]], field: str) -> Iterator[datetime]:
+    for run in runs:
+        if (timestamp := run.get(field)) is not None:
+            yield datetime.fromisoformat(str(timestamp))
+
+
+def _authored_start(runs: Iterable[Mapping[str, object]]) -> dict[str, JsonValue] | None:
+    started_at = min(_run_times(runs, "run_start_ts_utc"), default=None)
+    if started_at is None:
+        return None
+    body: dict[str, JsonValue] = {"action": "start", "started_at": started_at.isoformat()}
+    StartExperiment.model_validate(body)
+    return body
 
 
 def build_plan(
@@ -49,7 +71,7 @@ def build_plan(
             raise ValueError(f"Expected one completed source run: {name}")
         return matches[0]
 
-    studies = []
+    studies: list[dict[str, Any]] = []
     for name, names, objective in (
         (
             "Sensor and range challenge fixtures",
@@ -127,6 +149,8 @@ def build_plan(
             }
         )
     for study in studies:
+        if start := _authored_start(selected(run["name"]) for run in study["runs"]):
+            study["start"] = start
         ExperimentCreate.model_validate(study["metadata"])
         ResponseBatch.model_validate({"responses": study["responses"]})
     return studies
@@ -158,6 +182,10 @@ def apply_plan(
         for run in study["runs"]:
             if runs[run["id"]]["experiment_id"] not in (None, experiment_id):
                 raise ValueError(f"Run already belongs to another study: {run['name']}")
+        if start := study.get("start"):
+            journal.command(
+                api, prefix + ":start", "POST", path + "/transitions", start, experiment_id
+            )
         bindings: list[JsonValue] = [
             {
                 "run_id": run["id"],
@@ -316,60 +344,6 @@ def refresh_existing_study(api: StudyApi, journal: Journal) -> dict[str, object]
 # ---------------------------------------------------------------------------------------
 
 
-def load_sidecar(path: Path) -> StudiesSidecar:
-    """Validate a generated ``studies.json``."""
-    return StudiesSidecar.model_validate(json.loads(path.read_text()))
-
-
-def load_catalog(api: StudyApi) -> dict[str, dict[str, str]]:
-    """Metric codes and unit symbols the deployment can resolve, by identity."""
-    metrics = {
-        row["code"]: row["id"] for row in api.page("/api/metrics?include_inactive=false", "metrics")
-    }
-    units = {row["symbol"]: row["id"] for row in api.request("GET", "/api/units")}
-    return {"metrics": metrics, "units": units}
-
-
-def manifest_run_keys(sidecar_path: Path, sidecar: StudiesSidecar) -> set[str]:
-    """Every run key of the corpus manifest generated beside the sidecar."""
-    entries = read_manifest(sidecar_path.parent / "manifest.jsonl")
-    identity = (entries[0]["corpus_name"], entries[0]["generator_revision"])
-    if identity != (sidecar.corpus_name, sidecar.generator_revision):
-        raise ValueError(
-            f"Manifest beside the sidecar is corpus {identity}, "
-            f"not {(sidecar.corpus_name, sidecar.generator_revision)}"
-        )
-    keys = {entry["corpus_run_key"] for entry in entries}
-    unknown = sorted(sidecar.all_run_keys() - keys)
-    if unknown:
-        raise ValueError(f"Sidecar run keys absent from the corpus manifest: {unknown}")
-    return keys
-
-
-def resolve_corpus_runs(
-    api: StudyApi, sidecar: StudiesSidecar, run_keys: set[str] | None = None
-) -> dict[str, dict[str, Any]]:
-    """Map each run key, by default the ones the sidecar needs, to its loaded, completed run."""
-    needed = sidecar.all_run_keys() if run_keys is None else run_keys
-    listed = api.page(f"/api/runs?campaign={sidecar.corpus_name}", "runs")
-    resolved: dict[str, dict[str, Any]] = {}
-    for run in listed:
-        detail = api.request("GET", f"/api/runs/{run['id']}")
-        metadata = detail.get("metadata") or detail.get("run_metadata") or {}
-        key = metadata.get("corpus_run_key")
-        if key not in needed:
-            continue
-        if key in resolved:
-            raise ValueError(f"Corpus run key loaded twice: {key}")
-        if run["status"] != "completed":
-            raise ValueError(f"Corpus run is not completed: {key} ({run['status']})")
-        resolved[key] = {**run, "corpus_run_key": key}
-    missing = sorted(needed - resolved.keys())
-    if missing:
-        raise ValueError(f"Corpus runs not loaded in this workspace: {missing}")
-    return resolved
-
-
 def elapsed_time_sources(
     api: StudyApi, runs: dict[str, dict[str, Any]]
 ) -> list[dict[str, str | bool]]:
@@ -475,6 +449,9 @@ def _study_commands(
         "objective": study.objective,
         "description": study.description,
     }
+    bound_runs = [
+        runs[unit.corpus_run_key] for unit in study.units if unit.corpus_run_key is not None
+    ]
     ExperimentCreate.model_validate(metadata)
     factors = []
     for factor in study.factors:
@@ -561,17 +538,26 @@ def _study_commands(
         ResponseBatch.model_validate({"responses": responses})
     lifecycle = study.lifecycle.model_dump()
     if lifecycle["status"] == "completed":
+        completed_at = max(_run_times(bound_runs, "run_end_ts_utc"), default=None)
+        if completed_at is not None:
+            lifecycle["completed_at"] = completed_at.isoformat()
         CompleteExperiment.model_validate(
             {
                 "action": "complete",
                 "conclusion": lifecycle["conclusion"],
                 "acknowledge_incomplete": lifecycle["acknowledge_incomplete_reason"] is not None,
                 "reason": lifecycle["acknowledge_incomplete_reason"],
+                **(
+                    {"completed_at": lifecycle["completed_at"]}
+                    if "completed_at" in lifecycle
+                    else {}
+                ),
             }
         )
     return {
         "key": study.key,
         "metadata": metadata,
+        "start": _authored_start(bound_runs),
         "factors": factors,
         "units": units,
         "bindings": bindings,
@@ -691,6 +677,9 @@ def _apply_study(
     missing = [u["label"] for u in study["units"] if u["label"] not in unit_ids]
     if missing:
         raise RuntimeError(f"Design units not visible after authoring: {missing}")
+    # Binding would otherwise start the study on the transaction clock.
+    if start := study["start"]:
+        journal.command(api, prefix + ":start", "POST", path + "/transitions", start, experiment_id)
     if study["bindings"]:
         bindings: list[JsonValue] = [
             {"run_id": b["run_id"], "unit_id": unit_ids[b["unit_label"]]} for b in study["bindings"]
@@ -808,7 +797,7 @@ def _transition_lifecycle(
     path: str,
     experiment_id: str,
 ) -> str:
-    """Bring the study to the sidecar's lifecycle state; binding already made it active."""
+    """Bring the study to the sidecar's lifecycle state after authoring its evidence."""
     target = study["lifecycle"]["status"]
     status = api.request("GET", path)["status"]
     if status == "planned" and target in ("active", "completed"):
@@ -830,6 +819,8 @@ def _transition_lifecycle(
         }
         if body["acknowledge_incomplete"]:
             body["reason"] = study["lifecycle"]["acknowledge_incomplete_reason"]
+        if "completed_at" in study["lifecycle"]:
+            body["completed_at"] = study["lifecycle"]["completed_at"]
         journal.command(
             api, prefix + ":complete", "POST", path + "/transitions", body, experiment_id
         )

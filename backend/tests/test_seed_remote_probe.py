@@ -23,7 +23,6 @@ def test_a_load_process_on_the_host_is_followed_rather_than_restarted(capsys):
         load_remote_corpus(
             RemoteTarget(ssh_host="host"),
             slug="demo-lab",
-            actor="seed_demo_corpus",
             remote_dir="/srv/fermplot/corpus/company_history_1k",
             runner=ssh_to_this_machine,
             follow=lambda target, **_: 0,

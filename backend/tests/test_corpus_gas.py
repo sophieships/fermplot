@@ -37,7 +37,6 @@ def gas_corpus(tmp_path_factory):
 @pytest.fixture
 def loaded_gas(gas_corpus, scalar_fixture, api_client, monkeypatch):
     fixture = scalar_fixture
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(fixture.root))
     client = api_client(principal=fixture.actor)
     workspace = fixture.actor.active_workspace
