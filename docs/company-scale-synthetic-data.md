@@ -167,9 +167,6 @@ homed in another experiment, or an existing experiment of the same name without 
 catalogue plan is not readable over HTTP; a response whose metric or unit the active plan does
 not admit fails at the preview step with the server's reason, before anything is authored.
 
-The older retrospective mode (`--manifest` plus `--responses`) still works for the 72-run
-company-history subset built by `scripts.synth_data.select_demo_corpus`.
-
 ### Replacing a loaded corpus
 
 A workspace holds one ledger per corpus name, and a load whose manifest fingerprint differs

@@ -7,12 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.db.adapt_demo_studies import (
-    COMPARISON_NAMES,
-    QA_NAMES,
     apply_study_plan,
-    build_plan,
     build_study_plan,
-    refresh_existing_study,
     verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar
@@ -54,51 +50,6 @@ def test_selection_preserves_source_identity_and_covers_diversity():
         assert len({entry["scale_l"] for entry in cohort}) == 4
         assert len({entry["anomaly_profile"] for entry in cohort}) == 4
     assert all(entry in entries for entry in selected)
-
-
-def test_plan_maps_only_selected_completed_runs_and_records_source_metadata():
-    runs: list[dict[str, str | int]] = [
-        {"id": name, "name": name, "status": "completed"} for name in (*QA_NAMES, *COMPARISON_NAMES)
-    ]
-    entry = {
-        "run_name": "Demo history run",
-        "seed": 1,
-        "model_key": "demo",
-        "program": "Demo program",
-        "site": "Pilot plant",
-        "scale_l": 250,
-        "product": "Titer",
-        "organism": "yeast",
-        "anomaly_profile": "normal",
-        "corpus_run_key": "demo:1",
-    }
-    runs.extend(
-        [
-            {"id": "keep", "name": "existing M1", "status": "completed"},
-            {**entry, "id": "demo", "name": "Demo history run", "status": "completed"},
-        ]
-    )
-    response = {
-        "label": "Maximum",
-        "position": 1,
-        "is_primary": True,
-        "spec": {
-            "input": {
-                "metric_id": "00000000-0000-0000-0000-000000000001",
-                "source_kind": "measurements",
-            },
-            "calculation": {"method": "max:v1"},
-            "output": {"unit_id": None, "dimensionless": True},
-        },
-    }
-    plan = build_plan([entry], runs, {"default": [response]})
-    assert [len(study["runs"]) for study in plan] == [4, 3, 1]
-    assert all(run["id"] != "keep" for study in plan for run in study["runs"])
-    assert plan[0]["runs"][0]["conditions"] == {"Source scenario": "1004_temp_warmup"}
-    assert plan[2]["runs"][0]["conditions"]["Vessel scale"] == "250 L"
-    runs[0]["status"] = "running"
-    with pytest.raises(ValueError, match="completed source run"):
-        build_plan([], runs, {"default": [response]})
 
 
 def test_journal_replays_original_precondition_after_ambiguous_commit(tmp_path):
@@ -296,29 +247,6 @@ def test_apply_study_plan_authors_units_conditions_references_responses_and_life
     apply_study_plan(api, plan, Journal(tmp_path / "journal.json", journal.data["identity"]))
     replayed = [c for c in api.calls[count:] if c[0] != "GET"]
     assert {c[1] for c in replayed} == {"/api/auth/refresh"}
-
-
-def test_refresh_existing_study_recomputes_only_the_scalar_definitions(tmp_path, monkeypatch):
-    api = FakeStudyApi()
-    run_ids = [f"run-{n}" for n in range(4)]
-    scalar_versions = [f"scalar-{n}" for n in range(3)]
-    definitions = [
-        {"retired_at": None, "active_spec": {"id": identity, "spec": {"schema_version": 1}}}
-        for identity in scalar_versions
-    ]
-    definitions.append(
-        {"retired_at": None, "active_spec": {"id": "balance", "spec": {"schema_version": 2}}}
-    )
-    pages = {
-        "experiments": [{"id": "m1", "name": "M1 prototype glucose study"}],
-        "runs": [{"id": identity, "experiment_id": "m1"} for identity in run_ids],
-        "responses": definitions,
-    }
-    monkeypatch.setattr(api, "page", lambda path, key: pages[key])
-    result = refresh_existing_study(cast(StudyApi, api), Journal(tmp_path / "journal.json", {}))
-    [body] = [body for _, path, body, _ in api.calls if path.endswith("/recompute")]
-    assert body == {"run_ids": run_ids, "spec_version_ids": scalar_versions}
-    assert result["succeeded_jobs"] == 12
 
 
 def test_apply_study_plan_refuses_foreign_homes_and_unjournaled_existing_studies(tmp_path):
