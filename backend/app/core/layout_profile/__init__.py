@@ -23,8 +23,7 @@ from app.core.layout_profile.columns import (
 )
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.executor import MAX_RECORDS, execute, read_file
-from app.core.layout_profile.fingerprint import draft_signature, signature
-from app.core.layout_profile.fingerprint import fingerprint as fingerprint_layout
+from app.core.layout_profile.fingerprint import draft_signature, fingerprint_layout, signature
 from app.core.layout_profile.grammar import (
     MAX_SHEET_NAME_CHARS,
     Container,

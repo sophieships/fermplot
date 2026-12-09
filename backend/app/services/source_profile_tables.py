@@ -13,10 +13,10 @@ from app.core.layout_profile import (
     LayoutProfile,
     WorkbookContainer,
     admit_name,
+    fingerprint_layout,
     read_file,
     signature,
 )
-from app.core.layout_profile import fingerprint_layout as fingerprint
 from app.models.domain import StagedSourceFile, StagedSourceFileLayout
 from app.services.command_receipts import CommandContext
 from app.services.jobs import NewJob, enqueue
@@ -73,7 +73,7 @@ def read_candidate(
 def reads_table(data: bytes, layout: LayoutProfile, reviewed: str) -> bool:
     """Compare the approved layout's read of the file to its reviewed fingerprint."""
     table = read_file(data, layout)
-    return fingerprint(signature(layout, table.units, table.header_groups())) == reviewed
+    return fingerprint_layout(signature(layout, table.units, table.header_groups())) == reviewed
 
 
 def record_approved_tables(

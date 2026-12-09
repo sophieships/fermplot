@@ -17,11 +17,11 @@ from app.core.layout_profile import (
     Survey,
     WorkbookContainer,
     draft_signature,
+    fingerprint_layout,
     kept_rules,
     match,
     read_grid,
 )
-from app.core.layout_profile import fingerprint_layout as fingerprint
 from app.models.domain import (
     SourceProfile,
     SourceProfileRevision,
@@ -146,7 +146,7 @@ def surveyed_tables(data: bytes, survey: Survey) -> frozenset[TableLayout]:
                 kind="workbook", sheet=sheet.name, header_rows=candidate.header_rows
             )
             found = draft_signature(container, candidate.header, candidate.unit_cells, groups)
-            tables.add(TableLayout(sheet.name, fingerprint(found)))
+            tables.add(TableLayout(sheet.name, fingerprint_layout(found)))
     return frozenset(tables)
 
 
@@ -179,7 +179,8 @@ def match_staged_file(
     exact = _by_name(found.exact, reviewed)
     layouts = {item.key: item.layout for item in known}
     tables = {
-        TableLayout(_sheet(layouts[key].container), fingerprint(found.exact[key])) for key in exact
+        TableLayout(_sheet(layouts[key].container), fingerprint_layout(found.exact[key]))
+        for key in exact
     }
     reads = [
         SourceProfileMatchRead(
@@ -207,10 +208,10 @@ def match_staged_file(
     )
     drafted = None
     if draft is not None:
-        drafted = fingerprint(
+        drafted = fingerprint_layout(
             draft_signature(draft.container, draft.header, draft.units, draft.groups)
         )
     if survey is None and drafted is not None:
         tables.add(TableLayout(None, drafted))
-    layout_fingerprint = fingerprint(found.exact[exact[0]]) if exact else drafted
+    layout_fingerprint = fingerprint_layout(found.exact[exact[0]]) if exact else drafted
     return FileMatches(layout_fingerprint, reads, limited, frozenset(tables))
