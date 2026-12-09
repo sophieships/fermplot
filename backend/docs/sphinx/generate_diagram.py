@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Generate ER diagram for the database schema using eralchemy2."""
 
+import importlib
 import os
+import pkgutil
 import sys
 import warnings
 from pathlib import Path
@@ -16,15 +18,15 @@ os.environ.setdefault("DATABASE_URL", "postgresql://localhost/fermplot_docs")
 
 def generate_er_diagram():
     """Generate ER diagram from SQLAlchemy models using eralchemy2."""
+    import app.models
     from app.models.base import Base
-    from app.models.domain import Measurement, MeasurementType, Unit, UploadedFile
+
+    for module in pkgutil.iter_modules(app.models.__path__):
+        importlib.import_module(f"app.models.{module.name}")
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)
         from eralchemy2 import render_er
-
-    # Ensure all models are imported so they're in the metadata
-    _ = (Unit, MeasurementType, UploadedFile, Measurement)
 
     # Ensure _static directory exists
     output_file = Path(__file__).parent / "_static" / "schema-diagram.svg"
