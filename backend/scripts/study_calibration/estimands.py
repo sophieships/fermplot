@@ -110,9 +110,11 @@ def expected_estimate(
     }
 
 
-def _variables(units: Sequence[DesignUnit], factors: tuple[str, ...]) -> dict[str | None, list]:
+def _variables(
+    units: Sequence[DesignUnit], factors: tuple[str, ...]
+) -> dict[str | None, Sequence[str | None]]:
     blocks = sorted({unit.block for unit in units}, key=str)
-    variables: dict[str | None, list] = {None: blocks} if len(blocks) > 1 else {}
+    variables: dict[str | None, Sequence[str | None]] = {None: blocks} if len(blocks) > 1 else {}
     for name in factors:
         variables[name] = sorted({unit.levels[name] for unit in units})
     return variables

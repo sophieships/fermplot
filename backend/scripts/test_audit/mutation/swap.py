@@ -57,7 +57,7 @@ class Activation:
 @dataclass
 class _Index:
     modules: int
-    functions: dict[int, list[weakref.ref]]
+    functions: dict[int, list[weakref.ref[types.FunctionType]]]
     codes: dict[_CodeKey, list[types.CodeType]]
     caches: dict[int, list[object]]
 
@@ -280,7 +280,7 @@ def _module_name(file: str) -> str:
 
 
 def _scan() -> _Index:
-    functions: dict[int, list[weakref.ref]] = {}
+    functions: dict[int, list[weakref.ref[types.FunctionType]]] = {}
     codes: dict[_CodeKey, list[types.CodeType]] = {}
     caches: dict[int, list[object]] = {}
     for obj in gc.get_objects():
