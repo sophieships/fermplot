@@ -74,11 +74,14 @@ def test_range_error_excludes_an_assay_from_the_good_only_overlay_and_yield(lab)
         params={
             "metrics": ["glucose"],
             "quality": "good",
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
         },
     )
     assert overlay.status_code == 200, overlay.text
-    assert sorted(row["value_numeric"] for row in overlay.json()["assay_results"]) == [5, 10]
+    plotted = [
+        value for group in overlay.json()["assay_results"] for value in group["reported_values"]
+    ]
+    assert sorted(plotted) == [5, 10]
     preview = _post_preview(lab, _yield_spec(lab))
     assert preview.status_code == 200, preview.text
     balance = preview.json()
