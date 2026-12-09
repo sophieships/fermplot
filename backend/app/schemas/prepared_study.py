@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, TypedDict
 from uuid import UUID
 
 from pydantic import (
@@ -191,6 +191,14 @@ class MatrixControls(Closed):
         return value
 
 
+class _MatrixQueryControls(TypedDict):
+    factor_version_ids: list[UUID] | None
+    condition_kind: ConditionKindInput | None
+    sort: MatrixSort | None
+    group_by: Literal["treatment"] | None
+    value_filter: MatrixValueFilter | None
+
+
 def matrix_query_controls(
     *,
     factor_version_ids: str | None,
@@ -198,7 +206,7 @@ def matrix_query_controls(
     sort: str | None,
     group_by: Literal["treatment"] | None,
     value_filter: str | None,
-) -> dict:
+) -> _MatrixQueryControls:
     """Decode bounded JSON GET controls into the same types used by native queries."""
     return {
         "factor_version_ids": (

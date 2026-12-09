@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+from pydantic import JsonValue
 from sqlalchemy import ColumnElement, Engine, and_, func, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -62,7 +63,7 @@ class JobClaim:
     sql_deadline_at: datetime | None
     wall_deadline_at: datetime | None
     lease_seconds: int
-    payload: dict = field(repr=False)
+    payload: dict[str, JsonValue] = field(repr=False)
 
 
 class JobRefused(Exception):
@@ -71,7 +72,7 @@ class JobRefused(Exception):
     ``detail`` is a bounded JSON object the job keeps beside the code when it fails.
     """
 
-    def __init__(self, code: str, detail: dict | None = None) -> None:
+    def __init__(self, code: str, detail: dict[str, object] | None = None) -> None:
         super().__init__(code)
         self.code = code
         self.detail = detail
@@ -275,7 +276,9 @@ def _settle(
     return target
 
 
-def _route(db: Session, job: Job, code: str, detail: dict | None, *, backend_gone: bool) -> str:
+def _route(
+    db: Session, job: Job, code: str, detail: dict[str, object] | None, *, backend_gone: bool
+) -> str:
     """Cancel, requeue or fail a locked running job whose claim ended without publishing."""
     if job.cancel_requested_at is not None:
         return _settle(db, job, JobState.CANCELLED, backend_gone=backend_gone, code=code)
@@ -320,7 +323,7 @@ def finish(
     state: JobState,
     *,
     error_code: str | None = None,
-    error_detail: dict | None = None,
+    error_detail: dict[str, object] | None = None,
     backend_confirmed: bool = True,
 ) -> str | None:
     """End the claimed job as ``succeeded``, ``failed`` or ``cancelled``.
@@ -356,7 +359,7 @@ def release(
     claim: JobClaim,
     code: str,
     *,
-    detail: dict | None = None,
+    detail: dict[str, object] | None = None,
     backend_confirmed: bool = True,
 ) -> str | None:
     """End a claim that did not publish: cancel, requeue or fail its job.
