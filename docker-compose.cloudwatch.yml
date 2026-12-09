@@ -1,0 +1,23 @@
+# Added by scripts/ops/deploy.sh and alpha-slot.sh when the env file sets FERMPLOT_LOG_GROUP
+# (docs/ops/logs.md).
+# Non-blocking: a CloudWatch outage drops log lines instead of stopping the app.
+x-cloudwatch: &cloudwatch
+  driver: awslogs
+  options:
+    awslogs-region: ${FERMPLOT_LOG_REGION:-us-east-1}
+    awslogs-group: ${FERMPLOT_LOG_GROUP:?FERMPLOT_LOG_GROUP names the CloudWatch log group}
+    tag: "{{.Name}}"
+    mode: non-blocking
+    max-buffer-size: 4m
+
+services:
+  backend:
+    logging: *cloudwatch
+  worker:
+    logging: *cloudwatch
+  frontend:
+    logging: *cloudwatch
+  nginx:
+    logging: *cloudwatch
+  db:
+    logging: *cloudwatch

@@ -40,6 +40,7 @@ NGINX_FILES=(
 COMPOSE_FILES=(
     docker-compose.base.yml
     docker-compose.prod.yml
+    docker-compose.cloudwatch.yml
 )
 DEPLOY_FILES=(
     "${COMPOSE_FILES[@]}"
@@ -100,18 +101,25 @@ STATE
     } | remote "bash -s"
 }
 
-stage_files() {
-    local commit="$1" file files=()
-    for file in "${DEPLOY_FILES[@]}"; do
+present_at() {
+    local commit="$1" file
+    shift
+    present=()
+    for file in "$@"; do
         if git -C "$REPO" cat-file -e "$commit:$file" 2> /dev/null; then
-            files+=("$file")
+            present+=("$file")
         fi
     done
-    git -C "$REPO" archive "$commit" "${files[@]}" | remote "cat > $TOOLS/release.tar"
+}
+
+stage_files() {
+    present_at "$1" "${DEPLOY_FILES[@]}"
+    git -C "$REPO" archive "$1" "${present[@]}" | remote "cat > $TOOLS/release.tar"
 }
 
 stage_compose() {
-    git -C "$REPO" archive "$1" "${COMPOSE_FILES[@]}" \
+    present_at "$1" "${COMPOSE_FILES[@]}"
+    git -C "$REPO" archive "$1" "${present[@]}" \
         | remote "mkdir -p $2 && tar -xf - -C $2 && printf '%s\n' $1 > $2/.commit"
 }
 

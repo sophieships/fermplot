@@ -161,6 +161,10 @@ The box runs the CloudWatch agent with
 `cloudwatch:PutMetricData` only in that namespace. Read this memory history alongside
 the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 
+### Logs
+
+Alpha sends every container's log to CloudWatch Logs; see [logs.md](logs.md).
+
 ---
 
 ## (c) Publishing images (on the Mac)
@@ -941,6 +945,10 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
   [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
   10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
   retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
+- **One CloudWatch log group**, `fermplot-alpha` in `us-east-1`, with 30 days of
+  retention ([logs.md](logs.md)). Alpha wrote about 60 MB of log a month in December 2026,
+  and the free tier covers 5 GB. Watch
+  `aws logs describe-log-groups --region us-east-1 --log-group-name-prefix fermplot-alpha --query 'logGroups[].storedBytes'`.
 - **Image space.** Before pulling, `deploy.sh` checks free space on Docker's data
   volume against an estimate from local release images. After the stack is healthy,
   it removes unused fermPlot image tags and keeps the two newest releases and images

@@ -88,24 +88,25 @@ if [ "$1" = pull ]; then
 fi
 shift
 env_file=""
-base_file=""
-prod_file=""
+files=()
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --env-file) env_file="$2"; shift 2 ;;
         --project-directory) shift 2 ;;
-        -f) base_file="$prod_file"; prod_file="$2"; shift 2 ;;
+        -f) files+=("$2"); shift 2 ;;
         *) break ;;
     esac
 done
+base_file="${files[0]:-}"
+prod_file="${files[1]:-}"
 tag="${IMAGE_TAG:-$(sed -n 's/^IMAGE_TAG=//p' "$env_file" | tail -n 1)}"
 head="$state/head"
 if [ -e "$state/head-$tag" ]; then head="$state/head-$tag"; fi
 command="$1"
 shift
-printf '%s|%s|%s|%s|%s\n' "$base_file" "$prod_file" "$command $*" \
+printf '%s|%s|%s|%s|%s|%s\n' "$base_file" "$prod_file" "$command $*" \
     "$(sed -n '1p' docker-compose.prod.yml 2> /dev/null || true)" \
-    "$(sed -n '1p' "$prod_file" 2> /dev/null || true)" >> "$state/compose-calls"
+    "$(sed -n '1p' "$prod_file" 2> /dev/null || true)" "${files[*]:2}" >> "$state/compose-calls"
 repo=ghcr.io/sophieships/fermplot/backend
 if [ -f "$prod_file" ]; then
     repo="$(sed -n 's/^ *image: \([^:]*\):.*/\1/p' "$prod_file")"
