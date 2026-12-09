@@ -326,12 +326,13 @@ def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
 
 
 @pytest.mark.parametrize(
-    ("clock", "unread", "choices", "outcome"),
+    ("clock", "feed_run", "unread", "choices", "outcome"),
     [
-        ("offline", [], ("1:Run2",), OFFLINE),
-        ("--", [], ("1:Run2",), OFFLINE),
+        ("offline", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
+        ("--", "Run2", [], ("1:Run2",), ("time_missing", "C8")),
         (
             "n/a",
+            "Run1",
             [
                 (
                     "unread_rows",
@@ -345,13 +346,37 @@ def test_text_in_a_clock_cell_does_not_resume_readings_past_the_table():
     ],
     ids=["offline", "dashes", "missing-marker"],
 )
-def test_leaving_out_rows_when_readings_resume_past_the_table(clock, unread, choices, outcome):
-    feed = ["Feed", "Run1", None, 8.4, "fed 50 mL", "pump 2"]
+def test_leaving_out_rows_when_readings_resume_past_the_table(
+    clock, feed_run, unread, choices, outcome
+):
+    feed = ["Feed", feed_run, None, 8.4, "fed 50 mL", "pump 2"]
     data = one_sheet([*VESSELS, feed, ["S7", "Run2", clock, 7.7], ["S8", "Run2", 3, 7.8]])
     proposal = _draft(data)
 
     assert _questions(proposal) == [SERIES, *unread]
     assert _outcome(data, proposal, choices) == outcome
+
+
+@pytest.mark.parametrize(
+    ("feed_run", "offline_run", "first", "second"),
+    [
+        ("Run1", "Run2", (3, 3, [8]), OFFLINE),
+        ("Run2", "Run1", OFFLINE, (4, 4, [8])),
+    ],
+    ids=["feed-in-run-1", "feed-in-run-2"],
+)
+def test_a_series_can_leave_out_its_feed_and_skip_an_unreadable_clock_in_another_run(
+    feed_run, offline_run, first, second
+):
+    feed = ["Feed", feed_run, None, 8.4, "fed 50 mL", "pump 2"]
+    data = one_sheet([*VESSELS, feed, ["S7", offline_run, "offline", 7.7], ["S8", "Run2", 3, 7.8]])
+    proposal = _draft(data)
+
+    assert _questions(proposal) == [SERIES, FEED]
+    choices = product(*([o.id for o in q.options] for q in proposal.questions))
+    assert {",".join(choice): _outcome(data, proposal, choice) for choice in choices} == _by_run(
+        first, second
+    )
 
 
 @pytest.mark.parametrize(
