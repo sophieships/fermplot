@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type StagedSourceFileReceipt, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
@@ -14,20 +14,26 @@ export function useStationChannels(file: File) {
   const { scopeKey } = useCurrentUser();
   const stage = useReceiptCommand<StagedSourceFileReceipt>({
     invalidate: [],
-    refusal: plainUploadRefusal,
+    refusal: (failure) => {
+      const refusal = plainUploadRefusal(failure);
+      return refusal && { ...refusal, retain: true };
+    },
     independentAttempts: true,
   });
   const stagedId = stage.receipt?.result.id ?? null;
-  const staged = useRef(false);
+  const started = useRef(false);
   const { run } = stage;
-
-  useEffect(() => {
-    if (staged.current) return;
-    staged.current = true;
+  const stageFile = useCallback(() => {
     void run(commandSignature('source_files.stage', [fileIdentity(file)]), (key) =>
       sourceFilesAPI.stage(file, key)
     );
   }, [file, run]);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    stageFile();
+  }, [stageFile]);
 
   const channels = useQuery({
     queryKey: ['source-file-ambr-channels', scopeKey, stagedId],
@@ -44,7 +50,9 @@ export function useStationChannels(file: File) {
     stagedId,
     channels: channels.data?.channels ?? null,
     reading: stage.busy || channels.isFetching,
-    error: stage.error ?? refusal,
+    stageError: stage.error,
+    retryStage: stageFile,
+    error: refusal,
     loadError: refusal ? null : channels.error,
     reload: () => void channels.refetch(),
   };
