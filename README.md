@@ -232,3 +232,7 @@ says how to run the tests and what a pull request needs. Report a vulnerability 
 ## License
 
 Apache-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+The test data in `backend/tests/fixtures/ambr/` is not under Apache-2.0. It is ABPDU
+data for noncommercial use only. See the [`NOTICE`](backend/tests/fixtures/ambr/NOTICE)
+in that folder.
