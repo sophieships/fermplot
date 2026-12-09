@@ -44,10 +44,9 @@ def test_pin_volume_source(method, series_study, authed_client, principal_factor
     response = check_case(schema[PATH][method.lower()].Case(**kwargs), client)
 
     if method == "GET":
-        assert (response.status_code, response.json()) == (
-            200,
-            {"run_id": str(run_id), "volume_source": None},
-        )
+        assert response.status_code == 200, response.text
+        assert response.json()["run_id"] == str(run_id)
+        assert response.json()["volume_source"] is None
     else:
         assert response.status_code == 200, response.text
         assert response.json()["result"]["id"] == str(run_id)

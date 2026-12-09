@@ -7,7 +7,9 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
+from app.core.commands import assert_record_revision
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementType, Run, RunVolumeSource, TargetType
 from app.schemas.run_volumes import (
@@ -24,7 +26,7 @@ from app.schemas.run_volumes import (
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.run_commands import locked_run, visible_run
+from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 
 VOLUME_SOURCE_INVALID = "volume_source_invalid"
@@ -182,9 +184,10 @@ def _evidence(row: RunVolumeSource | None) -> dict[str, JsonValue] | None:
     }
 
 
-def _declared(db: Session, run_id: UUID, *, lock: bool = False) -> RunVolumeSource | None:
-    statement = select(RunVolumeSource).where(RunVolumeSource.run_id == run_id)
-    return db.scalar(statement.with_for_update() if lock else statement)
+def _locked_declaration(db: Session, run_id: UUID) -> RunVolumeSource | None:
+    return db.scalar(
+        select(RunVolumeSource).where(RunVolumeSource.run_id == run_id).with_for_update()
+    )
 
 
 def _same(row: RunVolumeSource, columns: dict[str, object]) -> bool:
@@ -228,11 +231,18 @@ def _result(run_id: UUID, data_revision: int) -> CommandResult:
     )
 
 
+def _locked_volume_run(db: Session, context: CommandContext, run_id: UUID) -> Run:
+    run = locked_run(db, context, run_id)
+    if context.request.precondition is not None:
+        assert_record_revision("run", run.id, run.data_revision, context.request.precondition)
+    return run
+
+
 def declare_volume_source(
     db: Session, context: CommandContext, run_id: UUID, declaration: RunVolumeSourceDeclare
 ) -> CommandResult:
     """Declare the run's working volume and return its command result."""
-    run = locked_run(db, context, run_id)
+    run = _locked_volume_run(db, context, run_id)
     return _result(run.id, record_volume_source(db, run, declaration, context.audit))
 
 
@@ -247,7 +257,7 @@ def record_volume_source(
     if audit.principal_id is None:
         raise ValueError("A volume declaration requires a principal")
     columns = _columns(db, declaration)
-    existing = _declared(db, run.id, lock=True)
+    existing = _locked_declaration(db, run.id)
     if existing is not None and _same(existing, columns):
         return run.data_revision
     if existing is not None:
@@ -269,8 +279,8 @@ def record_volume_source(
 
 def remove_volume_source(db: Session, context: CommandContext, run_id: UUID) -> CommandResult:
     """Remove the run's declared volume source, so the run has no working volume."""
-    run = locked_run(db, context, run_id)
-    existing = _declared(db, run.id, lock=True)
+    run = _locked_volume_run(db, context, run_id)
+    existing = _locked_declaration(db, run.id)
     if existing is None:
         return _result(run.id, run.data_revision)
     db.delete(existing)
@@ -327,14 +337,21 @@ def read_volume_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunVolu
     Raises:
         HTTPException: the generic not-found refusal when the run is not in the workspace.
     """
-    run = visible_run(db, workspace_id, run_id)
-    row = _declared(db, run.id)
+    result = db.execute(
+        select(Run.data_revision, RunVolumeSource)
+        .outerjoin(RunVolumeSource)
+        .where(Run.workspace_id == workspace_id, Run.id == run_id)
+    ).one_or_none()
+    if result is None:
+        raise workspace_not_found()
+    revision, row = result
     if row is None:
-        return RunVolumeSourceResponse(run_id=run.id, volume_source=None)
+        return RunVolumeSourceResponse(run_id=run_id, data_revision=revision, volume_source=None)
     declared = volume_declaration(row)
     density = declared.density
     return RunVolumeSourceResponse(
-        run_id=run.id,
+        run_id=run_id,
+        data_revision=revision,
         volume_source=RunVolumeSourceRead(
             source=declared.source,
             metric=_reference(db, declared.metric_id),

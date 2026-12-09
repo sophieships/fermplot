@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
 from app.schemas.common import Closed, FiniteNumber
+from app.schemas.data_revision import RunDataRevision
 
 VolumeSourceName = Literal["measured", "weight_over_density", "controller", "reconstructed"]
 VolumeReadingName = Literal["ungassed_volume", "gassed_level"]
@@ -115,8 +116,7 @@ class RunVolumeSourceRead(BaseModel):
     declared_at: datetime
 
 
-class RunVolumeSourceResponse(BaseModel):
-    """The run's volume-source declaration, null when it declares none."""
+class RunVolumeSourceResponse(RunDataRevision):
+    """The run's volume-source declaration and the data revision it was read at."""
 
-    run_id: UUID
     volume_source: RunVolumeSourceRead | None

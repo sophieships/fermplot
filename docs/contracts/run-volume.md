@@ -58,6 +58,10 @@ evaporation form.
 Both commands go through `run_scoped_command`, take an `Idempotency-Key`, need the
 workspace scientist role, and answer a run command receipt (`kind: run`).
 
+The volume dialog sends `If-Match: "run:<run_id>:<data_revision>"` with either command,
+using the revision from its declaration read. When supplied, the server checks it
+under the run lock and refuses a stale revision with `412 precondition_failed`.
+
 | Route | Effect |
 | --- | --- |
 | `PUT /api/runs/{run_id}/volume-source` | Declares the source. Declaring what the run already declares changes nothing. A different declaration removes the old row and writes a new one. |
@@ -89,8 +93,9 @@ times. The balance refuses a gassed level.
 
 ## Read
 
-`GET /api/runs/{run_id}/volume-source` answers `run_id` and `volume_source`: null when the
-run declares none, otherwise the source, its metric (id, code and name), `reading`,
+`GET /api/runs/{run_id}/volume-source` answers `run_id`, `data_revision` and `volume_source`.
+The declaration is null when the run has none. Otherwise it includes the source, its
+metric (id, code and name), `reading`,
 `broth_mass_tared`, `density`, `gas_and_evaporation`, `evaporation`, metric references
 for any declared density and evaporation series, and who declared it and when.
 Any workspace viewer may read it. A run the caller

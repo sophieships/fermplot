@@ -131,10 +131,12 @@ export function SelectField({
 export function MetricSelect({
   metrics,
   noneValue,
+  savedMetric,
   ...field
 }: Omit<SelectFieldProps, 'children'> & {
   metrics: readonly MetricListItem[];
   noneValue?: string;
+  savedMetric?: { id: string; name: string } | null;
 }) {
   return (
     <SelectField {...field}>
@@ -144,6 +146,11 @@ export function MetricSelect({
           {metric.display_name}
         </SelectItem>
       ))}
+      {savedMetric?.id === field.value && !metrics.some(({ id }) => id === savedMetric.id) && (
+        <SelectItem value={savedMetric.id} disabled>
+          {savedMetric.name} · Inactive
+        </SelectItem>
+      )}
     </SelectField>
   );
 }

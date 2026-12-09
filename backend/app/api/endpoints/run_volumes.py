@@ -3,11 +3,11 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
-from app.api.refusals import TEXT, coded_validation_responses
+from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import (
     active_workspace,
@@ -34,6 +34,11 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {
     404: {"description": "No run in the active workspace has this id"}
 }
+_STALE_REVISION = refusal_responses(
+    412,
+    "If-Match names an earlier run data revision",
+    coded_refusal("precondition_failed", current_record_revision=TEXT, etag=TEXT),
+)
 
 
 @router.get(
@@ -59,6 +64,7 @@ def get_run_volume_source(
     responses={
         **coded_validation_responses(VOLUME_SOURCE_INVALID, message=TEXT, field=TEXT),
         **_NOT_FOUND,
+        **_STALE_REVISION,
     },
     dependencies=[Depends(require_workspace_scientist)],
 )
@@ -69,6 +75,7 @@ def declare_run_volume_source(
     run_id: UUID,
     declaration: RunVolumeSourceDeclare,
     key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
@@ -84,6 +91,7 @@ def declare_run_volume_source(
         minimum_role="scientist",
         visible=visible_run,
         body=command_body(declaration),
+        precondition=if_match,
         handler=lambda context, scoped_id: declare_volume_source(
             db, context, scoped_id, declaration
         ),
@@ -93,7 +101,7 @@ def declare_run_volume_source(
 @router.delete(
     "/runs/{run_id}/volume-source",
     response_model=RunCommandReceiptRead,
-    responses=_NOT_FOUND,
+    responses={**_NOT_FOUND, **_STALE_REVISION},
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
@@ -102,6 +110,7 @@ def remove_run_volume_source(
     response: Response,
     run_id: UUID,
     key: str = Depends(require_idempotency_key),
+    if_match: str | None = Header(None, alias="If-Match"),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ) -> RunCommandReceiptRead:
@@ -116,5 +125,6 @@ def remove_run_volume_source(
         target=("run_id", run_id),
         minimum_role="scientist",
         visible=visible_run,
+        precondition=if_match,
         handler=lambda context, scoped_id: remove_volume_source(db, context, scoped_id),
     )
