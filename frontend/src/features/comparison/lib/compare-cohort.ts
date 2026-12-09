@@ -8,6 +8,7 @@ import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
 import type { RunStyle } from '@/lib/run-styles';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import {
   acquisitionDetailLabel,
   frameAxisName,
@@ -21,8 +22,6 @@ import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { ObservationOrigin } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
-
-const MS_PER_HOUR = 3_600_000;
 
 export interface CohortSample {
   observationOrigin: ObservationOrigin;

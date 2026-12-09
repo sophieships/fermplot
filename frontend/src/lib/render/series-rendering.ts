@@ -16,6 +16,7 @@ import {
   type RunCondition,
   type RunStyle,
 } from '@/lib/run-styles';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
@@ -31,8 +32,6 @@ import type {
   RenderTable,
 } from './artifact-rendering';
 import { blockedStatus, cautionStatus, neutralStatus, qualityStatus } from './render-status';
-
-const MS_PER_HOUR = 3_600_000;
 
 const MISSING_SERIES_REASONS: Record<RunComparisonMissingReason, string> = {
   no_numeric_measurements: 'no numeric observation passed the selection',

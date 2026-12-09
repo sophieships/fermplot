@@ -1,10 +1,9 @@
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { RunEventSummary } from '@/lib/api/endpoints/runs';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import { eventTypeKey } from './compare-alignment';
 import type { CohortAxisMode } from './compare-cohort';
-
-const MS_PER_HOUR = 3_600_000;
 
 export interface CohortRunEvents {
   runId: string;

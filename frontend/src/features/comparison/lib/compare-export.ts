@@ -1,11 +1,11 @@
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import { sanitizeCsvCell } from '@/features/runs/lib/export';
 import { downloadFile } from '@/lib/download';
+import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';
 import type { CohortPanel, CohortRunSeries, CohortSample } from './compare-cohort';
 
-const MS_PER_HOUR = 3_600_000;
 const OBSERVATION_TIME_HEADERS = ['observation_timestamp_utc', 'source_time_hours'];
 const CSV_BLOB_OPTIONS = { type: 'text/csv;charset=utf-8' };
 const CSV_URL_GRACE_MS = 1_000;
