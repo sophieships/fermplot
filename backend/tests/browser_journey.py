@@ -67,7 +67,7 @@ def _run(shutdown: Shutdown, scratch: Path) -> int:
             env=env,
             grace=12,
             interrupt=signal.SIGINT,
-            signal_group=False,
+            group_signals=(),
         )
 
 

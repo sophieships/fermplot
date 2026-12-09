@@ -13,6 +13,7 @@ from pathlib import Path
 _POLL_INTERVAL = 0.05
 _ESCALATION_GRACE = 0.5
 _DUPLICATE_SIGNAL_WINDOW = 0.25
+_TERMINATION_SIGNALS = (signal.SIGINT, signal.SIGTERM)
 
 
 def _process_table() -> list[tuple[int, int, int]]:
@@ -133,7 +134,9 @@ class Shutdown:
         try:
             yield child, groups
         finally:
-            self._wait(child, groups, grace, signal.SIGTERM, signal_group=True, stop=True)
+            self._wait(
+                child, groups, grace, signal.SIGTERM, group_signals=_TERMINATION_SIGNALS, stop=True
+            )
             for group in groups:
                 _kill_group(group, signal.SIGKILL)
             if sys.platform != "linux":
@@ -154,7 +157,7 @@ class Shutdown:
         pass_fds: Sequence[int] = (),
         grace: float = 10,
         interrupt: signal.Signals | None = None,
-        signal_group: bool = True,
+        group_signals: tuple[int, ...] = _TERMINATION_SIGNALS,
     ) -> int:
         """Run a command to completion, with bounded waits after cancellation."""
         if self.signum is not None:
@@ -164,7 +167,7 @@ class Shutdown:
             groups,
         ):
             returncode = self._wait(
-                child, groups, grace, interrupt, signal_group=signal_group, stop=False
+                child, groups, grace, interrupt, group_signals=group_signals, stop=False
             )
         return self.exit_status(returncode)
 
@@ -175,7 +178,7 @@ class Shutdown:
         grace: float,
         interrupt: signal.Signals | None,
         *,
-        signal_group: bool,
+        group_signals: tuple[int, ...],
         stop: bool,
     ) -> int:
         deadline = None
@@ -184,7 +187,7 @@ class Shutdown:
                 first = interrupt or self.signum or signal.SIGTERM
                 if sys.platform != "linux":
                     groups.update(_descendant_groups(child.pid))
-                if signal_group:
+                if first in group_signals:
                     _kill_group(child.pid, first)
                 else:
                     child.send_signal(first)
@@ -208,9 +211,7 @@ class Shutdown:
 def handle_shutdown() -> Generator[Shutdown]:
     """Keep SIGINT and SIGTERM handlers installed for the full run."""
     shutdown = Shutdown()
-    previous = {
-        sig: signal.signal(sig, shutdown._record) for sig in (signal.SIGINT, signal.SIGTERM)
-    }
+    previous = {sig: signal.signal(sig, shutdown._record) for sig in _TERMINATION_SIGNALS}
     try:
         yield shutdown
     finally:

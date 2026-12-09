@@ -1,6 +1,7 @@
 """Exercise cancellation through the journey runner and the test-database CLI."""
 
 import os
+import pty
 import signal
 import subprocess
 import sys
@@ -25,6 +26,11 @@ from app.db.test_database import (
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 GUARD = [sys.executable, "-m", "app.db.test_database", "run", "--reset", "--"]
 UV_RUN = ["uv", "run", "--no-sync", "python"]
+CONTROLLING_TTY = """
+import fcntl, os, sys, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+os.execvp(sys.argv[1], sys.argv[1:])
+"""
 FAKE_JOURNEY = """
 import os, sys
 from tests import browser_journey
@@ -113,8 +119,16 @@ def process_tree(tmp_path):
         path.chmod(0o755)
         return str(path)
 
-    def start(command, env=environment):
-        process = subprocess.Popen(command, cwd=BACKEND_ROOT, env=env, start_new_session=True)
+    def start(command, env=environment, *, tty: int | None = None):
+        process = subprocess.Popen(
+            command,
+            cwd=BACKEND_ROOT,
+            env=env,
+            stdin=tty,
+            stdout=tty,
+            stderr=tty,
+            start_new_session=True,
+        )
         running.append(process)
         return process
 
@@ -144,6 +158,36 @@ def journey_database(guarded_database):
         base = config.target.database
         names = [name for name, _ in list_disposable_databases(config) if name.startswith(base)]
         drop_disposable_databases(config, names)
+
+
+@pytest.mark.integration
+def test_terminal_ctrl_c_reaches_the_uv_child(process_tree, journey_database, tmp_path):
+    _, start, env = process_tree
+    master, slave = pty.openpty()
+    try:
+        process = start(
+            [
+                sys.executable,
+                "-c",
+                CONTROLLING_TTY,
+                *UV_RUN,
+                *GUARD[1:],
+                *UV_RUN,
+                "-c",
+                CHILD_SETUP + OPEN_CONNECTION + SLOW_STOP,
+            ],
+            journey_database.child_environment(env),
+            tty=slave,
+        )
+        _await_marker(tmp_path / "probe.pid")
+        os.write(master, b"\x03")
+        assert process.wait(timeout=5) == 130
+        stopped = tmp_path / "probe-stopped"
+        assert stopped.exists(), "probe did not finish shutdown"
+        assert int(stopped.read_text()) == signal.SIGINT
+    finally:
+        os.close(master)
+        os.close(slave)
 
 
 @pytest.mark.integration

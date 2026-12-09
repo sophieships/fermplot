@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 from collections.abc import Generator, Iterable, Mapping, MutableMapping, Sequence
@@ -379,15 +380,15 @@ def run_guarded(
         child = config.child_environment(environ)
         child["FERMPLOT_TEST_DATABASE_OWNER"] = os.environ["FERMPLOT_TEST_DATABASE_OWNER"]
         with reap_detached_children():
-            # uv relays SIGINT itself. The deadline covers the journey's waits for
-            # Playwright and the worker, and the child keeps a lease if the guard is killed.
+            # uv expects terminal SIGINT to reach its whole group. The deadline covers
+            # both journey shutdown waits, and the child keeps a lease if the guard is killed.
             returncode = shutdown.run(
                 command,
                 env=child,
                 cwd=cwd,
                 pass_fds=(ownership.fileno(),),
                 grace=25,
-                signal_group=False,
+                group_signals=(signal.SIGINT,),
             )
         if reset:
             if shutdown.exit_status(returncode) == 0:
