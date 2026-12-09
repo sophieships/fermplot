@@ -61,8 +61,9 @@
         "reason": "other"
       },
       {
-        "role": "unread",
-        "reason": "other"
+        "role": "analyte",
+        "metric": "total_cell_density",
+        "unit": "10^6 cells/mL"
       },
       {
         "role": "analyte",

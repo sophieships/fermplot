@@ -98,6 +98,10 @@ def _served_classification(client) -> dict[str, tuple[str | None, str]]:
 
 def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
     assert _served_classification(client) == CLASSIFIED | {
+        "total_cell_density": ("total_cells", "concentration"),
+        "dead_cell_density": ("dead_cells", "concentration"),
+        "pco2": ("carbon_dioxide", "partial_pressure"),
+        "po2": ("oxygen", "partial_pressure"),
         "product_cell_content": ("product", "cell_content"),
         "product_mass_fraction": ("product", "mass_fraction"),
         "product_active_titer": ("product", "active_titer"),
@@ -141,6 +145,20 @@ def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified
 
     product = client.get("/api/metrics/product").json()
     assert product["display_name"] == "Product mass in vessel"
+
+
+def test_partial_pressure_metrics_expose_the_pressure_conversion(seeded, client):
+    listed = client.get("/api/metrics", params={"quantity_kind": "partial_pressure"})
+    assert listed.status_code == 200, listed.text
+    pressures = {metric["code"]: metric["default_unit_id"] for metric in listed.json()["metrics"]}
+    units = client.get("/api/units")
+    assert units.status_code == 200, units.text
+    by_symbol = {unit["symbol"]: unit for unit in units.json()}
+    mmhg, kpa = by_symbol["mmHg"], by_symbol["kPa"]
+    assert pressures == {"pco2": mmhg["id"], "po2": mmhg["id"]}
+    assert mmhg["base_unit_id"] == kpa["id"]
+    assert mmhg["conversion_factor_exact"] == "26664477483/200000000000"
+    assert 100 * mmhg["conversion_factor"] == pytest.approx(13.3322387415, rel=1e-12)
 
 
 SPECIES_REQUIRED = {

@@ -20,6 +20,7 @@ SpeciesQuantityKind = Literal[
     "vessel_consumption_rate",
     "vessel_evolution_rate",
     "optical_density",
+    "partial_pressure",
 ]
 GasFlowQuantityKind = Literal[
     "inlet_gas_flow",
