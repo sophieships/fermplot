@@ -7,6 +7,7 @@ x-cloudwatch: &cloudwatch
     awslogs-region: ${FERMPLOT_LOG_REGION:-us-east-1}
     awslogs-group: ${FERMPLOT_LOG_GROUP:?FERMPLOT_LOG_GROUP names the CloudWatch log group}
     tag: "{{.Name}}"
+    cache-disabled: "true"
     mode: non-blocking
     max-buffer-size: 4m
 
