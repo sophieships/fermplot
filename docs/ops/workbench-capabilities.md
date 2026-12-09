@@ -18,7 +18,8 @@ changes. A displayed capability is a UI hint: the command always checks current 
 Workspace role determines operations; platform administrator status alone grants none.
 Without a resolved active workspace, discovery withholds all operations and limits.
 
-The alpha deployment enables all three flags on synthetic data.
+The alpha deployment enables all three flags. Its example workspaces hold synthetic data
+and the pinned public workbook.
 See [production deployment](deploy-production.md) and
 [database bootstrap](empty-database-bootstrap.md). Response computation requires an
 active pilot catalogue plan. Retaining results also requires an applied

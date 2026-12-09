@@ -1,6 +1,7 @@
 """The public profile library: approved layouts kept as data, resolved against this catalogue."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -133,12 +134,17 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
             ``incompatible`` for a unit that does not share the metric's dimension, or the
             code for an invalid gas-flow metric or unit choice.
     """
-    if not found.profile.channels:
+    return resolve_catalogue_rules(db, found.profile.channels)
+
+
+def resolve_catalogue_rules(
+    db: Session, channels: Mapping[str, CatalogueRule | IgnoreRule]
+) -> dict[str, MetricRule | IgnoreRule]:
+    """Resolve portable channel rules to pinned metric and unit identities."""
+    if not channels:
         return {}
     resolver = load_unit_resolver(db)
-    codes = {
-        rule.metric for rule in found.profile.channels.values() if isinstance(rule, CatalogueRule)
-    }
+    codes = {rule.metric for rule in channels.values() if isinstance(rule, CatalogueRule)}
     metrics = {
         metric.code: metric
         for metric in db.scalars(
@@ -149,7 +155,7 @@ def resolve_rules(db: Session, found: Entry) -> dict[str, MetricRule | IgnoreRul
     }
     rules: dict[str, MetricRule | IgnoreRule] = {}
     unresolved: list[dict[str, str]] = []
-    for channel, rule in sorted(found.profile.channels.items()):
+    for channel, rule in sorted(channels.items()):
         if isinstance(rule, IgnoreRule):
             rules[channel] = rule
             continue

@@ -364,6 +364,7 @@ class Workspace(Base):
         slug: Stable URL-safe workspace identifier.
         name: Human-readable workspace name.
         status: Lifecycle state (active, archived, or quarantined).
+        dataset_citation: Attribution for the public dataset this workspace holds.
         created_at: Timestamp of record creation.
         updated_at: Timestamp of last modification.
     """
@@ -383,6 +384,7 @@ class Workspace(Base):
     slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
+    dataset_citation: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,

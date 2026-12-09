@@ -25,6 +25,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.source_profiles import SourceProfileApproval
 from app.services.audit import log_event
+from app.services.audit_context import AuditContext
 from app.services.channel_rules import Rules, refuse_stale, revision_rules, rules_document
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.scientific_catalog import locked_catalog_epoch, read_catalog_epoch
@@ -258,7 +259,8 @@ def _audit(
 
 def _propose(
     db: Session,
-    context: CommandContext,
+    workspace_id: UUID,
+    audit: AuditContext,
     profile_id: UUID,
     number: int,
     layout: LayoutProfile,
@@ -267,11 +269,11 @@ def _propose(
     sample_order: SampleOrder | None,
 ) -> SourceProfileRevision:
     revision = SourceProfileRevision(
-        workspace_id=context.workspace_id,
+        workspace_id=workspace_id,
         profile_id=profile_id,
         revision_number=number,
         body=_body(layout, rules, sample_order),
-        proposed_by=context.audit.actor_name,
+        proposed_by=audit.actor_name,
         example_sha256=example.sha256,
         example_timezone=example.timezone,
         preview_digest=example.preview_digest,
@@ -314,17 +316,65 @@ def create_profile(
     Raises:
         Refusal: ``409 source_profile_name_taken`` when the workspace has a profile so named.
     """
+    profile_id = _new_profile_id(db, context.workspace_id, context.audit, name)
+    revision = _propose(
+        db, context.workspace_id, context.audit, profile_id, 1, layout, rules, example, sample_order
+    )
+    _audit(db, context, profile_id, AuditAction.CREATE, {"name": name, **_proposal_audit(revision)})
+    return CommandResult(201, PROFILE_KIND, profile_id, 1, None)
+
+
+def _new_profile_id(db: Session, workspace_id: UUID, audit: AuditContext, name: str) -> UUID:
     profile_id = db.scalar(
         insert(SourceProfile)
-        .values(workspace_id=context.workspace_id, name=name, created_by=context.audit.actor_name)
+        .values(workspace_id=workspace_id, name=name, created_by=audit.actor_name)
         .on_conflict_do_nothing(constraint="uq_source_profiles_workspace_name")
         .returning(SourceProfile.id)
     )
     if profile_id is None:
         raise Refusal(RefusalKind.CONFLICT, "source_profile_name_taken")
-    revision = _propose(db, context, profile_id, 1, layout, rules, example, sample_order)
-    _audit(db, context, profile_id, AuditAction.CREATE, {"name": name, **_proposal_audit(revision)})
-    return CommandResult(201, PROFILE_KIND, profile_id, 1, None)
+    return profile_id
+
+
+def _record_decision(
+    profile: SourceProfile, revision: SourceProfileRevision, audit: AuditContext, digest: str | None
+) -> None:
+    revision.state = _REJECTED if digest is None else _APPROVED
+    revision.decided_by = audit.actor_name
+    revision.decided_at = transaction_time()
+    revision.approved_preview_digest = digest
+    profile.record_revision += 1
+
+
+def install_reviewed_profile(
+    db: Session,
+    *,
+    workspace_id: UUID,
+    audit: AuditContext,
+    name: str,
+    layout: LayoutProfile,
+    rules: Rules,
+    example: Example,
+) -> UUID:
+    """Register a repository-reviewed layout with evidence from its pinned workbook."""
+    if example.refusal is not None or example.preview_digest is None:
+        raise ValueError(f"{name}: {example.refusal}")
+    refuse_stale(db, rules)
+    profile_id = _new_profile_id(db, workspace_id, audit, name)
+    revision = _propose(db, workspace_id, audit, profile_id, 1, layout, rules, example, None)
+    _record_decision(db.get_one(SourceProfile, profile_id), revision, audit, example.preview_digest)
+    log_event(
+        db,
+        ctx=audit,
+        action=AuditAction.REVIEW,
+        target_type=TargetType.SOURCE_PROFILE,
+        target_id=str(profile_id),
+        after={"name": name, **_proposal_audit(revision), "state": revision.state},
+        workspace_id=workspace_id,
+        strict=True,
+    )
+    db.flush()
+    return revision.id
 
 
 def propose_revision(
@@ -349,7 +399,15 @@ def propose_revision(
         )
     )
     revision = _propose(
-        db, context, profile.id, (latest or 0) + 1, layout, rules, example, sample_order
+        db,
+        context.workspace_id,
+        context.audit,
+        profile.id,
+        (latest or 0) + 1,
+        layout,
+        rules,
+        example,
+        sample_order,
     )
     profile.record_revision += 1
     _audit(db, context, profile.id, AuditAction.UPDATE, _proposal_audit(revision))
@@ -386,11 +444,7 @@ def decide_revision(
             _check_approval_preview(db, revision, approval, storage_root, rules)
         queue_approved_tables(db, context, revision.id)
     approved_digest = approval.preview_digest if approval is not None else None
-    revision.state = _REJECTED if approval is None else _APPROVED
-    revision.decided_by = context.audit.actor_name
-    revision.decided_at = transaction_time()
-    revision.approved_preview_digest = approved_digest
-    profile.record_revision += 1
+    _record_decision(profile, revision, context.audit, approved_digest)
     _audit(
         db,
         context,

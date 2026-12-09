@@ -1,5 +1,6 @@
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
+import { DatasetCitation } from '@/components/dataset-citation';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
 import { ArchivedRunBanner } from '@/features/runs/components/archived-run-banner';
@@ -70,6 +71,7 @@ export default function RunDetailView() {
         workspaceRole={workspaceRole}
         onArchived={() => void navigate({ to: '/runs' })}
       />
+      <DatasetCitation citation={run.dataset_citation} />
 
       {run.status === RunStatus.ARCHIVED && (
         <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />

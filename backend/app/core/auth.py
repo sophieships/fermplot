@@ -30,6 +30,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
+from app.schemas.dataset_citation import DatasetCitation
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +232,11 @@ def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceA
             slug=workspace.slug,
             name=workspace.name,
             role=role_name,
+            dataset_citation=(
+                DatasetCitation.model_validate(workspace.dataset_citation)
+                if workspace.dataset_citation is not None
+                else None
+            ),
         )
         for workspace, role_name in rows
     ]

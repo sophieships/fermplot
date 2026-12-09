@@ -43,6 +43,7 @@ from app.schemas.common import (
     allow_omitted_response_fields,
 )
 from app.schemas.data_revision import DataRevision, RunDataRevision, parse_data_revision_wire
+from app.schemas.dataset_citation import DatasetCitation
 from app.schemas.organisms import OrganismCode
 from app.schemas.run_facts import EventKindOrigin, EventTrigger, OperationModeOrigin
 from app.schemas.run_series import LiveSeriesRepresentation, RunComparisonSeries, RunDataVariable
@@ -150,6 +151,9 @@ class RunDetail(ResponseModel):
 
     id: str
     name: str
+    dataset_citation: DatasetCitation | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     description: Optional[str] = None
     status: RunStatusValue
     has_curated_generation: bool

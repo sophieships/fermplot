@@ -33,11 +33,9 @@ from app.schemas.source_files import (
     ChannelBindingRead,
     MetricRef,
     ReadingRead,
-    SeriesCountRead,
     SeriesRead,
     SourceFilePreview,
     SourceFileRefusalRead,
-    SourceFileSeriesRead,
     UnitRef,
 )
 from app.services.channel_rules import (
@@ -487,8 +485,20 @@ def read_staged_file(
     context = result.get("error_context") or {}
     if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
         raise _past_bound("records", context["limit"], context["found"])
+    return describe_profile_read(db, row, profile, timezone, rules, result)
+
+
+def describe_profile_read(
+    db: Session,
+    row: StagedSourceFile,
+    profile: LayoutProfile,
+    timezone: str | None,
+    rules: Rules,
+    result: ParseResult,
+) -> Previewed:
+    """Describe a completed profile read and bind its channels in a catalog snapshot."""
     with scientific_read_session(db.get_bind()) as snapshot:
-        producer = ProfiledTableProducer(interpretation)
+        producer = ProfiledTableProducer(profiled_interpretation(profile, timezone))
         preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
     signature = result["metadata"]["layout_signature"] if result["success"] else None
     return Previewed(preview, signature)
@@ -510,30 +520,3 @@ def staged_series(
     """
     _admit(size, PREVIEW_BYTES[profile.container.kind])
     return list_series(source.read(), profile, read)
-
-
-def series_listing(
-    row: StagedSourceFile, path: Path, profile: LayoutProfile
-) -> SourceFileSeriesRead:
-    """Return a staged file's series in file order, or the refusal ingestion would record.
-
-    Raises:
-        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
-            for its container.
-    """
-    try:
-        with path.open("rb") as source:
-            found = staged_series(row.size_bytes, source, profile)
-    except LayoutRefusal as exc:
-        listed: list[SeriesCountRead] = []
-        refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
-    else:
-        listed = [SeriesCountRead(label=label, row_count=count) for label, count in found]
-        refusal = None
-    return SourceFileSeriesRead(
-        id=row.id,
-        sha256=row.sha256,
-        profile_digest=profile_digest(profile),
-        series=listed,
-        refusal=refusal,
-    )

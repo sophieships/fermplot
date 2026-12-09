@@ -67,6 +67,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 # Root-owned: the entrypoint runs this code and these scripts with the owner's credentials,
 # so appuser must not be able to change them.
 COPY app/ ./app/
+COPY scripts/intake_public_set.jsonl ./scripts/
 COPY alembic/ ./alembic/
 COPY alembic.ini docker-entrypoint.sh drop-owner-credentials.sh ./
 

@@ -26,6 +26,7 @@ from app.api.refusals import (
 )
 from app.api.run_discovery import run_discovery_filters
 from app.core.authorization import (
+    active_workspace,
     parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_scientist,
@@ -657,10 +658,12 @@ def get_run(
 
     catalog_fingerprint = run_data_catalog_fingerprint(db)
     organism_stamp = "" if run.organism is None else run.organism.updated_at.isoformat()
+    citation = active_workspace(actor).dataset_citation
+    citation_stamp = "" if citation is None else citation.model_dump_json()
     identity = (
         f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
         f"{run.updated_at.isoformat()}:{catalog_fingerprint}:{running_release()}:"
-        f"{organism_stamp}"
+        f"{organism_stamp}:{citation_stamp}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {

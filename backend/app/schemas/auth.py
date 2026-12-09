@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from app.models.domain import User
 
 from app.schemas.common import ResponseModel
+from app.schemas.dataset_citation import DatasetCitation
 
 
 class WorkspaceAccess(BaseModel):
@@ -23,6 +24,7 @@ class WorkspaceAccess(BaseModel):
     slug: str
     name: str
     role: str
+    dataset_citation: DatasetCitation | None = None
 
 
 class DelegatedGrant(BaseModel):

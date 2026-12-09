@@ -205,6 +205,24 @@ nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-c
 180 runs and about 1.83 million measurements; the database grows to about 6.2 GB.
 Watch `df -h /srv/fermplot` during the load: the live data and the slot share the disk.
 
+### Public example
+
+After applying the canonical unit plans in section 5 and provisioning the shared demo account, run:
+
+```bash
+fn exec -T backend python -m app.db.corpus.public_example
+```
+
+The loader verifies the Zenodo workbook against its pinned manifest entry and caches
+the verified bytes in `public-corpus/` beside the upload storage directory. It registers
+reviewed profiles and ingests one run per worksheet into **Public example**, with one
+retained copy of the workbook. The profiles read pH, dissolved oxygen, temperature,
+glucose, and dry cell weight on the workbook's two elapsed-time columns.
+
+Re-run the command to verify the cache and resume an interrupted load. Completed runs
+are reused. The shared demo account gets viewer access after all sheets finish, and
+visitors can select **Public example** in the workspace menu.
+
 ## 7. Experiments
 
 On the Mac, copy the demo author's credentials over SSH. Use a fresh local credentials

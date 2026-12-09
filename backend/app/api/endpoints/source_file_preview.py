@@ -33,12 +33,11 @@ from app.schemas.source_files import (
 )
 from app.services import upload_storage
 from app.services.channel_rules import RULE_INVALID, pin_rules
-from app.services.source_file_inspection import inspect_staged_file
+from app.services.source_file_inspection import inspect_staged_file, series_listing
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
     admit_preview,
     preview_staged_file,
-    series_listing,
 )
 from app.services.staged_source_files import visible_staged_file
 

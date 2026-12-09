@@ -93,8 +93,15 @@ def _run(transport: _FakeTransport) -> list:
     return Smoke(transport, BASE, 5.0, clock=transport.clock).run()
 
 
-def test_a_healthy_deployment_passes_every_check_as_the_demo(capsys):
-    transport = _FakeTransport(_deployment())
+@pytest.mark.parametrize("workspace_count", [1, 2])
+def test_a_healthy_deployment_passes_every_check_as_the_demo(capsys, workspace_count):
+    routes = _deployment()
+    if workspace_count == 2:
+        routes["POST", "/api/auth/demo"] = _Response(
+            200,
+            {"id": "demo", "active_workspace": None, "example_workspace_id": WORKSPACE},
+        )
+    transport = _FakeTransport(routes)
 
     results = _run(transport)
 

@@ -301,7 +301,7 @@ def start_demo_session(
         HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the
             request carries a live session of another account, which a link to ``/demo``
             must not replace; 503 ``demo_unavailable``, with no cookies, when the account
-            could do more than view one workspace; 503 when session sign-in is not
+            holds unsafe authority; 503 when session sign-in is not
             configured or the identity store fails.
         AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
