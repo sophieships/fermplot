@@ -12,6 +12,7 @@ from pathlib import Path
 
 _POLL_INTERVAL = 0.05
 _ESCALATION_GRACE = 0.5
+_DUPLICATE_SIGNAL_WINDOW = 0.25
 
 
 def _process_table() -> list[tuple[int, int, int]]:
@@ -83,13 +84,23 @@ class Shutdown:
     """Record termination requests across startup, child waits, and cleanup."""
 
     def __init__(self) -> None:
-        self.signum: int | None = None
-        self._requests = 0
+        self._first_signal: tuple[int, float] | None = None
+        self._escalate = False
+
+    @property
+    def signum(self) -> int | None:
+        """Return the signal that requested shutdown."""
+        return self._first_signal[0] if self._first_signal is not None else None
 
     def _record(self, signum: int, _frame: object) -> None:
-        if self.signum is None:
-            self.signum = signum
-        self._requests += 1
+        now = time.monotonic()
+        if self._first_signal is None:
+            self._first_signal = (signum, now)
+            return
+        first_signum, first_time = self._first_signal
+        # A group signal can reach the guard directly and through uv.
+        if signum != first_signum or now - first_time >= _DUPLICATE_SIGNAL_WINDOW:
+            self._escalate = True
 
     def exit_status(self, returncode: int) -> int:
         """Use the original signal if cancelled and normalize signal exits."""
@@ -180,9 +191,7 @@ class Shutdown:
                 deadline = time.monotonic() + grace
             if deadline is not None:
                 now = time.monotonic()
-                if self._requests > 1:
-                    # A terminal SIGINT can reach both uv and the guard. Let the first
-                    # request propagate before killing the command.
+                if self._escalate:
                     deadline = min(deadline, now + _ESCALATION_GRACE)
                 if now >= deadline:
                     if sys.platform != "linux":

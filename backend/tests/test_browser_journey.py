@@ -24,6 +24,7 @@ from app.db.test_database import (
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 GUARD = [sys.executable, "-m", "app.db.test_database", "run", "--reset", "--"]
+UV_RUN = ["uv", "run", "--no-sync", "python"]
 FAKE_JOURNEY = """
 import os, sys
 from tests import browser_journey
@@ -76,6 +77,17 @@ def stop(*_):
     sys.exit(0)
 signal.signal(signal.SIGINT, stop)
 mark('server.pid', server.pid)
+time.sleep(60)
+"""
+SLOW_STOP = """
+def stop(signum, _frame):
+    signal.signal(signum, signal.SIG_IGN)
+    time.sleep(1.5)
+    mark('probe-stopped', signum)
+    sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+signal.signal(signal.SIGTERM, stop)
+mark('probe.pid', os.getpid())
 time.sleep(60)
 """
 
@@ -132,6 +144,23 @@ def journey_database(guarded_database):
         base = config.target.database
         names = [name for name, _ in list_disposable_databases(config) if name.startswith(base)]
         drop_disposable_databases(config, names)
+
+
+@pytest.mark.integration
+def test_one_group_sigterm_gives_the_uv_child_time_to_stop(
+    process_tree, journey_database, tmp_path
+):
+    _, start, env = process_tree
+    process = start(
+        [*UV_RUN, *GUARD[1:], *UV_RUN, "-c", CHILD_SETUP + OPEN_CONNECTION + SLOW_STOP],
+        journey_database.child_environment(env),
+    )
+    _await_marker(tmp_path / "probe.pid")
+    os.killpg(process.pid, signal.SIGTERM)
+    assert process.wait(timeout=5) == 143
+    stopped = tmp_path / "probe-stopped"
+    assert stopped.exists(), "probe did not finish shutdown"
+    assert int(stopped.read_text()) == signal.SIGTERM
 
 
 @pytest.mark.integration
@@ -252,7 +281,8 @@ def test_journey_normalizes_a_playwright_signal_exit(process_tree, tmp_path, sig
     assert process.wait(timeout=5) == 128 + signum
 
 
-def test_second_signal_stops_an_unresponsive_playwright_tree(process_tree, tmp_path):
+@pytest.mark.parametrize("second_signal", [signal.SIGINT, signal.SIGTERM])
+def test_second_signal_stops_an_unresponsive_playwright_tree(process_tree, tmp_path, second_signal):
     executable, start, env = process_tree
     executable("make", "sys.exit(0)")
     executable("node", STOP_SERVER)
@@ -267,7 +297,9 @@ def test_second_signal_stops_an_unresponsive_playwright_tree(process_tree, tmp_p
     worker = int(_await_marker(tmp_path / "worker.pid"))
     process.terminate()
     _await_marker(tmp_path / "playwright-interrupted")
-    process.send_signal(signal.SIGINT)
+    if second_signal == signal.SIGTERM:
+        time.sleep(0.5)
+    process.send_signal(second_signal)
     assert process.wait(timeout=5) == 143
     for pid in (server, worker):
         with pytest.raises(ProcessLookupError):
