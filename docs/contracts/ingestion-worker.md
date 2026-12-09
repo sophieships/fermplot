@@ -80,10 +80,15 @@ its successful outcome with the generation, scientific rows and run revision.
 Progress and final writes wait at most two seconds for locks and five seconds for
 statements. The final commit uses the scientific transaction's timeouts.
 
-Before publishing a plain upload, the worker checks the initiating actor's current
-technician authority with plain reads. If authority is gone, the worker rolls back
-the scientific transaction and ends the attempt with `authority_revoked`.
-An authorized user can start a fresh attempt through the retry command.
+Before publishing a receipted job, the worker checks the initiating actor's current
+authority with plain reads. Remaps and their reversals require scientist authority.
+Other jobs require technician authority. Host commands queue unreceipted jobs under
+the operator's authority.
+
+If authority is gone, the worker rolls back the scientific transaction and ends the
+attempt with `authority_revoked`. A planned destination reports
+`upload_destination_unavailable` because its binding depends on the original intent.
+An eligible retry records the actor who asked for the new attempt.
 
 A stale claim writes no result even if a new worker uses the same worker name.
 If the lease ran out, the worker rolls back the scientific transaction. It releases

@@ -7,10 +7,8 @@ from fractions import Fraction
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import Depends
 from sqlalchemy import func, select
 
-from app.core.authorization import require_workspace_role
 from app.core.tokens import TokenType, decode_token
 from app.db.database import SessionLocal, engine
 from app.db.seeds.runner import seed_metrics
@@ -164,20 +162,17 @@ def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
         return run_id, source.id, [job.id for job in jobs]
 
 
-def membership_removed_after_admission(role: str):
-    """Return an admission dependency that deactivates the caller's membership once admitted."""
-    admitted = require_workspace_role(role)
-
-    def dependency(actor: Principal = Depends(admitted)) -> Principal:
-        with SessionLocal() as db:
-            db.query(WorkspaceMembership).filter(
+def remove_ingest_membership(auth: str) -> None:
+    """Deactivate the workspace membership of the account named by the test session."""
+    with SessionLocal() as db:
+        membership = db.scalars(
+            select(WorkspaceMembership).where(
                 WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
-                WorkspaceMembership.user_id == actor.id,
-            ).update({"is_active": False})
-            db.commit()
-        return actor
-
-    return dependency
+                WorkspaceMembership.user_id == session_user(auth),
+            )
+        ).one()
+        membership.is_active = False
+        db.commit()
 
 
 def create_run(name: str) -> str:

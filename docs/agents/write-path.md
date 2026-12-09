@@ -53,8 +53,8 @@ only shrinks.
   caller's access take effect at the next admission. A capability gate applies unless
   the operation is in `UNGATED_OPERATIONS`. Workers check current authority with
   plain reads before preparing or publishing work admitted by an earlier request.
-  This includes plain upload ingestion, which checks the uploader's current technician
-  authority before publishing scientific rows.
+  Ingestion checks the current role of the actor named by each receipted job.
+  Remaps and their reversals require scientist authority. Other jobs require technician.
 - **Receipt.** The database allows one receipt per workspace, principal, operation and
   key. It requires a `2xx` receipt status. The runner commits the receipt and the handler's
   rows in one transaction. The receipt names the result's kind, ID and revision, if one

@@ -24,7 +24,6 @@ from app.models.domain import (
     Run,
     UploadedFile,
 )
-from app.schemas.auth import Principal
 from app.schemas.upload_destination import BoundUploadDestination, UploadDestination
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
@@ -258,11 +257,3 @@ def stage_upload_destination(
         record_revision=str(result.record_revision),
         context_revision=str(result.context_revision),
     )
-
-
-def assert_upload_publication_authorized(db: Session, actor: Principal) -> None:
-    """Recheck the initiating actor's current authority before publication."""
-    try:
-        assert_live_workspace_authority(db, actor, "technician")
-    except HTTPException as exc:
-        raise UploadDestinationError("Upload destination is unavailable") from exc

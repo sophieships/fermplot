@@ -45,6 +45,7 @@ from tests.unit_resolution_support import (
     adopt_default_units,
     keyed,
     normalized_rows,
+    remove_ingest_membership,
     unit_evidence,
 )
 from tests.upload_fixtures import (
@@ -119,6 +120,37 @@ def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manu
             {"channel_rules_revision_id": second},
         )
     ]
+
+
+@pytest.mark.core
+def test_channel_rules_reprocess_refuses_a_revoked_initiator(profiling, client):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    newer = {GLUCOSE: metric_rule("lactate_conc", "mg/L"), SETPOINT: IGNORE}
+    _, second = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=newer
+    )
+    applied = apply(client, headers, source_id, second)
+    assert applied.status_code == 202, applied.text
+    job_id = applied.json()["id"]
+    before = source_state(job_id)
+    run_id = before["run_id"]
+    original_rows = [row.id for row in normalized_rows(run_id, GLUCOSE)]
+    with Session(engine) as db:
+        original_revision = db.get_one(Run, UUID(run_id)).data_revision
+    remove_ingest_membership(headers["Authorization"])
+
+    _ingest(refusal="no longer has the required access")
+
+    after = source_state(job_id)
+    assert after["job"][:2] == ("dead_letter", "authority_revoked")
+    assert {key: after[key] for key in ("mappings", "rows", "evidence")} == {
+        key: before[key] for key in ("mappings", "rows", "evidence")
+    }
+    assert [row.id for row in normalized_rows(run_id, GLUCOSE)] == original_rows
+    assert pins(source_id) == (first, second, 2)
+    with Session(engine) as db:
+        assert db.get_one(Run, UUID(run_id)).data_revision == original_revision
 
 
 def _mappings(client, headers, source_id) -> dict[str, dict]:
