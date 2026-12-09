@@ -219,8 +219,8 @@ A plain `CREATE INDEX` on a populated `measurements` blocks writes for minutes.
 Build such indexes with `postgresql_concurrently=True` inside
 `op.get_context().autocommit_block()`.
 
-Use a unique suffix for each S3 dump. The script never overwrites the nightly key.
-The database copy below is on the same volume as the database.
+In step 3, use a unique suffix for each S3 dump. The script never overwrites the
+nightly key. The database copy below is on the same volume as the database.
 
 3. When the data must survive the loss of the box, take an S3 dump on the deploy host.
 
