@@ -190,16 +190,24 @@ export function layoutEventLabels(
         i < from || i > to ? label : side ? { ...label, side } : flip(label)
       );
     // Labels near the new one turned: a neighbour either way, or a run of neighbours turned
-    // away from it, since a crowded line makes room only when several turn together.
-    const others = [
-      kept,
-      ...[before, before + 1].filter((i) => i >= 0 && i < kept.length).map((i) => turned(i, i)),
-      ...kept.slice(0, before + 1).map((_, j) => turned(before - j, before, 'left')),
-      ...kept.slice(before + 1).map((_, j) => turned(before + 1, before + 1 + j, 'right')),
-    ];
+    // away from it, since a crowded line makes room only when several turn together. Built
+    // one at a time, so the early exit below skips the rest; a run that reaches a label
+    // already turned that way repeats the shorter run.
+    function* others(): Generator<Candidate[]> {
+      yield kept;
+      for (const i of [before, before + 1]) if (i >= 0 && i < kept.length) yield turned(i, i);
+      for (let i = before; i >= 0; i -= 1) {
+        if (i < before && kept[i].side === 'left') continue;
+        yield turned(i, before, 'left');
+      }
+      for (let i = before + 1; i < kept.length; i += 1) {
+        if (i > before + 1 && kept[i].side === 'right') continue;
+        yield turned(before + 1, i, 'right');
+      }
+    }
 
     let best: { labels: Candidate[]; lefts: number[]; cost: number } | null = null;
-    for (const rest of others) {
+    for (const rest of others()) {
       for (const candidate of [own, flip(own)]) {
         const labels = [...rest, candidate].sort((left, right) => left.rulePx - right.rulePx);
         const arranged = arrange(labels, plot);
