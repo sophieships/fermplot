@@ -306,7 +306,8 @@ jobs:
         if: needs.detect-changes.outputs.docstyle == 'true'
         run: |
           uv run --locked --no-dev --group test --group lint ty check --baseline ty-baseline.json
-          python3 ../scripts/check_type_baseline.py
+          uv run --locked --no-dev --group test --group lint ty check --baseline "$RUNNER_TEMP/ty-baseline.json" --update-baseline > /dev/null
+          python3 ../scripts/check_type_baseline.py --fresh "$RUNNER_TEMP/ty-baseline.json"
 
       # !cancelled(): a failed install or ruff check must not skip the audit.
       - name: Backend dependency audit
