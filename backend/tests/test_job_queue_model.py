@@ -124,6 +124,16 @@ class JobQueueMachine(RuleBasedStateMachine):
         claim = self.workers[name].claim
         return claim is not None and self.jobs[claim.job_id].token == claim.token
 
+    def _expected_refusal(self, claim: JobClaim) -> str | None:
+        job = self.jobs[claim.job_id]
+        if job.token != claim.token:
+            return "lease_lost"
+        if job.cancel_requested:
+            return "cancelled"
+        if job.lapsed:
+            return "lease_expired"
+        return None
+
     def _science_open(self) -> bool:
         return any(worker.science is not None for worker in self.workers.values())
 
@@ -191,15 +201,7 @@ class JobQueueMachine(RuleBasedStateMachine):
     def heartbeat(self, data) -> None:
         claim = self._claim_of(data.draw(st.sampled_from(self._claimed())))
         refusal = self._transact(lambda db: job_queue.heartbeat(db, claim))
-        job = self.jobs[claim.job_id]
-        if job.token != claim.token:
-            assert refusal == "lease_lost"
-        elif job.cancel_requested:
-            assert refusal == "cancelled"
-        elif job.lapsed:
-            assert refusal == "lease_expired"
-        else:
-            assert refusal is None
+        assert refusal == self._expected_refusal(claim)
 
     @precondition(lambda self: self._claimed())
     @rule(data=st.data())
@@ -229,31 +231,29 @@ class JobQueueMachine(RuleBasedStateMachine):
         name = data.draw(st.sampled_from(self._claimed()))
         worker, claim = self.workers[name], self._claim_of(name)
         job = self.jobs[claim.job_id]
-        current = self._current(name)
+        expected = self._expected_refusal(claim)
         db = worker.science or Session(self.engine)
-        refused = state = None
         try:
-            job_queue.publishable(db, claim)
-            state = job_queue.finish(db, claim, JobState.SUCCEEDED)
-            db.commit()
-        except JobRefused as refusal:
-            db.rollback()
-            refused = refusal.code
+            if expected is None:
+                job_queue.publishable(db, claim)
+                assert job_queue.finish(db, claim, JobState.SUCCEEDED) == "succeeded"
+                db.commit()
+            else:
+                with pytest.raises(JobRefused) as refused:
+                    job_queue.publishable(db, claim)
+                assert refused.value.code == expected
         finally:
             db.close()
             self._end_claim(name)
-        if refused is None:
-            assert current and not job.cancel_requested and not job.lapsed
-            assert state == "succeeded"
+        if expected is None:
             job.publications += 1
             self._settle(job, "succeeded")
             return
-        released = self._transact(lambda db: job_queue.release(db, claim, refused))
-        if not current:
-            assert (refused, released) == ("lease_lost", None)
+        released = self._transact(lambda db: job_queue.release(db, claim, expected))
+        if expected == "lease_lost":
+            assert released is None
             return
-        assert refused == ("cancelled" if job.cancel_requested else "lease_expired")
-        self._expect_release(job, refused)
+        self._expect_release(job, expected)
         assert released == job.state
 
     @precondition(lambda self: self._claimed())
