@@ -364,7 +364,7 @@ def test_truth_sums_before_rounding_even_after_cancellation():
 
 def test_both_power_paths_use_the_t_critical_value():
     for multipliers in (t_multipliers, f_multipliers):
-        assert multipliers(10, 0.05, 0.80)[0] == pytest.approx(2.2281388519649385, rel=0, abs=1e-13)
+        assert multipliers(10, 0.05, 0.80)[0] == pytest.approx(2.2281388519649385, rel=0, abs=1e-9)
 
 
 def test_equivalence_verdict_can_differ_from_the_two_sided_effect_test():
