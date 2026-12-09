@@ -165,7 +165,7 @@ def test_public_example_is_idempotent_and_the_demo_reads_its_citation(
             assert detail.status_code == 200, detail.text
             assert detail.json()["dataset_citation"] == citation
             observed = client.get(
-                f"{path}/data", headers=headers, params={"series_representation": "acquisition-v1"}
+                f"{path}/data", headers=headers, params={"series_representation": "acquisition-v2"}
             )
             assert observed.status_code == 200, observed.text
             values = {
