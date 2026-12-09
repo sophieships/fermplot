@@ -1,4 +1,4 @@
-"""Read historical completion and publication evidence after the vocabulary upgrade."""
+"""Read retained completion and publication evidence with older replicate labels."""
 
 import csv
 import io
@@ -19,16 +19,13 @@ from app.models.domain import (
 from tests.artifact_fixtures import _table_spec
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
-from tests.migration_fixtures import _alembic, remove_analysis_plans_for_historical_fixture
 from tests.planning_fixtures import (
     _planning_role,
     _transition,
     replace_completion_manifest,
-    use_v2_completions_for_historical_fixture,
 )
 from tests.report_publication_fixtures import _artifact, _pin, _place, _published
 from tests.report_publication_fixtures import study as study
-from tests.test_replicate_kind_vocabulary_migration import PREVIOUS_REVISION
 
 pytestmark = pytest.mark.integration
 
@@ -43,8 +40,6 @@ def _legacy_matrix(matrix, run_ids):
 
 @pytest.fixture
 def frozen_evidence(study, guarded_database):
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
     artifact, head = _artifact(study, _table_spec(study))
     pins = [_pin("table", artifact, head)]
     _place(study, pins)
@@ -63,10 +58,6 @@ def frozen_evidence(study, guarded_database):
         study.client.get(f"{study_path}/completion-snapshots").json()["snapshots"][0]["id"]
     )
 
-    use_v2_completions_for_historical_fixture(guarded_database)
-    remove_analysis_plans_for_historical_fixture(guarded_database)
-    downgrade = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
-    assert downgrade.returncode == 0, downgrade.stderr
     # Seed retained JSON from the old writer while keeping the real pin relationships.
     owner = create_engine(guarded_database.migration_database_url)
     triggers = (
@@ -109,8 +100,6 @@ def frozen_evidence(study, guarded_database):
     finally:
         owner.dispose()
 
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
     _planning_role(study.engine, study.actor, "viewer")
     return snapshot_id, completion_digest, publication_id, publication_hash
 
@@ -123,7 +112,6 @@ def _matrix_values(matrix):
 
 
 @pytest.mark.core
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
     snapshot_id, completion_digest, _, _ = frozen_evidence
     path = f"/api/experiments/{study.experiment_id}"
@@ -156,7 +144,6 @@ def test_legacy_completion_detail_and_matrix_exports(study, frozen_evidence):
         ]
 
 
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_legacy_edition_reads_with_original_vocabulary(study, frozen_evidence):
     _, _, publication_id, publication_hash = frozen_evidence
     detail = study.client.get(f"/api/report-publications/{publication_id}")

@@ -22,7 +22,6 @@ from app.schemas.prepared_study import PreparedStudy
 from app.services import retained_execution
 from app.services.scientific_methods import version_digest
 from tests.channel_eligibility_fixtures import rewrite_run_channels
-from tests.migration_fixtures import _alembic
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.planning_fixtures import complete_retained_study
 from tests.response_fixtures import (
@@ -271,67 +270,3 @@ def test_change_rows_refuse_mutation_and_foreign_runs_but_cascade_with_the_exper
             text("DELETE FROM experiments WHERE id = :id"), {"id": study.experiment_id}
         )
     assert not _changes(study)
-
-
-def test_empty_change_table_downgrades_and_upgrades_again(guarded_database, migrated_engine):
-    downgraded = _alembic(guarded_database, "downgrade", "system_publication_20261206_01")
-    assert downgraded.returncode == 0, downgraded.stderr
-    with migrated_engine.connect() as connection:
-        removed = connection.execute(
-            text("""
-                SELECT to_regclass('public.experiment_response_value_changes'),
-                       to_regprocedure('public.fermplot_guard_response_value_change()'),
-                       EXISTS (
-                           SELECT 1 FROM pg_constraint
-                           WHERE conrelid = 'public.response_jobs'::regclass
-                             AND conname = 'uq_response_jobs_cell_result'
-                       )
-            """)
-        ).one()
-        assert removed == (None, None, False)
-
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
-    with migrated_engine.connect() as connection:
-        row_count = connection.scalar(
-            text("SELECT count(*) FROM experiment_response_value_changes")
-        )
-        assert row_count == 0
-
-
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_populated_change_table_refuses_downgrade_and_keeps_immutable_rows(
-    retained_study, release, guarded_database
-):
-    study = retained_study
-    publish_next_response(study)
-    release(4.5)
-    _recalculate(study)
-    [before] = _changes(study)
-    with study.engine.connect() as connection:
-        starting_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-
-    downgraded = _alembic(guarded_database, "downgrade", "system_publication_20261206_01")
-    assert downgraded.returncode != 0
-    assert "experiment_response_value_changes (row count 1)" in downgraded.stderr
-    assert (
-        "Restore the backup taken before the upgrade with the matching released images."
-        in downgraded.stderr
-    )
-    with study.engine.connect() as connection:
-        assert (
-            connection.scalar(text("SELECT version_num FROM alembic_version")) == starting_revision
-        )
-    [after] = _changes(study)
-    assert (after.id, after.created_at, after.causes, after.new_value) == (
-        before.id,
-        before.created_at,
-        ["release"],
-        4.5,
-    )
-    with pytest.raises(IntegrityError, match="response value changes are immutable"):
-        with study.engine.begin() as connection:
-            connection.execute(
-                text("DELETE FROM experiment_response_value_changes WHERE id = :id"),
-                {"id": after.id},
-            )

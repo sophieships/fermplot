@@ -2,7 +2,7 @@
 
 import pytest
 from click.testing import CliRunner
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import delete, func, select, text
 
 from app.db.database import SessionLocal
 from app.db.seeds import species as species_seed
@@ -14,7 +14,6 @@ from app.services.scientific_catalog import read_catalog_epoch
 from app.services.species import FIELDS
 from tests.factories.catalogue_metrics import catalog_state
 from tests.factories.platform_admins import commit_platform_admin
-from tests.migration_fixtures import _alembic, prepared_target
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -84,68 +83,6 @@ def test_the_seed_inserts_every_seeded_metric_into_an_empty_catalog(requires_pos
         for metric in get_metrics()
     }
     assert catalog_state().revisions == ()
-
-
-def test_the_seed_and_the_quantity_kinds_revision_classify_the_new_catalog_alike(
-    requires_postgres,
-    guarded_database,
-):
-    expected = {
-        "od_600": ("optical_density", "biomass", None),
-        "base_weight": ("cumulative_mass_delivered", None, None),
-        "feed_delivered": ("cumulative_mass_delivered", None, None),
-        "vessel_weight": ("vessel_mass", None, None),
-        "inlet_o2_percent": ("inlet_gas_fraction", "oxygen", None),
-        "inlet_co2_percent": ("inlet_gas_fraction", "carbon_dioxide", None),
-        "inlet_n2_percent": ("inlet_gas_fraction", "dinitrogen", None),
-        "inlet_ar_percent": ("inlet_gas_fraction", "argon", None),
-        "inlet_h2o_percent": ("inlet_gas_fraction", "water", None),
-        "o2_percent": ("outlet_gas_fraction", "oxygen", None),
-        "co2_percent": ("outlet_gas_fraction", "carbon_dioxide", None),
-        "n2_percent": ("outlet_gas_fraction", "dinitrogen", None),
-        "ar_percent": ("outlet_gas_fraction", "argon", None),
-        "h2o_percent": ("outlet_gas_fraction", "water", None),
-        "our": ("volumetric_consumption_rate", "oxygen", None),
-        "cer": ("volumetric_evolution_rate", "carbon_dioxide", None),
-        "o2_uptake_total": ("cumulative_net_gas_exchange", "oxygen", None),
-        "co2_release_total": ("cumulative_net_gas_exchange", "carbon_dioxide", None),
-        "broth_density": ("density", None, None),
-        "feed_bottle_mass": ("bottle_mass", None, None),
-        "base_bottle_mass": ("bottle_mass", None, None),
-        "acid_bottle_mass": ("bottle_mass", None, None),
-    }
-    classifications = text(
-        "SELECT code, quantity_kind, species, reported_as FROM measurement_types "
-        "WHERE code = ANY(:codes)"
-    )
-    codes = list(expected)
-    target = prepared_target(guarded_database, "seed_kinds", "mapping_unit_origin_20261129_01")
-    engine = create_engine(target.migration_database_url)
-    try:
-        with engine.begin() as connection:
-            connection.execute(
-                text("INSERT INTO measurement_types (code, name) VALUES (:code, :code)"),
-                [{"code": code} for code in codes],
-            )
-        upgrade = _alembic(target, "upgrade", "head")
-        assert upgrade.returncode == 0, upgrade.stderr
-        with engine.connect() as connection:
-            assert {
-                row.code: tuple(row[1:])
-                for row in connection.execute(classifications, {"codes": codes})
-            } == expected
-    finally:
-        engine.dispose()
-
-    _empty_the_metric_catalog()
-    _seed()
-
-    with SessionLocal() as db:
-        assert {
-            row.code: tuple(row[1:]) for row in db.execute(classifications, {"codes": codes})
-        } == expected
-    assert _stored("inlet_h2o_percent").description == "Water vapor percentage in the inlet gas"
-    assert _stored("h2o_percent").description == "Water vapor percentage in off-gas"
 
 
 def test_the_seeded_catalog_cannot_convert_dissolved_oxygen_from_mmhg_to_percent(

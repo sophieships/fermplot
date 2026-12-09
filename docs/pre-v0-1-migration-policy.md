@@ -44,10 +44,9 @@ disposable: a reload drops it.
    is written by hand and is not caught by `alembic check`.
    Functions, triggers, and partitions change with `op.execute` in the same revision.
 2. **A revision may drop or rebuild data.** Its docstring says what is lost and whether
-   alpha needs a corpus reload after the deploy. The revision still upgrades a populated
-   database without error, because the deploy applies it to alpha as it stands.
-   A revision after which alpha needs a reload also bumps `DATA_GENERATION`
-   (`backend/app/core/data_generation.py`), so `scripts/ops/deploy.sh` refuses it in place.
+   alpha needs a corpus reload after the deploy.
+   Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`) when a release cannot read
+   data the previous release wrote. `scripts/ops/deploy.sh` then refuses an in-place deploy.
 3. **Never edit the baseline files or a merged revision.** The pinned hashes and the
    deployed `alembic_version` both assume every file is exactly what shipped. Fix a bad
    revision with another revision. The one exception is two revisions on one parent that
@@ -61,18 +60,25 @@ disposable: a reload drops it.
    database, so every run replays the frozen baseline through every appended revision;
    `test_schema_baseline.py` additionally asserts the rows survive and `alembic check`
    is clean at head. A revision that only works on a fresh `create_all` cannot pass.
-6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
-   appended revisions to the deployed database's existing data during `docker compose up`. `deploy.sh`
-   copies the database first (`docs/ops/alpha-release.md`).
+6. **Alpha ships schema changes through a slot rebuild.** Build the new slot from the demo
+   corpus before switching traffic ([empty database bootstrap](ops/empty-database-bootstrap.md)).
+   Alpha never runs Alembic downgrades. To undo a failed in-place migration, use
+   `scripts/ops/undo-migration.sh` to swap in the database copy taken before the migration.
+7. **Keep a revision's data test until alpha applies it.** The pull request that follows
+   the alpha deploy or slot rebuild deletes that revision's upgrade, downgrade and data
+   move tests. Keep the checks that apply to every revision, including the single head,
+   the frozen baseline's forward upgrade and the match between the models and the head
+   schema. Test current database rules in ordinary integration tests against head.
 
 `make dev-db-rebuild` resets a disposable local development database and nothing else.
 Reloading alpha is Sophie's action.
 
 ## Rules that return with the first real user
 
-The rules in this section are suspended. They apply again, to every revision merged from
-then on, from the first account or the first dataset that the list at the top of this
-page does not allow, whichever comes first. Rule 2 above ends at the same moment.
+The first account or dataset outside the list at the top of this page ends alpha. At that
+point, squash the migration history into a new baseline (#200). The rules in this section
+apply to every revision merged from then on and replace the alpha rules for rebuildable data
+and migration test retirement.
 
 - **Existing rows stay valid.** A new NOT NULL column ships with its backfill in the same
   revision (add nullable → `UPDATE` → `ALTER ... SET NOT NULL`). No revision may depend on a

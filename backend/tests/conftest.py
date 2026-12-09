@@ -146,15 +146,6 @@ def alternate_induction_label(guarded_database):
 
 
 @pytest.fixture
-def pre_balance_manifest_schema(guarded_database):
-    """Start a historical migration test before new plans could pin balance conventions."""
-    from tests.migration_fixtures import _alembic
-
-    downgraded = _alembic(guarded_database, "downgrade", "balance_specs_20261207")
-    assert downgraded.returncode == 0, downgraded.stderr
-
-
-@pytest.fixture
 def reset_guarded_database(guarded_database):
     """Return a function that restores the disposable database and uploads to the template."""
     return _reset_database_and_uploads

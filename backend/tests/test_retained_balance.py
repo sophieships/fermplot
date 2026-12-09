@@ -19,7 +19,6 @@ from tests.balance_response_fixtures import (
     _yield_spec,
     balance_spec,
 )
-from tests.migration_fixtures import _alembic
 from tests.retained_balance_fixtures import (
     _activate,
     _post_preview,
@@ -211,12 +210,27 @@ def test_prepare_and_preview_use_the_experiment_convention_pin(lab):
     assert _preview(lab, spec)["consumed_concentration"]["repeat_disagreements"] == []
 
 
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
 def test_prepare_reports_a_pinned_convention_without_an_advisory(lab, guarded_database):
+    from sqlalchemy import create_engine, text
+
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE analysis_convention_versions DISABLE TRIGGER trg_analysis_convention_versions_immutable"
+                )
+            )
+            connection.execute(text("DELETE FROM analysis_convention_versions WHERE version > 1"))
+            connection.execute(
+                text(
+                    "ALTER TABLE analysis_convention_versions ENABLE TRIGGER trg_analysis_convention_versions_immutable"
+                )
+            )
+    finally:
+        owner.dispose()
     plan = _activate(lab)
     version = _author_version(lab, _yield_spec(lab))
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
 
     with pytest.raises(RetainedStorageError, match="retained_balance_convention") as refused:
         _prepare_version(lab, version, plan)

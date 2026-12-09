@@ -5,13 +5,12 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import workspace_readiness
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
-    AnalysisResult,
     AuditLog,
     CommandReceipt,
     Job,
@@ -27,7 +26,6 @@ from app.services.system_recompute import WAKE_KIND, check_recompute
 from app.workers import system_recompute
 from app.workers.job_wake import JobWake
 from tests.factories.platform_admins import commit_platform_admin
-from tests.migration_fixtures import _alembic
 from tests.planning_fixtures import complete_retained_study
 from tests.response_fixtures import (
     _activate_plan,
@@ -453,81 +451,3 @@ def test_release_recomputes_completed_result_and_preserves_completion_pins(
             receipt.principal_id,
             DEVELOPMENT_SANDBOX_ID,
         )
-
-
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_downgrade_discards_the_checkpoint_and_reupgrade_seeds_a_sweep(
-    retained_study, guarded_database
-):
-    study = retained_study
-    publish_next_response(study)
-    _check(study)
-    assert _status(study.client)["status"] == "settled"
-    previous = _alembic(guarded_database, "downgrade", "response_values_20261206_01")
-    assert previous.returncode == 0, previous.stderr
-    with study.engine.connect() as connection:
-        assert connection.scalar(text("SELECT to_regclass('system_recompute_state')")) is None
-    current = _alembic(guarded_database, "upgrade", "head")
-    assert current.returncode == 0, current.stderr
-    assert (_status(study.client)["status"], _status(study.client)["generation"]) == (
-        "sweeping",
-        None,
-    )
-    assert _cell(study)["scalar"]["value"] == 2.0
-
-
-@pytest.mark.core
-@pytest.mark.usefixtures("pre_balance_manifest_schema")
-def test_digest_migration_keeps_evidence_and_recomputes_legacy_results_once(
-    retained_study, guarded_database
-):
-    study = retained_study
-    publish_next_response(study)
-    _check(study)
-    original = _cell(study)
-    assert original["freshness"] == "current"
-    result_id = UUID(original["analysis_result_id"])
-    with Session(study.engine) as db:
-        result = db.get_one(AnalysisResult, result_id)
-        evidence = result.scalar_outputs
-        assert result.catalogue_digest and result.plan_approval_digest
-
-    previous = _alembic(guarded_database, "downgrade", "system_recompute_20261206_01")
-    assert previous.returncode == 0, previous.stderr
-    with study.engine.connect() as connection:
-        assert (
-            connection.scalar(
-                select(AnalysisResult.scalar_outputs).where(AnalysisResult.id == result_id)
-            )
-            == evidence
-        )
-    for _ in range(2):
-        current = _alembic(guarded_database, "upgrade", "head")
-        assert current.returncode == 0, current.stderr
-        with Session(study.engine) as db:
-            result = db.get_one(AnalysisResult, result_id)
-            assert result.scalar_outputs == evidence
-            assert result.catalogue_digest is None and result.plan_approval_digest is None
-        stale = _cell(study)
-        assert stale["freshness_reasons"] == ["catalogue_changed"]
-        assert stale["scalar"] == original["scalar"]
-        if _ == 0:
-            previous = _alembic(guarded_database, "downgrade", "system_recompute_20261206_01")
-            assert previous.returncode == 0, previous.stderr
-
-    assert _status(study.client)["generation"] is None
-    _activate_plan(study.engine, study.catalogue, **study.plan)
-    _check(study)
-    assert _status(study.client)["pending_cells"] == 1
-    publish_next_response(study)
-    _check(study)
-    fresh = _cell(study)
-    assert fresh["freshness"] == "current"
-    assert fresh["scalar"] == original["scalar"]
-    assert fresh["analysis_result_id"] != original["analysis_result_id"]
-    with Session(study.engine) as db:
-        result = db.get_one(AnalysisResult, UUID(fresh["analysis_result_id"]))
-        assert result.catalogue_digest and result.plan_approval_digest
-    assert _status(study.client)["status"] == "settled"
-    _check(study)
-    assert claim_response(study.engine) is None

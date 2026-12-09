@@ -1,4 +1,4 @@
-"""Response catalogue registration, activation and populated upgrades."""
+"""Response catalogue registration and activation."""
 
 import json
 import subprocess
@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,6 @@ from app.services.pilot_catalogue_plans import (
     active_plan,
     register_pilot_plan,
 )
-from tests.migration_fixtures import _alembic, prepared_target
 from tests.response_fixtures import (
     _activate_plan,
     _experiment_with_runs,
@@ -266,68 +265,6 @@ def test_an_active_registration_stored_under_the_earlier_plan_schema_reads_as_in
     assert _recompute(client, experiment_id, selection).status_code == 202
 
 
-def test_populated_upgrade_installs_only_the_empty_control_row_and_keeps_history(guarded_database):
-    target = prepared_target(guarded_database, "responses", "retained_inputs_20260905_01")
-    engine = create_engine(target.migration_database_url)
-    ids = {name: uuid4() for name in ("workspace", "experiment", "run", "analysis")}
-    try:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO workspaces (id,slug,name) VALUES (:workspace,'responses','Upgrade')"
-                ),
-                ids,
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO experiments (id,workspace_id,name,status,experiment_type) VALUES (:experiment,:workspace,'Historic','active','unknown')"
-                ),
-                ids,
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO runs (id,workspace_id,experiment_id,name) VALUES (:run,:workspace,:experiment,'Run')"
-                ),
-                ids,
-            )
-            connection.execute(
-                text(
-                    "INSERT INTO analysis_runs (id,workspace_id,run_id,analysis_type,method_version) VALUES (:analysis,:workspace,:run,'growth_rate','legacy:v1')"
-                ),
-                ids,
-            )
-        upgrade = _alembic(target, "upgrade", "artifact_job_kind_20261116_01")
-        assert upgrade.returncode == 0, upgrade.stderr
-        with engine.connect() as connection:
-            assert connection.execute(text("SELECT count(*) FROM analysis_runs")).scalar_one() == 1
-        upgrade = _alembic(target, "upgrade", "head")
-        assert upgrade.returncode == 0, upgrade.stderr
-        check = _alembic(target, "check")
-        assert check.returncode == 0, check.stdout + check.stderr
-        with engine.connect() as connection:
-            assert connection.execute(
-                text("SELECT registration_id, control_revision FROM active_pilot_catalogue_plan")
-            ).all() == [(None, 0)]
-            assert (
-                connection.execute(
-                    text("SELECT count(*) FROM pilot_catalogue_registrations")
-                ).scalar_one()
-                == 0
-            )
-            assert connection.execute(
-                text("SELECT status, experiment_type FROM experiments")
-            ).all() == [("active", "unknown")]
-            assert connection.execute(text("SELECT count(*) FROM response_jobs")).scalar_one() == 0
-            target_types = connection.execute(
-                text(
-                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'audit_logs_target_type_check' AND conrelid = 'public.audit_logs'::regclass"
-                )
-            ).scalar_one()
-            assert "'response_job'" in target_types and "'pilot_catalogue_plan'" in target_types
-    finally:
-        engine.dispose()
-
-
 def test_plan_activation_waits_at_the_control_row(responses):
     from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
@@ -367,3 +304,23 @@ def test_plan_activation_waits_at_the_control_row(responses):
             assert report["ready"] and active_plan(db).registration.id == registration.id
 
         barrier.step("operator", "activate", activate)
+
+
+def test_the_database_admits_a_plan_digest_only_once_per_epoch(responses):
+    _, engine, _, catalogue = responses
+    registration = _activate_plan(engine, catalogue)
+    columns = """
+        plan, plan_digest, catalogue_digest, reviewer, reviewed_at,
+        operator_actor, audit_log_id, catalogue_epoch
+    """
+    statement = text(f"""
+        INSERT INTO pilot_catalogue_registrations ({columns})
+        SELECT plan, plan_digest, catalogue_digest, reviewer, reviewed_at,
+               operator_actor, audit_log_id, catalogue_epoch + :advance
+        FROM pilot_catalogue_registrations WHERE id = :registration
+    """)
+    with engine.begin() as connection:
+        connection.execute(statement, {"advance": 1, "registration": registration})
+    with pytest.raises(IntegrityError, match="uq_pilot_catalogue_registrations_plan_epoch"):
+        with engine.begin() as connection:
+            connection.execute(statement, {"advance": 0, "registration": registration})

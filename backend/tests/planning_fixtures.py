@@ -26,7 +26,6 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.experiment_context import encoded_context
-from tests.migration_fixtures import before_effects_artifact_pins
 
 
 @pytest.fixture
@@ -216,35 +215,6 @@ def use_unavailable_completion_for_historical_fixture(guarded_database):
             )
             db.flush()
             db.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}"))
-    finally:
-        owner.dispose()
-
-
-def use_v2_completions_for_historical_fixture(guarded_database):
-    """Replace current completions with v2 evidence in the disposable history fixture."""
-    owner = create_engine(guarded_database.migration_database_url)
-    try:
-        with before_effects_artifact_pins(guarded_database), Session(owner) as db, db.begin():
-            db.execute(text("TRUNCATE experiment_effects_captures CASCADE"))
-            db.execute(
-                text("""
-                ALTER TABLE experiment_completion_snapshots
-                DISABLE TRIGGER trg_completion_snapshots_immutable
-            """)
-            )
-            snapshots = db.scalars(select(ExperimentCompletionSnapshot))
-            for snapshot in snapshots:
-                if snapshot.response_manifest["schema_version"] == 3:
-                    manifest = dict(snapshot.response_manifest, schema_version=2)
-                    del manifest["effects"]
-                    replace_completion_manifest(snapshot, manifest)
-            db.flush()
-            db.execute(
-                text("""
-                ALTER TABLE experiment_completion_snapshots
-                ENABLE TRIGGER trg_completion_snapshots_immutable
-            """)
-            )
     finally:
         owner.dispose()
 

@@ -321,3 +321,7 @@ then checks the live stack's health, appends the backup id to `~/alpha-slot.log`
 deletes the newest `prev/` directory and `.env.next`. Delete an old `failed/` directory by its literal path.
 `./scripts/ops/alpha-slot.sh status` shows both stacks, the generations, what `prev/`
 and `failed/` hold, and free disk.
+
+Alpha has now run every migration through the release's head. In the next pull request,
+delete the migration tests for those revisions as described in the
+[schema migration policy](../pre-v0-1-migration-policy.md).

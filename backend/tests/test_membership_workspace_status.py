@@ -21,7 +21,7 @@ from tests.factories.access_requests import (
     mail as mail,
 )
 from tests.factories.users import commit_membership, commit_user, memberships, user_audit_rows
-from tests.test_set_based_inputs_migration import _refusal as refusal
+from tests.migration_fixtures import _refusal as refusal
 from tests.test_users_memberships import _grant
 
 pytestmark = [

@@ -1,6 +1,5 @@
 """Shared migration commands, database URLs, constraint fixtures and pre-revision rows."""
 
-import json
 import logging
 import sys
 import traceback
@@ -14,13 +13,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic.config import CommandLine, Config
+from psycopg import Error as PostgresError
 from sqlalchemy import Engine, create_engine, event, select, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.routing_guard import without_libpq_routing_environment
-from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.db.test_database import TestDatabaseConfig, reset_test_database
 from app.models.domain import (
     AnalysisResult,
@@ -39,7 +38,6 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
-from app.services import retained_input_files
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 _ALEMBIC_LOCK = Lock()
@@ -124,38 +122,6 @@ def _alembic(target: TestDatabaseConfig, *arguments: str) -> CompletedProcess[st
         for item in captured_warnings
     )
     return CompletedProcess(arguments, returncode, stdout.getvalue(), stderr.getvalue())
-
-
-@contextmanager
-def before_effects_artifact_pins(guarded_database):
-    """Prepare historical test data without cascading into immutable artifact edges."""
-    downgraded = _alembic(guarded_database, "downgrade", "feed_rate_basis_20261206")
-    assert downgraded.returncode == 0, downgraded.stderr
-    try:
-        yield
-    finally:
-        upgraded = _alembic(guarded_database, "upgrade", "head")
-        assert upgraded.returncode == 0, upgraded.stderr
-
-
-def remove_analysis_plans_for_historical_fixture(guarded_database):
-    """Remove first-use pins that the current API adds when building a pre-pin fixture."""
-    owner = create_engine(guarded_database.migration_database_url)
-    try:
-        with before_effects_artifact_pins(guarded_database), owner.begin() as connection:
-            connection.execute(text("TRUNCATE experiment_analysis_plan_revisions CASCADE"))
-    finally:
-        owner.dispose()
-
-
-def write_below_head(target, engine, revision: str, statement: str, parameters: dict) -> None:
-    """Downgrade to `revision`, commit `statement` there, and upgrade back to head."""
-    downgraded = _alembic(target, "downgrade", revision)
-    assert downgraded.returncode == 0, downgraded.stderr
-    with engine.begin() as connection:
-        connection.execute(text(statement), parameters)
-    upgraded = _alembic(target, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
 
 
 def _psycopg_url(database_url: str, **changes: str) -> str:
@@ -363,32 +329,18 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
     return ids
 
 
+def postgres_error(error: DBAPIError) -> PostgresError:
+    assert isinstance(error.orig, PostgresError)
+    return error.orig
+
+
 def _refused(engine, statement, parameters=None):
     """Run one statement in its own transaction and return the SQLSTATE it was refused with."""
     with pytest.raises(IntegrityError) as error:
         with engine.begin() as connection:
             connection.execute(text(statement), parameters or {})
-    return error.value.orig.sqlstate, error.value.orig.diag.constraint_name
-
-
-def _audit_rows(engine):
-    """Read the retained audit rows: identity, time, actor and target."""
-    with engine.connect() as connection:
-        return connection.execute(
-            text("SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id")
-        ).all()
-
-
-@pytest.fixture
-def migration_database(guarded_database):
-    """Provide an empty sibling for tests that exercise historical revisions."""
-    target = guarded_database.for_sibling_database(f"{guarded_database.target.database}_migration")
-    reset_test_database(target)
-    engine = create_engine(target.migration_database_url)
-    try:
-        yield target, engine
-    finally:
-        engine.dispose()
+    cause = postgres_error(error.value)
+    return cause.sqlstate, cause.diag.constraint_name
 
 
 @pytest.fixture
@@ -401,152 +353,11 @@ def migrated_engine(guarded_database):
         engine.dispose()
 
 
-@pytest.fixture
-def version_1_chunks(monkeypatch):
-    """Write chunks as format 1 records, as releases before compressed_chunks_20261119_01 did."""
-    monkeypatch.setattr(retained_input_files, "encode_chunk", lambda records: (1, records))
-
-
-_PINS = text(
-    """
-    SELECT v.workspace_id, v.experiment_id, v.response_id, v.method,
-           p.id AS plan_id, p.plan_digest, p.catalogue_epoch
-    FROM experiment_response_spec_versions AS v
-    CROSS JOIN active_pilot_catalogue_plan AS a
-    JOIN pilot_catalogue_registrations AS p ON p.id = a.registration_id
-    WHERE v.id = :version
-    """
-)
-_RECEIPT = text(
-    """
-    INSERT INTO command_receipts (
-        id, workspace_id, principal_id, principal_type, operation, idempotency_key,
-        request_hash, status_code, result_kind, result_id, result_record_revision,
-        result_context_revision, experiment_id
-    ) VALUES (
-        :receipt, :workspace, :principal, 'user', 'experiment.responses.recompute', :key,
-        :digest, 202, 'response_job_batch', :batch, 0, 0, :experiment
-    )
-    """
-)
-_RECEIPT_EXPERIMENT = text(
-    """
-    INSERT INTO command_receipt_experiments (
-        receipt_id, experiment_id, workspace_id, record_revision, context_revision
-    ) VALUES (:receipt, :experiment, :workspace, 0, 0)
-    """
-)
-_BATCH = text(
-    """
-    INSERT INTO response_job_batches (
-        id, workspace_id, experiment_id, receipt_id, run_ids, spec_version_ids, job_count,
-        expected_record_revision, expected_context_revision, principal_id, actor_name
-    ) VALUES (
-        :batch, :workspace, :experiment, :receipt, :runs, :versions, 1, 0, 0, :principal,
-        'Synthetic author'
-    )
-    """
-)
-_STORED_JOB = """
-    INSERT INTO response_jobs (
-        id, workspace_id, experiment_id, batch_id, run_id, response_id, spec_version_id,
-        request_hash, resolver_implementation_digest, run_data_revision, catalogue_epoch,
-        dependency_digest, admission_order, method, implementation_digest,
-        plan_registration_id, plan_digest, principal_id, principal_type, actor_name,
-        credential_kind, state, failure_code, failure_detail, attempt_count,
-        analysis_run_id, analysis_result_id, control_revision, cancel_requested_at,
-        finished_at
-    ) VALUES (
-        :job, :workspace, :experiment, :batch, :run, :response, :version,
-        :digest, :digest, 0, :epoch, :dependency, :admission, :method, :digest,
-        :plan, :plan_digest, :principal, 'user', 'Synthetic author', 'development',
-        :state, :failure, :detail, :attempts, :execution, :result, :revision,
-        {cancelled}, {finished}
-    )
-"""
-
-
-def legacy_execution(connection, run_id) -> tuple[UUID, UUID]:
-    """Insert a pre-scientific analysis run and its result on ``run_id``; return both ids."""
-    execution_id = connection.execute(
-        text(
-            "INSERT INTO analysis_runs (workspace_id, run_id, analysis_type, method_version) "
-            "SELECT workspace_id, id, 'growth_peak', 'legacy:v4' FROM runs WHERE id = :run_id "
-            "RETURNING id"
-        ),
-        {"run_id": run_id},
-    ).scalar_one()
-    result_id = connection.execute(
-        text(
-            "INSERT INTO analysis_results (analysis_run_id, result_type) "
-            "VALUES (:id, 'growth_rate') RETURNING id"
-        ),
-        {"id": execution_id},
-    ).scalar_one()
-    return execution_id, result_id
-
-
-def stored_response_job(
-    connection,
-    *,
-    version_id,
-    run_id,
-    admission_order,
-    state="queued",
-    attempts=0,
-    revision=0,
-    failure=None,
-    detail=None,
-    cancelled=False,
-    result=None,
-    dependency=None,
-) -> UUID:
-    """Insert one response job with its batch and receipt into the schema before revision 0096.
-
-    The job pins the active plan; ``result`` holds its execution and result ids, and
-    ``dependency`` its dependency digest, a fresh one when absent.
-    """
-    version_id, run_id = UUID(str(version_id)), UUID(str(run_id))
-    pins = connection.execute(_PINS, {"version": version_id}).one()
-    job_id, batch_id, receipt_id = uuid4(), uuid4(), uuid4()
-    owner = {
-        "workspace": pins.workspace_id,
-        "experiment": pins.experiment_id,
-        "principal": DEVELOPER_USER_ID,
-        "batch": batch_id,
-        "receipt": receipt_id,
-    }
-    connection.execute(_RECEIPT, {**owner, "key": str(uuid4()), "digest": DIGEST})
-    connection.execute(_RECEIPT_EXPERIMENT, owner)
-    connection.execute(_BATCH, {**owner, "runs": [run_id], "versions": [version_id]})
-    execution, result_id = result or (None, None)
-    connection.execute(
-        text(
-            _STORED_JOB.format(
-                cancelled="now()" if cancelled else "NULL",
-                finished="now()" if state in ("succeeded", "failed", "cancelled") else "NULL",
-            )
-        ),
-        {
-            **owner,
-            "job": job_id,
-            "run": run_id,
-            "response": pins.response_id,
-            "version": version_id,
-            "digest": DIGEST,
-            "epoch": pins.catalogue_epoch,
-            "dependency": dependency or uuid4().hex * 2,
-            "admission": admission_order,
-            "method": pins.method,
-            "plan": pins.plan_id,
-            "plan_digest": pins.plan_digest,
-            "state": state,
-            "failure": failure,
-            "detail": None if detail is None else json.dumps(detail),
-            "attempts": attempts,
-            "execution": execution,
-            "result": result_id,
-            "revision": revision,
-        },
-    )
-    return job_id
+def _refusal(engine, statement: str, parameters: dict[str, object]) -> tuple[str, str]:
+    with pytest.raises(IntegrityError) as error:
+        with engine.begin() as connection:
+            connection.execute(text(statement), parameters)
+    cause = postgres_error(error.value)
+    state, message = cause.sqlstate, cause.diag.message_primary
+    assert state is not None and message is not None
+    return state, message

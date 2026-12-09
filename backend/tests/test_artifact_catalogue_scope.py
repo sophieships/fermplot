@@ -3,9 +3,8 @@
 from uuid import uuid4
 
 import pytest
-from alembic.script import ScriptDirectory
 from psycopg.errors import CheckViolation
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,9 +26,8 @@ from tests.artifact_fixtures import (
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.artifact_fixtures import series_study as series_study
 from tests.artifact_graph_fixtures import _INSERT_MANIFEST, _seed_domain
-from tests.migration_fixtures import DIGEST, _alembic, alembic_config
+from tests.migration_fixtures import DIGEST
 from tests.migration_fixtures import migrated_engine as migrated_engine
-from tests.migration_fixtures import migration_database as migration_database
 from tests.report_publication_fixtures import _artifact, _pin, _place, _publish, _published
 from tests.report_publication_fixtures import study as study
 
@@ -254,46 +252,3 @@ def test_database_refuses_catalogue_scopes_on_an_acquisition_edge(migrated_engin
             connection.execute(edge.values(catalogue_scopes={str(uuid4()): DIGEST}))
         assert isinstance(refused.value.orig, CheckViolation)
         connection.execute(edge)
-
-
-def test_migration_preserves_epoch_only_edges_through_a_round_trip(migration_database):
-    target, engine = migration_database
-    script = ScriptDirectory.from_config(alembic_config(target.migration_database_url))
-    previous = script.get_revision("head").down_revision
-    assert isinstance(previous, str)
-    installed = _alembic(target, "upgrade", previous)
-    assert installed.returncode == 0, installed.stderr
-
-    with engine.begin() as connection:
-        graph = _seed_domain(connection)
-        _add_manifest(connection, graph)
-        epoch = connection.scalar(text("SELECT revision FROM scientific_catalog_epoch"))
-        connection.execute(
-            text(
-                "INSERT INTO artifact_dependencies"
-                " (manifest_id, ordinal, workspace_id, edge_kind, run_id, data_revision, catalogue_epoch)"
-                " VALUES (:manifest_id, 0, :workspace_id, 'run', :run_id, 0, :epoch)"
-            ),
-            {
-                "manifest_id": graph.manifest_id,
-                "workspace_id": graph.workspace_id,
-                "run_id": graph.run_id,
-                "epoch": epoch,
-            },
-        )
-
-    for operation, revision in (("upgrade", "head"), ("downgrade", previous), ("upgrade", "head")):
-        result = _alembic(target, operation, revision)
-        assert result.returncode == 0, result.stderr
-        with engine.connect() as connection:
-            edge = (
-                connection.execute(
-                    text("SELECT * FROM artifact_dependencies WHERE manifest_id = :id"),
-                    {"id": graph.manifest_id},
-                )
-                .mappings()
-                .one()
-            )
-            assert edge["catalogue_epoch"] == epoch
-            if operation == "upgrade":
-                assert edge["catalogue_scopes"] is None
