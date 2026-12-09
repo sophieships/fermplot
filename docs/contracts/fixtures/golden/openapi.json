@@ -8224,78 +8224,6 @@
         "title": "CompareCapture",
         "type": "object"
       },
-      "ComparisonEventSummary": {
-        "description": "A comparison event and the catalog kind it can align on.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "event_kind": {
-            "title": "Event Kind",
-            "type": "string"
-          },
-          "event_ts_utc": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Event Ts Utc"
-          },
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "time_source": {
-            "title": "Time Source",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "event_type",
-          "event_ts_utc",
-          "time_source",
-          "description",
-          "created_at",
-          "created_by",
-          "event_kind"
-        ],
-        "title": "ComparisonEventSummary",
-        "type": "object"
-      },
       "ComparisonRequestOrigin": {
         "description": "A choice supplied by the caller of a live comparison.",
         "properties": {
@@ -18731,6 +18659,78 @@
         "type": "object"
       },
       "JsonValue": {},
+      "KindedRunEventSummary": {
+        "description": "A run event with its catalog kind, which charts rank and Compare aligns on.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "event_kind": {
+            "title": "Event Kind",
+            "type": "string"
+          },
+          "event_ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Ts Utc"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "time_source": {
+            "title": "Time Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "event_ts_utc",
+          "time_source",
+          "description",
+          "created_at",
+          "created_by",
+          "event_kind"
+        ],
+        "title": "KindedRunEventSummary",
+        "type": "object"
+      },
       "KpiSpec-Input": {
         "additionalProperties": false,
         "description": "One approved summary statistic of one response, scoped by block and role.\n\n``statistic`` names a value the prepared study summary already computes. There is no\nexpression, formula or second calculator: the artifact selects a published number\nand pins the scalars that contributed to it.",
@@ -33608,7 +33608,7 @@
           "events": {
             "additionalProperties": {
               "items": {
-                "$ref": "#/components/schemas/ComparisonEventSummary"
+                "$ref": "#/components/schemas/KindedRunEventSummary"
               },
               "type": "array"
             },
@@ -34258,7 +34258,7 @@
           },
           "events": {
             "items": {
-              "$ref": "#/components/schemas/RunEventSummary"
+              "$ref": "#/components/schemas/KindedRunEventSummary"
             },
             "title": "Events",
             "type": "array"

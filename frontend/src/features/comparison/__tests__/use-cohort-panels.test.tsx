@@ -185,8 +185,8 @@ function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
 
 // Run A's bands, measured from its 02:00 anchor.
 const RUN_A_BANDS = [
-  { label: 'Inoculation', from: 0, to: 0, everyRun: true },
-  { label: 'Induction', from: 24, to: 24, everyRun: true },
+  { label: 'Inoculation', from: 0, to: 0, kind: 'inoculation', everyRun: true },
+  { label: 'Induction', from: 24, to: 24, kind: 'induction', everyRun: true },
 ];
 
 describe('cohort event bands', () => {

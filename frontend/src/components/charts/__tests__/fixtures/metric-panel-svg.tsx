@@ -71,3 +71,7 @@ export function renderMetricPanelSvg(
     chart.dispose();
   }
 }
+
+export function renderedTexts(svg: string): string[] {
+  return [...svg.matchAll(/<text[^>]*>([^<]+)</g)].map((match) => match[1]);
+}

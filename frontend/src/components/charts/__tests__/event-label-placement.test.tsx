@@ -118,6 +118,15 @@ describe('mergeCoincidentMarkers', () => {
       { hours: 48, label: 'Harvest' },
     ]);
   });
+
+  it('ranks a merged label as its best-known event', () => {
+    expect(
+      mergeCoincidentMarkers([
+        { hours: 8, label: 'Media change', kind: 'unassigned' },
+        { hours: 8, label: 'Feed start', kind: 'feed_start' },
+      ])
+    ).toEqual([{ hours: 8, label: 'Media change · Feed start', kind: 'feed_start' }]);
+  });
 });
 
 describe('axisOriginLabel', () => {
@@ -137,6 +146,14 @@ describe('axisOriginLabel', () => {
       null,
     ],
     ['no event at hour 0', [{ hours: 0.01, label: 'Inoculation' }], null],
+    [
+      'an incident beside the event at hour 0',
+      [
+        { hours: 0, label: 'Inoculation', kind: 'inoculation' },
+        { hours: 0, label: 'Probe calibration', kind: 'probe_calibration' },
+      ],
+      'Inoculation',
+    ],
   ])('reads %s', (_name, markers, expected) => {
     expect(axisOriginLabel(markers)).toBe(expected);
   });

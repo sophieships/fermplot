@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
 import {
   metricPanelInput as input,
+  renderedTexts,
   renderMetricPanelSvg as renderSvg,
 } from './fixtures/metric-panel-svg';
 
@@ -12,6 +13,24 @@ function xTickLabels(svg: string): string[] {
 }
 
 describe('metric panel x axis', () => {
+  it('names the x axis after what the hours count from, and the y axis after the unit', () => {
+    const texts = renderedTexts(
+      renderSvg(buildMetricPanelOption(input({ unit: 'g/L', xAxisName: 'Hours from inoculation' })))
+    );
+
+    expect(texts).toContain('Hours from inoculation');
+    expect(texts).toContain('g/L');
+  });
+
+  it('names the x axis clock time in clock mode, and leaves a unitless y axis untitled', () => {
+    const texts = renderedTexts(
+      renderSvg(buildMetricPanelOption(input({ metricName: 'pH', unit: null, xMode: 'clock' })))
+    );
+
+    expect(texts).toContain('Clock time');
+    expect(texts).not.toContain('pH');
+  });
+
   it.each(['relative', 'clock'] as const)(
     'labels the ticks in a one-hour window with distinct elapsed hours in %s mode without an origin',
     (xMode) => {

@@ -10,22 +10,27 @@ import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { showChartCursor } from '@/components/charts/chart-cursor';
 import { EChart } from '@/components/charts/echart';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
+import { eventHoursNear, eventLabelsAt } from '@/components/charts/run-event-markers';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { type CohortPlot, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
 import {
   buildCompareOverlayOption,
   MAX_OVERLAY_METRICS,
+  nearestOverlayHours,
   OVERLAY_CHART_HEIGHT_PX,
   type OverlayMetricChoice,
   overlayAxisGroup,
   overlayChoiceLabels,
   overlayChosenPanels,
+  overlayEventMarkers,
   overlayLockedReason,
   overlayMetricChoices,
   overlayMetricDash,
   overlayPickerNote,
+  overlayPlotSpanPx,
 } from '@/features/comparison/lib/compare-overlay-option';
 import {
   type HoverCardAnchor,
@@ -47,10 +52,6 @@ echarts.use([
   ScatterChart,
   CanvasRenderer,
 ]);
-
-interface UpdateAxisPointerEvent {
-  axesInfo?: { axisDim: string; value: number }[];
-}
 
 const AXIS_SIDES = ['left', 'right'] as const;
 
@@ -78,6 +79,8 @@ export function CompareOverlay({
   const theme = useChartTheme();
   const [cursorHours, setCursorHours] = useState<number | null>(null);
   const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
+  const [eventHours, setEventHours] = useState<number | null>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
 
   // Null until the user picks: the default then follows the cohort's metrics as they change.
   const [chosenCodes, setChosenCodes] = useState<readonly string[] | null>(null);
@@ -121,18 +124,14 @@ export function CompareOverlay({
     if (instance) highlight(instance);
   }, [option, highlight, instance]);
 
-  const cursorRef = useRef(setCursorHours);
-  cursorRef.current = setCursorHours;
-  const events = useMemo(
-    () => ({
-      updateAxisPointer: (event: UpdateAxisPointerEvent) => {
-        const x = event.axesInfo?.find((axis) => axis.axisDim === 'x');
-        cursorRef.current(x ? Number(x.value) : null);
-      },
-      globalout: () => cursorRef.current(null),
-    }),
-    []
-  );
+  const events = useMemo(() => {
+    const clear = () => {
+      setCursorHours(null);
+      setEventHours(null);
+    };
+    // On zoom the pointer's time changed under it; the next pointer move sets a new one.
+    return { datazoom: clear, globalout: clear };
+  }, []);
 
   // Highlights here as well as in the effect: the wrapper paints the chart it keeps before the
   // re-render `setInstance` schedules.
@@ -142,11 +141,46 @@ export function CompareOverlay({
     setInstance(ready);
   }, []);
 
-  const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    setPointer({ x: event.clientX, y: event.clientY });
-  }, []);
-
   const plotted = axes.flat();
+  const eventMarkers = useMemo(
+    () => overlayEventMarkers({ xMode, eventBands, xDomain }, axes.flat()),
+    [xMode, eventBands, xDomain, axes]
+  );
+  const trackPointer = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      setPointer({ x: event.clientX, y: event.clientY });
+      const plot = plotRef.current;
+      if (!instance || instance.isDisposed() || !plot) return;
+      const box = plot.getBoundingClientRect();
+      const [x, y] = [event.clientX - box.left, event.clientY - box.top];
+      if (!instance.containPixel({ gridIndex: 0 }, [x, y])) {
+        setCursorHours(null);
+        setEventHours(null);
+        return;
+      }
+      const hoursAt = (px: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, px));
+      const onEvent = eventHoursNear(
+        eventMarkers,
+        x,
+        (hours) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours)),
+        (px) => instance.containPixel({ gridIndex: 0 }, [px, y])
+      );
+      const [left, right] = overlayPlotSpanPx(box.width, axes.length);
+      setEventHours(onEvent);
+      setCursorHours(
+        onEvent ?? nearestOverlayHours(axes.flat(), hoursAt(x), [hoursAt(left), hoursAt(right)])
+      );
+    },
+    [instance, eventMarkers, axes]
+  );
+
+  // After the chart component applies a rebuilt option or a highlight, which drop the
+  // pointer, and before the frame is painted.
+  useLayoutEffect(() => {
+    if (!instance || instance.isDisposed()) return;
+    showChartCursor(instance, cursorHours, OVERLAY_CHART_HEIGHT_PX / 2);
+  }, [cursorHours, option, highlight, instance]);
+
   const runCount = new Set(plotted.flatMap((panel) => panel.series.map((entry) => entry.runId)))
     .size;
   const rows: MetricHoverRow[] =
@@ -165,6 +199,7 @@ export function CompareOverlay({
       onMouseLeave={() => {
         setCursorHours(null);
         setPointer(null);
+        setEventHours(null);
       }}
     >
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
@@ -204,6 +239,7 @@ export function CompareOverlay({
       </header>
       {panels.length > 1 && <OverlayMetricPicker choices={choices} onChange={setChosenCodes} />}
       <div
+        ref={plotRef}
         className="mt-1"
         role="img"
         aria-label={`${plotted.length} metrics for ${countLabel(runCount, 'run')} on one axis group`}
@@ -223,6 +259,7 @@ export function CompareOverlay({
           hours={cursorHours}
           clockOriginMs={clockOriginMs}
           xMode={xMode}
+          events={eventHours === null ? [] : eventLabelsAt(eventMarkers, eventHours)}
           rows={rows}
           slotColor={slotColor}
           anchor={pointer}

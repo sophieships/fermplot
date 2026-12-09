@@ -7,7 +7,6 @@ import {
   MarkLineComponent,
   TooltipComponent,
 } from 'echarts/components';
-import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
@@ -26,6 +25,7 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
+import { showChartCursor } from './chart-cursor';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
 import { PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from './event-label-placement';
@@ -35,9 +35,11 @@ import {
   metricPanelLogOmissions,
   nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
+  panelEventMarkers,
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
+import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
 
 echarts.use([
@@ -84,27 +86,6 @@ interface SavedZoom {
   start: number;
   end: number;
   xDomain: readonly [number, number];
-}
-
-type CursorTarget = Pick<ECharts, 'convertToPixel' | 'dispatchAction'>;
-
-/** Draws the panel's cursor at `hours`, or hides it. */
-export function showPanelCursor(instance: CursorTarget, hours: number | null): void {
-  if (hours === null) {
-    instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' }, { silent: true });
-    return;
-  }
-  // `x` and `y` must name a point inside the grid or ECharts hides the pointer; the value
-  // itself comes from `axesInfo`. Silent, so the linked group does not re-dispatch it.
-  instance.dispatchAction(
-    {
-      type: 'updateAxisPointer',
-      x: instance.convertToPixel({ xAxisIndex: 0 }, hours),
-      y: PANEL_CHART_HEIGHT_PX / 2,
-      axesInfo: [{ axisDim: 'x', axisIndex: 0, value: hours }],
-    },
-    { silent: true }
-  );
 }
 
 /** One metric on one axis, in one card (#568). */
@@ -225,9 +206,15 @@ export function MetricPanel({
       const point = [event.clientX - box.left, event.clientY - box.top];
       const hoursAt = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
       const visible = [hoursAt(PANEL_Y_GUTTER_PX), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
+      const onEvent = eventHoursNear(
+        panelEventMarkers(chart),
+        point[0],
+        (hours) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours)),
+        (px) => px >= PANEL_Y_GUTTER_PX && px <= box.width - PANEL_RIGHT_PX
+      );
       cursorRef.current?.(
         instance.containPixel({ gridIndex: 0 }, point)
-          ? nearestPlottedHours(chart, hoursAt(point[0]), visible, cursorStops)
+          ? (onEvent ?? nearestPlottedHours(chart, hoursAt(point[0]), visible, cursorStops))
           : null
       );
     },
@@ -238,7 +225,7 @@ export function MetricPanel({
   // the frame is painted.
   useLayoutEffect(() => {
     if (!instance || instance.isDisposed()) return;
-    showPanelCursor(instance, cursorHours);
+    showChartCursor(instance, cursorHours, PANEL_CHART_HEIGHT_PX / 2);
   }, [cursorHours, option, instance]);
 
   return (

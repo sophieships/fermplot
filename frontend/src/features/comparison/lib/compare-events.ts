@@ -1,5 +1,6 @@
+import { isIncident, labelRank } from '@/components/charts/event-label-placement';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
-import type { RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { KindedRunEventSummary } from '@/lib/api/endpoints/runs';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import { eventTypeKey } from './compare-alignment';
@@ -7,7 +8,7 @@ import type { CohortAxisMode } from './compare-cohort';
 
 export interface CohortRunEvents {
   runId: string;
-  events: readonly RunEventSummary[];
+  events: readonly KindedRunEventSummary[];
   /** Epoch ms of t = 0 in the frame the response drew this run's series in. Null contributes no events. */
   originMs: number | null;
 }
@@ -16,7 +17,8 @@ export function cohortEventBands(
   runs: readonly CohortRunEvents[],
   mode: CohortAxisMode
 ): MetricPanelEventBand[] {
-  const spans = new Map<string, { label: string; from: number; to: number; runIds: Set<string> }>();
+  const spans = new Map<string, MetricPanelEventBand & { runIds: Set<string> }>();
+  const marks = new Map<string, MetricPanelEventBand>();
 
   for (const run of runs) {
     for (const event of run.events) {
@@ -32,22 +34,35 @@ export function cohortEventBands(
       }
       // An event type that humanises to nothing keeps its raw code.
       const label = humanizeCode(event.event_type) || event.event_type;
+      const kind = event.event_kind;
+      // An incident is marked where it happened in each run: a span would tint the plot
+      // between unrelated upsets.
+      if (isIncident({ kind })) {
+        const at = JSON.stringify([eventTypeKey(event.event_type), hours]);
+        if (!marks.has(at)) marks.set(at, { label, from: hours, to: hours, kind });
+        continue;
+      }
       // The anchor matches types trimmed and lower-cased; bands group them the same way.
       const key = eventTypeKey(event.event_type);
       const span = spans.get(key);
-      if (!span) spans.set(key, { label, from: hours, to: hours, runIds: new Set([run.runId]) });
-      else {
+      if (!span) {
+        spans.set(key, { label, from: hours, to: hours, kind, runIds: new Set([run.runId]) });
+      } else {
         span.from = Math.min(span.from, hours);
         span.to = Math.max(span.to, hours);
         span.runIds.add(run.runId);
+        // A kind known in any run ranks the band, whichever run comes first.
+        if (labelRank({ kind }) < labelRank(span)) span.kind = kind;
       }
     }
   }
 
   const placed = runs.filter((run) => mode === 'clock' || run.originMs !== null).length;
-  return [...spans.values()]
-    .map(({ runIds, ...band }) => ({ ...band, everyRun: runIds.size === placed }))
-    .sort((left, right) => left.from - right.from);
+  const bands = [...spans.values()].map(({ runIds, ...band }) => ({
+    ...band,
+    everyRun: runIds.size === placed,
+  }));
+  return [...bands, ...marks.values()].sort((left, right) => left.from - right.from);
 }
 
 export function bandsInDomain(

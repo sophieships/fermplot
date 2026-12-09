@@ -110,6 +110,8 @@ export interface MetricPanelEventBand {
   to: number;
   /** Every run on the time axis records the event. */
   everyRun?: boolean;
+  /** The event's catalogue code, as on `RunEventMarker`. */
+  kind?: string;
 }
 
 export interface MetricPanelSeriesInput {
@@ -289,7 +291,18 @@ export function panelCursorLabel(
 // Own data-less series: a markLine on `series[0]` disappears when that series is
 // hidden, and an assay-only panel has no line series at all.
 function bandStarts(bands: readonly MetricPanelEventBand[] | undefined): RunEventMarker[] {
-  return (bands ?? []).map((band) => ({ hours: band.from, label: band.label }));
+  return (bands ?? []).map((band) => ({
+    hours: band.from,
+    label: band.label,
+    ...(band.kind === undefined ? {} : { kind: band.kind }),
+  }));
+}
+
+/** Every event and phase start the panel draws, which the hover card can name. */
+export function panelEventMarkers(
+  input: Pick<MetricPanelInput, 'events' | 'eventBands' | 'phaseBands'>
+): RunEventMarker[] {
+  return [...input.events, ...bandStarts(input.eventBands), ...bandStarts(input.phaseBands)];
 }
 
 /**
@@ -514,16 +527,11 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
   const log = input.yScale === 'log';
   const safe = log ? logSafePanelSeries(metricPanelSeriesInputs(input)) : null;
   const plotted = safe ? safe.series : metricPanelSeriesInputs(input);
-  const events = [...input.events, ...bandStarts(input.eventBands)];
   const clockAxis = input.xMode === 'clock' && input.clockOriginMs !== null;
   const axisOrigin = clockAxis
     ? null
     : axisOriginLabel(axisOriginCandidates(input.events, input.eventBands));
-  const annotation = panelAnnotationSeries(
-    input,
-    [...events, ...bandStarts(input.phaseBands)],
-    axisOrigin
-  );
+  const annotation = panelAnnotationSeries(input, panelEventMarkers(input), axisOrigin);
   const yExtent = log
     ? null
     : niceExtent(input.yDomain ?? plottedValueExtent(plotted, input.xDomain));
@@ -545,7 +553,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
     },
     // No content: the grid renders its own hover card in React. No mouse trigger: a linked
     // group re-dispatches the hovered panel's pointer to each panel by that panel's own
-    // series and data index, so each panel lands on its own data (#1267); `showPanelCursor`
+    // series and data index, so each panel lands on its own data (#1267); `showChartCursor`
     // draws the shared time on every panel instead.
     tooltip: {
       trigger: 'axis',

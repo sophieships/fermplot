@@ -5,15 +5,17 @@ import type {
 } from 'echarts';
 import type { CustomSeriesOption } from 'echarts/charts';
 import type { MarkAreaComponentOption } from 'echarts/components';
-import type { RunDataResponse, RunEventSummary } from '@/lib/api/endpoints/runs';
+import type { KindedRunEventSummary, RunDataResponse } from '@/lib/api/endpoints/runs';
 import { CHART_ANIMATION } from '@/lib/chart-rules';
 import type { ChartTheme } from '@/lib/chart-theme';
 import { numericExtent } from '@/lib/numeric-extent';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { humanizeCode } from '@/lib/status';
 import {
+  byLabelPriority,
   EVENT_LABEL_SIZE_PX,
   eventLabelDrawing,
+  isIncident,
   layoutEventLabels,
   mergeCoincidentMarkers,
   type PlacedEventLabel,
@@ -34,7 +36,7 @@ function plottedTimeExtent(data: RunDataResponse): [number, number] | null {
  */
 export function runEventMarkers(
   data: RunDataResponse,
-  events: readonly RunEventSummary[] | undefined
+  events: readonly KindedRunEventSummary[] | undefined
 ): RunEventMarker[] {
   if (!events || events.length === 0 || !data.origin_ts_utc) return [];
   const start = Date.parse(data.origin_ts_utc);
@@ -48,7 +50,13 @@ export function runEventMarkers(
       if (!Number.isFinite(at)) return [];
       const hours = (at - start) / MS_PER_HOUR;
       if (hours < extent[0] || hours > extent[1]) return [];
-      return [{ hours, label: humanizeCode(event.event_type) || event.event_type }];
+      return [
+        {
+          hours,
+          label: humanizeCode(event.event_type) || event.event_type,
+          kind: event.event_kind,
+        },
+      ];
     })
     .sort((left, right) => left.hours - right.hours);
 }
@@ -88,10 +96,30 @@ export function runEventMarkLine(
   };
 }
 
+const EVENT_MARK_HALF_WIDTH_PX = 3.5;
+const EVENT_MARK_HEIGHT_PX = 5;
+
+function incidentMark(x: number, plotTopPx: number, theme: ChartTheme) {
+  return {
+    type: 'polygon' as const,
+    shape: {
+      // Inside the plot, hanging from its top edge: the pointer is over the plot when it is
+      // over the mark, which is where the hover card is drawn.
+      points: [
+        [x - EVENT_MARK_HALF_WIDTH_PX, plotTopPx],
+        [x + EVENT_MARK_HALF_WIDTH_PX, plotTopPx],
+        [x, plotTopPx + EVENT_MARK_HEIGHT_PX],
+      ],
+    },
+    style: { fill: theme.event },
+  };
+}
+
 /**
  * Draws the labels at render time against the plot ECharts laid out, so they are placed
- * again on every zoom and resize. ECharts calls this once per label; the first call of a
- * render lays out the whole set and the others reuse it.
+ * again on every zoom and resize. ECharts calls this once per item; the first call of a
+ * render lays out the whole set and the others reuse it. The items after the labels are
+ * incident marks.
  */
 function renderEventLabels(
   labelled: readonly RunEventMarker[],
@@ -105,6 +133,10 @@ function renderEventLabels(
   ): CustomSeriesRenderItemReturn => {
     const box = params.coordSys as unknown as { x: number; y: number; width: number };
     const toPx = (hours: number) => api.coord([hours, Number.NaN])[0];
+    if (params.dataIndex >= labelled.length) {
+      const x = toPx(Number(api.value(0)));
+      return x < box.x || x > box.x + box.width ? null : incidentMark(x, box.y, theme);
+    }
     // The time axis is linear, so the plot span and two points fix every position.
     const key = [box.x, box.width, toPx(0), toPx(1)].join(' ');
     if (layout?.key !== key) {
@@ -166,9 +198,9 @@ export interface EventAnnotationInput {
 export type EventAnnotationSeries = CustomSeriesOption & { id: string };
 
 /**
- * The data-less series events are drawn on: rules, bands and the labels above the plot. A
- * markLine on `series[0]` disappears when the legend hides that series; this series adds
- * nothing to the y extent.
+ * The data-less series events are drawn on: rules, bands, incident marks and the labels above
+ * the plot. A markLine on `series[0]` disappears when the legend hides that series; this
+ * series adds nothing to the y extent.
  */
 export function eventAnnotationSeries({
   id,
@@ -177,11 +209,15 @@ export function eventAnnotationSeries({
   axisOrigin,
   markArea,
 }: EventAnnotationInput): EventAnnotationSeries | undefined {
-  const markLine = runEventMarkLine(markers, theme);
-  if (!markLine && !markArea) return undefined;
-  const rules = mergeCoincidentMarkers(markers);
-  const labelled = mergeCoincidentMarkers(
-    markers.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin)
+  const timeline = markers.filter((marker) => !isIncident(marker));
+  const incidents = [...new Set(markers.filter(isIncident).map((marker) => marker.hours))];
+  const markLine = runEventMarkLine(timeline, theme);
+  if (!markLine && incidents.length === 0 && !markArea) return undefined;
+  const rules = mergeCoincidentMarkers(timeline);
+  const labelled = byLabelPriority(
+    mergeCoincidentMarkers(
+      timeline.filter((marker) => marker.hours !== 0 || marker.label !== axisOrigin)
+    )
   );
 
   return {
@@ -189,16 +225,52 @@ export function eventAnnotationSeries({
     name: id,
     type: 'custom',
     silent: true,
+    // Above the curves and points, below the rules: an assay point drawn where an incident
+    // mark hangs would otherwise hide the mark.
+    z: 4,
     animation: CHART_ANIMATION,
     tooltip: { show: false },
     xAxisIndex: 0,
     yAxisIndex: 0,
     encode: { x: 0 },
-    data: labelled.map((marker) => [marker.hours]),
+    data: [...labelled.map((marker) => [marker.hours]), ...incidents.map((hours) => [hours])],
     renderItem: renderEventLabels(labelled, rules, theme),
     ...(markLine ? { markLine } : {}),
     ...(markArea ? { markArea } : {}),
   };
+}
+
+// A rule is one pixel wide; the reach is a steady hand either side of it.
+const EVENT_HOVER_REACH_PX = 4;
+
+/**
+ * The hour of the event drawn nearest the pointer, or null when none is within reach. An
+ * event outside the plot, zoomed out of view, is not drawn and is never found.
+ */
+export function eventHoursNear(
+  markers: readonly RunEventMarker[],
+  pointerPx: number,
+  toPx: (hours: number) => number,
+  inPlot: (px: number) => boolean
+): number | null {
+  let nearest: { hours: number; distance: number } | null = null;
+  for (const { hours } of markers) {
+    const px = toPx(hours);
+    const distance = Math.abs(px - pointerPx);
+    if (
+      distance <= EVENT_HOVER_REACH_PX &&
+      inPlot(px) &&
+      (!nearest || distance < nearest.distance)
+    ) {
+      nearest = { hours, distance };
+    }
+  }
+  return nearest?.hours ?? null;
+}
+
+/** The names of the events at an hour, once each. */
+export function eventLabelsAt(markers: readonly RunEventMarker[], hours: number): string[] {
+  return [...new Set(markers.filter((marker) => marker.hours === hours).map((m) => m.label))];
 }
 
 /** Never rendered; not a metric label, so a workspace variable name cannot collide with it. */
