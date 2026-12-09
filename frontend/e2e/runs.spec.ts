@@ -7,14 +7,18 @@ import { test } from './browser-errors';
 import { deniesFraming } from './frame-ancestors';
 
 const runFixture = promisify(execFile);
+const csvFixtures = resolve('../backend/tests/fixtures/scientific_regression');
 
-async function uploadRun(workspace = 'browser-journey'): Promise<{ id: string; name: string }> {
+async function uploadRuns(
+  workspace = 'browser-journey',
+  ...filenames: string[]
+): Promise<{ id: string; name: string }[]> {
   if (!process.env.BACKEND_URL) {
     throw new Error('Run the browser journey with make ci-browser-journey');
   }
   const { stdout } = await runFixture(
     'uv',
-    ['run', 'python', '-m', 'tests.browser_journey', 'upload', workspace],
+    ['run', 'python', '-m', 'tests.browser_journey', 'upload', workspace, ...filenames],
     { cwd: resolve('../backend'), timeout: 30_000 }
   );
   return JSON.parse(stdout);
@@ -68,7 +72,7 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
   page,
   expectResponseDuring,
 }) => {
-  const run = await uploadRun();
+  const [run] = await uploadRuns();
   expectSecurityHeaders(
     await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
       openSignIn(page)
@@ -105,7 +109,7 @@ test('signs in, opens a run, and keeps the new name after reload', async ({
 });
 
 test('redirects a signed-out run visit to sign-in', async ({ page, expectResponseDuring }) => {
-  const run = await uploadRun();
+  const [run] = await uploadRuns();
   await expectResponseDuring(
     'Follow the signed-out run redirect',
     '/api/auth/me',
@@ -122,7 +126,7 @@ test('redirects a signed-out run visit to sign-in', async ({ page, expectRespons
 });
 
 test('shows not-found for a run in another workspace', async ({ page, expectResponseDuring }) => {
-  const run = await uploadRun('browser-journey-other');
+  const [run] = await uploadRuns('browser-journey-other');
   await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
     openSignIn(page)
   );
@@ -140,4 +144,66 @@ test('shows not-found for a run in another workspace', async ({ page, expectResp
       );
     }
   );
+});
+
+test('uploads a CSV and plots the ingested run', async ({ page, expectResponseDuring }) => {
+  await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
+    openSignIn(page)
+  );
+  await signIn(page);
+  await page
+    .locator('[data-sidebar="sidebar"]')
+    .getByRole('link', { name: 'Upload', exact: true })
+    .click();
+  await expect(page.getByRole('heading', { name: 'Upload', exact: true })).toBeVisible();
+  await page.getByLabel(/Browse for files/).setInputFiles(resolve(csvFixtures, 'aligned.csv'));
+  await page.getByLabel('Read file as').selectOption({ label: 'Time-series measurements' });
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+
+  const complete = page.getByRole('status').filter({ hasText: 'Ingestion complete' });
+  await expect(complete).toBeVisible({ timeout: 20_000 });
+  await complete.getByRole('link', { name: 'View run', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'aligned', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Data', exact: true }).click();
+  const plot = page.getByRole('img', { name: /^Product concentration.*against elapsed hours$/ });
+  const canvas = plot.locator('canvas');
+  await expect(canvas).toBeVisible();
+  await canvas.hover();
+  await expect(page.getByRole('tooltip').getByText(/^2\s+g\/L$/)).toBeVisible();
+});
+
+test('compares two runs on the same chart', async ({ page, expectResponseDuring }) => {
+  const runs = await uploadRuns(
+    'browser-journey',
+    resolve(csvFixtures, 'aligned-clock.csv'),
+    resolve(csvFixtures, 'edge.csv')
+  );
+  await expectResponseDuring('Open sign-in while signed out', '/api/auth/me', 401, () =>
+    openSignIn(page)
+  );
+  await signIn(page);
+  const sidebar = page.locator('[data-sidebar="sidebar"]');
+  await sidebar.getByRole('link', { name: 'Upload', exact: true }).click();
+  const recent = page.locator('#recent-uploads');
+  for (const run of runs) {
+    const upload = recent.getByRole('listitem').filter({ hasText: `${run.name}.csv` });
+    await expect(upload.getByText('Completed', { exact: true })).toBeVisible({ timeout: 20_000 });
+  }
+  await sidebar.getByRole('link', { name: 'Runs', exact: true }).click();
+  for (const run of runs) {
+    await page.getByRole('checkbox', { name: `Select ${run.name}`, exact: true }).check();
+  }
+  await page.getByRole('button', { name: 'Compare 2 runs', exact: true }).click();
+
+  await expect(page).toHaveURL((url) => url.pathname === '/analytics/compare');
+  const plot = page.getByRole('img', {
+    name: /^Temperature: 2 independent series in 2 runs/,
+  });
+  const canvas = plot.locator('canvas');
+  await expect(canvas).toBeVisible();
+  await canvas.hover();
+  const tooltip = page.getByRole('tooltip');
+  for (const run of runs) {
+    await expect(tooltip.getByText(run.name, { exact: true })).toBeVisible();
+  }
 });
