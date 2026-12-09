@@ -95,9 +95,12 @@ class Tree:
         if source is None:
             return None
         for node in ast.parse(source).body:
-            targets = node.targets if isinstance(node, ast.Assign) else (
-                [node.target] if isinstance(node, ast.AnnAssign) else []
-            )
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                continue
             if any(isinstance(target, ast.Name) and target.id == name for target in targets):
                 return node.value
         return None
@@ -187,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     base, head = sides(args.root, args.base_ref, dict(os.environ))
+    if base.ref is None:
+        raise SystemExit(f"scientific versions: no comparison commit for {args.base_ref}")
     moved = set()
     for name, path in VERSIONS.items():
         version = head.version(path, name)

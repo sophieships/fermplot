@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 BOMS = (
@@ -11,13 +10,19 @@ BOMS = (
     (b"\xfe\xff", "utf-16-be"),
 )
 DELIMITERS = ("\t", ";", ",", "|")
-SPACED_RE = re.compile(r"(?a)(\s*)(.*?)(\s*)", re.DOTALL)
 SPACE = " \t\n\r\f\v"
 READING_CODECS = ("utf-8", "utf-16-le", "utf-16-be", "cp1252")
 
 
 class SkeletonRefused(Exception):
     """The export cannot be skeletonized safely."""
+
+
+def spaced_parts(value: str) -> tuple[str, str, str]:
+    """Split a cell into leading ASCII whitespace, text and trailing ASCII whitespace."""
+    left_trimmed = value.lstrip(SPACE)
+    core = left_trimmed.rstrip(SPACE)
+    return value[: len(value) - len(left_trimmed)], core, left_trimmed[len(core) :]
 
 
 @dataclass
