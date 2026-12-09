@@ -473,7 +473,7 @@ export const ArtifactAttributionSchema = z.object({
   principal_id: UuidSchema,
   principal_type: z.enum(['user', 'service']),
   actor_name: z.string(),
-  credential_kind: z.enum(['session', 'api_key', 'development', 'delegated']),
+  credential_kind: z.enum(['session', 'development', 'delegated']),
 });
 
 const ArtifactRequestStateSchema = z.enum([

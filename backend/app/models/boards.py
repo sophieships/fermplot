@@ -81,7 +81,6 @@ class Board(Base):
         credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at creation.
-        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         created_at: Creation time.
         archived_at: Archive time, set exactly when the state is archived.
     """
@@ -141,7 +140,6 @@ class Board(Base):
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
@@ -181,7 +179,6 @@ class BoardItem(Base):
         credential_kind: Stored credential kind for attribution.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at authoring.
-        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         created_at: Placement time.
     """
 
@@ -282,7 +279,6 @@ class BoardItem(Base):
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

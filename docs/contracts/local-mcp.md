@@ -200,10 +200,7 @@ Recorded factor edits require an open execution binding and a scientist's sessio
 active experiment. The drafting scope can author planned factor values.
 
 The artifact and board authority checks admit `credential_kind = 'delegated' AND
-principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL
-AND api_key_fingerprint IS NULL`. Those branches are defined in
-`0029_artifact_graph.py` and `0030_editable_boards.py`; `0031_delegated_credentials.py`
-creates credential storage, not those authority branches.
+principal_type = 'user' AND session_id IS NULL AND credential_expires_at IS NOT NULL`.
 A draft is attributed to the human who minted the credential: `creator` and `author`
 carry that human's `principal_id`, `principal_type: "user"` and
 `credential_kind: "delegated"`. Under [boards](boards.md), `authorship` is `human`

@@ -961,7 +961,6 @@ def test_a_queued_command_cannot_be_reauthorized_under_a_delegation(delegated):
             "credential_kind": "delegated",
             "session_id": None,
             "credential_expires_at": datetime.now(UTC) + timedelta(days=1),
-            "api_key_fingerprint": None,
         },
     )
 

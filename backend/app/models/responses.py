@@ -37,12 +37,9 @@ RecomputeState = Literal["settled", "sweeping", "blocked"]
 
 INITIATING_AUTHORITY_CHECK = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
-    "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
-    "(credential_kind = 'api_key' AND principal_type = 'service' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NOT NULL "
-    "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
+    "AND credential_expires_at IS NOT NULL) OR "
     "(credential_kind = 'development' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)"
+    "AND credential_expires_at IS NULL)"
 )
 
 

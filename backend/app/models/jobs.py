@@ -32,7 +32,7 @@ JOB_AUTHORITY_CHECK = (
     f"(principal_id <> '{SYSTEM_PRINCIPAL_ID}' AND ({INITIATING_AUTHORITY_CHECK})) OR "
     f"(principal_id = '{SYSTEM_PRINCIPAL_ID}' AND credential_kind = 'system' "
     "AND principal_type = 'service' AND kind = 'response' AND receipt_id IS NOT NULL "
-    "AND session_id IS NULL AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)"
+    "AND session_id IS NULL AND credential_expires_at IS NULL)"
 )
 
 
@@ -73,7 +73,6 @@ class Job(Base):
         credential_kind: Stored credential kind for the initiating actor.
         session_id: Session family to recheck, when session-authenticated.
         credential_expires_at: Signed expiry the publication rechecks.
-        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         created_at: Enqueue time.
         finished_at: Terminal time.
     """
@@ -207,7 +206,6 @@ class Job(Base):
     credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     credential_expires_at: Mapped[datetime | None] = mapped_column(_TIME, nullable=True)
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         _TIME, nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

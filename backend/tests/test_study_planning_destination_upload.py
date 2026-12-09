@@ -187,7 +187,7 @@ def test_destination_upload_publishes_binding_with_science(
     detail = client.get(f"/api/ingestions/{job_id}")
     assert detail.status_code == 200, detail.text
     assert detail.json()["result"]["destination"]["record_revision"] == "4"
-    assert "api_key_fingerprint" not in detail.text and "destination_intent_id" not in detail.text
+    assert "destination_intent_id" not in detail.text
     replay = _destination_upload(
         client,
         experiment_id,

@@ -1939,7 +1939,6 @@
           "credential_kind": {
             "enum": [
               "session",
-              "api_key",
               "development",
               "delegated"
             ],

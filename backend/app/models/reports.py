@@ -34,9 +34,9 @@ REPORT_RENDERER_PROFILE = "publication-v1"
 _REPORT_PUBLISHER = (
     "principal_type = 'user' AND ("
     "(credential_kind = 'session' AND session_id IS NOT NULL "
-    "AND credential_expires_at IS NOT NULL AND api_key_fingerprint IS NULL) OR "
+    "AND credential_expires_at IS NOT NULL) OR "
     "(credential_kind = 'development' AND session_id IS NULL "
-    "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL))"
+    "AND credential_expires_at IS NULL))"
 )
 
 
@@ -77,7 +77,6 @@ class ReportPublication(Base):
         credential_kind: Session or development authentication.
         session_id: Session family, when session-authenticated.
         credential_expires_at: Signed access expiry frozen at publication.
-        api_key_fingerprint: Always null; kept for the shared authority shape.
         receipt_id: Command receipt that admitted the publication.
         published_at: Publication instant read from the database clock.
         publishing_transaction_id: Server-owned transaction identity.
@@ -159,7 +158,6 @@ class ReportPublication(Base):
     credential_expires_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     published_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     publishing_transaction_id: Mapped[int] = mapped_column(
