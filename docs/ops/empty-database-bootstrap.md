@@ -226,9 +226,11 @@ Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-st
 Before the first experiment, `--apply` declares run-zero clock alignment on every
 elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
 that has none. After the last experiment it checks that every declared experiment exists with all
-its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
-experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
-without a run), 362 response jobs.
+its runs bound. `--verify` in place of `--output` checks the studies and clock alignments.
+If the adapter reports a `studies.json` schema version mismatch, regenerate the corpus
+with the command in section 6 and retry with its `studies.json` and adjacent `manifest.jsonl`.
+Alpha: nine experiments, 124 runs bound to 125 design units (`bacillus-medium-ph` declares
+one unit without a run), 362 response jobs.
 
 ## 8. Boards
 
