@@ -9,7 +9,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
-_PREVIOUS = "rebuild_deletions_20261208"
+_PREVIOUS = "board_item_layout_20261208"
 _REVISION = "run_volume_inputs_20261208"
 
 
@@ -68,7 +68,7 @@ def test_upgrade_requires_correcting_an_existing_non_positive_density(volume_mig
 
     assert refused.returncode == 1, refused.stderr
     assert (
-        "Cannot upgrade 0166 while run volume sources declare a density at or below zero"
+        "Cannot upgrade 0167 while run volume sources declare a density at or below zero"
         in refused.stderr
     )
     with engine.begin() as connection:
@@ -100,7 +100,7 @@ def test_downgrade_requires_removing_density_from_measured_volume(volume_migrati
 
     refused = _alembic(target, "downgrade", _PREVIOUS)
     assert refused.returncode == 1, refused.stderr
-    assert "Cannot downgrade 0166 while measured volume declares a density" in refused.stderr
+    assert "Cannot downgrade 0167 while measured volume declares a density" in refused.stderr
     with engine.begin() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == _REVISION
         assert (

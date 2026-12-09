@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "run_volume_inputs_20261208"
-down_revision = "rebuild_deletions_20261208"
+down_revision = "board_item_layout_20261208"
 branch_labels = None
 depends_on = None
 
@@ -48,7 +48,7 @@ def upgrade() -> None:
     )
     if incompatible:
         raise RuntimeError(
-            "Cannot upgrade 0166 while run volume sources declare a density at or below zero. "
+            "Cannot upgrade 0167 while run volume sources declare a density at or below zero. "
             "Correct those densities or reload from the corpus before upgrading."
         )
     allowed = "source <> 'controller'"
@@ -71,7 +71,7 @@ def downgrade() -> None:
     )
     if incompatible:
         raise RuntimeError(
-            "Cannot downgrade 0166 while measured volume declares a density or while "
+            "Cannot downgrade 0167 while measured volume declares a density or while "
             "measured or weight over density volume declares evaporation. "
             "Remove those inputs before downgrading."
         )
