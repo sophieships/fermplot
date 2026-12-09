@@ -112,21 +112,19 @@ def _temperature(
 
 def _airflow(
     db: Session, channels: Sequence[ChannelSeries]
-) -> tuple[ScaleInput | None, GasReference | None]:
+) -> tuple[ScaleInput, GasReference] | None:
     point = _reading(db, channels, _AIRFLOW)
     if point is None:
-        return None, None
+        return None
     reading, native, source = point
     basis = source if source.symbol in _GAS_BASIS else native
     reference = _GAS_BASIS.get(basis.symbol)
-    if reference is None and basis.symbol != "L/min":
-        return None, None
+    if reference is None:
+        return None
     at_basis = _convert(reading, native, basis)
     if at_basis is None:
-        return None, None
-    value = (
-        at_basis.value / 60 if reference is not None and reference.per == "h" else at_basis.value
-    )
+        return None
+    value = at_basis.value / 60 if reference.per == "h" else at_basis.value
     return (
         reading.model_copy(update={"value": value, "unit": "L/min", "reference": basis.symbol}),
         reference,
@@ -199,15 +197,14 @@ def read_scale_descriptors(db: Session, actor: Principal, run: Run) -> RunScaleD
     ).series
     vessel = db.get_one(Vessel, run.vessel_id)
     agitation = _in_unit(db, _reading(db, readings, _AGITATION), "RPM")
-    airflow, airflow_reference = _airflow(db, readings)
+    airflow = _airflow(db, readings)
     at = working_volume_reader(db, source, fixed, readings)
     agitation_hour = agitation.time_hours if agitation is not None else None
-    airflow_hour = airflow.time_hours if airflow is not None else None
+    airflow_hour = airflow[0].time_hours if airflow is not None else None
     return derive_scale_descriptors(
         _geometry(vessel),
         agitation=agitation,
         airflow=airflow,
-        airflow_reference=airflow_reference,
         temperature=_temperature(db, readings, airflow_hour) if airflow_hour is not None else None,
         volume_at_agitation=_volume_input(at, agitation_hour, source, fixed),
         volume_at_airflow=_volume_input(at, airflow_hour, source, fixed),

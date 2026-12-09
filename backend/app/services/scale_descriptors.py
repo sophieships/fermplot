@@ -40,22 +40,24 @@ def _descriptor(
 
 def _superficial_gas_velocity(
     diameter: ScaleInput,
-    airflow: ScaleInput | None,
+    airflow: tuple[ScaleInput, GasReference] | None,
     temperature: ScaleInput | None,
-    reference: GasReference | None,
 ) -> ScaleDescriptor:
+    if airflow is None:
+        return ScaleDescriptor(unit="m/s", reason="no_gas_flow_channel")
+    flow, reference = airflow
+
     def velocity(flow: float, diameter: float, temperature: float, pressure: float) -> float:
         flow_m3_s = flow / 60_000
-        if reference is not None:
-            reference_kelvin = float(reference.celsius + KELVIN_AT_ZERO_CELSIUS)
-            flow_m3_s *= (temperature / reference_kelvin) * (float(reference.pascal) / pressure)
+        reference_kelvin = float(reference.celsius + KELVIN_AT_ZERO_CELSIUS)
+        flow_m3_s *= (temperature / reference_kelvin) * (float(reference.pascal) / pressure)
         return flow_m3_s / (pi * diameter**2 / 4)
 
     return _descriptor(
         "m/s",
-        "no_gas_flow_channel" if airflow is None else "no_temperature_channel",
+        "no_temperature_channel",
         velocity,
-        flow=airflow,
+        flow=flow,
         diameter=diameter,
         temperature=temperature,
         pressure=_VESSEL_PRESSURE,
@@ -66,8 +68,7 @@ def derive_scale_descriptors(
     geometry: VesselGeometry | None,
     *,
     agitation: ScaleInput | None = None,
-    airflow: ScaleInput | None = None,
-    airflow_reference: GasReference | None = None,
+    airflow: tuple[ScaleInput, GasReference] | None = None,
     temperature: ScaleInput | None = None,
     volume_at_agitation: ScaleInput | None = None,
     volume_at_airflow: ScaleInput | None = None,
@@ -120,11 +121,11 @@ def derive_scale_descriptors(
             "vvm",
             "no_gas_flow_channel" if airflow is None else "no_working_volume",
             lambda flow, volume: flow / volume,
-            flow=airflow,
+            flow=airflow[0] if airflow is not None else None,
             volume=volume_at_airflow,
         ),
         superficial_gas_velocity=_superficial_gas_velocity(
-            geometry.tank_diameter, airflow, temperature, airflow_reference
+            geometry.tank_diameter, airflow, temperature
         ),
         reynolds_number=_descriptor(
             "1",

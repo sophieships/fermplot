@@ -94,15 +94,14 @@ nonnegative reading from their single eligible acquisition after curation and de
 quality selection. Multiple eligible acquisitions or coincident latest readings make
 that input unavailable. Airflow reads the `airflow_lpm` metric. A volume flow converted
 to molar units at ingestion is expressed again at its recorded volumetric reference.
-A molar flow without a stated volume basis supplies neither gas descriptor. Vvm uses
-the reported flow basis. Superficial gas velocity uses the volumetric flow at vessel
-conditions. For a normal or standard volume basis it multiplies the reported flow by
+A flow without a registered volumetric reference supplies neither gas descriptor.
+Vvm uses the reported flow basis. Superficial gas velocity uses the volumetric flow
+at vessel conditions. It multiplies the reported flow by
 `(vessel temperature / reference temperature) × (reference pressure / vessel pressure)`,
-using kelvins and absolute pressures. An unqualified L/min reading is already on the
-vessel basis. The inputs show the recorded flow basis, the run's curated temperature
-at the airflow reading's elapsed hour, and the assumed vessel pressure of 1 atm
-absolute (101,325 Pa). Without a unique usable temperature reading at that hour,
-superficial gas velocity returns `no_temperature_channel`.
+using kelvins and absolute pressures. The inputs show the recorded flow basis, the
+run's curated temperature at the airflow reading's elapsed hour, and the assumed
+vessel pressure of 1 atm absolute (101,325 Pa). Without a unique usable temperature
+reading at that hour, superficial gas velocity returns `no_temperature_channel`.
 
 P/V uses working volume at the agitation reading's elapsed hour. Vvm uses working
 volume at the airflow reading's elapsed hour. A fixed working volume on the run's gas
