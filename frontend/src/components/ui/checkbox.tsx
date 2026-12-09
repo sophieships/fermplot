@@ -1,5 +1,3 @@
-'use client';
-
 import * as CheckboxPrimitive from '@radix-ui/react-checkbox';
 import { IconCheck } from '@tabler/icons-react';
 import type * as React from 'react';

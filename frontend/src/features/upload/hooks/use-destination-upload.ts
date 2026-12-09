@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useRef, useState } from 'react';
 import { useCommandReplay } from '@/hooks/use-command-replay';
 import { useInFlightRequest } from '@/hooks/use-in-flight-request';

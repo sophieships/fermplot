@@ -1,5 +1,3 @@
-'use client';
-
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { SourceFileRefusal } from '@/lib/api/endpoints/source-files';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { assignRunColorSlots, sameRunColorSlots } from '@/lib/run-styles';
 

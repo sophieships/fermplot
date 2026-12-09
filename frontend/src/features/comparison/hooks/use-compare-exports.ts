@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useState } from 'react';
 import type { ScientificProvenance } from '@/components/charts/chart-export-provenance';
 import type { MetricPanelEventBand, YAxisScale } from '@/components/charts/metric-panel-option';

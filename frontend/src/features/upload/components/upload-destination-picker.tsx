@@ -1,5 +1,3 @@
-'use client';
-
 import { IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useDebounce } from 'use-debounce';

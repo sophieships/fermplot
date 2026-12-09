@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { type AnalysisRunsListParams, analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError } from '@/lib/api/errors';

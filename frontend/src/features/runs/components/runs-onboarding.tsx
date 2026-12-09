@@ -1,5 +1,3 @@
-'use client';
-
 import { IconUpload, IconWaveSine } from '@tabler/icons-react';
 import { Link } from '@tanstack/react-router';
 import { EmptyState } from '@/components/empty-state';

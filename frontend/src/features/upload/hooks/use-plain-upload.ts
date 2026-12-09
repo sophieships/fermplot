@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback, useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';

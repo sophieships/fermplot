@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertCircle, IconCheck, IconEdit, IconTrash } from '@tabler/icons-react';
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';

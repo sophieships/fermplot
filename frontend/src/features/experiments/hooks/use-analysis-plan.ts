@@ -1,5 +1,3 @@
-'use client';
-
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';

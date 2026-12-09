@@ -1,5 +1,3 @@
-'use client';
-
 import type { LayoutQuestion } from '@/lib/api/endpoints/source-files';
 import {
   answerKey,

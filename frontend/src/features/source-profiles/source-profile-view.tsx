@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';

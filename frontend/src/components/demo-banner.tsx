@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 import { Alert, AlertTitle } from '@/components/ui/alert';

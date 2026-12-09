@@ -1,5 +1,3 @@
-'use client';
-
 import { IconSearch } from '@tabler/icons-react';
 import { useMemo, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';

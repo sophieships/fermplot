@@ -1,5 +1,3 @@
-'use client';
-
 import { useMemo } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { CohortRun } from '@/features/comparison/components/cohort-strip';

@@ -1,5 +1,3 @@
-'use client';
-
 import { LoadError } from '@/components/load-error';
 import { Button } from '@/components/ui/button';
 import type { ChannelCandidates } from '@/lib/api/endpoints/source-files';

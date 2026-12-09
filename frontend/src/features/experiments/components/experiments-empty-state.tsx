@@ -1,5 +1,3 @@
-'use client';
-
 import { IconFlask, IconSearch, IconX } from '@tabler/icons-react';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';

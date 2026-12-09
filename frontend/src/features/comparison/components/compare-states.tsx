@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChartLine, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { useId } from 'react';
 import { SeriesSwatch } from '@/components/charts/series-swatch';

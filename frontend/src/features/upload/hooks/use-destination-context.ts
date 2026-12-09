@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';

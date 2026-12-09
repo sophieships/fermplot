@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
 import { StatusUnavailable } from '@/components/status-unavailable';

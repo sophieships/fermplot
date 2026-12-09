@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useState } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';

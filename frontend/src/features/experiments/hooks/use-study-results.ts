@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';

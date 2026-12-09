@@ -1,5 +1,3 @@
-'use client';
-
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { RunDataUnresolvedUnit, RunDataWarning } from '@/lib/api/endpoints/runs';
 import type { AssayExclusionReason, AssayOverlayExclusion } from '@/lib/assay-overlay';

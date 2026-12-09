@@ -1,5 +1,3 @@
-'use client';
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { apiTokensAPI, type DelegatedCredentialCreated } from '@/lib/api/endpoints/api-tokens';

@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { ExperimentStatusBadge } from '@/features/experiments/components/experiment-status-badge';
 import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';

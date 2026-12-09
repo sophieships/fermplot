@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import type { Condition, FactorPage } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI, type VersionedDesign } from '@/lib/api/endpoints/experiment-design';

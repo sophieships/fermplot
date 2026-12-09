@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChartLine, IconLayoutGrid } from '@tabler/icons-react';
 import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
 import { Checkbox } from '@/components/ui/checkbox';

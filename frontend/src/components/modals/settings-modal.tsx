@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { ThemeToggle } from '@/components/theme-toggle';

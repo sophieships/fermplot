@@ -1,5 +1,3 @@
-'use client';
-
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { authAPI } from '@/lib/api/endpoints/auth';

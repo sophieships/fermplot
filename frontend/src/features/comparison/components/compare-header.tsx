@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChevronDown, IconDownload } from '@tabler/icons-react';
 import type * as React from 'react';
 import { Fact } from '@/components/fact';

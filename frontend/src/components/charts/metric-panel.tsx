@@ -1,5 +1,3 @@
-'use client';
-
 import { lazy, Suspense } from 'react';
 import type { MetricPanelProps } from './metric-panel-chart';
 import { PANEL_CHART_HEIGHT_PX } from './metric-panel-option';

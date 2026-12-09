@@ -1,5 +1,3 @@
-'use client';
-
 import { ArtifactEvidence } from '@/features/artifacts/components/artifact-evidence';
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatTimestamp } from '@/lib/format-timestamp';

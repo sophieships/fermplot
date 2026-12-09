@@ -1,5 +1,3 @@
-'use client';
-
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AnalysisTab } from '@/features/runs/components/analysis-tab';
 import { AssaysTab } from '@/features/runs/components/assays-tab';

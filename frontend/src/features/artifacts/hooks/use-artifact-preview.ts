@@ -1,5 +1,3 @@
-'use client';
-
 import { useCallback } from 'react';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';

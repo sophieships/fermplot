@@ -1,5 +1,3 @@
-'use client';
-
 import { IconSearch } from '@tabler/icons-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';

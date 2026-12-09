@@ -1,5 +1,3 @@
-'use client';
-
 import { Label } from '@/components/ui/label';
 import type { Factor } from '@/lib/api/endpoints/experiment-design';
 import type {

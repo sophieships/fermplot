@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import type { DesignBatch } from '@/lib/validation/experiment-design.schema';
 import type { PreparedBatch } from '../lib/design-drafts';

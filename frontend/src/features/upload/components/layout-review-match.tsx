@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { SourceProfileMatch } from '@/lib/api/endpoints/source-files';

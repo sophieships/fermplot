@@ -1,5 +1,3 @@
-'use client';
-
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 
 function Block({ className, style }: { className?: string; style?: React.CSSProperties }) {

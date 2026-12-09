@@ -1,5 +1,3 @@
-'use client';
-
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { MetricPicker } from '@/components/metric-picker';

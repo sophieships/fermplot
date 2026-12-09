@@ -1,5 +1,3 @@
-'use client';
-
 import { PANEL_GRID_CLASS } from '@/features/runs/components/metric-panel-grid';
 import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-skeleton';
 import { DEFAULT_FALLBACK_PANELS } from '@/features/runs/lib/metric-presets';

@@ -1,5 +1,3 @@
-'use client';
-
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback } from 'react';
 import type { HistoryMode } from '@/hooks/use-url-query-state';

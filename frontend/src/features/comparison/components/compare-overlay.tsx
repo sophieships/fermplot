@@ -1,5 +1,3 @@
-'use client';
-
 import { LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,

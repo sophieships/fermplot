@@ -1,5 +1,3 @@
-'use client';
-
 import { Link, linkOptions, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { Card, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';

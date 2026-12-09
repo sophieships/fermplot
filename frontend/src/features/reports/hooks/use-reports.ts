@@ -1,5 +1,3 @@
-'use client';
-
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { reportKeys } from '@/lib/report-query-keys';

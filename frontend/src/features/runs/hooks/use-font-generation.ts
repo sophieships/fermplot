@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useState } from 'react';
 import { clearMetricColumnWidthCache } from '../lib/metric-column-width';
 

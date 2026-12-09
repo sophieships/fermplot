@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import type { ArtifactReceipt } from '@/lib/api/endpoints/artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';

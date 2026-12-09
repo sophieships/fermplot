@@ -1,5 +1,3 @@
-'use client';
-
 import { IconArrowDown, IconArrowsSort, IconArrowUp, IconX } from '@tabler/icons-react';
 import {
   columnPinningFeature,

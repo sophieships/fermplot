@@ -1,5 +1,3 @@
-'use client';
-
 import { LoadError } from '@/components/load-error';
 import type { AssayReaderName } from '@/lib/api/endpoints/source-files';
 import type { UploadFileKind } from '@/lib/api/endpoints/upload';

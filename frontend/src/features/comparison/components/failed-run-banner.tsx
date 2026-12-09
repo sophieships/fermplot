@@ -1,5 +1,3 @@
-'use client';
-
 import { IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { pluralize } from '@/lib/count-label';

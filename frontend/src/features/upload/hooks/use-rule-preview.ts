@@ -1,5 +1,3 @@
-'use client';
-
 import { keepPreviousData, queryOptions, skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useUnitList } from '@/features/runs/hooks/use-unit-symbols';

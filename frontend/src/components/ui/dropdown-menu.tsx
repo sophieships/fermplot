@@ -1,5 +1,3 @@
-'use client';
-
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { IconCircleFilled } from '@tabler/icons-react';
 import { cva, type VariantProps } from 'class-variance-authority';

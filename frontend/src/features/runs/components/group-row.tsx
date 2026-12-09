@@ -1,5 +1,3 @@
-'use client';
-
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { countLabel } from '@/lib/count-label';
 import { cn } from '@/lib/utils';

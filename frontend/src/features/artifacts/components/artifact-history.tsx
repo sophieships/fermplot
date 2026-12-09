@@ -1,5 +1,3 @@
-'use client';
-
 import { LoadError } from '@/components/load-error';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconArchive } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';

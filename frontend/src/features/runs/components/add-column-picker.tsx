@@ -1,5 +1,3 @@
-'use client';
-
 import { IconColumns, IconFlask, IconWaveSine } from '@tabler/icons-react';
 import { useState } from 'react';
 import { MetricSearchList } from '@/components/metric-picker';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';

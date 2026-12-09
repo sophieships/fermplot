@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';

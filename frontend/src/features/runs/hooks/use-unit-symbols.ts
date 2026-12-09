@@ -1,5 +1,3 @@
-'use client';
-
 import { useQuery } from '@tanstack/react-query';
 import { unitsAPI } from '@/lib/api/endpoints/units';
 import { unitsKey } from '../lib/query-keys';

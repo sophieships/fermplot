@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { EffectsFit } from '@/lib/api/endpoints/study-results';

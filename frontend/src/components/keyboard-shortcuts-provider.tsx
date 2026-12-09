@@ -1,5 +1,3 @@
-'use client';
-
 import { useNavigate } from '@tanstack/react-router';
 import * as React from 'react';
 import { useSidebar } from '@/components/ui/sidebar';

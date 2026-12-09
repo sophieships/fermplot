@@ -1,5 +1,3 @@
-'use client';
-
 import { getRouteApi } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';

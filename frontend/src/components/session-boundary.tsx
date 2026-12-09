@@ -1,5 +1,3 @@
-'use client';
-
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { PageContainer } from '@/components/page-container';

@@ -1,5 +1,3 @@
-'use client';
-
 import { Link } from '@tanstack/react-router';
 import { AnalysisRunSummary } from '@/components/analysis-run-summary';
 import { LoadError } from '@/components/load-error';

@@ -1,5 +1,3 @@
-'use client';
-
 import { IconKeyboard } from '@tabler/icons-react';
 import { useKeyboardShortcuts } from '@/components/keyboard-shortcuts-provider';
 import { Button } from '@/components/ui/button';

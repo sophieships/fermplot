@@ -1,5 +1,3 @@
-'use client';
-
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { type IngestionJobDetail, ingestionsAPI } from '@/lib/api/endpoints/ingestions';

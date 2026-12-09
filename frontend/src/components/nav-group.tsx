@@ -1,5 +1,3 @@
-'use client';
-
 import type { Icon } from '@tabler/icons-react';
 import { Link, type LinkProps } from '@tanstack/react-router';
 import {

@@ -1,5 +1,3 @@
-'use client';
-
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LineSample } from '@/components/charts/line-sample';

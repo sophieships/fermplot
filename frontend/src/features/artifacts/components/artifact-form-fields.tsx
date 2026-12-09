@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { Button } from '@/components/ui/button';

@@ -1,5 +1,3 @@
-'use client';
-
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type MetricPresetId, offeredPresets, resolvePreset } from '../lib/metric-presets';

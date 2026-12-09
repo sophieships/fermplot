@@ -1,5 +1,3 @@
-'use client';
-
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useOpenUploads } from '../hooks/use-open-uploads';

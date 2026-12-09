@@ -1,5 +1,3 @@
-'use client';
-
 import { useEffect, useRef, useState } from 'react';
 import { plainUploadRefusal } from '@/features/upload/hooks/use-plain-upload';
 import { fileIdentity } from '@/features/upload/lib/upload-destination';
