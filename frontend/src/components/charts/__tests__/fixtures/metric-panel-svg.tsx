@@ -8,6 +8,7 @@ vi.mock('echarts-for-react/lib/core', () => ({
 }));
 
 import '../../metric-panel-chart';
+import { eventLabelWidthPx } from '../../event-label-placement';
 import {
   type MetricPanelInput,
   type MetricPanelOption,
@@ -75,3 +76,41 @@ export function renderMetricPanelSvg(
 export function renderedTexts(svg: string): string[] {
   return [...svg.matchAll(/<text[^>]*>([^<]+)</g)].map((match) => match[1]);
 }
+
+// A rule is a vertical path in the event colour; a leader is the slanted one that joins a
+// slid label to the top of its rule.
+export function eventGeometry(svg: string) {
+  const paths = [
+    ...svg.matchAll(
+      new RegExp(
+        `<path d="M(-?[\\d.]+) (-?[\\d.]+)L(-?[\\d.]+) (-?[\\d.]+)"[^>]*stroke="${TEST_CHART_THEME.event}"`,
+        'g'
+      )
+    ),
+  ].map((match) => match.slice(1, 5).map(Number));
+  const rules = paths
+    .filter(([x1, , x2]) => x1 === x2)
+    .map(([x, y1, , y2]) => ({ x, top: Math.min(y1, y2) }));
+  const leaders = paths.filter(([x1, , x2]) => x1 !== x2).map(([from, , to]) => ({ from, to }));
+  const labels = [
+    ...svg.matchAll(
+      new RegExp(
+        `<text[^>]*x="(-?[\\d.]+)" y="(-?[\\d.]+)" fill="${TEST_CHART_THEME.event}"[^>]*>([^<]+)<`,
+        'g'
+      )
+    ),
+  ]
+    .map((match) => {
+      const left = Number(match[1]);
+      return {
+        text: match[3],
+        baseline: Number(match[2]),
+        left,
+        right: left + eventLabelWidthPx(match[3], TEST_CHART_THEME.sans),
+      };
+    })
+    .sort((a, b) => a.left - b.left);
+  return { rules, leaders, labels };
+}
+
+export type EventGeometry = ReturnType<typeof eventGeometry>;

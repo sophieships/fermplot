@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildMetricPanelOption, PANEL_WIDTH } from '../metric-panel-option';
 import {
+  eventGeometry,
   metricPanelInput as input,
   renderedTexts,
   renderMetricPanelSvg as renderSvg,
@@ -74,5 +75,95 @@ describe('metric panel x axis', () => {
       expect(x).toBeGreaterThanOrEqual(0);
       expect(x).toBeLessThanOrEqual(PANEL_WIDTH);
     }
+  });
+});
+
+describe('the event a metric panel counts hours from', () => {
+  it('names the x axis after the event at hour 0 and leaves its rule unlabelled', () => {
+    const svg = renderSvg(buildMetricPanelOption(input()));
+    const { rules, labels } = eventGeometry(svg);
+
+    expect(rules).toHaveLength(2);
+    expect(labels.map((label) => label.text)).toEqual(['Feed start']);
+    expect(renderedTexts(svg)).toContain('Hours from inoculation');
+  });
+
+  it('keeps the cohort axis title when a band only starts at hour 0', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          xDomain: [-10, 20],
+          events: [],
+          eventBands: [
+            { label: 'Feed start', from: -6, to: 0, everyRun: true },
+            { label: 'Antifoam', from: 0, to: 4, everyRun: true },
+          ],
+          xAxisName: 'Hours from feed start',
+        })
+      )
+    );
+
+    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual([
+      'Feed start',
+      'Antifoam',
+    ]);
+    expect(renderedTexts(svg)).toContain('Hours from feed start');
+  });
+
+  it.each([
+    [true, 'Hours from induction', ['Harvest']],
+    [false, 'Elapsed hours', ['Induction', 'Harvest']],
+  ])(
+    'names the cohort axis after a rule at hour 0 only when every run records it (%s)',
+    (everyRun, title, labels) => {
+      const svg = renderSvg(
+        buildMetricPanelOption(
+          input({
+            events: [],
+            eventBands: [
+              { label: 'Induction', from: 0, to: 0, everyRun },
+              { label: 'Harvest', from: 40, to: 44, everyRun: true },
+            ],
+            xAxisName: 'Elapsed hours',
+          })
+        )
+      );
+
+      expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(labels);
+      expect(renderedTexts(svg)).toContain(title);
+    }
+  );
+
+  it('labels events that share hour 0 and leaves the axis title as it was', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [
+            { hours: 0, label: 'Inoculation' },
+            { hours: 0, label: 'Feed start' },
+          ],
+        })
+      )
+    );
+
+    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual([
+      'Inoculation · Feed start',
+    ]);
+    expect(renderedTexts(svg)).toContain('Elapsed hours');
+  });
+
+  it('keeps the label of a phase that starts at hour 0', () => {
+    const svg = renderSvg(
+      buildMetricPanelOption(
+        input({
+          events: [{ hours: 0, label: 'Inoculation' }],
+          productionBand: null,
+          phaseBands: [{ label: 'Batch', from: 0, to: 8 }],
+        })
+      )
+    );
+
+    expect(eventGeometry(svg).labels.map((label) => label.text)).toEqual(['Batch']);
+    expect(renderedTexts(svg)).toContain('Hours from inoculation');
   });
 });
