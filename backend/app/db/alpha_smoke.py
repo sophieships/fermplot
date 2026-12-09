@@ -27,12 +27,12 @@ from typing import Any, NoReturn, Protocol
 import requests
 
 from app.db.operator_session import operator_session
+from app.schemas.run_series import LIVE_SERIES_REPRESENTATION
 
 USER_AGENT = "fermplot-alpha-smoke/1"
 ARTIFACT_PAGE = 100
 METRIC_PAGE = 200
 STUDY_PAGE = 200
-SERIES_REPRESENTATION = "acquisition-v1"
 PILOT_PLAN_CHECK = "pilot plan current"
 STALE_PLAN_EXIT = 3
 STALE_PLAN = (
@@ -189,7 +189,7 @@ class Smoke:
             "POST",
             "/api/runs/compare",
             body={
-                "series_representation": SERIES_REPRESENTATION,
+                "series_representation": LIVE_SERIES_REPRESENTATION,
                 "run_ids": query["run_ids"],
                 "compatibility_mode": "warn",
                 "quality": ["good", "suspect"],

@@ -28,7 +28,7 @@ def _capture_spec(study, *, occurrence="first"):
     compare = study.client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": list(map(str, study.run_ids)),
             "event_anchor_kind": "temperature_shift",
             "occurrence": occurrence,

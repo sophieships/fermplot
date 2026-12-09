@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
+import { decodeComparison } from '@/lib/api/endpoints/run-series';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureDescriptor,
@@ -9,7 +11,60 @@ import {
 import { CohortMobileSheet } from '../components/cohort-mobile-sheet';
 import { CohortPanelGrid } from '../components/cohort-panel-grid';
 import { CohortTableSheet } from '../components/cohort-table-sheet';
-import type { CohortPanel } from '../lib/compare-cohort';
+import { type CohortPanel, cohortPanels } from '../lib/compare-cohort';
+
+it('shows decoded comparison origins in point order in the table', () => {
+  const runId = 'run-a';
+  const comparison = decodeComparison({
+    ...comparisonResponseFixture(),
+    series: [
+      {
+        run_id: runId,
+        acquisition_id: FIXTURE_ACQUISITION_ID,
+        descriptor: fixtureDescriptor(runId, { unit_symbol: 'g/L' }),
+        series_id: 'titer',
+        variable_name: 'titer',
+        variable_display_name: 'Titer',
+        unit: 'g/L',
+        frame: 'run_relative',
+        anchor_event_type: null,
+        observation_origins: {
+          kind: 'source_cell',
+          data_source_id: FIXTURE_ACQUISITION_ID,
+          column_name: 'Titer',
+          row_steps: [8, -2],
+        },
+        times: [0, 2],
+        values: [1, 2],
+        qualities: ['good', 'suspect'],
+        source_time_hours: [0, 2],
+        timestamps: [null, null],
+        gap_after: [false, false],
+        median_interval_hours: 2,
+        original_point_count: 2,
+        downsampled: false,
+        summary: null,
+      },
+    ],
+  });
+  const [panel] = cohortPanels({
+    comparison,
+    metricCodes: ['titer'],
+    runIds: [runId],
+    runStyles: new Map([[runId, { slot: 0, dash: 0, condition: null }]]),
+    runNames: new Map([[runId, 'Run A']]),
+    units: 'strict',
+    mode: 'relative',
+    offlineCodes: new Set(),
+  });
+  render(
+    <CohortTableSheet panel={panel} xMode="relative" clockOriginMs={null} onOpenChange={vi.fn()} />
+  );
+  const rows = screen.getAllByRole('row');
+  expect(rows[1]).toHaveTextContent('Uploaded file · row 8 · Titer');
+  expect(rows[2]).toHaveTextContent('Uploaded file · row 6 · Titer');
+  expect(rows[2]).toHaveTextContent('suspect');
+});
 
 vi.mock('@/components/charts/metric-panel', () => ({
   MetricPanel: ({

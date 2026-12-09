@@ -350,9 +350,9 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
 
     with TestClient(app) as client:
         detail = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
             params={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "metrics": metric_code,
                 "max_points": 10,
             },
@@ -360,7 +360,7 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
         comparison = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 10,
@@ -431,17 +431,17 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
 
     with TestClient(app) as client:
         detail = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
             params={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "metrics": metric_code,
                 "max_points": 1_000,
             },
         )
         decimated = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
             params={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "metrics": metric_code,
                 "max_points": 10,
             },
@@ -449,7 +449,7 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
         comparison = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 1_000,
@@ -458,24 +458,24 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
 
     assert detail.status_code == decimated.status_code == comparison.status_code == 200
     variable = detail.json()["variables"][0]
-    gap_index = variable["gap_after"].index(True)
+    [[gap_index, reason]] = variable["breaks"]
+    assert reason == "cadence"
     assert variable["median_interval_hours"] == pytest.approx(minute)
     assert variable["times"][gap_index] == pytest.approx(first_segment[-1])
     assert variable["times"][gap_index + 1] == pytest.approx(gap_start)
-    assert sum(variable["gap_after"]) == 1
 
     # Decimated, the hole's own neighbours are dropped, but the retained pair that
     # spans the hole still carries the flag, and the bound still holds.
     bounded = decimated.json()["variables"][0]
     assert len(bounded["times"]) <= 10
-    assert sum(bounded["gap_after"]) == 1
-    bounded_index = bounded["gap_after"].index(True)
+    [[bounded_index, reason]] = bounded["breaks"]
+    assert reason == "cadence"
     assert bounded["times"][bounded_index] <= first_segment[-1]
     assert bounded["times"][bounded_index + 1] >= gap_start
 
     compared = comparison.json()["series"][0]
     assert compared["median_interval_hours"] == pytest.approx(variable["median_interval_hours"])
-    assert compared["gap_after"] == variable["gap_after"]
+    assert [index for index, flag in enumerate(compared["gap_after"]) if flag] == [gap_index]
     assert compared["times"] == pytest.approx(variable["times"])
 
 
@@ -528,9 +528,9 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
 
     with TestClient(app) as client:
         response = client.get(
-            f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+            f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
             params={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "metrics": metric_code,
                 "max_points": 10,
             },
@@ -539,7 +539,7 @@ def test_irregular_continuous_series_has_cadence_without_a_gap(
     assert response.status_code == 200
     variable = response.json()["variables"][0]
     assert variable["median_interval_hours"] == pytest.approx(1.5)
-    assert variable["gap_after"] == [False, False, False, False, False]
+    assert variable["breaks"] == []
 
 
 @pytest.mark.integration
@@ -725,7 +725,7 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
         response = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [run_id],
                 "metrics": [metric_code],
                 "max_points_per_series": 10,
@@ -794,7 +794,7 @@ def test_omitted_metrics_preserves_discovered_missing_series(
     with TestClient(app) as client:
         response = client.post(
             "/api/runs/compare",
-            json={"series_representation": "acquisition-v1", "run_ids": run_ids},
+            json={"series_representation": "acquisition-v2", "run_ids": run_ids},
         )
 
     assert response.status_code == 200, response.text
@@ -850,13 +850,13 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             db.commit()
         with TestClient(app) as client:
             detail = client.get(
-                f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-                params={"series_representation": "acquisition-v1", "max_points": 10},
+                f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
+                params={"series_representation": "acquisition-v2", "max_points": 10},
             )
             comparison = client.post(
                 "/api/runs/compare",
                 json={
-                    "series_representation": "acquisition-v1",
+                    "series_representation": "acquisition-v2",
                     "run_ids": [run_id],
                     "max_points_per_series": 10,
                     "compatibility_mode": "warn",
@@ -922,11 +922,11 @@ def test_independent_probes_keep_native_series_and_withhold_pooled_summary(
             run_id = str(run.id)
         with TestClient(app) as client:
             detail = client.get(
-                f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
+                f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v2"}
             )
             comparison = client.post(
                 "/api/runs/compare",
-                json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
+                json={"series_representation": "acquisition-v2", "run_ids": [run_id]},
             )
             summary = client.get(
                 "/api/runs/summary",
@@ -942,7 +942,9 @@ def test_independent_probes_keep_native_series_and_withhold_pooled_summary(
         assert len({variable["acquisition_id"] for variable in variables}) == 2
         assert len({variable["series_id"] for variable in variables}) == 2
         assert all(
-            variable["original_point_count"] == len(variable["observation_origins"]) == 2
+            variable["original_point_count"]
+            == len(variable["observation_origins"]["row_steps"])
+            == 2
             for variable in variables
         )
         assert len(comparison.json()["series"]) == 2

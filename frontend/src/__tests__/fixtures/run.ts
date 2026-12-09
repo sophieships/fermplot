@@ -8,12 +8,14 @@ import type {
   RunFacets,
   RunListItem,
 } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { RunStatus } from '@/lib/run-status';
 import {
   FIXTURE_ACQUISITION_ID,
   fixtureAssayReadFields,
   fixtureDescriptor,
   fixtureOrigin,
+  fixtureRunReadFields,
   fixtureRunSummaryFields,
 } from '@/lib/validation/__tests__/series-fixtures';
 
@@ -176,7 +178,7 @@ export function comparisonRequestFixture(
   overrides: Partial<RunComparisonResponse['request']> = {}
 ): RunComparisonResponse['request'] {
   return {
-    series_representation: 'acquisition-v1',
+    series_representation: 'acquisition-v2',
     alignment: 'relative',
     compatibility_mode: 'warn',
     expected_catalog_fingerprint: null,
@@ -196,7 +198,7 @@ export function comparisonResponseFixture(
 ): RunComparisonResponse {
   return {
     eligibility_exclusions: [],
-    series_representation: 'acquisition-v1' as const,
+    series_representation: 'acquisition-v2' as const,
     fingerprint: 'b'.repeat(64),
     catalog_fingerprint: 'a'.repeat(64),
     input_revisions: [],
@@ -210,6 +212,36 @@ export function comparisonResponseFixture(
     metrics: [],
     series: [],
     missing_series: [],
+    warnings: [],
+    ...overrides,
+  };
+}
+
+type WireRunData = components['schemas']['RunDataResponse'];
+
+export function runDataWireFixture(overrides: Partial<WireRunData> = {}): WireRunData {
+  return {
+    ...fixtureRunReadFields,
+    quality_exclusions: [],
+    run_id: 'run-1',
+    catalog_fingerprint: 'a'.repeat(64),
+    data_revision: '7',
+    origin_ts_utc: null,
+    origin_kind: null,
+    samples: [],
+    assay_results: [],
+    sample_total: 0,
+    assay_result_total: 0,
+    assay_censored_results: [],
+    assay_censored_total: 0,
+    events: [],
+    phases: [],
+    metric_definitions: [],
+    unified_time: [],
+    variables: [],
+    quality_filter: ['good', 'suspect'],
+    downsampled: false,
+    downsample_method: null,
     warnings: [],
     ...overrides,
   };

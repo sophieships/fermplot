@@ -115,7 +115,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     comparison = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": run_ids,
             "alignment": "relative",
         },
@@ -207,7 +207,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     comparison = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": run_ids,
             "alignment": "relative",
         },

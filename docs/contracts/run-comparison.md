@@ -38,9 +38,9 @@ backend schema, and the fixtures in `docs/contracts/fixtures/`.
 - `compatibility_mode` defaults to `warn`. `strict` returns
   `422 {"code": "comparison_incompatible", "message": ..., "warnings": [...]}` when
   comparison compatibility warnings would otherwise be emitted; `warnings` lists them.
-- Returned `series` entries are sparse per run and metric. Each series carries its
-  points as equal-length columns named as on `RunDataVariable`: `observation_origins`,
-  `times`, `values`, `qualities` and `gap_after`. It also carries `timestamps`, the
+- Returned `series` entries are sparse per run and metric. Each series carries
+  `observation_origins` in the [run-data encoding](run-data.md) and equal-length
+  `times`, `values`, `qualities` and `gap_after` columns. It also carries `timestamps`, the
   persisted `ts_utc` of each point or null, and `source_time_hours`, its original
   elapsed coordinate before alignment. Index `i` of every column is the same point.
 - Each series names the one coordinate frame all of its points are in: `frame` is
@@ -99,8 +99,14 @@ without its descriptor and identifiers:
   "variable_name": "od_600",
   "variable_display_name": "OD600",
   "unit": "OD",
-  "observation_origins": [{"...": "..."}, {"...": "..."}],
+  "observation_origins": {
+    "kind": "source_cell",
+    "data_source_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "column_name": "OD600",
+    "row_steps": [3, 1]
+  },
   "times": [0.0, 0.5],
+  "source_time_hours": [0.0, 0.5],
   "timestamps": ["2025-11-02T08:00:00Z", null],
   "values": [0.12, 0.15],
   "qualities": ["good", "suspect"],
@@ -303,12 +309,13 @@ historical-data store behind revision-addressed reads.
 
 ## Acquisition-preserving comparison amendment (2026-09-05)
 
-Comparison requests require the literal `series_representation: acquisition-v1`.
+Comparison requests require the literal `series_representation: acquisition-v2`.
 Missing or unsupported components return `422`; the response echoes it and the
 comparison fingerprint includes it. The existing `scientific-dataset-v2`, ordered
 input revisions, catalog fingerprint, stale-input errors, and cache policy remain
 in force. This component must ship atomically with the matching run-data client
-adapter described in `run-data.md`.
+adapter described in `run-data.md`. Opening a shared link requests the current
+representation and displays the usual notice if its saved fingerprint differs.
 
 Each returned series is keyed by its full acquisition descriptor: acquisition,
 stable metric and version, effective unit, method, basis, native acquisition

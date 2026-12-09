@@ -36,7 +36,7 @@ def test_series_and_assays_stay_in_the_reported_unit(ingest_env, client):
 
     data = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["lysozyme_conc"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["lysozyme_conc"]},
         headers=headers,
     )
     assert data.status_code == 200, data.text

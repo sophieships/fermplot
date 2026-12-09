@@ -90,7 +90,7 @@ def test_corrections_survive_source_reprocess_on_the_same_observations(client, h
     data = client.get(
         f"{base}/data",
         headers=headers,
-        params={"metrics": ["glucose"], "series_representation": "acquisition-v1"},
+        params={"metrics": ["glucose"], "series_representation": "acquisition-v2"},
     )
     assert data.status_code == 200, data.text
     (chart_assay,) = data.json()["assay_results"]

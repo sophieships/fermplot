@@ -90,16 +90,16 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     run_id = _seed_quality_rows(guarded_database.database_url)
-    path = f"/api/runs/{run_id}/data?series_representation=acquisition-v1"
+    path = f"/api/runs/{run_id}/data?series_representation=acquisition-v2"
 
     with TestClient(app) as client:
         default = client.get(
-            path, params={"series_representation": "acquisition-v1", "max_points": MAX_POINTS}
+            path, params={"series_representation": "acquisition-v2", "max_points": MAX_POINTS}
         )
         diagnostic = client.get(
             path,
             params={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "max_points": MAX_POINTS,
                 "quality": "good,suspect,bad",
             },
@@ -120,7 +120,7 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     default_variable = _variables(default_body)[METRIC_CODE]
     assert default_variable["times"] == DEFAULT_TIMES
     assert default_variable["values"] == DEFAULT_TIMES
-    assert default_variable["qualities"] == ["good"] * len(DEFAULT_TIMES)
+    assert default_variable["qualities"] == "good"
     assert default_variable["original_point_count"] == len(_GOOD_HOURS) + 1
     assert max(default_variable["values"]) == 11.0
     assert BAD_VALUE not in default_variable["values"]
@@ -151,7 +151,7 @@ def test_default_run_data_read_excludes_bad_before_reduction(
     }
     invalidated_variable = _variables(diagnostic_body)[INVALIDATED_METRIC_CODE]
     assert invalidated_variable["times"] == [0.0, 1.0]
-    assert invalidated_variable["qualities"] == ["bad", "bad"]
+    assert invalidated_variable["qualities"] == "bad"
 
 
 @pytest.mark.integration
@@ -163,7 +163,7 @@ def test_default_comparison_read_excludes_bad(
     monkeypatch.setenv("AUTH_MODE", "disabled")
     run_id = _seed_quality_rows(guarded_database.database_url)
     body = {
-        "series_representation": "acquisition-v1",
+        "series_representation": "acquisition-v2",
         "run_ids": [run_id],
         "metrics": [METRIC_CODE],
         "max_points_per_series": MAX_POINTS,

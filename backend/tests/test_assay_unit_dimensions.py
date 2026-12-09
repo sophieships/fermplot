@@ -347,7 +347,7 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
         db.commit()
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
+        params={"series_representation": "acquisition-v2"},
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -407,7 +407,7 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
 
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose", "od_600"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose", "od_600"]},
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -475,7 +475,7 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
 
         response = client.get(
             f"/api/runs/{run_id}/data",
-            params={"series_representation": "acquisition-v1"},
+            params={"series_representation": "acquisition-v2"},
             headers=headers,
         )
     finally:

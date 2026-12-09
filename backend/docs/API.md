@@ -519,5 +519,5 @@ owns cohort, CSV, historical selection and payload limits.
 curl -X POST http://localhost:8100/api/upload -H "Authorization: Bearer <session-access-token>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
 export RUN_ID=<run_id from the response>
-curl -H "Authorization: Bearer <session-access-token>" "http://localhost:8100/api/runs/$RUN_ID/data?series_representation=acquisition-v1"
+curl -H "Authorization: Bearer <session-access-token>" "http://localhost:8100/api/runs/$RUN_ID/data?series_representation=acquisition-v2"
 ```

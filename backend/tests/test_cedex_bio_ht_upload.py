@@ -385,7 +385,7 @@ def test_a_censored_result_is_stored_as_its_converted_bound_and_withheld_from_ru
     ]
     data = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": list(read.values())},
+        params={"series_representation": "acquisition-v2", "metrics": list(read.values())},
         headers=headers,
     )
     assert data.status_code == 200, data.text

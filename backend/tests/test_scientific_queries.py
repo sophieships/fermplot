@@ -63,7 +63,7 @@ def _series_body(fixture, **overrides):
 
 def _compare_body(fixture, codes, **overrides):
     return {
-        "series_representation": "acquisition-v1",
+        "series_representation": "acquisition-v2",
         "run_ids": [str(run_id) for run_id in fixture.run_ids],
         "metrics": codes,
         **overrides,
@@ -898,7 +898,7 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
         db.commit()
 
     detail = queries.client.get(
-        f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
+        f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v2"}
     )
     assert detail.status_code == 200, detail.text
     assert [
@@ -919,7 +919,7 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
 
     comparison = queries.client.post(
         "/api/runs/compare",
-        json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
+        json={"series_representation": "acquisition-v2", "run_ids": [run_id]},
     )
     assert comparison.status_code == 200, comparison.text
     assert [item["descriptor"]["metric_version"] for item in comparison.json()["series"]] == [2, 10]

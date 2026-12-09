@@ -1,6 +1,7 @@
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunSummaryAggregation } from '@/lib/validation/run-summaries.schema';
 import {
+  LIVE_SERIES_REPRESENTATION,
   type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
@@ -9,12 +10,19 @@ import {
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 import { runDataCommandHeaders } from '../entity-tag';
 import type { components } from '../generated/openapi';
 import { openapiConditional, openapiRequest } from '../openapi-client';
 import { parseRequest } from '../parse-request';
 import type { RequestConfig } from '../types';
+import { decodeComparison, decodeRunData } from './run-series';
+
+export type {
+  RunComparisonResponse,
+  RunComparisonSeries,
+  RunDataResponse,
+  RunDataVariable,
+} from './run-series';
 
 type Schemas = components['schemas'];
 
@@ -31,8 +39,6 @@ export type RunSummarySparkline = Schemas['RunSummarySparkline'];
 export type RunSummaryUnavailableReason = NonNullable<
   RunSummaryEntry['sparkline_unavailable_reason']
 >;
-export type RunComparisonResponse = Schemas['RunComparisonResponse'];
-export type RunComparisonSeries = Schemas['RunComparisonSeries'];
 export type RunComparisonMissingReason = Schemas['RunComparisonMissingSeries']['reason'];
 export type RunComparisonWarning = Schemas['RunComparisonWarning'];
 export type RunComparisonWarningCode = RunComparisonWarning['code'];
@@ -44,8 +50,6 @@ export type RunEventUpdate = Schemas['RunEventUpdate'];
 export type RunOperationModeUpdate = Schemas['RunOperationModeUpdate'];
 export type RunEventsResponse = Schemas['RunEventsResponse'];
 export type ProcessPhase = Schemas['ProcessPhaseRead'];
-export type RunDataResponse = Schemas['RunDataResponse'];
-export type RunDataVariable = Schemas['RunDataVariable'];
 export type RunDataWarning = Schemas['RunDataWarning'];
 export type RunDataUnresolvedUnit = Schemas['RunDataUnresolvedUnit'];
 export type RunAssayResult = Schemas['AssayResultRead'];
@@ -114,7 +118,7 @@ interface RunsSummaryParams {
 }
 
 export interface RunDataParams {
-  series_representation?: typeof SERIES_REPRESENTATION;
+  series_representation?: typeof LIVE_SERIES_REPRESENTATION;
   catalog?: string;
   rev?: DataRevision;
   release?: string;
@@ -167,9 +171,9 @@ export const runsAPI = {
   ) => {
     const body: ParsedRunComparisonRequest = parseRequest(RunComparisonRequestSchema, {
       ...request,
-      series_representation: SERIES_REPRESENTATION,
+      series_representation: LIVE_SERIES_REPRESENTATION,
     });
-    return openapiRequest('post', '/api/runs/compare', { body }, config);
+    return decodeComparison(await openapiRequest('post', '/api/runs/compare', { body }, config));
   },
 
   get: (runId: string, config: RequestConfig = {}) =>
@@ -194,12 +198,12 @@ export const runsAPI = {
           query: {
             ...params,
             metrics: params?.metrics?.slice(),
-            series_representation: SERIES_REPRESENTATION,
+            series_representation: LIVE_SERIES_REPRESENTATION,
           },
         },
       },
       { ...config, params: undefined }
-    ),
+    ).then(decodeRunData),
 
   getEvents: (runId: string, config: RequestConfig = {}) =>
     openapiRequest(

@@ -100,7 +100,7 @@ def _shown(preview: dict) -> tuple[dict, dict]:
 def _stored(client, headers, run_id) -> tuple[dict, dict]:
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
+        params={"series_representation": "acquisition-v2"},
         headers=headers,
     )
     assert response.status_code == 200, response.text

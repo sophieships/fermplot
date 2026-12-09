@@ -72,7 +72,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     compared = client.post(
         "/api/runs/compare",
         json={
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "run_ids": [relative_run, day_run],
             "metrics": ["glucose"],
         },

@@ -61,7 +61,6 @@ import {
 } from '@/lib/series-identity';
 import { processStatusMeta } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import { SERIES_REPRESENTATION } from '@/lib/validation/series.schema';
 
 const RunOverlayChart = dynamic(
   () => import('./run-overlay-chart').then((module) => module.RunOverlayChart),
@@ -296,16 +295,15 @@ export function DataTab({
         // Dynamic import: the export module pulls in ECharts, and a static import would put it
         // back in the page chunk.
         const { exportMetricPanelChart } = await import('@/components/charts/export-run-chart');
+        const provenance = data && {
+          live_series_representation: data.series_representation,
+          series_descriptors: panel.descriptors,
+          input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
+          catalog_fingerprint: data.catalog_fingerprint,
+        };
         exportMetricPanelChart({
           runName,
-          provenance: data
-            ? {
-                series_representation: SERIES_REPRESENTATION,
-                series_descriptors: panel.descriptors,
-                input_revisions: [{ run_id: data.run_id, data_revision: data.data_revision }],
-                catalog_fingerprint: data.catalog_fingerprint,
-              }
-            : undefined,
+          provenance: provenance ?? undefined,
           chart: {
             metricName: panel.name,
             unit: panel.unit,

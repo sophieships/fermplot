@@ -711,3 +711,27 @@ it('reports an expired shared snapshot before an explicit refresh loads current 
   await waitFor(() => expect(result.current.comparison).not.toBeNull());
   expect(runsAPI.get).toHaveBeenCalledTimes(1);
 });
+
+it('checks the current response fingerprint when opening a v1 link', async () => {
+  vi.mocked(runsAPI.compare).mockResolvedValueOnce(
+    response({ series_representation: 'acquisition-v2', fingerprint: 'c'.repeat(64) })
+  );
+  const snapshot = {
+    series_representation: 'acquisition-v1' as const,
+    input_revisions: [{ run_id: RUN_A, data_revision: '0' }],
+    catalog_fingerprint: 'a'.repeat(64),
+    fingerprint: 'b'.repeat(64),
+  };
+  const { result } = renderHook(() =>
+    useComparisonData(
+      { runIds: [RUN_A], metrics: ['ph'], alignment: 'inoculation', snapshot },
+      vi.fn()
+    )
+  );
+  await waitFor(() =>
+    expect(result.current.error).toBe(
+      'This shared comparison no longer matches its saved parameters. Refresh to load the current comparison.'
+    )
+  );
+  expect(runsAPI.compare).toHaveBeenCalledTimes(1);
+});

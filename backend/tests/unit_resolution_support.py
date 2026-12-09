@@ -416,7 +416,7 @@ def seed_mapping(**fields) -> UUID:
 def run_data_admission(client, auth, run_id):
     """Return the run's admitted values by variable and its eligibility exclusions."""
     response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2",
         headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text

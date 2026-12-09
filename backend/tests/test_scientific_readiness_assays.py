@@ -109,7 +109,7 @@ def test_correcting_a_reported_value_keeps_the_unit_review(
     assert corrected.status_code == 200, corrected.text
     chart = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "metrics": ["glucose"]},
+        params={"series_representation": "acquisition-v2", "metrics": ["glucose"]},
         headers=headers,
     )
     assert chart.status_code == 200, chart.text

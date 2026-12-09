@@ -264,7 +264,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         mixed_comparison = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [ids["sandbox_run"], ids["company_run"]],
             },
         )
@@ -275,7 +275,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         duplicate_comparison = client.post(
             "/api/runs/compare",
             json={
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "run_ids": [ids["sandbox_run"], ids["sandbox_run"]],
             },
         )
@@ -291,7 +291,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert len(exported_rows) > 1
 
         visible_requests = {
-            "/api/runs/{run}/data?series_representation=acquisition-v1": (
+            "/api/runs/{run}/data?series_representation=acquisition-v2": (
                 "eligibility_exclusions",
                 1,
             ),
@@ -362,11 +362,11 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         ) == [("analyses", 1, "summary"), ("runs", 1, "Sandbox Visible Run")]
 
         scoped_run_data = client.get(
-            f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1"
+            f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v2"
         ).json()
         scoped_comparison = client.post(
             "/api/runs/compare",
-            json={"series_representation": "acquisition-v1", "run_ids": [ids["sandbox_run"]]},
+            json={"series_representation": "acquisition-v2", "run_ids": [ids["sandbox_run"]]},
         )
         assert scoped_run_data["variables"] == []
         assert scoped_run_data["eligibility_exclusions"][0]["run_id"] == ids["sandbox_run"]
@@ -383,7 +383,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "curation-actions",
             "curation-metrics",
             "flagged-points",
-            "data?series_representation=acquisition-v1",
+            "data?series_representation=acquisition-v2",
             "events",
             "phases",
         )

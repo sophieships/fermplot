@@ -28,7 +28,7 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(
             with scientific_read_session(engine) as db:
                 wire = Response()
                 result = runs_endpoint.get_run_data(
-                    series_representation="acquisition-v1",
+                    series_representation="acquisition-v2",
                     request=MagicMock(spec=Request),
                     run_id=str(run_id),
                     response=wire,
@@ -94,7 +94,7 @@ def test_immutable_dataset_addresses_the_server_release(guarded_database, monkey
             with scientific_read_session(engine) as db:
                 wire = Response()
                 runs_endpoint.get_run_data(
-                    series_representation="acquisition-v1",
+                    series_representation="acquisition-v2",
                     request=MagicMock(spec=Request),
                     run_id=str(run_id),
                     response=wire,

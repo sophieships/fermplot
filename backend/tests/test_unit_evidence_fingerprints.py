@@ -77,7 +77,7 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
         assert workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID) is (not remains_eligible)
         assert stale_observation_count(db) == (0 if remains_eligible else 2)
     response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1", headers=headers
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2", headers=headers
     )
     assert response.status_code == 200, response.text
     data = response.json()

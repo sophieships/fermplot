@@ -123,7 +123,7 @@ def _counted_statements() -> list[str]:
 
 def _run_data(auth, client, run_id: str):
     return client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1&max_points=10000",
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v2&max_points=10000",
         headers={"Authorization": auth},
     )
 
@@ -220,7 +220,7 @@ def test_duplicate_relative_time_persists_both_rows_flagged_and_warned(
     assert duplicate_flag["params"] == {"row_count": 2}
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v2&max_points=10000",
         headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text
@@ -306,7 +306,7 @@ def test_run_data_reports_no_warning_without_duplicates(
     )
 
     response = client.get(
-        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v1&max_points=10000",
+        f"/api/runs/{accepted['run_id']}/data?series_representation=acquisition-v2&max_points=10000",
         headers={"Authorization": ingest_auth},
     )
     assert response.status_code == 200, response.text

@@ -107,7 +107,7 @@ def _records(job_id: str) -> list[tuple]:
 def _run_data(client, auth, run_id) -> dict:
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1"},
+        params={"series_representation": "acquisition-v2"},
         headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text

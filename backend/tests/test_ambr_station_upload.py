@@ -94,7 +94,7 @@ def _import(client, auth, zip_path, run_id, *, options=None) -> dict:
 def _run_data(client, auth, run_id) -> dict:
     response = client.get(
         f"/api/runs/{run_id}/data",
-        params={"series_representation": "acquisition-v1", "max_points": 10_000},
+        params={"series_representation": "acquisition-v2", "max_points": 10_000},
         headers={"Authorization": auth},
     )
     assert response.status_code == 200, response.text
@@ -361,8 +361,7 @@ def test_a_nan_between_readings_breaks_the_plotted_line(ingest_env, client, ambr
     ]
     variable = _run_data(client, ingest_env, run_id)["temperature"]
     assert variable["original_point_count"] == 297
-    assert variable["gap_reasons"][2] == "source_unavailable"
-    assert variable["gap_reasons"].count("source_unavailable") == 1
+    assert [index for index, reason in variable["breaks"] if reason == "source_unavailable"] == [2]
     assert variable["terminal_gap_reason"] is None
 
 

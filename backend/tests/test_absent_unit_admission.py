@@ -55,7 +55,7 @@ def test_plan_activation_changes_the_immutable_run_data_address(api_key, client,
 
     def pins(detail):
         return {
-            "series_representation": "acquisition-v1",
+            "series_representation": "acquisition-v2",
             "rev": detail["data_revision"],
             "catalog": detail["catalog_fingerprint"],
             "release": detail["server_release"],
@@ -66,7 +66,7 @@ def test_plan_activation_changes_the_immutable_run_data_address(api_key, client,
             "/api/runs/compare",
             json={
                 "run_ids": [run_id],
-                "series_representation": "acquisition-v1",
+                "series_representation": "acquisition-v2",
                 "expected_revisions": [{"run_id": run_id, "expected_data_revision": pinned["rev"]}],
                 "expected_catalog_fingerprint": pinned["catalog"],
             },
