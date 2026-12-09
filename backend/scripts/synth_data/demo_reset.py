@@ -33,6 +33,7 @@ from app.models.domain import (
     RunEvent,
     Sample,
     UploadedFile,
+    Vessel,
     Workspace,
     WorkspaceMembership,
 )
@@ -120,6 +121,7 @@ def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
         "ingestion_jobs": _count(db, IngestionJob, IngestionJob.id.in_(job_ids)),
         "data_sources": len(source_ids),
         "runs": _count(db, Run, Run.workspace_id == workspace.id),
+        "vessels": _count(db, Vessel, Vessel.workspace_id == workspace.id),
         "experiments": _count(
             db,
             Experiment,
@@ -188,10 +190,12 @@ def reset_workspace(
         db.execute(
             delete(CommandReceipt).where(
                 CommandReceipt.workspace_id == workspace.id,
-                CommandReceipt.result_kind == "experiment_move",
+                (CommandReceipt.result_kind.in_(("experiment_move", "vessel")))
+                | (CommandReceipt.operation == "run.vessel.set"),
             )
         )
         db.execute(delete(Run).where(Run.workspace_id == workspace.id))
+        db.execute(delete(Vessel).where(Vessel.workspace_id == workspace.id))
         db.execute(delete(UploadedFile).where(UploadedFile.workspace_id == workspace.id))
         db.commit()
 

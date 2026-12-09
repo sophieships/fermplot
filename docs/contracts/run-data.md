@@ -556,7 +556,9 @@ The frontend (`frontend/src/features/runs/lib/run-data-query.ts`, `runDataQueryK
 `GET /api/runs/{run_id}` answers `private, no-cache` with an opaque ETag for that run.
 A client compares it only for equality. The ETag changes with the representation version,
 run ID, run revision, run update time, catalog fingerprint, server release or linked
-organism update time. A request whose `If-None-Match` equals it answers `304` with no body.
+organism update time. Vessel assignments and edits advance the run revision. The
+[scale descriptors](run-calibrations.md#vessels-and-scale-descriptors) accompany the
+run detail. A request whose `If-None-Match` equals it answers `304` with no body.
 
 The frontend keys the run record by principal, workspace and run ID. It sends the cached
 ETag on each read. A record with an older revision than the cached one does not replace
@@ -565,7 +567,7 @@ own keys. Explicit revision installation removes older reading entries.
 
 ## Scientific snapshot
 
-Run data, comparison and the growth suggestion use a repeatable-read, read-only
+Run detail, run data, comparison and the growth suggestion use a repeatable-read, read-only
 snapshot independent of authentication (`backend/app/db/database.py`).
 
 - One snapshot gives the revisions, the points, the warnings and the alignment inputs. A
@@ -576,7 +578,7 @@ snapshot independent of authentication (`backend/app/db/database.py`).
   250 milliseconds per lock wait. The deadline applies at statement and commit
   boundaries. It does not bound connection checkout, network failure or rollback
   cleanup, and it does not interrupt Python processing.
-- Run data and comparison close the scientific snapshot before sending the response.
+- Run detail, run data and comparison close the scientific snapshot before sending the response.
   A spent budget or lock timeout returns `503 scientific_read_unavailable` with
   `Retry-After: 1` and `private, no-store`.
 - The growth suggestion closes its snapshot at the end of the request. Its response

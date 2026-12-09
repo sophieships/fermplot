@@ -64,3 +64,73 @@ Yield and closure evaluators read calibrations for [biomass from optical density
 
 The calibration stores a stated factor. Fitting a factor from paired observations
 and correcting nonlinear optical density readings are outside this contract.
+
+## Vessels and scale descriptors
+
+A vessel belongs to the workspace selected by `X-Workspace-ID`. Several runs in that
+workspace may name it. The database enforces the workspace match. The record gives
+total volume in liters, tank inner and impeller diameters in meters, impeller type and
+count, baffle count, sparger type and the ungassed power number for the installed
+impeller configuration. A power number comes with its origin and a reference. Optional
+equipment limits are air flow in L/min, agitation in RPM and head pressure in kPa.
+
+Workspace viewers can read `GET /api/vessels` and `GET /api/vessels/{vessel_id}`. The
+list takes `limit` and `cursor` and orders by creation time and ID, newest first. A
+workspace scientist creates a record with `POST /api/vessels` and a required
+`Idempotency-Key`. The receipt gives the new vessel ID and record revision. A scientist
+replaces or deletes it with `PUT` or `DELETE` at `/api/vessels/{vessel_id}` and its
+current `If-Match` ETag. Deletion returns `409 vessel_in_use` while any run names it.
+After deletion the vessel ID returns `404 not_found`.
+
+A scientist sets the link through `PUT /api/runs/{run_id}/vessel` with `vessel_id`. Null
+clears it. A missing or invisible run or vessel returns `404 not_found`. A link change
+advances that run's data revision. A change to a vessel advances the data revision of
+each run that names it. The commands record an audit entry for each change and leave
+the revisions unchanged on identical writes.
+
+Run detail and its exported JSON give the vessel ID and each descriptor's value, unit
+and inputs or a closed reason. Agitation and airflow each use the latest finite,
+nonnegative reading from their single eligible acquisition after curation and default
+quality selection. Multiple eligible acquisitions or coincident latest readings make
+that input unavailable. Airflow reads the `airflow_lpm` metric. A volume flow converted
+to molar units at ingestion is expressed again at its recorded volumetric reference.
+A molar flow without a stated volume basis supplies neither gas descriptor. Values on
+a stated normal or standard basis retain that basis in the input evidence.
+
+P/V uses working volume at the agitation reading's elapsed hour. Vvm uses working
+volume at the airflow reading's elapsed hour. A fixed working volume on the run's gas
+declaration takes precedence when present. Otherwise the run's volume declaration
+supplies volume through the same reader used by off-gas rates. It takes positive
+readings, interpolates within each eligible acquisition and refuses extrapolation,
+gassed levels, and uncorrected reconstructed volume. Total vessel volume is equipment
+capacity. Liquid density comes from the run volume declaration, if it names a
+density, or the `broth_density` channel at the agitation reading. The undeclared
+density defaults to 1,000 kg/m³ when no channel reading is available. Dynamic viscosity
+uses the `broth_viscosity` channel at that time, with cP converted to Pa·s, or the
+water default of 0.001 Pa·s. The results identify these defaults explicitly.
+
+Let `N` be revolutions per second (RPM divided by 60), `D` the impeller diameter,
+`T` the inner tank diameter, `Np` the declared ungassed power number, `ρ` liquid density
+and `μ` dynamic viscosity. `V` is working volume and `Q` is volumetric air flow.
+
+| Descriptor | Formula | Published basis |
+| --- | --- | --- |
+| Ungassed power (W) | `Np × ρ × N³ × D⁵` | [Oldshue (1966)][oldshue] and [Nienow (2006)][nienow] |
+| Power per working volume (W/m³) | `P / V`, with `V` in m³ | [Oldshue (1966)][oldshue] |
+| Impeller tip speed (m/s) | `π × N × D` | [Oldshue (1966)][oldshue] |
+| Vvm | `Q / V`, with `Q` in L/min and `V` in L | [Nienow (2006)][nienow] |
+| Superficial gas velocity (m/s) | `Q / (π × T² / 4)`, with `Q` in m³/s | [Nienow (2006)][nienow] |
+| Impeller Reynolds number | `ρ × N × D² / μ` | [Oldshue (1966)][oldshue] and [Nienow (2006)][nienow] |
+
+The stored power number applies to the declared configuration as a whole. The
+impeller count is recorded as equipment evidence. The latest value of an eligible
+`agitator_power` channel accompanies the estimates in its reported unit, even when
+there is no vessel link.
+
+The reasons are `no_vessel`, `no_agitation_channel`, `no_gas_flow_channel`,
+`no_power_number`, `no_working_volume`, `no_liquid_density` and `nonfinite_result`.
+An unavailable input affects only the descriptors that require it. Each computed value
+includes the numbers consumed, with units and source evidence.
+
+[oldshue]: https://doi.org/10.1002/bit.260080103
+[nienow]: https://doi.org/10.1007/s10616-006-9005-8

@@ -605,6 +605,7 @@ class TestRunEndpointsWithMocks:
     def _create_mock_run(self, **overrides):
         run = MagicMock()
         run.id = overrides.get("id", uuid4())
+        run.vessel_id = overrides.get("vessel_id")
         run.name = overrides.get("name", "Test Run")
         run.status = overrides.get("status", "completed")
         run.data_revision = overrides.get("data_revision", 0)
@@ -849,6 +850,7 @@ class TestRunEndpointsWithMocks:
         from app.api.endpoints.runs import get_run
 
         mock_db = MagicMock()
+        mock_db.scalar.return_value = None
         mock_query = MagicMock()
         mock_run = self._create_mock_run()
         mock_query.filter.return_value.filter.return_value.first.return_value = mock_run
@@ -1945,7 +1947,7 @@ class FakeRunMutationDB:
         self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
 
     def scalar(self, statement):
-        return False
+        return None
 
     def flush(self):
         self.flushes += 1
@@ -1964,6 +1966,7 @@ def _stored_run(**overrides):
         "id": uuid4(),
         "workspace_id": uuid4(),
         "experiment_id": None,
+        "vessel_id": None,
         "name": "Fed-batch 12",
         "description": "Original description",
         "status": "completed",

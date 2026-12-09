@@ -59,6 +59,7 @@ def _run():
     return SimpleNamespace(
         id=uuid4(),
         workspace_id=uuid4(),
+        vessel_id=None,
         name="Fed-batch #7",
         description=None,
         status="completed",
@@ -83,7 +84,7 @@ def _run():
 
 def _get(api_client, principal_factory, db, path, actor=None):
     actor = actor or principal_factory("viewer")
-    return api_client(principal=actor, authorization=actor, db=db).get(path)
+    return api_client(principal=actor, authorization=actor, db=db, scientific_db=db).get(path)
 
 
 def _archive(response):

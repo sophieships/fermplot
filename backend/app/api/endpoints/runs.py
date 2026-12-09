@@ -656,6 +656,11 @@ def compare_runs(
 @router.get(
     "/runs/{run_id}",
     response_model=RunDetail,
+    responses=refusal_responses(
+        503,
+        "The run detail read exceeded its budget",
+        coded_refusal("scientific_read_unavailable"),
+    ),
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -665,7 +670,7 @@ def get_run(
     response: Response,
     if_none_match: Annotated[str | None, Header()] = None,
     actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_scientific_db, scope="function"),
 ) -> RunDetail | Response:
     """Get detailed information about a specific run."""
     run = _get_scoped_run_or_404(db, run_id, actor)
@@ -688,7 +693,7 @@ def get_run(
     for name, value in cache_headers.items():
         response.headers[name] = value
 
-    return run_detail_read(db, run, catalog_fingerprint=catalog_fingerprint)
+    return run_detail_read(db, actor, run, catalog_fingerprint=catalog_fingerprint)
 
 
 @router.patch(
