@@ -24,7 +24,7 @@
     "src/features/experiments/experiments-view.tsx": 248311,
     "src/features/reports/report-detail-view.tsx": 310525,
     "src/features/reports/reports-view.tsx": 250298,
-    "src/features/runs/run-detail-view.tsx": 381848,
+    "src/features/runs/run-detail-view.tsx": 402467,
     "src/features/runs/runs-view.tsx": 274629,
     "src/features/settings/agent-credentials-view.tsx": 249109,
     "src/features/source-profiles/source-profile-view.tsx": 258137,
