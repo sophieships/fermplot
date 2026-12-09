@@ -12,7 +12,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.refusals import (
     TEXT,
     coded_refusal,
@@ -31,6 +30,7 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
 from app.services.gas_flow_check import validate_gas_catalog
+from app.services.global_commands import run_global_command
 from app.services.scientific_rate_units import (
     load_rate_units,
     lock_rate_catalogue_write,
@@ -280,10 +280,10 @@ def update_unit(
     if update.factor_ratio is not None and update.factor_ratio <= 0:
         raise Refusal(RefusalKind.INVALID, _FACTOR_NOT_POSITIVE, field="conversion_factor")
     audit = AuditContext.from_request(request, actor)
-    return run_platform_command(
+    return run_global_command(
         db,
         actor,
-        operation="unit.update",
+        audit_operation="unit.update",
         handler=lambda deadline: _stage_unit_update(db, unit_id, update, audit, deadline),
         errors=_persistence_errors(unit_id),
     )

@@ -17,7 +17,6 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.credential_commands import run_credential_command
 from app.api.session_cookies import (
     INVALID_INVITE_DETAIL,
     INVALID_PASSWORD_RESET_DETAIL,
@@ -60,6 +59,7 @@ from app.services.access_requests import (
     submit_access_request,
 )
 from app.services.audit_context import AuditContext
+from app.services.global_commands import run_global_command
 from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
@@ -100,7 +100,7 @@ def request_access(
         AuthServiceBusy: 503 ``auth_service_busy`` when the store stayed locked too long.
     """
 
-    def record() -> tuple[str, tuple[str, str]] | None:
+    def record(_deadline: float) -> tuple[str, tuple[str, str]] | None:
         access_request = submit_access_request(
             db,
             email=payload.email,
@@ -119,7 +119,7 @@ def request_access(
         )
         return str(access_request.id), notification
 
-    recorded = run_credential_command(db, record)
+    recorded = run_global_command(db, "credential", handler=record, identity_errors=True)
     if recorded is not None:
         request_id, (subject, text) = recorded
         background_tasks.add_task(
@@ -211,7 +211,7 @@ def accept_invite(
     """
     require_session_mode()
 
-    def accept() -> SignedIn:
+    def accept(_deadline: float) -> SignedIn:
         try:
             user = redeem_invite(db, payload.token)
         except InvalidInviteError as exc:
@@ -222,7 +222,7 @@ def accept_invite(
             ) from None
         return _replace_password(db, request, user, payload.password, record_invite_accepted)
 
-    session = run_credential_command(db, accept)
+    session = run_global_command(db, "credential", handler=accept, identity_errors=True)
     logger.info(
         "Accepted invite and signed in user %s (session %s)", session.user_id, session.session_id
     )
@@ -265,7 +265,7 @@ def forgot_password(
         return ForgotPasswordReceived()
     user_id, address = user.id, user.email
 
-    def issue() -> tuple[str, str] | None:
+    def issue(_deadline: float) -> tuple[str, str] | None:
         reset = reissue_password_reset(db, user)
         if reset is None:
             return None
@@ -277,7 +277,7 @@ def forgot_password(
             expires_at=reset.expires_at,
         )
 
-    message = run_credential_command(db, issue)
+    message = run_global_command(db, "credential", handler=issue, identity_errors=True)
     if message is None:
         logger.info("Password reset for user %s deactivated meanwhile; nothing sent", user_id)
         return ForgotPasswordReceived()
@@ -347,7 +347,7 @@ def reset_password(
     """
     require_session_mode()
 
-    def reset() -> SignedIn:
+    def reset(_deadline: float) -> SignedIn:
         try:
             user = redeem_password_reset(db, payload.token)
         except InvalidPasswordResetError as exc:
@@ -358,7 +358,7 @@ def reset_password(
             ) from None
         return _replace_password(db, request, user, payload.password, record_password_reset)
 
-    session = run_credential_command(db, reset)
+    session = run_global_command(db, "credential", handler=reset, identity_errors=True)
     logger.info(
         "Reset the password and signed in user %s (session %s)",
         session.user_id,

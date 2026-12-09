@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.credential_commands import CommittedRefusal, run_credential_command
 from app.api.session_cookies import (
     DEMO_UNAVAILABLE_DETAIL,
     INVALID_CREDENTIALS_DETAIL,
@@ -50,6 +49,7 @@ from app.db.database import get_db
 from app.models.domain import SessionRevocationReason, User
 from app.schemas.auth import AuthModeResponse, DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
+from app.services.global_commands import CommittedRefusal, run_global_command
 from app.services.sessions import (
     SessionError,
     SessionLifetimeExceededError,
@@ -125,7 +125,7 @@ def login(
     """
     require_session_mode()
 
-    def sign_in() -> SignedIn:
+    def sign_in(_deadline: float) -> SignedIn:
         user = find_user_by_email(db, credentials.email)
         # Verified even when no account matched: verify_password does the same work
         # against a dummy hash, so response timing does not reveal which emails exist.
@@ -154,7 +154,7 @@ def login(
         session, refresh_token = start_session(db, user, request=request)
         return signed_in(db, user, session.id, refresh_token)
 
-    session = run_credential_command(db, sign_in)
+    session = run_global_command(db, "credential", handler=sign_in, identity_errors=True)
     logger.info("Signed in user %s (session %s)", session.user_id, session.session_id)
     return publish_session(response, session)
 
@@ -184,11 +184,13 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     if claims is not None and claims.session_id is not None:
         session_id = claims.session_id
         try:
-            revoked = run_credential_command(
+            revoked = run_global_command(
                 db,
-                lambda: revoke_session(
+                "credential",
+                handler=lambda _deadline: revoke_session(
                     db, session_id, user_id=claims.subject, reason=SessionRevocationReason.LOGOUT
                 ),
+                identity_errors=True,
             )
         except (AuthServiceBusy, HTTPException) as exc:
             # Cookies are cleared either way; a store that cannot be written must not turn
@@ -239,7 +241,7 @@ def refresh_session(
         logger.warning("Refresh refused: the token names no session")
         return refused_refresh()
 
-    def rotate() -> SignedIn:
+    def rotate(_deadline: float) -> SignedIn:
         # A share lock taken before the family's row keeps User before UserSession, the
         # order password replacement uses, without queueing the demo account's visitors.
         user = share_lock_user(db, claims.subject)
@@ -261,7 +263,9 @@ def refresh_session(
         return signed_in(db, user, session_id, refresh_token)
 
     try:
-        session = run_credential_command(db, rotate)
+        session = run_global_command(
+            db, "credential", handler=rotate, identity_errors=True, commit_refusal=True
+        )
     except (CommittedRefusal, SessionError, InactiveUserError) as exc:
         logger.warning("Refresh refused for user %s: %s", claims.subject, exc)
         return refused_refresh()
@@ -309,7 +313,7 @@ def start_demo_session(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
     require_session_mode()
 
-    def start() -> SignedIn:
+    def start(_deadline: float) -> SignedIn:
         holder = live_session_user(db, request.cookies.get(JWT_REFRESH_COOKIE))
         user = resolve_demo_account(db, lock=True)
         if holder is not None and holder != user.id:
@@ -318,7 +322,7 @@ def start_demo_session(
         return signed_in(db, user, session.id, refresh_token)
 
     try:
-        session = run_credential_command(db, start)
+        session = run_global_command(db, "credential", handler=start, identity_errors=True)
     except DemoAccountUnsafeError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=DEMO_UNAVAILABLE_DETAIL

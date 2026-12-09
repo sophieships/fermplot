@@ -22,7 +22,6 @@ from fastapi import (
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
@@ -56,6 +55,7 @@ from app.services.access_requests import (
     replayed_approval,
 )
 from app.services.audit_context import AuditContext
+from app.services.global_commands import run_global_command
 from app.services.identity_audit import (
     record_access_request_decided,
     record_invite_issued,
@@ -246,10 +246,10 @@ def approve_request(
         record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at, strict=True)
         return _Approval(access_request, result.user, invite, result)
 
-    approval = run_platform_command(
+    approval = run_global_command(
         db,
         principal,
-        operation="access_request.approve",
+        audit_operation="access_request.approve",
         handler=stage,
         serializer=lambda: lock_identity_writes(db),
         errors=access_request_errors(request_id),
@@ -302,10 +302,10 @@ def decline_request(
         record_access_request_decided(db, ctx, access_request, strict=True)
         return access_request
 
-    access_request = run_platform_command(
+    access_request = run_global_command(
         db,
         principal,
-        operation="access_request.decline",
+        audit_operation="access_request.decline",
         handler=stage,
         errors=access_request_errors(request_id),
     )

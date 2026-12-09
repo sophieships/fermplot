@@ -201,9 +201,8 @@ experiment and revision names, and timestamp column defaults.
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
   `db.commit()` (as in `api/endpoints/response_preview.py`) is not copied into new code.
-  Global writes (settings, units, metrics, organisms, users, access requests) go through
-  `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
-  instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
+  Platform and credential writes go through `run_global_command`
+  (`services/global_commands.py`, `docs/contracts/workspace-writer-inventory.md`).
   `make lint-session-commits` fails any other commit in `backend/app` that
   `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
