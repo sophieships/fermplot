@@ -101,7 +101,7 @@ def _structural_rows(connection) -> dict[str, set]:
 
 @pytest.mark.integration
 def test_metric_alternative_names_and_titer_roles_round_trip(guarded_database):
-    previous = "viable_cell_units_20261209"
+    previous = "analyser_metrics_20261209_01"
     target = prepared_target(guarded_database, "metric_defaults", previous)
     engine = create_engine(target.migration_database_url)
     metrics = text("""
@@ -155,7 +155,7 @@ def test_metric_alternative_names_and_titer_roles_round_trip(guarded_database):
         with engine.begin() as connection:
             assert connection.execute(metrics).all() == [
                 ("product_active_titer", None, []),
-                ("product_cell_content", None, ["Cell-bound product"]),
+                ("product_cell_content", "peak", ["Cell-bound product"]),
                 ("product_mass_fraction", None, []),
             ]
             assert (

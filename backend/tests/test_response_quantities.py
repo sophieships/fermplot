@@ -336,7 +336,7 @@ def test_active_harvest_titer_can_be_authored_alongside_the_existing_titer(
     assert created.status_code == 200, created.text
     existing = _versions(client, experiment)["Harvest titer"]
 
-    previous = "viable_cell_units_20261209"
+    previous = "analyser_metrics_20261209_01"
     rolled_back = _alembic(guarded_database, "downgrade", previous)
     assert rolled_back.returncode == 0, rolled_back.stderr
     upgraded = _alembic(guarded_database, "upgrade", "head")

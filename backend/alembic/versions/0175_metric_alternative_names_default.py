@@ -4,7 +4,7 @@ Alpha needs no corpus reload. Register and activate the pilot plan again after
 the catalog epoch advances. Affected response results can be recomputed from
 the retained observations. Existing response specifications keep their metric IDs.
 Upgrade preserves any existing non-null role on the three metrics. Downgrade clears
-their roles once no stored harvest titer references them.
+the product role once no stored harvest titer references them.
 """
 
 import sqlalchemy as sa
@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from alembic import op
 
 revision = "metric_titer_defaults_20261209"
-down_revision = "viable_cell_units_20261209"
+down_revision = "analyser_metrics_20261209_01"
 branch_labels = None
 depends_on = None
 
@@ -71,7 +71,8 @@ def downgrade() -> None:
         )
     bind.execute(
         sa.text("""
-            UPDATE measurement_types SET analysis_role = NULL WHERE code IN :codes
+            UPDATE measurement_types SET analysis_role = NULL
+            WHERE code IN :codes AND analysis_role = 'product'
         """).bindparams(_TITER_CODES)
     )
     op.alter_column(
