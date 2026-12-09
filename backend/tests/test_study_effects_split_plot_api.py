@@ -16,16 +16,17 @@ def split_plot(study):
     refresh_effects_values(study, (10, 12, 15, 16, 11, 14, 13, 15))
 
     def declare(*, labels=("P1", "P1", "P3", "P3", "P2", "P2", "P4", "P4"), **plan):
-        study.write(
-            "PUT",
-            "/design-units",
-            {
-                "units": [
-                    {"id": unit["id"], "whole_plot_label": label}
-                    for unit, label in zip(units, labels, strict=True)
-                ]
-            },
-        )
+        if labels is not None:
+            study.write(
+                "PUT",
+                "/design-units",
+                {
+                    "units": [
+                        {"id": unit["id"], "whole_plot_label": label}
+                        for unit, label in zip(units, labels, strict=True)
+                    ]
+                },
+            )
         study.write(
             "PUT",
             "/analysis-plan",
@@ -95,6 +96,7 @@ def test_split_plot_reference(study, split_plot):
         (("P1", "P1", "P3", "P3", "P2", "P4", "P4", "P2"), "split_plot_whole_factor_varies"),
         (("P1", "P1", "P3", "P3", "P1", "P2", "P4", "P4"), "split_plot_unequal_size"),
         (("P1", "P1", "P3", "P3", "P2", None, "P4", "P4"), "split_plot_missing_unit"),
+        pytest.param(None, "split_plot_missing_unit", id="strata-without-labels"),
     ],
 )
 def test_split_plot_declaration_refusals(study, split_plot, labels, reason):
@@ -102,6 +104,7 @@ def test_split_plot_declaration_refusals(study, split_plot, labels, reason):
     declare(labels=labels)
     response = study.effects()
     assert (response["outcome"], response["refusal"]["reason"]) == ("refused", reason)
+    assert response["fit"] is None
 
 
 @pytest.mark.parametrize("study", ["factorial"], indirect=True)
@@ -139,3 +142,8 @@ def test_split_plot_missing_subplot_setting_and_blocked_model(study, split_plot)
 
     study.write("PUT", "/design-units", {"units": [{"id": units[0]["id"], "block_label": "B1"}]})
     assert study.effects()["refusal"]["reason"] == "split_plot_with_blocks"
+
+    study.write(
+        "PUT", "/design-units", {"units": [{"id": units[0]["id"], "whole_plot_label": None}]}
+    )
+    assert study.effects()["refusal"]["reason"] == "split_plot_missing_unit"

@@ -337,6 +337,7 @@ def study_effects(
         unit_symbols or {},
         model,
         codings,
+        factor_strata_declared=bool(plan and plan.factor_strata),
         planned_units=planned_units,
         unexecuted_units=unexecuted_units,
     )

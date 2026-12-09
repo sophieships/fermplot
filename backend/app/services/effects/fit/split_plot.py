@@ -34,17 +34,19 @@ class SplitPlot:
         unit_ids: Sequence[str],
     ) -> "SplitPlot | Refusal":
         """Require equal whole-plot replication and the same complete subplot grid."""
-        if design.blocked:
-            return Refusal(RefusalReason.SPLIT_PLOT_WITH_BLOCKS)
         whole = [i for i, name in enumerate(design.factors) if strata.get(name) == "whole_plot"]
         sub = [i for i, name in enumerate(design.factors) if strata.get(name) == "sub_plot"]
         if not whole or not sub or len(whole) + len(sub) != len(design.factors):
             return Refusal(RefusalReason.SPLIT_PLOT_FACTOR_STRATA)
+        if not labels:
+            return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT)
         plots: dict[str, list[int]] = defaultdict(list)
         for i, label in enumerate(labels):
             if label is None:
                 return Refusal(RefusalReason.SPLIT_PLOT_MISSING_UNIT, unit_id=unit_ids[i])
             plots[label].append(i)
+        if design.blocked:
+            return Refusal(RefusalReason.SPLIT_PLOT_WITH_BLOCKS)
         groups = list(plots.values())
         for group in groups:
             for i in whole:

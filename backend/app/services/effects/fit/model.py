@@ -96,7 +96,9 @@ class StudyEffectsDesign:
     ) -> None:
         self.units = sorted(units, key=lambda unit: unit.unit_id)
         names = tuple(factors)
-        split = any(unit.whole_plot_label is not None for unit in self.units)
+        split = factor_strata is not None or any(
+            unit.whole_plot_label is not None for unit in self.units
+        )
         check_study_units(self.units, names)
         self.planned = [
             (unit.block, tuple(unit.levels[name] for name in names)) for unit in self.units
@@ -254,7 +256,12 @@ def fit_study_effects(
     check_study_units(units, tuple(factors))
     shape, numeric = effects_coding_defaults(units, factors, declared_numeric, model)
     design = StudyEffectsDesign(
-        units, factors, model, numeric_factors=numeric, shape=shape, factor_strata=factor_strata
+        units,
+        factors,
+        model,
+        numeric_factors=numeric,
+        shape=shape,
+        factor_strata=factor_strata or None,
     )
     return fit_effects_design(
         design,

@@ -82,10 +82,12 @@ plan revision.
 
 ## Balanced split plots
 
-An admitted unit's whole-plot label selects split-plot analysis. The plan marks every
-active factor as `whole_plot` or `sub_plot`, with at least one of each. With no labels,
-the independent-units fit and read stay at model version 25. Split plots use version 26.
-The input digest includes the factor strata and unit labels.
+An admitted unit's whole-plot label or a factor stratum in the plan selects split-plot
+analysis. The plan marks every active factor as `whole_plot` or `sub_plot`, with at
+least one of each. With valid factor strata, the read refuses with `split_plot_missing_unit`
+if no admitted unit has a label or any admitted unit lacks one. A design with neither
+labels nor declared strata uses the independent-units fit and read at model version 25.
+Split plots use version 26. The input digest includes the factor strata and unit labels.
 
 Each whole plot has one combination of whole-plot factor levels. Every combination
 of those levels has the same number of whole plots. Each plot contains the same

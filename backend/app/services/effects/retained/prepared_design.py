@@ -128,6 +128,7 @@ def prepare_effects_design(
     model: EffectsModel | None,
     codings: Mapping[UUID, FactorCoding],
     *,
+    factor_strata_declared: bool = False,
     planned_units: Sequence[StudyUnit] | None = None,
     unexecuted_units: Sequence[PreparedUnit] = (),
 ) -> PreparedEffectsDesign:
@@ -164,8 +165,10 @@ def prepare_effects_design(
             add(unit, run)
     units = []
     factor_units: list[set[UUID | None]] = [set() for _ in factors]
-    design.split_plot = any(unit.whole_plot_label is not None for unit in archived) or any(
-        unit.whole_plot_label is not None for pairs in members.values() for unit, _ in pairs
+    design.split_plot = (
+        factor_strata_declared
+        or any(unit.whole_plot_label is not None for unit in archived)
+        or any(unit.whole_plot_label is not None for pairs in members.values() for unit, _ in pairs)
     )
     if design.split_plot:
         for unit in archived:
@@ -341,11 +344,15 @@ def select_effects_model(
         model,
         numeric_factors=design.numeric_factors,
         shape=design.shape,
-        factor_strata={
-            factor.name: factor_strata[factor.id]
-            for factor in factors
-            if factor_strata is not None and factor.id in factor_strata
-        },
+        factor_strata=(
+            {
+                factor.name: factor_strata[factor.id]
+                for factor in factors
+                if factor_strata is not None and factor.id in factor_strata
+            }
+            if design.split_plot
+            else None
+        ),
     )
 
 
