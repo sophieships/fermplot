@@ -44,14 +44,7 @@ SPECIES_KINDS: tuple[str, ...] = get_args(SpeciesQuantityKind)
 PLAIN_KINDS: tuple[str, ...] = get_args(PlainQuantityKind)
 GAS_FLOW_KINDS: frozenset[str] = frozenset(get_args(GasFlowQuantityKind))
 CUMULATIVE_KINDS: frozenset[str] = frozenset(
-    {
-        "cumulative_amount_delivered",
-        "cumulative_amount_removed",
-        "cumulative_mass_delivered",
-        "cumulative_net_gas_exchange",
-        "cumulative_volume_delivered",
-        "cumulative_volume_withdrawn",
-    }
+    kind for kind in (*SPECIES_KINDS, *PLAIN_KINDS) if kind.startswith("cumulative_")
 )
 
 TITER_MASS_CONCENTRATION_UNIT = "g/L"
