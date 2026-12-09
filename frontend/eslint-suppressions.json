@@ -42,11 +42,6 @@
       "count": 1
     }
   },
-  "src/features/boards/components/board-item-card.tsx": {
-    "fermplot/no-helper-text": {
-      "count": 1
-    }
-  },
   "src/features/boards/components/publication-dialog.tsx": {
     "fermplot/no-helper-text": {
       "count": 1
