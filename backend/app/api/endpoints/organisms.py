@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_catalog_command
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
@@ -31,6 +30,7 @@ from app.schemas.organisms import (
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
+from app.services.global_commands import lock_catalog, run_global_command
 
 router = APIRouter()
 
@@ -185,7 +185,7 @@ def create_organism(
     """Add a species to the catalogue."""
     audit = AuditContext.from_request(request, actor)
 
-    def stage() -> OrganismRead:
+    def stage(_deadline: float) -> OrganismRead:
         if db.get(Organism, organism.code) is not None:
             raise Refusal(RefusalKind.CONFLICT, "organism_code_taken", organism_code=organism.code)
         _refuse_clashes(db, organism.code, organism.scientific_name, organism.ncbi_taxonomy_id)
@@ -204,7 +204,13 @@ def create_organism(
         db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return run_catalog_command(db, actor, _CATALOG_LOCK, stage, operation="organism.create")
+    return run_global_command(
+        db,
+        actor,
+        handler=stage,
+        audit_operation="organism.create",
+        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
+    )
 
 
 @router.patch(
@@ -233,7 +239,7 @@ def update_organism(
     audit = AuditContext.from_request(request, actor)
     changes = update.model_dump(exclude_unset=True)
 
-    def stage() -> OrganismRead:
+    def stage(_deadline: float) -> OrganismRead:
         row = _organism_or_404(db, organism_code)
         before = _snapshot(row)
         _refuse_clashes(
@@ -257,4 +263,10 @@ def update_organism(
             db.refresh(row)
         return OrganismRead.model_validate(row)
 
-    return run_catalog_command(db, actor, _CATALOG_LOCK, stage, operation="organism.update")
+    return run_global_command(
+        db,
+        actor,
+        handler=stage,
+        audit_operation="organism.update",
+        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
+    )

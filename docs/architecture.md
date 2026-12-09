@@ -195,7 +195,7 @@ The list covers worker, loader and maintenance transactions as well as some rout
 Rule: `docs/agents/write-path.md` and `docs/contracts/workspace-writer-inventory.md`.
 Reason: ADR-0002.
 
-## Platform commands and credential commands have their own runners
+## Platform and credential writes share one runner
 
 See [platform and credential writes](agents/write-path.md#platform-and-credential-writes).
 

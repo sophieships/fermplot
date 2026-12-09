@@ -77,13 +77,10 @@ audit row through `execute_bounded_command` after rollback.
 
 ## Platform and credential writes
 
-Platform writes (metrics, units, roles, settings) use `run_platform_command` in
-`api/command_routes.py`. Platform data has no workspace to lock or to own a receipt.
-The request's admission check supplies platform-admin authority. The runner commits the
-change and any audit entries the handler stages. See the inventory's
-[no-op rule](../contracts/workspace-writer-inventory.md#audit-trail).
-
-Credential writes, such as sign-in and password reset, use a third runner with the
-same bounded transaction and no authority check, receipt or idempotency key.
+Platform and credential writes use `run_global_command` in `services/global_commands.py`.
+Platform routes supply admitted platform-admin authority. Credential handlers verify any
+credential or proof the caller supplies. The runner commits the change and any audit rows the
+handler stages in one bounded transaction, with no workspace receipt. See the inventory's
+[platform command rules](../contracts/workspace-writer-inventory.md#platform-commands).
 
 Decision: ADR-0003.

@@ -33,7 +33,7 @@ from app.schemas.experiment_responses import SystemRefreshRequest
 from app.services import system_command_audit
 from app.services.command_receipts import CommandRequest, replay_command
 from app.services.command_transactions import CommandBusyError
-from app.services.platform_commands import execute_platform_command
+from app.services.global_commands import run_global_command
 from app.services.system_recompute import execute_system_command
 from tests.response_fixtures import (
     _activate_plan,
@@ -300,10 +300,10 @@ def test_database_confines_system_memberships_receipts_jobs_and_batches(retained
 def test_platform_runner_refuses_the_system_identity(responses):
     _, engine, _, _ = responses
     with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        execute_platform_command(
+        run_global_command(
             db,
             actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            operation="unit.update",
+            audit_operation="unit.update",
             handler=lambda _: pytest.fail("System reached the platform handler"),
             serializer=lambda: pytest.fail("System reached the platform serializer"),
         )
@@ -353,10 +353,10 @@ def test_refusal_survives_a_busy_audit_write(responses, monkeypatch, caplog, bus
 
     monkeypatch.setattr(system_command_audit, "stage_required_audit", stage_after_contention)
     with Session(engine) as db, pytest.raises(HTTPException) as refused:
-        execute_platform_command(
+        run_global_command(
             db,
             actor=system_principal(DEVELOPMENT_SANDBOX_ID),
-            operation="unit.update",
+            audit_operation="unit.update",
             handler=lambda _: pytest.fail("System reached the platform handler"),
         )
     assert (refused.value.status_code, refused.value.detail) == (

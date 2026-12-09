@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.species_rows import SEED, SeedRow, seed_rows
 from app.kernel.refusals import Refusal
 from app.models.domain import Species, SpeciesPart
-from app.services.platform_commands import lock_catalog
+from app.services.global_commands import lock_catalog
 from app.services.species import CATALOG_LOCK, load_catalog
 from app.services.species_rules import accept, check_species
 

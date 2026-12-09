@@ -5,7 +5,6 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.refusals import coded_refusal, refusal_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
@@ -18,6 +17,7 @@ from app.schemas.auth import Principal
 from app.schemas.common import JsonInteger, ResponseModel
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.global_commands import run_global_command
 
 router = APIRouter()
 _SETTING_MISSING = refusal_responses(404, "No such setting", coded_refusal("setting_not_found"))
@@ -110,7 +110,7 @@ def update_setting(
             key=setting.key, value=setting.value, description=setting.description
         )
 
-    return run_platform_command(db, actor, operation="setting.update", handler=handler)
+    return run_global_command(db, actor, audit_operation="setting.update", handler=handler)
 
 
 @router.get("/settings/timezone/default")

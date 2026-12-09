@@ -145,7 +145,7 @@ when it admits work.
 runner for `experiment.responses.system_refresh`. This operation alone accepts
 the system identity. The runner checks the active workspace and the active
 identity with plain reads, and applies the regular visibility and responses
-capability checks. Workspace role checks and the platform runner refuse the identity.
+capability checks. Workspace role checks and global platform commands refuse the identity.
 The database excludes it from memberships and platform role grants and limits its
 receipts to this operation.
 
@@ -162,21 +162,21 @@ server logs the audit error.
 
 ## Platform commands
 
-Global writes (settings, units, metrics, organisms, species, user administration and
-access-request decisions) have no workspace owner, and `command_receipts.workspace_id` is non-null, so
-they run outside the workspace runner (ADR-0003). A route calls `run_platform_command`
-(`app/api/command_routes.py`), which applies the route's error translation after the
-rollback around `execute_platform_command` (`app/services/platform_commands.py`).
-`require_platform_admin` supplies the admitted platform role. In one transaction under
-the same command budget the runner:
+Platform and credential writes have no workspace owner. Both use
+`run_global_command` (`app/services/global_commands.py`, ADR-0003), which commits
+once under the command budget and applies the route's error translation after
+rollback. Platform writes cover settings, units, metrics, organisms, species, user
+administration and access-request decisions. `require_platform_admin` supplies the
+admitted role. The runner:
 
 - takes the serializer the route passes, if any. The serializer must take a
   transaction-scoped lock such as `pg_advisory_xact_lock`.
-- runs the handler, which stages its changes and any global audit rows with `strict=True`,
-  and commits once.
+- runs the handler, which stages its changes and any global audit rows with `strict=True`.
 
 It writes no receipt, so each audit row carries the caller's `principal_id` and a null
 `receipt_id`. Admission refuses an invalid credential or a missing admin grant.
+An admitted delegated credential reaching the runner receives `401 credential_revoked`.
+A refused system identity's attempt gets its own audit row named by `audit_operation`.
 Contention answers `409 command_busy` with `Retry-After: 1`. A catalogue handler
 answers `404` for a code that does not exist.
 
@@ -203,14 +203,13 @@ shows the account's current profile.
 
 The public credential writes (sign-in, sign-out, refresh, demo entry, request access,
 accept invite, forgot password and password reset, in `app/api/endpoints/auth.py` and
-`app/api/endpoints/auth_recovery.py`) run through `run_credential_command`
-(`app/api/credential_commands.py`). It runs the handler in `execute_bounded_command`'s
-budgeted single-commit transaction with no authority re-check, no receipt and no
-`Idempotency-Key`. The handler re-checks the credential it was given after locking the
-account. Contention answers `503 auth_service_busy` with `Retry-After: 1` and any other
-database error `503`, both committing nothing. A handler that must persist a revocation
-before refusing (a reused refresh token, an exceeded session lifetime, an unsafe demo
-account) raises `CommittedRefusal`, which commits first.
+`app/api/endpoints/auth_recovery.py`) use the global runner's credential authority.
+The handler checks any credential or proof the caller supplies and rechecks it after
+locking the account when required. These routes store no receipt or `Idempotency-Key`. With
+`identity_errors`, contention answers `503 auth_service_busy` with `Retry-After: 1`
+and other database errors answer `503`, both committing nothing. Refresh sets
+`commit_refusal` so a `CommittedRefusal` commits a revocation before answering
+(a reused refresh token, an exceeded session lifetime or an unsafe demo account).
 
 Credential writers lock the `users` row before any `user_sessions` row: sign-in and
 password replacement lock it for update, refresh share-locks it.
@@ -344,8 +343,8 @@ does:
   transaction; a grant that changes nothing records nothing. A corpus replacement
   (`db/corpus/replace.py`) records each account's move as `membership_revoked` in the
   retired workspace and `membership_assigned` in its replacement; a service principal's
-  membership is moved without a record. These commands run with no principal, so they do
-  not use the platform runner. The development seed (`db/seeds/runner.py`), which refuses outside
+  membership is moved without a record. These commands run with no principal.
+  The development seed (`db/seeds/runner.py`), which refuses outside
   `ENV=development`, writes its persona memberships without audit.
 
 ## Operator commands

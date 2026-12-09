@@ -9,10 +9,10 @@ from fastapi import HTTPException
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.db.transaction_budget import TransactionBudgetExceeded
 from app.kernel.refusals import Refusal
 from app.models.domain import User
+from app.services.global_commands import run_global_command
 from app.services.users import lock_user
 from tests.factories.platform_admins import create_platform_admin
 
@@ -39,7 +39,7 @@ def platform(guarded_database, monkeypatch):
 
 def _outcome(db, actor, handler, **options):
     try:
-        run_platform_command(db, actor, operation="user.update", handler=handler, **options)
+        run_global_command(db, actor, audit_operation="user.update", handler=handler, **options)
     except HTTPException as exc:
         return exc.status_code, exc.detail, exc.headers
     except Refusal as exc:
@@ -64,10 +64,10 @@ def _wait_until(deadline):
 def test_platform_command_commits_the_handler_and_returns_its_result(platform):
     engine, first, second = platform
     with Session(engine) as db:
-        result = run_platform_command(
+        result = run_global_command(
             db,
             first,
-            operation="user.update",
+            audit_operation="user.update",
             handler=lambda deadline: _rename(db, second.id, "renamed") or "done",
         )
     assert result == "done"

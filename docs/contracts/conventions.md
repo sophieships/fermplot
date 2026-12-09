@@ -113,8 +113,8 @@ builds the document:
 - `require_idempotency_key` or `optional_idempotency_key`: `409`.
 
 A route whose endpoint or dependencies call the workspace command runner (through
-`run_scoped_command` or `replay_command`) or the platform command runner (through
-`run_platform_command`) also declares `409 command_busy` (the `CommandBusy` body) with
+`run_scoped_command` or `replay_command`) or call `run_global_command` with
+`require_platform_admin` admission declares `409 command_busy` (the `CommandBusy` body) with
 the optional `Retry-After` header it sets. `declare_shared_refusals` finds these routes
 by following the functions each endpoint references in its code; an idempotency key or a
 platform-admin dependency alone does not declare `command_busy`.

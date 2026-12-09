@@ -5,7 +5,7 @@ between units. It also states how a channel of a source gets its metric mapping,
 which observations one plotted series holds.
 
 The catalog of metrics, units and species is platform data. A platform admin changes it through
-the platform runner, `run_platform_command`. Its rules are in
+the global runner, `run_global_command`. Its rules are in
 `workspace-writer-inventory.md`, "Platform commands".
 
 ## Metric identity

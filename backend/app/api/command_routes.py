@@ -2,7 +2,7 @@
 
 import inspect
 from collections.abc import Callable, Coroutine, Generator, Iterable, Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from types import CodeType, FunctionType, ModuleType
 from typing import Any
@@ -55,7 +55,7 @@ from app.services.command_receipts import (
     _execute_command,
     replay_command,
 )
-from app.services.platform_commands import execute_platform_command, lock_catalog
+from app.services.global_commands import run_global_command
 
 RouteHandler = Callable[[Request], Coroutine[object, None, Response]]
 
@@ -325,38 +325,6 @@ def run_command(
     )
 
 
-def run_platform_command[ResultT](
-    db: Session,
-    actor: Principal,
-    *,
-    operation: str,
-    handler: Callable[[float], ResultT],
-    serializer: Callable[[], None] | None = None,
-    errors: AbstractContextManager[object] = nullcontext(),
-) -> ResultT:
-    """Run an admitted platform command and translate domain errors after rollback.
-
-    ``errors`` wraps the whole command, so a translated refusal leaves nothing staged.
-    """
-    with errors:
-        return execute_platform_command(
-            db, actor=actor, operation=operation, handler=handler, serializer=serializer
-        )
-
-
-def run_catalog_command[ResultT](
-    db: Session, actor: Principal, lock_key: int, stage: Callable[[], ResultT], *, operation: str
-) -> ResultT:
-    """Run a platform command on one global catalogue under that catalogue's lock."""
-    return run_platform_command(
-        db,
-        actor,
-        operation=operation,
-        handler=lambda _deadline: stage(),
-        serializer=lambda: lock_catalog(db, lock_key),
-    )
-
-
 def command_receipt[ReceiptT: CommandReceiptRead[Any]](
     receipt: CommandReceipt, model: type[ReceiptT], *, result: BaseModel
 ) -> ReceiptT:
@@ -435,7 +403,6 @@ def declare_idempotency_keys(routes: Iterable[RouteContext], document: dict[str,
 _RUNNERS: tuple[Callable[..., object], ...] = (
     _execute_command,
     replay_command,
-    execute_platform_command,
 )
 
 
@@ -463,11 +430,13 @@ def _referenced(function: FunctionType) -> Iterator[object]:
         yield value
 
 
-def _reaches_runner(call: object, seen: set[int]) -> bool:
+def _reaches_runner(
+    call: object, seen: set[int], runners: tuple[Callable[..., object], ...]
+) -> bool:
     # Read from the code each function references: a route's runner is called in its body,
     # not taken as a dependency.
     call = inspect.unwrap(call) if callable(call) else call
-    if any(call is runner for runner in _RUNNERS):
+    if any(call is runner for runner in runners):
         return True
     if (
         not isinstance(call, FunctionType)
@@ -476,12 +445,14 @@ def _reaches_runner(call: object, seen: set[int]) -> bool:
     ):
         return False
     seen.add(id(call))
-    return any(_reaches_runner(value, seen) for value in _referenced(call))
+    return any(_reaches_runner(value, seen, runners) for value in _referenced(call))
 
 
-def _runs_command(dependant: Dependant, seen: set[int]) -> bool:
-    return _reaches_runner(dependant.call, seen) or any(
-        _runs_command(inner, seen) for inner in dependant.dependencies
+def _runs_command(
+    dependant: Dependant, seen: set[int], runners: tuple[Callable[..., object], ...]
+) -> bool:
+    return _reaches_runner(dependant.call, seen, runners) or any(
+        _runs_command(inner, seen, runners) for inner in dependant.dependencies
     )
 
 
@@ -514,7 +485,12 @@ def declare_shared_refusals(routes: Iterable[RouteContext], document: dict[str, 
         for dependency, status_code, description in _SHARED_REFUSALS:
             if _takes(route.dependant, dependency):
                 declared.setdefault(status_code, description)
-        command = _runs_command(route.dependant, set())
+        runners = (
+            (*_RUNNERS, run_global_command)
+            if _takes(route.dependant, require_platform_admin)
+            else _RUNNERS
+        )
+        command = _runs_command(route.dependant, set(), runners)
         if command:
             declared[409] = f"{declared.get(409, _CONFLICT)}, or was busy"
         assert route.methods is not None

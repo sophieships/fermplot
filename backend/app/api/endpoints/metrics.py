@@ -8,11 +8,10 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_platform_command
 from app.api.endpoints.metric_reads import (
     METRIC_MISSING,
     build_metric_response,
@@ -47,6 +46,7 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 from app.services.gas_flow_check import canonical_unit_problem
+from app.services.global_commands import lock_catalog, run_global_command
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 from app.services.scientific_catalog import METRIC_ROLE_IN_USE, require_unused_harvest_titer_metric
 
@@ -193,15 +193,12 @@ def _run_catalog_command[ResultT](
     operation: str,
     conflict: tuple[str, str] = _CONCURRENT_UPDATE,
 ) -> ResultT:
-    def lock_catalogue() -> None:
-        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _CATALOG_LOCK})
-
-    return run_platform_command(
+    return run_global_command(
         db,
         actor,
-        operation=operation,
+        audit_operation=operation,
         handler=lambda _deadline: stage(),
-        serializer=lock_catalogue,
+        serializer=lambda: lock_catalog(db, _CATALOG_LOCK),
         errors=_integrity_conflict(*conflict),
     )
 
