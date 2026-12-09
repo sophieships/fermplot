@@ -14,7 +14,9 @@ depends_on = None
 
 _TABLE = "run_volume_sources"
 _DENSITY = "chk_run_volume_sources_density_form"
+_DENSITY_POSITIVE = "chk_run_volume_sources_density_positive"
 _EVAPORATION = "chk_run_volume_sources_evaporation"
+_DENSITY_VALUE_CHECK = "density_g_per_l IS NULL OR density_g_per_l > 0"
 _DENSITY_CHECK = (
     "(source <> 'weight_over_density' OR density_form IS NOT NULL) "
     "AND ({allowed} OR density_form IS NULL) "
@@ -43,6 +45,7 @@ def upgrade() -> None:
     _replace_checks(
         _DENSITY_CHECK.format(allowed=allowed), _EVAPORATION_CHECK.format(allowed=allowed)
     )
+    op.create_check_constraint(_DENSITY_POSITIVE, _TABLE, _DENSITY_VALUE_CHECK)
 
 
 def downgrade() -> None:
@@ -63,3 +66,4 @@ def downgrade() -> None:
             "Remove those inputs before downgrading."
         )
     _replace_checks(density, evaporation)
+    op.drop_constraint(_DENSITY_POSITIVE, _TABLE, type_="check")

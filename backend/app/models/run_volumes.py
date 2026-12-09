@@ -97,6 +97,10 @@ class RunVolumeSource(Base):
             name="chk_run_volume_sources_density_range",
         ),
         CheckConstraint(
+            "density_g_per_l IS NULL OR density_g_per_l > 0",
+            name="chk_run_volume_sources_density_positive",
+        ),
+        CheckConstraint(
             "density_source IS NULL OR length(btrim(density_source)) > 0",
             name="chk_run_volume_sources_density_source",
         ),

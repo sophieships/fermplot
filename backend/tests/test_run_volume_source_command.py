@@ -230,6 +230,24 @@ def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metri
         (lambda: _weight_over_density(broth_mass_tared=False), "broth_mass_tared"),
         (lambda: _weight_over_density({**CONSTANT, "source": "  "}), "density.source"),
         (
+            lambda: {
+                "source": "measured",
+                "metric_id": _metric("vessel_volume"),
+                "reading": "ungassed_volume",
+                "density": {**CONSTANT, "g_per_l": 0},
+            },
+            "density.g_per_l",
+        ),
+        (
+            lambda: {
+                "source": "reconstructed",
+                "metric_id": _metric("vessel_volume"),
+                "gas_and_evaporation": "not_counted",
+                "density": {"form": "value", "g_per_l": -1, "start_hours": 0, "end_hours": 5},
+            },
+            "density.g_per_l",
+        ),
+        (
             lambda: _weight_over_density(
                 {"form": "value", "g_per_l": 1050.0, "start_hours": 5, "end_hours": 4}
             ),
@@ -276,6 +294,8 @@ def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metri
         "no-density",
         "not-tared",
         "blank-constant-source",
+        "measured-zero-density",
+        "reconstructed-negative-density",
         "value-ends-before-start",
         "volume-metric-for-broth-mass",
         "volume-metric-for-density",

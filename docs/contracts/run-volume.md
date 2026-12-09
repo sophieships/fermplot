@@ -28,7 +28,7 @@ each imported run's `vessel_volume` channel. The simulator samples its liquid vo
 trajectory into the measurement CSV's `Vessel Volume (L)` column.
 
 **Density.** Weight over density requires a density. Measured and reconstructed volume
-can declare one. Density is in g/L and has three forms:
+can declare one. Density is in g/L. Values and constants must be positive.
 
 - `series`: `metric_id` names a metric of kind `density` whose channel on the run holds
   the density;
@@ -77,6 +77,7 @@ A refused declaration answers `422 volume_source_invalid` with a `message` and t
 | `broth_mass_tared` | A `weight_over_density` source does not state it, or another source does |
 | `density` | A `weight_over_density` source has none, or a `controller` source has one |
 | `density.metric_id` | No metric has the id, or it is not of kind `density` |
+| `density.g_per_l` | A density value or constant is at or below zero |
 | `density.end_hours` | A density value's range ends before it starts |
 | `density.source` | A constant density's source is blank |
 | `gas_and_evaporation` | A reconstructed source has none, or another source has one |

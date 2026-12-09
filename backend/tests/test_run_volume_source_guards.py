@@ -27,12 +27,13 @@ _EVAPORATION_METRIC = (
 _DECLARE = (
     "INSERT INTO run_volume_sources (workspace_id, run_id, source, reading, metric_id, "
     "broth_mass_tared, density_form, density_g_per_l, density_start_hours, "
-    "density_end_hours, density_source, evaporation_metric_id, evaporation_g_per_h, "
-    "evaporation_source, principal_id, actor_name, declared_at) "
+    "density_end_hours, density_source, gas_and_evaporation, evaporation_metric_id, "
+    "evaporation_g_per_h, evaporation_source, principal_id, actor_name, declared_at) "
     "SELECT workspace_id, id, CAST(:source AS text), :reading, "
     "(SELECT id FROM measurement_types WHERE code = CASE WHEN :source = 'weight_over_density' "
     "THEN 'volume_guard_mass' ELSE 'vessel_volume' END), :tared, :form, :g_per_l, "
-    ":start, :end, :density_source, :evaporation_metric, :evaporation_rate, :evaporation_source, "
+    ":start, :end, :density_source, :gas_and_evaporation, "
+    ":evaporation_metric, :evaporation_rate, :evaporation_source, "
     ":principal, 'tester', now() FROM runs WHERE id = :run RETURNING run_id"
 )
 _NONE = {
@@ -43,6 +44,7 @@ _NONE = {
     "start": None,
     "end": None,
     "density_source": None,
+    "gas_and_evaporation": None,
     "evaporation_metric": None,
     "evaporation_rate": None,
     "evaporation_source": None,
@@ -96,6 +98,35 @@ def test_the_table_refuses_an_incomplete_declaration_and_keeps_one_per_run(migra
 
     assert refused == [("23514", constraint) for _, constraint in _REFUSED]
     assert second == ("23505", "uq_run_volume_sources_run")
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        {**_MEASURED, "g_per_l": 0},
+        {
+            **_NONE,
+            "source": "reconstructed",
+            "form": "value",
+            "g_per_l": -1,
+            "start": 0,
+            "end": 5,
+            "gas_and_evaporation": "not_counted",
+        },
+    ],
+    ids=["measured-zero-density", "reconstructed-negative-density"],
+)
+def test_the_table_refuses_non_positive_density(migrated_engine, declaration):
+    run = uuid4()
+    with migrated_engine.begin() as connection:
+        connection.execute(text(_RUN), {"run": run})
+
+    assert _refused(
+        migrated_engine, _DECLARE, {**declaration, "run": run, "principal": uuid4()}
+    ) == (
+        "23514",
+        "chk_run_volume_sources_density_positive",
+    )
 
 
 @pytest.mark.parametrize(

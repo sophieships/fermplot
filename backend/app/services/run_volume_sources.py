@@ -81,6 +81,8 @@ def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[s
         return {"broth_mass_tared": None, **dict.fromkeys(_DENSITY_FIELDS)}
     if declaration.source == "controller":
         raise _refuse("density", "A controller source cannot declare a density.")
+    if isinstance(density, (DensityFromValue, DensityFromConstant)) and density.g_per_l <= 0:
+        raise _refuse("density.g_per_l", "A declared density must be positive.")
     match density:
         case DensityFromSeries():
             require_metric_kind(db, density.metric_id, ("density",), "density.metric_id", _refuse)
