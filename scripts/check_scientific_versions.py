@@ -102,10 +102,12 @@ class Tree:
                 return node.value
         return None
 
-    def version(self, path: str, name: str) -> int | str | None:
-        """Return the literal a version constant is assigned on this side, or None."""
+    def version(self, path: str, name: str) -> int | None:
+        """Return the literal integer assigned to a version constant, or None."""
         value = self._assignment(path, name)
-        return value.value if isinstance(value, ast.Constant) else None
+        if isinstance(value, ast.Constant) and type(value.value) is int:
+            return value.value
+        return None
 
     def balance_method_versions(self) -> dict[str, int]:
         """Return each balance method's version from its registry entry."""
