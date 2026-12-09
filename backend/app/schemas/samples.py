@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
-from app.core.quality import MeasurementQuality
+from app.core.quality import ASSAY_QUALITY_BEFORE_RULES, MeasurementQuality
 from app.core.withdrawal_kinds import WithdrawalKind
 from app.schemas.choice_coverage import NotAChoice
 from app.schemas.common import Closed, FiniteNumber, InstantText, ResponseModel, Revision
@@ -209,6 +209,8 @@ class AssayResultCreateRequest(AssayValue):
         reserved = {"scientific_unit_evidence", "scientific_unit_review"}
         if self.metadata is not None and reserved & self.metadata.keys():
             raise ValueError("Scientific unit evidence is server-owned")
+        if self.metadata is not None and ASSAY_QUALITY_BEFORE_RULES in self.metadata:
+            raise ValueError("Assay quality rule evidence is server-owned")
         return self
 
 

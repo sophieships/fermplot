@@ -35,7 +35,11 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_frame_hours import hours_on_origin
-from app.services.sample_writes import convert_assay_value, withdrawal_kind_origin
+from app.services.sample_writes import (
+    convert_assay_value,
+    lock_assay_metrics,
+    withdrawal_kind_origin,
+)
 from app.services.sample_writes import (
     create_assay_result as write_assay_result,
 )
@@ -271,6 +275,7 @@ def create_assay_result(
         unit_id=payload.unit_id,
         unit_symbol=payload.unit_symbol,
     )
+    lock_assay_metrics(db, [metric.id])
     result_metadata = dict(payload.metadata) if payload.metadata is not None else {}
     if payload.note is not None:
         result_metadata["note"] = payload.note
@@ -443,13 +448,19 @@ def correct_assay_result(
     ):
         return CommandResult(200, "assay_result", result.id, run.data_revision, None)
     epoch = read_catalog_epoch(db)
-    metric = db.query(MeasurementType).filter_by(id=result.measurement_type_id).one()
+    metric = db.get_one(
+        MeasurementType,
+        result.measurement_type_id,
+        populate_existing=True,
+    )
     resolver, fingerprints = _assay_catalogue(db, epoch)
     unit = (
         _unit(metric, resolver, fingerprints.formulas, unit_id=result.unit_id)
         if result.unit_id is not None
         else None
     )
+    lock_assay_metrics(db, [metric.id])
+    db.refresh(result)
     before = assay_value_snapshot(result)
     canonical_unit_id = result.canonical_unit_id
     result.value_numeric, result.value_text, result.value_json = (

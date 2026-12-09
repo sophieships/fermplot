@@ -32,6 +32,7 @@ class SpikeRule:
     """
 
     code = "spike"
+    single_value = False
     _SUPPORTED_PARAMS = ("window", "threshold_sigma", "min_delta", "require_return")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:

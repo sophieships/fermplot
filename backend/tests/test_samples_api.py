@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_auth
 from app.models.domain import (
     AssayResult,
     Measurement,
@@ -15,6 +16,7 @@ from app.models.domain import (
     Unit,
     Workspace,
 )
+from tests.factories.platform_admins import create_platform_admin
 
 pytestmark = pytest.mark.integration
 
@@ -175,6 +177,55 @@ def test_reads_filter_real_rows_and_preserve_reported_and_canonical_values(sampl
         "metadata": {"instrument": "hplc-01"},
     }
     assert client.get(path, params={"quality": "legacy_valid"}).status_code == 422
+
+
+def test_metric_revision_refreshes_independent_assay_flags(samples, monkeypatch):
+    client, db, _, _, results, metrics, _ = samples
+    admin = create_platform_admin(db, "Assay rule reviewer")
+    db.commit()
+    metric_id = metrics[0].id
+    projection, _, independent, _, other_workspace = results
+    other_workspace.quality = "suspect"
+    db.commit()
+    run_results_path = f"/api/runs/{independent.run_id}/assay-results"
+    result_id = str(independent.id)
+    rules = [
+        {"rule": "warmup", "params": {"duration_hours": 1}, "severity": "warn"},
+        {"rule": "threshold", "params": {"max": 3}, "severity": "error"},
+        {"rule": "impossible", "params": {"hard_max": 3}, "severity": "error"},
+    ]
+
+    def update_rules(configs):
+        with monkeypatch.context() as patch:
+            patch.setitem(client.app.dependency_overrides, require_auth, lambda: admin)
+            reply = client.put(
+                f"/api/metric-types/{metric_id}/quality-rules", json={"quality_rules": configs}
+            )
+            assert reply.status_code == 200, reply.text
+        db.expire_all()
+
+    def read_result():
+        reply = client.get(run_results_path, params={"result_id": result_id})
+        assert reply.status_code == 200, reply.text
+        (result,) = reply.json()["assay_results"]
+        return result
+
+    update_rules(rules)
+    result = read_result()
+    assert result["quality"] == "suspect"
+    assert [(flag["rule"], flag["severity"]) for flag in result["validation_flags"]] == [
+        ("above_threshold", "error"),
+        ("impossible", "error"),
+    ]
+    assert projection.validation_flags is None
+    assert other_workspace.validation_flags == result["validation_flags"]
+
+    update_rules(rules[:2])
+    result = read_result()
+    assert result["quality"] == "good"
+    (flag,) = result["validation_flags"]
+    assert (flag["rule"], flag["severity"]) == ("above_threshold", "error")
+    assert other_workspace.quality == "suspect"
 
 
 def test_foreign_and_unknown_objects_return_identical_404(samples):

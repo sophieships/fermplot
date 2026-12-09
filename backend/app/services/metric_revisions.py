@@ -4,8 +4,16 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
+from app.models.domain import (
+    Acquisition,
+    AssayResult,
+    MeasurementType,
+    MetricHierarchy,
+    MetricRevision,
+)
+from app.services.assay_reads import assay_projection
 from app.services.audit_context import resolve_audit_actor_name
+from app.services.sample_writes import apply_assay_quality_rules
 
 SNAPSHOT_FIELDS = (
     "code",
@@ -65,4 +73,19 @@ def stage_metric_revision(
     db.add(revision)
     metric.current_version += 1
     db.flush()
+    if snapshot["quality_rules"] != metric.quality_rules:
+        _reevaluate_assays(db, metric)
     return revision
+
+
+def _reevaluate_assays(db: Session, metric: MeasurementType) -> None:
+    results = db.scalars(
+        select(AssayResult)
+        .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
+        .where(AssayResult.measurement_type_id == metric.id, ~assay_projection())
+        .execution_options(yield_per=500)
+    )
+    for batch in results.partitions():
+        for result in batch:
+            apply_assay_quality_rules(result, metric)
+        db.flush()

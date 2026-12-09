@@ -2407,7 +2407,7 @@ class AssayResult(Base):
     preparation: Mapped[str | None] = mapped_column(Text, nullable=True)
     dilution_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
     quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
-    validation_flags: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    validation_flags: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     result_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
     correction_history: Mapped[list[dict[str, Any]]] = mapped_column(
         JSONB, nullable=False, server_default="[]", deferred=True

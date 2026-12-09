@@ -32,6 +32,55 @@ def headers(requires_postgres, monkeypatch, tmp_path):
     return {"Authorization": prepare_ingest_env(monkeypatch, tmp_path)}
 
 
+def test_manual_glucose_quality_flags_and_correction(client, headers):
+    run_id = create_run("manual assay quality")
+    results_path = f"/api/runs/{run_id}/assay-results"
+    sample = client.post(
+        f"/api/runs/{run_id}/samples",
+        headers=keyed(headers),
+        json={"sample_code": "S-1", "sample_time_hours": 8},
+    )
+    assert sample.status_code == 201, sample.text
+    sample_id = sample.json()["result"]["id"]
+    assay_ids = []
+    for value in (-0.5, -0.03):
+        created = client.post(
+            f"/api/samples/{sample_id}/assay-results",
+            headers=keyed(headers),
+            json={
+                "measurement_type_code": "glucose",
+                "unit_symbol": "g/L",
+                "value_numeric": value,
+                "add_repeat": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+        assay_ids.append(created.json()["result"]["id"])
+    reply = client.get(results_path, headers=headers)
+    assert reply.status_code == 200, reply.text
+    readings = {row["id"]: row for row in reply.json()["assay_results"]}
+    flagged, noise = (readings[result_id] for result_id in assay_ids)
+    assert flagged["quality"] == "suspect"
+    (flag,) = flagged["validation_flags"]
+    assert (flag["rule"], flag["severity"]) == ("impossible", "warn")
+    assert (noise["quality"], noise["validation_flags"]) == ("good", None)
+
+    corrected = client.post(
+        f"/api/assay-results/{flagged['id']}/corrections",
+        headers=keyed(headers),
+        json={"value_numeric": -0.02, "reason": "Checked the assay output"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    reply = client.get(results_path, headers=headers, params={"result_id": flagged["id"]})
+    assert reply.status_code == 200, reply.text
+    (result,) = reply.json()["assay_results"]
+    assert (result["value_numeric"], result["quality"], result["validation_flags"]) == (
+        -0.02,
+        "good",
+        None,
+    )
+
+
 def test_corrections_survive_source_reprocess_on_the_same_observations(client, headers):
     run_id = create_run("corrected imported sample")
     base = f"/api/runs/{run_id}"

@@ -25,6 +25,7 @@ class FlatlineRule:
     """
 
     code = "flatline"
+    single_value = False
     _SUPPORTED_PARAMS = ("min_consecutive", "epsilon")
 
     def validate_config(self, params: Mapping[str, Any]) -> None:

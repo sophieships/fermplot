@@ -24,12 +24,16 @@ class RuleEngine:
         points: RulePoints,
         metric_type: MeasurementType,
         configs: Sequence[Mapping[str, Any]] | None,
+        *,
+        single_value_only: bool = False,
     ) -> list[EvaluatedFlag]:
-        """Evaluate all configured rules for points in time order."""
+        """Evaluate configured rules for points in time order, optionally without series rules."""
         rule_configs = self._effective_configs(configs)
         results: list[EvaluatedFlag] = []
         for config in rule_configs:
             rule = get_rule(config["rule"])
+            if single_value_only and not rule.implementation.single_value:
+                continue
             severity = config["severity"]
             removes_reading = rule.can_remove and severity in {"warn", "error"}
             results.extend(

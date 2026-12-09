@@ -18,9 +18,8 @@ from app.models.domain import MeasurementType
 class RulePoints:
     """The points one rule evaluation sees, in time order, as arrays of equal length.
 
-    ``value`` is in the metric's canonical unit and is NaN where the source reported no
-    usable number, as a channel row stores it; rules pass over those points. A rule names
-    a point by its position in these arrays.
+    ``value`` is in the metric's canonical unit when one is defined and is NaN where the
+    source reported no usable number. A rule names a point by its position in these arrays.
     """
 
     time_hours: np.ndarray
@@ -108,6 +107,7 @@ class RuleProtocol(Protocol):
     """Quality rule implementation contract."""
 
     code: str
+    single_value: bool
 
     def validate_config(self, params: Mapping[str, Any]) -> None:
         """Validate rule-specific configuration parameters."""

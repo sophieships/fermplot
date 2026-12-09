@@ -62,8 +62,9 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
     from app.models.domain import AssayResult, MeasurementType, Sample, SampleImport, Unit
 
     headers = _session_headers()
+    assay_csv = ASSAY_CSV.replace("3.1,g/L", "-0.5,g/L")
     run_id, source_id, first_job = _ingest_assay_upload(
-        client, headers, monkeypatch, tmp_path, "assay-reprocess-run"
+        client, headers, monkeypatch, tmp_path, "assay-reprocess-run", csv=assay_csv
     )
     with SessionLocal() as db:
         samples = {sample.id for sample in db.query(Sample).filter(Sample.run_id == run_id)}
@@ -85,7 +86,7 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
                 "file_kind": "assay",
                 "force_reprocess": "true",
             },
-            files={"file": ("assay.csv", io.BytesIO(ASSAY_CSV.encode()), "text/csv")},
+            files={"file": ("assay.csv", io.BytesIO(assay_csv.encode()), "text/csv")},
         )
     else:
         response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
@@ -106,6 +107,10 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         assert len(results) == 2
         assert {result.sample_id for result in results} == samples
         assert all(result.canonical_value_numeric == result.value_numeric for result in results)
+        (negative,) = [result for result in results if result.value_numeric == -0.5]
+        assert negative.quality == "suspect" and negative.validation_flags is not None
+        (flag,) = negative.validation_flags
+        assert (flag["rule"], flag["severity"]) == ("impossible", "warn")
         assert db.query(SampleImport).filter(SampleImport.data_source_id == source_id).count() == 2
 
 
