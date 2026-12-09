@@ -79,8 +79,8 @@ def _density_columns(db: Session, declaration: RunVolumeSourceDeclare) -> dict[s
         if weighed:
             raise _refuse("density", "Weight over density needs a density.")
         return {"broth_mass_tared": None, **dict.fromkeys(_DENSITY_FIELDS)}
-    if not weighed and declaration.source != "reconstructed":
-        raise _refuse("density", "Only weight over density or reconstructed volume has a density.")
+    if declaration.source == "controller":
+        raise _refuse("density", "A controller source cannot declare a density.")
     match density:
         case DensityFromSeries():
             require_metric_kind(db, density.metric_id, ("density",), "density.metric_id", _refuse)
@@ -115,8 +115,8 @@ def _evaporation_columns(db: Session, declaration: RunVolumeSourceDeclare) -> di
         )
         raise _refuse("gas_and_evaporation", message)
     evaporation = declaration.evaporation
-    if evaporation is not None and not rebuilt:
-        raise _refuse("evaporation", "Only reconstructed volume can declare evaporation.")
+    if evaporation is not None and declaration.source == "controller":
+        raise _refuse("evaporation", "A controller source cannot declare evaporation.")
     if isinstance(evaporation, EvaporationFromSeries):
         require_metric_kind(
             db,

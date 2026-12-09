@@ -168,6 +168,7 @@ function RunVolumeForm({
     (metrics.data ?? []).filter((metric) => metric.quantity_kind === kind);
   const weighed = source === 'weight_over_density';
   const rebuilt = source === 'reconstructed';
+  const allowsInputs = source !== NO_SOURCE && source !== 'controller';
 
   function densityDeclaration(): VolumeDeclaration['density'] | string {
     if (form === NO_SOURCE) return undefined;
@@ -211,12 +212,12 @@ function RunVolumeForm({
     if (weighed) body.broth_mass_tared = tared;
     if (rebuilt) {
       if (!gasAndEvaporation) return 'Choose whether gas exchange and evaporation are counted.';
+      body.gas_and_evaporation = gasAndEvaporation;
+    }
+    if (allowsInputs) {
       const declaredEvaporation = evaporationDeclaration();
       if (typeof declaredEvaporation === 'string') return declaredEvaporation;
-      body.gas_and_evaporation = gasAndEvaporation;
       if (declaredEvaporation) body.evaporation = declaredEvaporation;
-    }
-    if (weighed || rebuilt) {
       const declaredDensity = densityDeclaration();
       if (typeof declaredDensity === 'string') return declaredDensity;
       if (declaredDensity) body.density = declaredDensity;
@@ -293,17 +294,19 @@ function RunVolumeForm({
           </div>
         )}
         {rebuilt && (
+          <SelectField
+            id="run-volume-gas"
+            label="Gas exchange and evaporation"
+            placeholder="Choose accounting status"
+            value={gasAndEvaporation}
+            onChange={(value) => setGasAndEvaporation(value as GasAndEvaporation)}
+          >
+            <SelectItem value="counted">Counted</SelectItem>
+            <SelectItem value="not_counted">Not counted</SelectItem>
+          </SelectField>
+        )}
+        {allowsInputs && (
           <>
-            <SelectField
-              id="run-volume-gas"
-              label="Gas exchange and evaporation"
-              placeholder="Choose accounting status"
-              value={gasAndEvaporation}
-              onChange={(value) => setGasAndEvaporation(value as GasAndEvaporation)}
-            >
-              <SelectItem value="counted">Counted</SelectItem>
-              <SelectItem value="not_counted">Not counted</SelectItem>
-            </SelectField>
             <SelectField
               id="run-volume-evaporation-form"
               label="Evaporation"
@@ -352,7 +355,7 @@ function RunVolumeForm({
             <Label htmlFor="run-volume-tared">Broth mass is tared</Label>
           </div>
         )}
-        {(weighed || rebuilt) && (
+        {allowsInputs && (
           <>
             <div className="grid gap-2">
               <Label htmlFor="run-volume-density-form">Density</Label>
@@ -364,7 +367,11 @@ function RunVolumeForm({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {rebuilt && <SelectItem value={NO_SOURCE}>Use run broth density</SelectItem>}
+                  {!weighed && (
+                    <SelectItem value={NO_SOURCE}>
+                      {rebuilt ? 'Use run broth density' : 'None declared'}
+                    </SelectItem>
+                  )}
                   {DENSITY_FORMS.map((option) => (
                     <SelectItem key={option.value} value={option.value}>
                       {option.label}

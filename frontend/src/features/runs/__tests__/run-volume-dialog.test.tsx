@@ -36,6 +36,9 @@ const METRICS = [
   metricFixture('broth_mass', 'Broth mass', { quantity_kind: 'vessel_mass' }),
   metricFixture('vessel_volume', 'Vessel volume', { quantity_kind: 'volume' }),
   metricFixture('broth_density', 'Broth density', { quantity_kind: 'density' }),
+  metricFixture('evaporated_water', 'Evaporated water', {
+    quantity_kind: 'cumulative_amount_removed',
+  }),
 ];
 const RECEIPT = {
   receipt_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -70,7 +73,7 @@ async function open(declared: DeclaredVolume | null) {
 describe('RunVolumeDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: METRICS, total: 3 });
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: METRICS, total: METRICS.length });
     vi.mocked(runVolumesAPI.declare).mockResolvedValue(RECEIPT);
     vi.mocked(runVolumesAPI.remove).mockResolvedValue(RECEIPT);
   });
@@ -101,7 +104,7 @@ describe('RunVolumeDialog', () => {
     expect(metricsAPI.list).toHaveBeenCalledTimes(2);
   });
 
-  it('declares a tared broth mass over a declared constant density', async () => {
+  it('declares a tared broth mass with a constant density and an evaporation channel', async () => {
     const user = userEvent.setup();
     const onOpenChange = await open(null);
 
@@ -110,6 +113,8 @@ describe('RunVolumeDialog', () => {
     await user.click(screen.getByLabelText('Broth mass is tared'));
     await user.type(screen.getByLabelText('Density (g/L)'), '1070');
     await user.type(screen.getByLabelText('Density source'), 'Supplier sheet');
+    await chooseOption(screen.getByLabelText('Evaporation'), 'Cumulative mass channel', user);
+    await chooseOption(screen.getByLabelText('Evaporation metric'), 'Evaporated water', user);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
@@ -120,7 +125,59 @@ describe('RunVolumeDialog', () => {
         metric_id: 'id-broth_mass',
         broth_mass_tared: true,
         density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
+        evaporation: { form: 'series', metric_id: 'id-evaporated_water' },
       },
+      expect.any(String)
+    );
+  });
+
+  it('declares a measured volume with a density channel and an evaporation rate', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = await open(null);
+
+    await chooseOption(screen.getByLabelText('Source'), 'Measured volume', user);
+    await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
+    await chooseOption(screen.getByLabelText('Density'), 'Density channel', user);
+    await chooseOption(screen.getByLabelText('Density metric'), 'Broth density', user);
+    await chooseOption(screen.getByLabelText('Evaporation'), 'Constant rate', user);
+    await user.type(screen.getByLabelText('Evaporation rate (g/h)'), '1.5');
+    await user.type(screen.getByLabelText('Evaporation source'), 'Condensate trap');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(runVolumesAPI.declare).toHaveBeenCalledWith(
+      runId,
+      {
+        source: 'measured',
+        metric_id: 'id-vessel_volume',
+        reading: 'ungassed_volume',
+        density: { form: 'series', metric_id: 'id-broth_density' },
+        evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
+      },
+      expect.any(String)
+    );
+  });
+
+  it('hides density and evaporation when switching to a controller source', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = await open({
+      ...CONTROLLER,
+      source: 'measured',
+      reading: 'ungassed_volume',
+      density: { form: 'constant', g_per_l: 1070, source: 'Supplier sheet' },
+      evaporation: { form: 'constant', g_per_h: 1.5, source: 'Condensate trap' },
+    });
+
+    await chooseOption(screen.getByLabelText('Source'), 'Controller volume', user);
+    expect(screen.queryByLabelText('Density')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Evaporation')).not.toBeInTheDocument();
+    await chooseOption(screen.getByLabelText('Volume'), 'Vessel volume', user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(runVolumesAPI.declare).toHaveBeenCalledWith(
+      runId,
+      { source: 'controller', metric_id: 'id-vessel_volume' },
       expect.any(String)
     );
   });

@@ -169,7 +169,8 @@ def test_a_density_series_and_a_density_value_are_stored_in_their_forms(client, 
     ) == (1050.0, 0.0, 0.0)
 
 
-def test_an_evaporation_channel_is_retained_with_the_rebuilt_declaration(client, run_id):
+@pytest.fixture
+def evaporation_metric_id(run_id) -> str:
     with SessionLocal() as db:
         evaporation = MeasurementType(
             code="evaporated_water",
@@ -179,29 +180,46 @@ def test_an_evaporation_channel_is_retained_with_the_rebuilt_declaration(client,
         )
         db.add(evaporation)
         db.commit()
-        metric_id = str(evaporation.id)
-    body = {
-        "source": "reconstructed",
-        "metric_id": _metric("vessel_volume"),
-        "gas_and_evaporation": "not_counted",
-        "evaporation": {"form": "series", "metric_id": metric_id},
-        "density": CONSTANT,
-    }
+        return str(evaporation.id)
 
-    assert _put(client, run_id, body).status_code == 200
+
+@pytest.mark.parametrize("source", ["measured", "weight_over_density", "reconstructed"])
+@pytest.mark.parametrize("form", ["series", "constant"])
+def test_density_and_evaporation_are_read_back(client, run_id, evaporation_metric_id, source, form):
+    evaporation = (
+        {"form": "series", "metric_id": evaporation_metric_id}
+        if form == "series"
+        else {"form": "constant", "g_per_h": 1.5, "source": "Condensate trap"}
+    )
+    if source == "weight_over_density":
+        body = _weight_over_density(evaporation=evaporation)
+    else:
+        body = {
+            "source": source,
+            "metric_id": _metric("vessel_volume"),
+            "evaporation": evaporation,
+            "density": CONSTANT,
+        }
+        if source == "measured":
+            body["reading"] = "ungassed_volume"
+        else:
+            body["gas_and_evaporation"] = "not_counted"
+
+    declared_response = _put(client, run_id, body)
+    assert declared_response.status_code == 200, declared_response.text
     assert _put(client, run_id, body).json()["result"]["data_revision"] == "1"
-    declared = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY}).json()[
-        "volume_source"
-    ]
+    read = client.get(PATH.format(run_id), headers={"X-Api-Key": API_KEY})
+    assert read.status_code == 200, read.text
+    declared = read.json()["volume_source"]
 
-    assert declared["gas_and_evaporation"] == "not_counted"
-    assert declared["evaporation"] == {"form": "series", "metric_id": metric_id}
-    assert declared["evaporation_metric"]["code"] == "evaporated_water"
-    assert declared["density"] == {
-        "form": "constant",
-        "g_per_l": 1070.0,
-        "source": "Supplier sheet",
-    }
+    assert declared["source"] == source
+    assert declared["gas_and_evaporation"] == body.get("gas_and_evaporation")
+    assert declared["evaporation"] == evaporation
+    if form == "series":
+        assert declared["evaporation_metric"]["code"] == "evaporated_water"
+    else:
+        assert declared["evaporation_metric"] is None
+    assert declared["density"] == CONSTANT
 
 
 @pytest.mark.parametrize(
@@ -223,6 +241,14 @@ def test_an_evaporation_channel_is_retained_with_the_rebuilt_declaration(client,
             "density.metric_id",
         ),
         (lambda: {"source": "controller", "metric_id": str(uuid4())}, "metric_id"),
+        (
+            lambda: {
+                "source": "controller",
+                "metric_id": _metric("vessel_volume"),
+                "density": CONSTANT,
+            },
+            "density",
+        ),
         (
             lambda: {"source": "reconstructed", "metric_id": _metric("vessel_volume")},
             "gas_and_evaporation",
@@ -254,6 +280,7 @@ def test_an_evaporation_channel_is_retained_with_the_rebuilt_declaration(client,
         "volume-metric-for-broth-mass",
         "volume-metric-for-density",
         "unknown-metric",
+        "controller-with-density",
         "rebuilt-without-accounting-status",
         "measured-with-accounting-status",
         "controller-with-evaporation",
