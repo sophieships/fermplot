@@ -54,6 +54,10 @@ updates:
       # with the toolchain action and @types/node.
       - dependency-name: "node"
         versions: [">= 25"]
+      # The backend image runs the Python in backend/.python-version, which CI
+      # tests. Raise this bound with that file and requires-python.
+      - dependency-name: "python"
+        versions: [">= 3.14"]
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
