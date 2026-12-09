@@ -29,10 +29,12 @@ def allowed_origins() -> list[str]:
 
 def development_hosts(origins: Sequence[str]) -> list[str]:
     """Return the loopback, Compose, and configured frontend host names."""
-    hosts = {urlsplit(origin).hostname for origin in origins}
-    return sorted(
-        {"localhost", "127.0.0.1", "backend"} | {host for host in hosts if host is not None}
-    )
+    hosts = {"localhost", "127.0.0.1", "backend"}
+    for origin in origins:
+        host = urlsplit(origin).hostname
+        if host is not None:
+            hosts.add(f"[{host}]" if ":" in host else host)
+    return sorted(hosts)
 
 
 def _origin_of(url: str) -> str | None:

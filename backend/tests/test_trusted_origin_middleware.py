@@ -141,22 +141,39 @@ def test_a_refused_request_still_carries_cors_headers(client: TestClient):
 @pytest.mark.core
 @pytest.mark.parametrize("mode", ["development", "production"])
 def test_host_policy_for_the_running_api(mode: str):
+    development_statuses = {
+        "unknown.example:8100": 400,
+        "127.0.0.1:8100": 200,
+        "backend": 200,
+        "ui.example": 200,
+        "[2001:db8::1]:8000": 200,
+        "[2001:db8::2]:8000": 400,
+    }
     script = """
+import sys
+
 from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
-for host in ("unknown.example:8100", "127.0.0.1:8100", "backend", "ui.example"):
+for host in sys.argv[1:]:
     response = client.get("/", headers={"Host": host})
-    print(response.status_code)
+    print(host, response.status_code)
 """
     result = subprocess.run(
-        [sys.executable, "-c", script],
-        env=dict(os.environ, ENV=mode, AUTH_MODE="jwt", ALLOWED_ORIGINS="http://ui.example:3100"),
+        [sys.executable, "-c", script, *development_statuses],
+        env=dict(
+            os.environ,
+            ENV=mode,
+            AUTH_MODE="jwt",
+            ALLOWED_ORIGINS="http://ui.example:3100,http://[2001:db8::1]:3100",
+        ),
         check=True,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    expected = "400\n200\n200\n200" if mode == "development" else "200\n200\n200\n200"
-    assert result.stdout.strip() == expected
+    assert result.stdout.splitlines() == [
+        f"{host} {status if mode == 'development' else 200}"
+        for host, status in development_statuses.items()
+    ]
