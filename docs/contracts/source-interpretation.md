@@ -482,11 +482,12 @@ names the active source in `data_source_id`.
 
 A source is active unless all its ingestion jobs ended `failed` or `dead_letter`.
 A source without jobs, as the corpus loader writes, is active. Each request checks
-for a conflicting interpretation under the run row lock, which it takes before
-locking any of the run's job or data source rows. Uploading the same bytes under
-the same fingerprint keeps the duplicate response unless reprocess is forced
-and another interpretation is active. Re-importing a published run under a
-changed interpretation needs a source supersession operation.
+for a conflicting interpretation under the run row lock. A request that changes
+an existing source, such as applying channel rules, locks the source before the
+run. Uploading the same bytes under the same fingerprint keeps the duplicate
+response unless reprocess is forced and another interpretation is active.
+Re-importing a published run under a changed interpretation needs a source
+supersession operation.
 
 ## AMBR station adapter amendment (2026-10-15)
 

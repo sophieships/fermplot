@@ -79,8 +79,7 @@ def apply_channel_rules(
             whose rules would leave the source no reading.
     """
     source = visible_data_source(db, context.workspace_id, source_id)
-    run = locked_run(db, context, source.run_id)
-    db.refresh(source, with_for_update=True)
+    db.refresh(source, with_for_update={"key_share": True})
     revision = approved_revision(db, context.workspace_id, revision_id, hold=True)
     if source.source_profile_revision_id is None or source.channel_rules_revision_id is None:
         raise Refusal(RefusalKind.CONFLICT, UNPROFILED)
@@ -95,6 +94,7 @@ def apply_channel_rules(
     if _ignores_every_channel(db, source, revision):
         raise Refusal(RefusalKind.CONFLICT, IGNORES_EVERY_CHANNEL)
     refuse_active_generation(db, source.id)
+    run = locked_run(db, context, source.run_id)
     refuse_reinterpreted_source(db, run.id, source.checksum, source.interpretation_fingerprint)
     source.channel_rules_revision_id = revision.id
     db.flush()
