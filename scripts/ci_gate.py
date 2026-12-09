@@ -198,7 +198,7 @@ class Gate:
         env = dict(os.environ, CI_ENV_READY="1")
         run.started = time.monotonic()
         handle = run.log.open("w")
-        run.process = subprocess.Popen(
+        process = subprocess.Popen(
             ["make", "--no-print-directory", run.lane.name],
             cwd=REPO_ROOT,
             env=env,
@@ -206,18 +206,19 @@ class Gate:
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
+        run.process = process
         # A signal can arrive while Popen is creating the process, before cancel()
         # can see it in run.process. Do not let that child escape cancellation.
         if self.cancelled is not None:
             try:
-                os.killpg(run.process.pid, self.cancelled)
+                os.killpg(process.pid, self.cancelled)
             except ProcessLookupError:
                 pass
         handle.close()
         self.say(f"▶ {run.lane.name}")
 
         def wait() -> None:
-            code = run.process.wait()
+            code = process.wait()
             with self.lock:
                 run.exit_code = code
                 run.finished = time.monotonic()

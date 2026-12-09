@@ -427,6 +427,8 @@ class EcoliFamily:
         if self.x_at_feed_start is None:
             self.x_at_feed_start = state.x
             self.v_at_feed_start = state.v
+        if self.v_at_feed_start is None:
+            raise ValueError("Missing vessel volume at feed start")
         mu_set = MU_SET_FEED_1_PER_H
         qs_set = mu_set / self.yxs + self.ms
         exponential_g_h = (

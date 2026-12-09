@@ -55,9 +55,11 @@ def evaluate_run_balance(
         schema_version=2,
         inputs=roles,
         selection=BalanceSelection(window=window),
-        calculation=BalanceCalculation(
-            method=method,
-            parameters=BalanceParameters(max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS),
+        calculation=BalanceCalculation.model_validate(
+            {
+                "method": method,
+                "parameters": BalanceParameters(max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS),
+            }
         ),
     )
     facts, channels = vessel_facts(run)

@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time
 from xml.sax.saxutils import escape, quoteattr
 
-from skeleton_reading import SPACED_RE, SkeletonRefused
+from skeleton_reading import SkeletonRefused, spaced_parts
 from skeleton_rewrite import Report
 from skeleton_sheet import Sheet, as_moment, parse_span
 from skeleton_xlsx_archive import MAX_COLUMNS
@@ -85,7 +85,7 @@ class Writer:
             if isinstance(value, str):
                 if not value:
                     return None
-                lead, core, trail = SPACED_RE.fullmatch(value).groups()
+                lead, core, trail = spaced_parts(value)
                 text = lead + new + trail if core else value
                 index = self.strings.setdefault(text, len(self.strings))
                 self.string_cells += 1

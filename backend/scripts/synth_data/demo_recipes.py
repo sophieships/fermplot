@@ -6,9 +6,11 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
-from scripts.synth_data.models import Event, Phase, SyntheticRunManifest
+from scripts.synth_data.models import AnomalyProfile, Event, Phase, SyntheticRunManifest
 from scripts.synth_data.simulator import _entry_fingerprint, _manifest_fingerprint_payload
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -16,6 +18,7 @@ SAMPLE_DATA_DIR = BACKEND_DIR / "sample-data"
 SANDBOX_MANIFEST = SAMPLE_DATA_DIR / "sandbox_manifest.jsonl"
 SANDBOX_CORPUS_NAME = "development_sandbox"
 SANDBOX_GENERATOR_REVISION = "sandbox-adapter-v2"
+_ANOMALY_PROFILE = TypeAdapter(AnomalyProfile)
 
 
 @dataclass(frozen=True)
@@ -144,7 +147,7 @@ def build_sandbox_manifest(
             program="Development Sandbox",
             site="Local development",
             scale_l=2.0,
-            anomaly_profile=fixture.anomaly_profile,
+            anomaly_profile=_ANOMALY_PROFILE.validate_python(fixture.anomaly_profile),
             run_start_day=index - 1,
             csv_path=fixture.csv_path,
             truth_path=fixture.truth_path,

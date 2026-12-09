@@ -35,6 +35,8 @@ def imported_modules(path: Path, tree: ast.AST) -> set[str]:
             imported = node.module or ""
             if node.level:
                 package = module_name(path)
+                if package is None:
+                    raise ValueError(f"Cannot resolve a relative import outside the backend: {path}")
                 if path.name != "__init__.py":
                     package = package.rsplit(".", 1)[0]
                 imported = importlib.util.resolve_name("." * node.level + imported, package)

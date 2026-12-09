@@ -126,8 +126,8 @@ def _router_tags() -> dict[str, set[str]]:
         for keyword in node.keywords:
             if module and keyword.arg == "tags" and isinstance(keyword.value, ast.List):
                 tags.setdefault(module, set()).update(
-                    element.value for element in keyword.value.elts
-                    if isinstance(element, ast.Constant)
+                    value for element in keyword.value.elts
+                    if isinstance(element, ast.Constant) and isinstance(value := element.value, str)
                 )
     return tags
 
@@ -146,14 +146,14 @@ def _conformance_tags() -> dict[str, set[str]]:
     for test in sorted(CONFORMANCE.glob("test_*.py")):
         tree = ast.parse(test.read_text())
         swept = {
-            node.value
+            value
             for statement in tree.body if isinstance(statement, ast.Assign)
             if any(
                 isinstance(call, ast.Call) and getattr(call.func, "id", "") == "operations"
                 for call in ast.walk(statement.value)
             )
             for node in ast.walk(statement.value)
-            if isinstance(node, ast.Constant) and node.value in known
+            if isinstance(node, ast.Constant) and isinstance(value := node.value, str) and value in known
         }
         pinned = {
             tag

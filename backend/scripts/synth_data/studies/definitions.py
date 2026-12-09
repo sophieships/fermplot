@@ -19,11 +19,9 @@ from typing import Any, Literal
 from app.db.corpus.manifest import AnomalyProfile
 from app.db.corpus.studies import (
     StudyDefinition,
-    StudyFactor,
     StudyLifecycle,
     StudyReference,
     StudyResponse,
-    StudyUnit,
 )
 from scripts.synth_data.models import PathologySpec
 
@@ -1029,44 +1027,46 @@ STUDY_CONSTANTS: dict[str, dict[str, Any]] = {
 
 def sidecar_study(spec: StudySpec) -> StudyDefinition:
     """Render one study spec as its sidecar model."""
-    return StudyDefinition(
-        key=spec.key,
-        name=spec.name,
-        experiment_type=spec.experiment_type,
-        program=spec.program,
-        objective=spec.objective,
-        description=spec.description,
-        factors=[
-            StudyFactor(
-                name=factor.name,
-                kind=factor.kind,
-                unit=factor.unit,
-                dimensionless=factor.unit is None,
-                position=position,
-                levels=list(factor.levels),
-            )
-            for position, factor in enumerate(spec.factors, start=1)
-        ],
-        units=[
-            StudyUnit(
-                label=unit.label,
-                position=position,
-                corpus_run_key=spec.run_key(unit) if unit.executed else None,
-                sample_role=unit.sample_role,
-                design_role=unit.design_role,
-                replicate_kind=unit.replicate_kind,
-                replicate_group=unit.replicate_group,
-                block_label=unit.block_label,
-                note=unit.note,
-                planned=dict(unit.planned),
-                recorded=None,
-            )
-            for position, unit in enumerate(spec.units, start=1)
-        ],
-        references=[
-            StudyReference(corpus_run_key=key, label=label, position=position)
-            for position, (key, label) in enumerate(spec.references, start=1)
-        ],
-        responses=list(spec.responses),
-        lifecycle=spec.lifecycle,
+    return StudyDefinition.model_validate(
+        dict(
+            key=spec.key,
+            name=spec.name,
+            experiment_type=spec.experiment_type,
+            program=spec.program,
+            objective=spec.objective,
+            description=spec.description,
+            factors=[
+                dict(
+                    name=factor.name,
+                    kind=factor.kind,
+                    unit=factor.unit,
+                    dimensionless=factor.unit is None,
+                    position=position,
+                    levels=list(factor.levels),
+                )
+                for position, factor in enumerate(spec.factors, start=1)
+            ],
+            units=[
+                dict(
+                    label=unit.label,
+                    position=position,
+                    corpus_run_key=spec.run_key(unit) if unit.executed else None,
+                    sample_role=unit.sample_role,
+                    design_role=unit.design_role,
+                    replicate_kind=unit.replicate_kind,
+                    replicate_group=unit.replicate_group,
+                    block_label=unit.block_label,
+                    note=unit.note,
+                    planned=dict(unit.planned),
+                    recorded=None,
+                )
+                for position, unit in enumerate(spec.units, start=1)
+            ],
+            references=[
+                StudyReference(corpus_run_key=key, label=label, position=position)
+                for position, (key, label) in enumerate(spec.references, start=1)
+            ],
+            responses=list(spec.responses),
+            lifecycle=spec.lifecycle,
+        )
     )

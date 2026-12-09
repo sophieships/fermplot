@@ -458,13 +458,16 @@ def datasets(test_level=0.05, power=0.80):
             47159,
         ),
     ):
-        models = dict(BASIC_MODELS)
-        if name == "B4":
-            models |= {
+        extra_models = (
+            {
                 "ab": {"terms": "two_factor", "interactions": ["A:B"]},
                 "cd": {"terms": "two_factor", "interactions": ["C:D"]},
                 "ab_and_cd": {"terms": "two_factor", "interactions": ["A:B", "C:D"]},
             }
+            if name == "B4"
+            else {}
+        )
+        models = BASIC_MODELS | extra_models
         centers = np.zeros((2, corners.shape[1]), int)
         for suffix, rows in (("", corners), ("-center", np.vstack([corners, centers]))):
             data[name + suffix] = _data(

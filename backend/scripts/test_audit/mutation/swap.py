@@ -243,8 +243,9 @@ def _keep_free_variables(node: FunctionNode, names: list[str]) -> None:
         orelse=[],
     )
     for child in ast.walk(keep):
-        ast.copy_location(child, anchor)
-        child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
+        if isinstance(child, (ast.expr, ast.stmt)):
+            ast.copy_location(child, anchor)
+            child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
     node.body.insert(0, keep)
 
 
@@ -308,4 +309,7 @@ def _alive(index: _Index, code: types.CodeType) -> list[types.FunctionType]:
 
 def _clear(caches: list[object]) -> None:
     for cache in caches:
-        cache.cache_clear()  # type: ignore[attr-defined]
+        clear = getattr(cache, "cache_clear", None)
+        if not callable(clear):
+            raise MutantError(f"{type(cache).__name__} has no callable cache_clear")
+        clear()

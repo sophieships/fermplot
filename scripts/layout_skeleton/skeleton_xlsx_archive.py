@@ -8,7 +8,7 @@ import posixpath
 import struct
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from xml.parsers import expat
@@ -154,7 +154,7 @@ class Archive:
 
 
 @contextmanager
-def open_archive(data: bytes) -> Iterator[Archive]:
+def open_archive(data: bytes) -> Generator[Archive, None, None]:
     """Open a workbook after bounding its archive and central directory."""
     if len(data) > MAX_BYTES:
         raise SkeletonRefused(f"the workbook is {len(data)} bytes; at most {MAX_BYTES} are read")

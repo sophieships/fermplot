@@ -181,8 +181,9 @@ def _body(node: FunctionNode, operator: str) -> list[ast.stmt] | None:
     anchor = node.body[0]
     for stmt in body:
         for child in ast.walk(stmt):
-            ast.copy_location(child, anchor)
-            child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
+            if isinstance(child, (ast.expr, ast.stmt)):
+                ast.copy_location(child, anchor)
+                child.end_lineno, child.end_col_offset = anchor.lineno, anchor.col_offset
     return body
 
 

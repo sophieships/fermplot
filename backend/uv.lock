@@ -566,6 +566,7 @@ lint = [
     { name = "grimp" },
     { name = "import-linter" },
     { name = "ruff" },
+    { name = "statsmodels" },
     { name = "ty" },
     { name = "vulture" },
 ]
@@ -640,6 +641,7 @@ lint = [
     { name = "grimp", specifier = "==3.17" },
     { name = "import-linter", specifier = "==2.15" },
     { name = "ruff", specifier = ">=0.16" },
+    { name = "statsmodels", specifier = "==0.15.0" },
     { name = "ty", specifier = "==0.0.100" },
     { name = "vulture", specifier = "==2.14" },
 ]

@@ -11,6 +11,7 @@ import re
 import signal
 import threading
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
@@ -76,7 +77,7 @@ class MutationRunner:
         self.activation: Activation | None = None
         self.armed = False
         self.in_phase = False
-        self.previous_handler: object = None
+        self.restore_alarm: Callable[[], None] | None = None
         self.counts: Counter[str] = Counter()
         self.pending: dict[str, dict] = {}
         self.output: IO[str] | None = None
@@ -231,10 +232,9 @@ class MutationRunner:
                 break
             except MutantTimeout:
                 continue
-        if self.previous_handler is not None:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, self.previous_handler)  # type: ignore[arg-type]
-            self.previous_handler = None
+        if self.restore_alarm is not None:
+            self.restore_alarm()
+            self.restore_alarm = None
         if self.activation is not None:
             self.activation.restore()
             self.activation = None
@@ -251,7 +251,13 @@ class MutationRunner:
         parsed = split_nodeid(self.item.nodeid)
         duration = self.durations.get(parsed[0], 0.0) if parsed is not None else 0.0
         deadline = max(self.floor, self.factor * duration)
-        self.previous_handler = signal.signal(signal.SIGALRM, self._alarm) or signal.SIG_DFL
+        previous_handler = signal.signal(signal.SIGALRM, self._alarm) or signal.SIG_DFL
+
+        def restore_alarm() -> None:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous_handler)
+
+        self.restore_alarm = restore_alarm
         self.armed = True
         signal.setitimer(signal.ITIMER_REAL, deadline, 1.0)
 

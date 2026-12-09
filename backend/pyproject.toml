@@ -49,6 +49,7 @@ dev = [
     { include-group = "docs" },
 ]
 lint = [
+    { include-group = "reference" },
     "grimp==3.17",
     "import-linter==2.15",
     "ruff>=0.16",
@@ -95,7 +96,19 @@ branch = true
 source_pkgs = ["app"]
 
 [tool.ty.src]
-include = ["app", "tests"]
+include = ["app", "tests", "scripts", "alembic"]
+# Merged revisions are never edited.
+exclude = [
+    "alembic/versions/0076_drop_report_exports.py",
+    "alembic/versions/0078_drop_screening_import.py",
+    "alembic/versions/0084_assay_acquisition_guard.py",
+    "alembic/versions/0094_artifact_job_kind.py",
+    "alembic/versions/0095_drop_legacy_analysis.py",
+    "alembic/versions/0098_response_job_kind.py",
+    "alembic/versions/0120_ingestion_job_kind.py",
+    "alembic/versions/0153_effects_captures.py",
+    "alembic/versions/0158_assay_repeats.py",
+]
 
 [tool.ty.environment]
 # The checks run on a laptop and on Linux runners and must report the same lines.

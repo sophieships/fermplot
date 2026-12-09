@@ -14,10 +14,10 @@ from skeleton_reading import (
     DELIMITERS,
     READING_CODECS,
     SPACE,
-    SPACED_RE,
     Record,
     SkeletonRefused,
     decode,
+    spaced_parts,
     split_records,
 )
 from skeleton_status import infer_status_words
@@ -91,7 +91,7 @@ class DelimitedExport:
         for row, record in enumerate(self.records):
             cells = []
             for column, cell in enumerate(record.cells):
-                lead, core, trail = SPACED_RE.fullmatch(cell.value).groups()
+                lead, core, trail = spaced_parts(cell.value)
                 if not core:
                     cells.append(cell.raw)
                     continue

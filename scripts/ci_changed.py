@@ -189,6 +189,8 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend")
         if path.startswith(SYNTH_INPUTS):
             lanes.enable("synth")
+        if path.startswith("scripts/") and repo_path.suffix == ".py":
+            lanes.enable("backend", "docstyle")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path.startswith(BACKEND_SCRIPTS) or path.startswith(

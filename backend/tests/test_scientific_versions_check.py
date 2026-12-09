@@ -204,6 +204,14 @@ def test_a_changed_result_with_a_bumped_version_passes(repository, bump):
     assert repository.check() == 0
 
 
+@pytest.mark.parametrize("literal", ["b'3'", "'3'", "True"])
+def test_a_non_integer_evaluator_version_cannot_release_result_changes(repository, capsys, literal):
+    repository.commit({CASE: _case("0x1p+2"), EVALUATOR: f"EVALUATOR_VERSION = {literal}\n"})
+
+    assert repository.check() == 1
+    assert "cannot read EVALUATOR_VERSION" in capsys.readouterr().err
+
+
 def test_a_new_case_and_a_new_response_pass(repository):
     repository.commit(
         {

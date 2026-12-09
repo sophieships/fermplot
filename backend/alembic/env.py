@@ -89,10 +89,12 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in online mode using a live database connection."""
-    connectable = create_utc_engine(
-        config.get_main_option("sqlalchemy.url"),
-        poolclass=pool.NullPool,
-    )
+    url = config.get_main_option("sqlalchemy.url")
+    if not url:
+        raise RuntimeError(
+            "Alembic requires sqlalchemy.url, MIGRATION_DATABASE_URL or DATABASE_URL"
+        )
+    connectable = create_utc_engine(url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         _reject_unknown_revision(connection)

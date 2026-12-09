@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from app.schemas.rate_interval import slope_interval
 from app.services.scientific_balance_results import BalanceResult
-from app.services.scientific_methods import Outcome, ScalarResult
+from app.services.scientific_methods import Outcome, RateScalarResult, ScalarResult
 from scripts.analysis_scoring.corpus import CorpusRun
 
 
@@ -58,8 +58,9 @@ def rate_coverage(result: ScalarResult | BalanceResult, truth: float) -> Interva
     """Score the product's 95% Student t interval or return its refusal reason."""
     if result.outcome is not Outcome.VALUE:
         return Refused(str(result.reason))
-    fit = result.fit
-    assert fit is not None, "a rate value carries fit evidence"
+    fit = result.fit if isinstance(result, (RateScalarResult, BalanceResult)) else None
+    if fit is None:
+        raise ValueError(f"{result.method}: missing rate fit evidence")
     interval = slope_interval(result.value, fit.standard_error, fit.degrees_of_freedom)
     low, high = interval.interval_low, interval.interval_high
     if low is None or high is None:
