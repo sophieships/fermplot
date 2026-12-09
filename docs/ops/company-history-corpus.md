@@ -82,7 +82,8 @@ the organism catalog; write nothing), `--limit N` (load the first N runs and sto
 `--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1` some runs failed and the
 ledger is resumable, `2` it could not start.
 
-Everything loaded is synthetic. Program, site, scale, and product are stored in
+The company-history manifest holds synthetic runs. The [Public example loader](empty-database-bootstrap.md#public-example)
+uses its own pinned workbook. Program, site, scale, and product are stored in
 `run_metadata`, which is where `GET /api/runs` and `/api/runs/facets` read the Runs
 table's Program / Site / Scale columns from. The manifest's organism string is stored
 as the run's organism and strain (`docs/contracts/organisms.md`), not in `run_metadata`.

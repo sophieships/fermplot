@@ -173,10 +173,12 @@ class Smoke:
         if availability.get("available") is not True:
             self.refuse("demo available", f"answered {availability}")
         principal = self.call("POST /api/auth/demo", "POST", "/api/auth/demo").json()
-        workspace = principal.get("active_workspace") or {}
-        if not workspace.get("id"):
-            self.refuse("demo workspace", "the demo principal has no active workspace")
-        self.headers = {"X-Workspace-ID": workspace["id"]}
+        workspace_id = principal.get("example_workspace_id") or (
+            principal.get("active_workspace") or {}
+        ).get("id")
+        if not workspace_id:
+            self.refuse("demo workspace", "the demo principal has no example workspace")
+        self.headers = {"X-Workspace-ID": workspace_id}
         status = self.call("GET /api/catalogue-status", "GET", "/api/catalogue-status").json()
         self._pilot_plan(status.get("pilot_plan"))
         if demo_readiness:

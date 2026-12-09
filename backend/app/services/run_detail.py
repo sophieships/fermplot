@@ -15,11 +15,13 @@ def run_detail_read(
     db: Session, actor: Principal, run: Run, *, catalog_fingerprint: str | None = None
 ) -> RunDetail:
     """Project one run's detail record, the shape the API and the export bundle both serve."""
+    workspace = actor.active_workspace
     return RunDetail(
         catalog_fingerprint=catalog_fingerprint or run_data_catalog_fingerprint(db),
         server_release=running_release(),
         id=str(run.id),
         name=run.name,
+        dataset_citation=workspace.dataset_citation if workspace else None,
         description=run.description,
         status=run.status,
         has_curated_generation=has_curated_generation(db, run.id),

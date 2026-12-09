@@ -123,6 +123,27 @@ describe('run detail tab addressing', () => {
     expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
   });
 
+  it('displays the dataset attribution on a public run', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      dataset_citation: {
+        authors: ['Ada Chen'],
+        title: 'Readings from a public experiment',
+        year: 2022,
+        publisher: 'Zenodo',
+        doi: '10.5281/zenodo.12345',
+        license: 'CC BY 4.0',
+      },
+    });
+    await renderPage(runUrl);
+
+    const link = await screen.findByRole('link', { name: '10.5281/zenodo.12345' });
+    expect(link).toHaveAttribute('href', 'https://doi.org/10.5281/zenodo.12345');
+    expect(link.closest('p')).toHaveTextContent(
+      'Ada Chen (2022). Readings from a public experiment. Zenodo. 10.5281/zenodo.12345. CC BY 4.0.'
+    );
+  });
+
   it('opens a run without data on the overview', async () => {
     state.get.mockResolvedValue(run(false));
     await renderPage(runUrl);

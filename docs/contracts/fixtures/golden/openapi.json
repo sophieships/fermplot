@@ -10050,6 +10050,48 @@
         "title": "DataSourceColumnMetricRemapRequest",
         "type": "object"
       },
+      "DatasetCitation": {
+        "description": "The deposit's authors, title, year, publisher, DOI, and license.",
+        "properties": {
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "doi": {
+            "title": "Doi",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "publisher": {
+            "title": "Publisher",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "authors",
+          "title",
+          "year",
+          "publisher",
+          "doi",
+          "license"
+        ],
+        "title": "DatasetCitation",
+        "type": "object"
+      },
       "DeclarationChoiceRead": {
         "additionalProperties": false,
         "description": "A choice that needs a fact supplied by a person or source.",
@@ -34825,6 +34867,16 @@
             "title": "Data Revision",
             "type": "string"
           },
+          "dataset_citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetCitation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "description": {
             "anyOf": [
               {
@@ -48618,6 +48670,16 @@
       "WorkspaceAccess": {
         "description": "Validated active workspace membership exposed to the client.",
         "properties": {
+          "dataset_citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetCitation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -52807,7 +52869,7 @@
         ]
       },
       "post": {
-        "description": "Start a session for the read-only demo account, without credentials.\n\nRaises:\n    HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the\n        request carries a live session of another account, which a link to ``/demo``\n        must not replace; 503 ``demo_unavailable``, with no cookies, when the account\n        could do more than view one workspace; 503 when session sign-in is not\n        configured or the identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
+        "description": "Start a session for the read-only demo account, without credentials.\n\nRaises:\n    HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the\n        request carries a live session of another account, which a link to ``/demo``\n        must not replace; 503 ``demo_unavailable``, with no cookies, when the account\n        holds unsafe authority; 503 when session sign-in is not\n        configured or the identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "start_demo_session_api_auth_demo_post",
         "responses": {
           "200": {

@@ -43,9 +43,13 @@ file; `DEV_DATA_PROFILE` is `demo` when it is empty. [`docker/README.md`](docker
 has the other modes, and `backend/README.md` and `frontend/README.md` run one service
 natively.
 
-The demo data is synthetic. It does not represent a real organism or process. It comes
-from a mechanistic reactor simulator that writes the true values for every run, so the
+The local demo data comes from a mechanistic reactor simulator that writes the true values for every run, so the
 analysis can be scored against them ([`docs/synthetic-corpus-simulators.md`](docs/synthetic-corpus-simulators.md)).
+
+The Public example workspace uses Tamminen, A., Turunen, R., Barth, D., Vidgren, V., and
+Wiebe, M. G. (2022). *Data for growth of marine Trichoderma sp. T2 in ambr250 to produce
+mucic acid*. Zenodo. [10.5281/zenodo.5846028](https://doi.org/10.5281/zenodo.5846028).
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 A local start includes experiments and responses. Calculating and retaining response
 results requires a retained-storage plan and an active catalog plan. Artifacts, reports
