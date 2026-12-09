@@ -3,11 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CompareOverlay } from '../components/compare-overlay';
 import type { CohortPanel } from '../lib/compare-cohort';
+import type { CompareOverlayOption } from '../lib/compare-overlay-option';
 import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
-// happy-dom cannot paint a canvas; these tests read the picker and the axis key around it.
+const charted = vi.hoisted(() => ({ option: null as CompareOverlayOption | null }));
 vi.mock('echarts-for-react/lib/core', () => ({
-  default: () => <div data-testid="overlay-chart" />,
+  default: ({ option }: { option: CompareOverlayOption }) => {
+    charted.option = option;
+    return <div data-testid="overlay-chart" />;
+  },
 }));
 
 function panel(code: string, name: string, unit: string): CohortPanel {
@@ -21,10 +25,10 @@ const PANELS = [
   panel('weight', 'Vessel Weight', 'kg'),
 ];
 
-function renderOverlay() {
+function renderOverlay(panels = PANELS) {
   return render(
     <CompareOverlay
-      panels={PANELS}
+      panels={panels}
       cohortRunCount={1}
       xDomain={[0, 12]}
       xMode="relative"
@@ -62,5 +66,15 @@ describe('CompareOverlay metric picker (#895)', () => {
 
     expect(plottedNames()).toEqual(['Temperature', 'Vessel Weight']);
     expect(within(picker).getByRole('button', { name: 'DO' })).toBeDisabled();
+  });
+});
+
+it('keeps the first elapsed tick visible and aligns its label inside the Overlay grid', () => {
+  const samples = [cohortSample({ hours: 123456.78912345 }), cohortSample({ hours: 123480 })];
+  renderOverlay([runAPanel({ code: 'do', name: 'DO', unit: '%' }, samples, [0, 2])]);
+
+  expect(charted.option?.xAxis).toMatchObject({
+    min: 123456.78912345,
+    axisLabel: { showMinLabel: true, alignMinLabel: 'left' },
   });
 });

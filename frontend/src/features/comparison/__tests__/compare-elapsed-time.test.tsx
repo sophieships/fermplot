@@ -66,7 +66,12 @@ vi.mock('echarts-for-react/lib/core', async () => {
 
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
-import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import {
+  type RunComparisonResponse,
+  type RunComparisonSeries,
+  runsAPI,
+} from '@/lib/api/endpoints/runs';
+import { fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
 import CompareView from '../compare-view';
 import { comparison, RUN_A, RUN_B, renderView, runSummary, series } from './compare-view-fixtures';
 
@@ -152,6 +157,45 @@ beforeEach(() => {
 });
 
 describe('runs with elapsed hours only', () => {
+  it('names the two source clocks separately when Overlay compares runs from one workbook', async () => {
+    const sourceIds = [
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222',
+    ];
+    const entries = [RUN_A, RUN_B].map((runId, index): RunComparisonSeries => {
+      const entry = elapsedOnly(runId);
+      const sourceId = sourceIds[index];
+      const id = `33333333-3333-4333-8333-33333333333${index}`;
+      return {
+        ...entry,
+        series_id: `product_concentration-${index}`,
+        acquisition_id: id,
+        descriptor: {
+          ...entry.descriptor,
+          acquisition: {
+            ...entry.descriptor.acquisition,
+            id,
+            native_origin: { schema_version: 1, kind: 'source_relative', data_source_id: sourceId },
+          },
+          view: { ...entry.descriptor.view, run_origin_ts_utc: null, run_origin_kind: null },
+        },
+        observation_origins: [0, 1].map((row) => ({
+          ...fixtureOrigin(row),
+          data_source_id: sourceId,
+        })),
+      };
+    });
+    vi.mocked(runsAPI.compare).mockResolvedValue(comparison(entries));
+
+    await renderView(<CompareView />, `runs=${RUN_A},${RUN_B}&align=elapsed&view=overlay`);
+
+    const overlay = await screen.findByTestId('compare-overlay');
+    const picker = within(overlay).getByRole('toolbar', { name: 'Overlay 2 metrics at most' });
+    expect(picker).toHaveAccessibleDescription(
+      'Product Concentration (g/L) is plotted against Source-relative hours (source 22222222-2222-4222-8222-222222222222 for run_b), not Source-relative hours (source 11111111-1111-4111-8111-111111111111 for run_a), so it stays in Grid view.'
+    );
+  });
+
   it('switches from an empty anchored view to elapsed time and plots both runs', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
