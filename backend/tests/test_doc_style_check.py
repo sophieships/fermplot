@@ -74,6 +74,7 @@ def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
         ),
         ("The reading is deleted after one day.", 'passive, name the actor: "is deleted"'),
         ("The vessel is fed continuously.", 'passive, name the actor: "is fed"'),
+        ("The file is read by the worker.", 'passive, name the actor: "is read"'),
         ("The audit ledger holds each change.", 'working word: "ledger"'),
         ("One organisation owns the run.", 'replaced term or spelling: "organisation"'),
         ("fermPlot will delete the reading.", 'future tense: "will"'),
@@ -101,6 +102,16 @@ def test_a_color_description_is_not_passive_voice(tmp_path: Path) -> None:
     text = ADR.replace("Two vessels shared one run.", "The pressure alarm is red.")
 
     result = _check(tmp_path, "0042-one-vessel.md", text)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["The endpoint is read-only.", "The timer is built-in.", "The file is read‑only."],
+)
+def test_hyphenated_adjectives_are_not_passive_voice(tmp_path: Path, sentence: str) -> None:
+    result = _check(tmp_path, "guide.md", sentence)
 
     assert result.returncode == 0, result.stdout + result.stderr
 

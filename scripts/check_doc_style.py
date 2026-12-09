@@ -59,7 +59,7 @@ _PARTICIPLES = (
     r"paid|read|run|seen|sent|set|shown|taken|told|wed|written"
 )
 PASSIVE = re.compile(
-    rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b",
+    rf"\b(?:is|are|was|were|be|been|being)\s+(?:not\s+|then\s+|\w+ly\s+)?(?:{_PARTICIPLES})\b(?![-‐‑]\w)",
     re.IGNORECASE,
 )
 # A participle that describes a state has no actor to name.
