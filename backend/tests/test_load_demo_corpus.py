@@ -316,8 +316,9 @@ def test_a_dry_run_validates_the_whole_corpus_and_writes_nothing(session, capsys
 
 
 @pytest.mark.integration
-def test_missing_gas_unit_refuses_before_replacing_workspace(session):
+def test_missing_gas_unit_refuses_before_replacing_workspace(session, monkeypatch):
     workspace = _workspace(session)
+    _seed_demo_author(session, monkeypatch)
     adopt_corpus_gas_units()
     metric = session.query(MeasurementType).filter_by(code="inlet_o2_percent").one()
     metric.default_unit_id = None
@@ -331,7 +332,6 @@ def test_missing_gas_unit_refuses_before_replacing_workspace(session):
             session,
             manifest_path=PREVIEW_MANIFEST,
             workspace_selector=workspace.slug,
-            actor="tester",
             replace=True,
         )
 
