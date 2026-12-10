@@ -310,7 +310,6 @@ def gate(
         env["CI_PR_DIFF"] = diff_args
     if reasons:
         lanes, _ = classify_paths(paths)
-        lanes.enable("docs_prose")
         targets = lanes.make_targets().split()
         if GOLDEN_OPENAPI in paths:
             targets.append("check-changed-api")

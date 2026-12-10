@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-from check_doc_style import EXEMPT, is_checked
-
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models", "synth")
 FRONTEND_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
 GOLDEN_OPENAPI = "docs/contracts/fixtures/golden/openapi.json"
@@ -198,15 +196,14 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
     if not paths:
         return LaneSelection.all(), []
 
-    lanes = LaneSelection()
+    # Checked docs link outside the checked set, so any rename or delete can break a link.
+    lanes = LaneSelection(docs_prose=True)
     unknown: list[str] = []
     for raw_path in paths:
         repo_path = PurePosixPath(raw_path.strip())
         path = repo_path.as_posix()
         if not path or path == ".":
             continue
-        if path in ("scripts/check_doc_style.py", EXEMPT) or is_checked(path):
-            lanes.enable("docs_prose")
         # Backend integration runs the scientific profile and verifies it complete.
         if path.startswith(SCIENTIFIC_CASE_INPUTS):
             lanes.enable("backend")
