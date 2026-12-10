@@ -1,9 +1,9 @@
 # Scientific regression review
 
 `make ci-scientific` runs the fixed scientific profile through current ingestion,
-retained preparation and publication, alongside independent scalar, specification
+retained preparation, and publishing. It also runs independent scalar, specification,
 and unit-conversion goldens. Unexpected scientific differences fail the command.
-The check detects changes in behavior; the independent arithmetic and literal
+The check detects changes in behavior. The independent arithmetic and literal
 sentinels provide separate correctness evidence. The synthetic inputs do not certify
 an analysis method or organism model.
 
@@ -30,25 +30,31 @@ reset-owning targets against the same base concurrently. Separate invocation tok
 isolate report files, not database resets.
 
 `make ci` and `make ci-integration` run the profile once in ordinary integration and
-verify it complete; it is not scale-marked. The pull-request gate runs only the tests it
-selects, and it selects the profile for a diff that can change a scientific result
-(`scientific_regression_tests` in `scripts/test_sets.py`): a module that one of
-`SCIENTIFIC_ROOTS` imports, directly or through other modules (the evaluator, the
-resolver, the public read path and the scientific services no other root imports),
-`services/scientific_readiness.py` itself, or a case input (`SCIENTIFIC_CASE_INPUTS` in
-`scripts/ci_changed.py`: the corpus loader, the fixtures, this harness and
-`sample-data/`). Every push to main runs the profile. Draft PRs keep the existing no-jobs
-policy. `make ci-fast` remains the no-services subset and does not run the profile.
+verify that it completes. The profile has no scale marker. The pull request gate runs
+only the tests it selects. It selects this profile for a diff that can change a scientific
+result (`scientific_regression_tests` in `scripts/test_sets.py`).
 
-`make ci-scientific-versions` (`scripts/check_scientific_versions.py`) runs in every gate
-and fails a pull request that changes a response an existing baseline already records
-while `EVALUATOR_VERSION` and `RESOLVER_VERSION` both stay as they are on its merge base.
-It compares a response only when its inputs are equal on both sides: the case's `sources`
-section and the response's `spec`. A case or response whose inputs changed is skipped like
-a new one. With equal inputs, a different resolved input (anything in the response except
-`result`) names `RESOLVER_VERSION`, and a different `result` over the same resolved input
-names `EVALUATOR_VERSION`. The `ingestion`, `catalogue` and `reads` sections are not
-compared. No label overrides the check: bump the version it names.
+The gate selects the profile if a diff changes a module one of `SCIENTIFIC_ROOTS` imports
+directly or through other modules. The roots cover the evaluator, resolver, public read
+path, and scientific services that no other root imports. Changes to
+`services/scientific_readiness.py` itself also select the profile. So do changes to case
+inputs (`SCIENTIFIC_CASE_INPUTS` in `scripts/ci_changed.py`). These inputs include the
+corpus loader, the fixtures, this harness, and `sample-data/`.
+
+Every push to main runs the profile. Draft PRs keep the existing no-jobs policy.
+`make ci-fast` remains the no-services subset and skips the profile.
+
+`make ci-scientific-versions` (`scripts/check_scientific_versions.py`) runs in every gate.
+It fails a pull request that changes a response in an existing baseline while both version
+constants match the merge base. Those constants are `EVALUATOR_VERSION` and `RESOLVER_VERSION`.
+To compare a response, the check requires the same inputs on both sides. It checks the
+case's `sources` section and the response's `spec` for equality. It skips a case or
+response with different inputs, as it does a new one.
+
+With equal inputs, the check names `RESOLVER_VERSION` if any resolved input differs
+(anything in the response except `result`). If the resolved input matches and the
+`result` differs, it names `EVALUATOR_VERSION`. The check skips the `ingestion`,
+`catalogue`, and `reads` sections. No label overrides the check. Increase the version it names.
 
 For a partial debugging run:
 
@@ -79,7 +85,7 @@ hashes before loading. Generator regeneration tests run separately.
 | `quality-1005_negative_glucose` | 1 | 5 | Negative glucose |
 | `quality-1006_range_excursion` | 1 | 5 | Range excursion |
 | `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
-| `edge-censoring` | 1 | 2 | Manual assay limits and their Effects eligibility in a replicated study |
+| `edge-censoring` | 1 | 2 | Manual assay limits and their Effects eligibility in an experiment with replicates |
 | `rate-contracts` | 1 | 2 | Three timestamped CSV observations with independent linear and natural-log rate sentinels, retained relation/basis/fit and public readback |
 | `aligned-declared-origin`, `aligned-derived-origin`, `aligned-none-origin` | 3 | 12 | One elapsed-time CSV declared aligned through the public command, once per run origin: every row of the aligned `source_relative` window table and the phase-equals-interval rate |
 
@@ -95,25 +101,31 @@ Glucose values 1, 2 and 8 supply a log-linear inverse-hour fit. Independently ro
 ln8=`0x1.0a2b23f3bab73p+1`. For those exact binary64 rationals a and b, slope is
 (5b-a)/14 and R² is (5b-a)²/[28(a²+b²-ab)], rounding once to
 `0x1.62e42fefa39efp-1` and `0x1.0000000000000p+0`. These are exact sentinels,
-not blanket tolerances. Both retain n=3 and actual bounds [0,3]. With one degree of
-freedom the standard errors are √3/7 and |3a-b|√3/14, rounded once to
-`0x1.fabfa2e1bc555p-3` and `0x1.fabfa2e1bc555p-57`; the residuals at these times are
-proportional to (2, -3, 1), so both autocorrelations are -9/14. The fixture creates
-and reviews only its own test rate relationships before ingestion and freezes basis,
+not blanket tolerances.
+
+Both fits retain n=3 and actual bounds [0,3]. With one degree of freedom, the standard
+errors are √3/7 and |3a-b|√3/14. One rounding gives `0x1.fabfa2e1bc555p-3` and
+`0x1.fabfa2e1bc555p-57`, respectively. The residuals at these times are proportional
+to (2, -3, 1), so both autocorrelations are -9/14. The fixture creates and reviews only
+its own test rate relationships before ingestion and freezes basis,
 result relation and fit evidence. Existing 19 source artifacts and result baselines
 remain unchanged.
 
-The three `aligned-*` groups ingest `aligned.csv` (product 0.7, 1, 2, 4 and 5 g/L at
-hours 0 to 4, elapsed time only) and declare its clock alignment with
+The three `aligned-*` groups ingest `aligned.csv`. It contains product values 0.7, 1, 2,
+4, and 5 g/L at hours 0 to 4, with elapsed time only. The groups declare clock alignment with
 `PUT /api/data-sources/{id}/clock-alignment`. `aligned-declared-origin` declares the
 run origin, `aligned-none-origin` declares none, and `aligned-derived-origin` derives it
-by also ingesting the timestamped `aligned-clock.csv`. Each authors an exponential phase
-over hours 1 to 3 stated in hours, the same phase stated as instants and an instant
-event at hour 2. Values 1, 2 and 4 lie on ln y = (t - 1) ln 2, so the log-linear
-`rate:v1` over the interval [1, 3] is ln2=`0x1.62e42fefa39efp-1` with n=3, R²=1 and
-actual bounds [1, 3]. The hours phase must reproduce that interval's result, rate
-evidence and prepared input exactly under every origin; with a declared origin so must
-the instant phase, and the event resolves at hour 2. With a derived origin or none, the
+by also ingesting the timestamped `aligned-clock.csv`. Each group creates an exponential
+phase from hour 1 to hour 3 in elapsed hours. It also creates the same phase in instants
+and an instant event at hour 2.
+
+Values 1, 2, and 4 lie on ln y = (t - 1) ln 2. The log-linear `rate:v1` over [1, 3]
+is ln2=`0x1.62e42fefa39efp-1`. It has n=3, R²=1, and actual bounds [1, 3]. Under every
+origin, the hours phase must reproduce that interval's result, rate evidence, and prepared
+input exactly. With a declared origin, the instant phase must do the same. The event then
+resolves at hour 2.
+
+With a derived origin or none, the
 instant phase and event are `native_time_frame_incompatible`. Every phase and event
 window carries the alignment's evidence, its timestamp mapped to the source's lineage.
 
@@ -131,11 +143,11 @@ The preview is a bounded first-site/2 L sample, not the full multi-site corpus.
 
 ## What is compared
 
-Expected JSON files live beside the profile, one per group. They contain source
-identities and ingestion evidence, relevant catalogue semantics, effective response
-specifications, resolved acquisition/window information, outcomes and reasons,
-values and units, method/schema versions, scientific times, selected origins,
-resolver exclusions, evaluator accounting and prepared-input digests.
+Expected JSON files live beside the profile, one per group. They record source identities,
+ingestion evidence, relevant catalog semantics, and effective response specifications.
+They record resolved acquisitions and windows, outcomes and reasons, and values and units.
+They also record method and schema versions, scientific times, and selected origins.
+Each file contains resolver exclusions, evaluator accounting, and prepared-input digests.
 
 Every field of the retained result, context, observation, plan identity and source-reference models has an explicit
 classification as scientific content, mapped identity or execution metadata.
@@ -146,8 +158,8 @@ and meaningful ordering remain part of the comparison.
 Finite values compare exactly using retained binary64 encoding, without a blanket
 epsilon. Zero, missing and non-finite markers stay distinct. Build identity,
 dependency-lock hash, runtime and implementation digests are report metadata;
-changing them alone does not make the science unequal. Relevant catalogue changes
-remain scientific context and must be reviewed even when a scalar is unchanged.
+changing them alone does not make the science unequal. Relevant catalog changes remain
+scientific context. A reviewer must check them even if the scalar value stays the same.
 
 The prepared-input digest covers complete canonical observation records, including
 excluded observations and their reasons. Committed baselines store that digest,
@@ -156,17 +168,20 @@ not a second copy of every observation.
 ### Public-read boundaries
 
 The readback checks compare retained results with prepared scientific reads, response
-matrix values and preview results. A four-run manual experiment has values 2 and 6, one
-blank run and one uncomputed run: four candidates, two eligible, and one exclusion
-for each missing state. Its mean/median are 4, minimum 2 and maximum 6; the high run
-ranks first and the low run second. A one-row result limit preserves the denominator.
-The first preview is read at point budgets 4 and 2,000, returning 4 and 7 points
-respectively while preserving retained/preview scalars and durable result counts.
+matrix values and preview results. A four-run manual experiment has values 2 and 6,
+one blank run, and one uncomputed run. It has four candidates, two eligible runs, and
+one exclusion for each missing state. Its mean and median are 4, its minimum is 2,
+and its maximum is 6. The high run ranks first and the low run second. A one-row
+result limit preserves the denominator.
+
+The check reads the first preview at point budgets of 4 and 2,000. The preview returns
+4 and 7 points, respectively. The check verifies that the retained and preview scalars
+and durable result counts stay the same.
 
 Admitted response scenarios compare their public representations with retained
 results. The wrong-dimensional edge instead asserts the public recompute admission
-refusal and its uncomputed matrix cell. A refused request is not represented as a
-successful publication.
+refusal and its uncomputed matrix cell. The public read never reports a refused request
+as a successful publish operation.
 
 The current API for prepared experiments omits window evidence. Its empty window-evidence
 projection is an explicit assertion; full evidence remains covered by standalone
@@ -178,15 +193,15 @@ separate production follow-up, not a baseline update hidden in this test change.
 Each invocation writes into `.scientific-regression/<invocation>/`. Make creates one
 immutable exported `SCIENTIFIC_REGRESSION_INVOCATION` token and preserves a supplied
 value through child Make invocations. Hosted tokens include run, attempt and job
-identity. Each invocation directory is created exclusively and pins the profile
+identity. The harness creates each invocation directory exclusively. The directory pins the profile
 hash. `current.json` is a convenience pointer to the latest invocation, not the
 identity used by workers or verification.
 
 For the failing case, inspect:
 
-- `<case>.diff.md`: differing field paths and expected/actual values; binary64
-  changes also show readable decimals and absolute/relative deltas. Relative change
-  from a zero baseline is explicitly undefined.
+- `<case>.diff.md` shows differing field paths and expected and actual values. For
+  binary64 changes it also shows readable decimals and absolute and relative differences.
+  It explicitly marks relative change from a zero baseline as undefined.
 - `<case>.actual.json`: the collected comparable scientific record.
 - `<case>.metadata.json`: execution identity, pass/fail status and stage timings.
 - `<case>.inputs.json`: complete actual canonical input evidence when its digest
@@ -195,11 +210,13 @@ For the failing case, inspect:
 Independent validation failures also preserve inputs. A failure during ingestion,
 collection or API readback records its stage and error, plus any scientific records
 already collected. Such failures cannot produce a passing or complete candidate.
-The separate `pipeline-perturbation` proof and diff must also be present: this test
-changes a real ingestion quality decision while retaining the same maximum and
-selected origin, and checks that input/accounting drift is detected. Its control is
-the same case collected without the change in the same test, not the committed
-expectation, so the proof is also written when the baselines are being updated.
+
+The report must also include the separate `pipeline-perturbation` proof and diff.
+This test changes a real ingestion quality decision while retaining the same maximum
+and selected origin. It checks that the harness detects changes in inputs or accounting.
+The test collects the control from the same case in the same test without the change.
+It does not use the committed expectation as the control. The test therefore writes
+the proof even during baseline updates.
 
 The assertion names the case, affected fields and report path. A digest-only
 baseline cannot provide old-versus-new observation records; inspect the actual
@@ -226,10 +243,12 @@ make ci-scientific-candidate-verify
 Run the verification command even when the preceding comparison fails as expected.
 It reads the existing invocation; it does not rerun pytest or reset a database.
 Candidate generation uses the same collector and still fails on mismatches with
-committed expectations. Candidates live in
-`.scientific-regression-candidates/<invocation>/`; the verifier requires the exact
-case/response inventory, completed comparisons and successful independent validation,
-and checks candidate content against that invocation's actual results. It accepts
+committed expectations.
+
+Candidates live in `.scientific-regression-candidates/<invocation>/`.
+The verifier requires the exact case and response inventory, completed comparisons, and
+successful independent validation. It checks candidate content against that invocation's
+actual results. It accepts
 a comparison failure caused by baseline drift, but refuses runtime or validation
 failures. It does not treat expected scientific drift as approval.
 
@@ -283,7 +302,7 @@ four. Both used four unit workers.
 
 Per-case stage sums overlap across workers and are not wall time. They exclude the
 separate perturbation fixture. These samples do not establish a performance threshold
-or isolate incremental cost inside the full gate. Hosted timing was not measured in
-these local runs.
+or isolate incremental cost inside the full gate. These local runs provide no timing
+for hosted runs.
 
 See [verification commands](verification-commands.md) for gate operations.
