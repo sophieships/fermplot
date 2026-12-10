@@ -40,7 +40,7 @@ from app.services.channel_series import ChannelSeriesIdentity, ChannelSeriesRead
 from app.services.experiment_treatments import resolve_treatments
 from app.services.treatment_statistics import t_quantile, treatment_grid, treatment_series
 
-MAX_TREATMENT_READINGS = 345_336
+MAX_TREATMENT_READINGS = 4_320_000
 
 
 def _check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id: UUID) -> None:

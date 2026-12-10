@@ -63,8 +63,8 @@ Treatment mode accepts elapsed or event alignment. Absolute clock alignment retu
 and current references return `422 comparison_treatment_experiments`. A common home
 experiment takes priority over experiments that contain the cohort only as references.
 
-Treatment mode caps a request at 345,336 readings, four times the 86,334 readings in
-the [12-run comparison](../performance/bounded-run-data.md#2026-12-09-run-data-and-comparison-with-acquisition-v2-657).
+Treatment mode caps a request at 4,320,000 readings, the count from a measured
+12-run comparison with one channel recording once per second for 100 hours per run.
 Compare counts stored channel points and independent assay rows for the selected runs and
 metrics before loading any readings. The count includes readings before quality, eligibility,
 and phase filters apply. Requested “at t” cells add their channel metrics and count their
