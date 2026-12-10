@@ -16,8 +16,8 @@ import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { runOpeningAmountsAPI } from '@/lib/api/endpoints/run-opening-amounts';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { commandRefusal } from '../lib/run-write';
 import { TextField } from './declaration-fields';
 

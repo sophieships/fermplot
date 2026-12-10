@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { chartItem } from '@/__tests__/fixtures/board-test-fixtures';
 import '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
 import { BoardTextCell } from '../components/board-text-cell';

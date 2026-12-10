@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { GAS_METRICS, gasCurve, gasSeriesQuery } from '@/features/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { numericExtent } from '@/lib/numeric-extent';
+import { GAS_METRICS, gasCurve, gasSeriesQuery } from '@/lib/run-gas';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';

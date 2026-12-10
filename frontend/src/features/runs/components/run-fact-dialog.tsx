@@ -12,10 +12,10 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { ClassifiedRunEvent } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useRunCommand } from '../hooks/use-run-command';
-import { useRunFactCatalog } from '../hooks/use-run-fact-catalog';
 
 const operators = ['<', '>', '<=', '>='] as const;
 const criterionSchema = z.object({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIAGNOSTIC_QUALITY_PARAM, runDataQueryKey } from '@/features/runs/lib/run-data-query';
+import { DIAGNOSTIC_QUALITY_PARAM, runDataQueryKey } from '@/lib/run-data-query';
 
 describe('runDataQueryKey', () => {
   it('names workspace, revision, release, selectors, window, and budget', () => {

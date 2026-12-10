@@ -1,6 +1,7 @@
 import { getRouteApi } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import type { RunTimeAxisMode, YAxisScale } from '@/components/charts/metric-panel-option';
+import { useQueryWriter } from '@/hooks/use-query-writer';
 import {
   DEFAULT_METRIC_PRESET,
   METRICS_PARAM,
@@ -8,8 +9,7 @@ import {
   PRESET_PARAM,
   parseMetricPreset,
   SHOW_ALL_PARAM,
-} from '@/features/runs/lib/metric-presets';
-import { useQueryWriter } from '@/hooks/use-query-writer';
+} from '@/lib/metric-presets';
 import { type PointAddress, PointAddressSchema } from '@/lib/validation/curation.schema';
 
 const runRoute = getRouteApi('/_dashboard/runs/$id');

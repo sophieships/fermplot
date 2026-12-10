@@ -38,13 +38,13 @@ import {
 } from '@/lib/api/endpoints/samples';
 import { formatAssayValue } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { runKeys } from '@/lib/run-query-keys';
 import { cn } from '@/lib/utils';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
-import { runKeys } from '../lib/query-keys';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { AssayCorrectionDialog } from './assay-correction-dialog';
 import { AssayEntryForm } from './assay-entry-form';
 import { AssayResultsPagination } from './assay-results-pagination';

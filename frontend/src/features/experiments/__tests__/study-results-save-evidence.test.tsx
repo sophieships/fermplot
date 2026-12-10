@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';

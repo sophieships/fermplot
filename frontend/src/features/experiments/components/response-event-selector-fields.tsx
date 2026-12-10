@@ -1,6 +1,6 @@
 import { LoadError } from '@/components/load-error';
 import { Label } from '@/components/ui/label';
-import { useRunFactCatalog } from '@/features/runs';
+import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { SourceKind } from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import type { EventSelectorDraft } from '../lib/response-window-drafts';

@@ -12,8 +12,8 @@ import {
   runSolutionsAPI,
   type SolutionDeclaration,
 } from '@/lib/api/endpoints/run-solutions';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { commandRefusal, SOLUTIONS_DENIED } from '../lib/run-write';
 import {
   bindFields,

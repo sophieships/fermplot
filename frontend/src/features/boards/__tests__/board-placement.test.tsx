@@ -13,7 +13,7 @@ import {
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';

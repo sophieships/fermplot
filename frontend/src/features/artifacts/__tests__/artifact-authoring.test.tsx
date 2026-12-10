@@ -17,7 +17,7 @@ import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { responseDefinition, selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { chooseOption } from '@/__tests__/select-option';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';

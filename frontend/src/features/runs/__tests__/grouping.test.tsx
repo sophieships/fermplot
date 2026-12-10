@@ -1,9 +1,14 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  dataRows,
+  generateTestRuns,
+  renderWithProviders,
+  runCheckbox,
+} from '@/__tests__/test-utils';
 import { RunsTable } from '../components/runs-table';
 import { groupData } from '../lib/grouping';
-import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 const runs = generateTestRuns(4).map((run, index) => ({
   ...run,

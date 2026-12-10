@@ -23,11 +23,11 @@ import {
 } from '@/components/ui/sheet';
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
 import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison/hooks/use-run-library';
-import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
-import { formatDuration } from '@/features/runs/lib/run-utils';
+import { useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
+import { formatDuration } from '@/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
 import { RunStatusSchema } from '@/lib/validation/runs.schema';
 import type { CohortRun } from './cohort-strip';

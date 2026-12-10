@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import type { RunView } from '../types';
+import type { RunView } from '@/lib/run-types';
 
 export function useRunsSelection(runs: RunView[]) {
   const [selectedRunIds, setSelectedRunIds] = useState<Set<string>>(new Set());

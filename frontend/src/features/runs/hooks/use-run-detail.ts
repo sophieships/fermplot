@@ -1,14 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { runKeys } from '@/features/runs/lib/query-keys';
+import { type RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
+import { isAPIError } from '@/lib/api/errors';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import {
   isNewerDataRevision,
   parseRunDataRevisionMessage,
   RUN_DATA_REVISION_CHANNEL,
-} from '@/features/runs/lib/run-data-revision-sync';
-import { type RunDetail, runsAPI } from '@/lib/api/endpoints/runs';
-import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage } from '@/lib/error-utils';
+} from '@/lib/run-data-revision-sync';
+import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 

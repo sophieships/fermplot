@@ -7,7 +7,7 @@ import {
   responseSaveReceipt as receipt,
   yieldResponseDefinition,
 } from '@/__tests__/fixtures/response';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import {
   experimentResponsesAPI,

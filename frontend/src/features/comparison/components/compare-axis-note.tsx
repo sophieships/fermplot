@@ -1,5 +1,5 @@
-import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
 import { pluralize } from '@/lib/count-label';
+import { MAX_PLOTTED_METRICS } from '@/lib/metric-presets';
 import type { ComparisonExclusionGroup } from '../lib/comparison-exclusions';
 import { exclusionSentence } from '../lib/comparison-exclusions';
 import type { ComparisonWarningGroup } from '../lib/comparison-warnings';

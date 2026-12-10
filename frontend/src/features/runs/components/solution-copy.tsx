@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
+import { runKeys } from '@/lib/run-query-keys';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { SolutionForm } from './solution-form';
 import type { StockSolution } from './solution-line-fields';
 

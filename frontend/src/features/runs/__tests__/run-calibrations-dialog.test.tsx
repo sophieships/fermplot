@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runDetailFixture, runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
+import { failFirstRead, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { DryWeightFactorsResponse } from '@/lib/api/endpoints/organisms';
 import type { DeclaredCalibration } from '@/lib/api/endpoints/run-calibrations';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunCalibrationsDialog } from '../components/run-calibrations-dialog';
-import { failFirstRead, renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

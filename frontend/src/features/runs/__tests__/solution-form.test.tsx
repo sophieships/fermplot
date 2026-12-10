@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
 import { type Species, speciesAPI } from '@/lib/api/endpoints/species';
 import { APIError } from '@/lib/api/errors';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
-import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

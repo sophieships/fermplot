@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
-import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../../types';
+import { EMPTY_RUN_FILTERS, type RunsFilterState } from '@/lib/run-types';
 import { FilterChipBar } from '../filter-chip-bar';
 import { SelectionToolbar } from '../selection-toolbar';
 

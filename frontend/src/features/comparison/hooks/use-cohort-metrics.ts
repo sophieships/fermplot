@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
 import { useCurrentUser } from '@/providers/auth-provider';
 

@@ -3,14 +3,14 @@ import userEvent from '@testing-library/user-event';
 import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { generateTestRuns, renderWithProviders } from '@/__tests__/test-utils';
 import { toast } from '@/__tests__/toast-mock';
+import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
 import { type RunListResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { downloadFile } from '@/lib/download';
 import { RunStatus } from '@/lib/run-status';
 import { groupByExperiment } from '../lib/grouping';
 import RunsView from '../runs-view';
-import { generateTestRuns, renderWithProviders } from './test-utils';
 
 const authMocks = vi.hoisted(() => ({
   role: 'admin' as string | undefined,

@@ -3,13 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
-import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
-import { MappingReviewPanel } from '../components/mapping-review-panel';
 import {
   gasFlowUnits,
   metricMapping as mapping,
   renderWithProviders as render,
-} from './test-utils';
+} from '@/__tests__/test-utils';
+import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
+import { MappingReviewPanel } from '../components/mapping-review-panel';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({

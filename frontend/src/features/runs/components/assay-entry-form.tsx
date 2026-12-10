@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import {
   type AssayResultCreateRequest,
@@ -21,13 +22,12 @@ import {
   type SampleRead,
 } from '@/lib/api/endpoints/samples';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { runKeys } from '@/lib/run-query-keys';
 import { formatUnitSymbol } from '@/lib/units';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useSampleCommand } from '../hooks/use-sample-command';
-import { useUnitCatalogue } from '../hooks/use-unit-symbols';
-import { runKeys } from '../lib/query-keys';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { AssayCorrectionDialog } from './assay-correction-dialog';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];

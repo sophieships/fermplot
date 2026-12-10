@@ -16,12 +16,12 @@ import {
 } from '@/components/ui/table';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { formatElapsedHours, formatMeasurement, NO_VALUE } from '@/lib/format-measurement';
+import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { type PointAddress, pointAddressKey } from '@/lib/validation/curation.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 
 const PAGE_SIZE = 50;
 

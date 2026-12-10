@@ -11,6 +11,7 @@ import {
   parseCompareColumns,
   serializeCompareColumns,
 } from '@/features/comparison/lib/compare-summary';
+import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
 import {
   DEFAULT_METRIC_PRESET,
   METRICS_PARAM,
@@ -18,8 +19,7 @@ import {
   PRESET_PARAM,
   parseMetricPreset,
   SHOW_ALL_PARAM,
-} from '@/features/runs/lib/metric-presets';
-import { type QueryChanges, useQueryWriter } from '@/hooks/use-query-writer';
+} from '@/lib/metric-presets';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 import { type ComparisonSnapshot, parseComparisonSnapshot } from '../lib/comparison-provenance';
 

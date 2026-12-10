@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, assert, expect, it, vi } from 'vitest';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { jsonResponse } from '@/__tests__/json-response';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { ValidationError } from '@/lib/api/errors';

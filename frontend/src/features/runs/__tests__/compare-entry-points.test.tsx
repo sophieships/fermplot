@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyRunFacets, runListItemFixture as runSummary } from '@/__tests__/fixtures/run';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { ThemeProvider } from '@/components/theme-provider';
+import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
 import RunsView from '@/features/runs/runs-view';
 import { RunStatus } from '@/lib/run-status';
 

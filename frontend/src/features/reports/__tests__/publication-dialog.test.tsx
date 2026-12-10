@@ -9,8 +9,8 @@ import {
   narrativeMaterialization,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { PublicationDialog } from '@/features/boards/components/publication-dialog';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { reportsAPI } from '@/lib/api/endpoints/reports';

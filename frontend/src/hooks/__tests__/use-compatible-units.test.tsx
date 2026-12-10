@@ -1,11 +1,11 @@
 import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
+import { gasFlowUnits } from '@/__tests__/test-utils';
 import { metricQuery } from '@/hooks/use-metric-search';
 import type { UnitSummary } from '@/lib/api/endpoints/units';
-import { useCompatibleUnits } from '../hooks/use-compatible-units';
-import { unitsKey } from '../lib/query-keys';
-import { gasFlowUnits } from './test-utils';
+import { unitsKey } from '@/lib/run-query-keys';
+import { useCompatibleUnits } from '../use-compatible-units';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

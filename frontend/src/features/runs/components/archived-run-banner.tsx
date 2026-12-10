@@ -4,9 +4,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useRunCommand } from '../hooks/use-run-command';
 import { RESTORE_DENIED } from '../lib/run-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 interface ArchivedRunBannerProps {
   run: RunDetail;

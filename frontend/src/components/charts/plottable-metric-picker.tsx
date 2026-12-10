@@ -4,12 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { MAX_PLOTTED_METRICS } from '@/features/runs/lib/metric-presets';
+import { MAX_PLOTTED_METRICS } from '@/lib/metric-presets';
 import {
   filterMetrics,
   groupMetricsByCategory,
   type PlottableMetric,
-} from '@/features/runs/lib/plottable-metrics';
+} from '@/lib/plottable-metrics';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricPickerProps {

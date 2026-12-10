@@ -15,6 +15,7 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { CORPUS_DETAILS, corpusValue, OPTIONAL_DETAILS } from '@/features/runs/lib/run-corpus';
+import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import { analysisRunLabel } from '@/lib/analysis-kinds';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
@@ -23,7 +24,6 @@ import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
-import { useRunFactCatalog } from '../hooks/use-run-fact-catalog';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.

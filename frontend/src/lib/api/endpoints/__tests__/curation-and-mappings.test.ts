@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
-import { metricMapping } from '@/features/runs/__tests__/test-utils';
+import { metricMapping } from '@/__tests__/test-utils';
 import { ValidationError } from '../../errors';
 import type { components } from '../../generated/openapi';
 import { curationAPI } from '../curation';

@@ -10,7 +10,7 @@ import {
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { selectedMetricFixture } from '@/__tests__/fixtures/response';
 import { runAcquisitionPageFixture, runListItemFixture } from '@/__tests__/fixtures/run';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';

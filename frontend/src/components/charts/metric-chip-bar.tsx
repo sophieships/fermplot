@@ -1,8 +1,8 @@
 import { IconX } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
+import { MetricPicker } from '@/components/charts/plottable-metric-picker';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
-import { MetricPicker } from '@/features/runs/components/metric-picker';
-import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
+import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { formatUnitSymbol } from '@/lib/units';
 
 interface MetricChipBarProps {

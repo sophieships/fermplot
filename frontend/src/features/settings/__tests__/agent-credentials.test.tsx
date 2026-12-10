@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { apiTokensAPI, type DelegatedCredentialSummary } from '@/lib/api/endpoints/api-tokens';
 import { type RunListItem, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError, ValidationError } from '@/lib/api/errors';

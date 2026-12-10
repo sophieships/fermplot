@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SelectItem } from '@/components/ui/select';
 import type { DeclaredSolution, SolutionDeclaration } from '@/lib/api/endpoints/run-solutions';
 import { speciesAPI } from '@/lib/api/endpoints/species';
-import { runKeys } from '../lib/query-keys';
+import { runKeys } from '@/lib/run-query-keys';
 import { bindFields, Field, NumberField, SelectField, TextField, text } from './declaration-fields';
 
 type Line = SolutionDeclaration['lines'][number];

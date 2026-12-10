@@ -60,7 +60,7 @@ const runtimeGeometry = [
   'break-before',
 ];
 
-function keyFactoryRule(feature, factory) {
+function keyFactoryRule(feature, factory, factoryPath) {
   return {
     files: [`src/features/${feature}/**/*.{ts,tsx}`],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
@@ -71,7 +71,7 @@ function keyFactoryRule(feature, factory) {
         ...sharedSchemaCopies,
         {
           selector: "Property[key.name='queryKey'] > ArrayExpression",
-          message: `Build the key with ${factory} from src/features/${feature}/lib/query-keys.ts.`,
+          message: `Build the key with ${factory} from ${factoryPath}.`,
         },
       ],
     },
@@ -219,8 +219,8 @@ const eslintConfig = [
     ignores: ['**/*.test.*', '**/__tests__/**'],
     rules: { 'fermplot/no-handwritten-response-schema': 'error' },
   },
-  keyFactoryRule('runs', 'runKeys'),
-  keyFactoryRule('reports', 'reportKeys'),
+  keyFactoryRule('runs', 'runKeys', 'src/lib/run-query-keys.ts'),
+  keyFactoryRule('reports', 'reportKeys', 'src/features/reports/lib/query-keys.ts'),
   {
     files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],

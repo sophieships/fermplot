@@ -1,8 +1,8 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { RunHeader } from '@/features/runs/components/run-header';
-import { renderWithProviders } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'principal:workspace', principal: null }),

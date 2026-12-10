@@ -11,10 +11,10 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
+import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { ClassifiedRunEvent } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { DataRevision } from '@/lib/validation/common.schema';
-import { useRunFactCatalog } from '../hooks/use-run-fact-catalog';
 import { RunFactDialog } from './run-fact-dialog';
 
 export function EventsTab({

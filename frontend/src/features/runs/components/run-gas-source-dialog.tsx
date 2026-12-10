@@ -14,18 +14,18 @@ import {
 import { SelectItem } from '@/components/ui/select';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import { useUnitCatalogue } from '@/hooks/use-unit-symbols';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
 import { type GasInput, type GasSourceDeclaration, runGasAPI } from '@/lib/api/endpoints/run-gas';
 import { type RunDetail, type RunReceipt, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
+import { DIAGNOSTIC_QUALITY_PARAM } from '@/lib/run-data-query';
+import { gasSeriesQuery } from '@/lib/run-gas';
+import { runKeys } from '@/lib/run-query-keys';
 import { acquisitionDetailLabel } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useUnitCatalogue } from '../hooks/use-unit-symbols';
-import { runKeys } from '../lib/query-keys';
-import { DIAGNOSTIC_QUALITY_PARAM } from '../lib/run-data-query';
-import { gasSeriesQuery } from '../lib/run-gas';
 import { commandRefusal, GAS_SOURCE_DENIED } from '../lib/run-write';
 import {
   listAllMetrics,

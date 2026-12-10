@@ -1,5 +1,5 @@
-import type { GroupingOption, RunView } from '../types';
-import { experimentIdLabel } from './run-utils';
+import type { GroupingOption, RunView } from '@/lib/run-types';
+import { experimentIdLabel } from '@/lib/run-utils';
 
 export interface GroupedRow {
   rowType: 'group' | 'data';

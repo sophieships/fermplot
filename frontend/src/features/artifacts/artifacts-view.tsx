@@ -15,10 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { ArtifactRead, ArtifactState, DataState } from '@/lib/api/endpoints/artifacts';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import type { ArtifactKindName } from '@/lib/validation/artifacts.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactAuthoring } from './components/artifact-authoring';
 import { useArtifactPages } from './hooks/use-artifacts';

@@ -1,11 +1,11 @@
 import { IconChartLine, IconLayoutGrid } from '@tabler/icons-react';
 import type { RunTimeAxisMode } from '@/components/charts/metric-panel-option';
+import { MetricPresetControl } from '@/components/charts/metric-preset-control';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { RunPlotLayoutMode } from '@/features/runs/hooks/use-run-plot-params';
-import { MAX_PLOTTED_METRICS, type MetricPresetId } from '@/features/runs/lib/metric-presets';
-import { MetricPresetControl } from './metric-preset-control';
+import { MAX_PLOTTED_METRICS, type MetricPresetId } from '@/lib/metric-presets';
 
 interface DataTabControlsProps {
   preset: MetricPresetId;

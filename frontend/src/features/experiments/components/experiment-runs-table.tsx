@@ -1,9 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import { StatusBadge } from '@/components/ui/badge';
 import { compareLink } from '@/features/experiments/lib/experiment-utils';
-import { formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunSummary } from '@/lib/api/endpoints/runs';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
 
 interface Column {

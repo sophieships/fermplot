@@ -1,5 +1,5 @@
-import { sanitizeCsvCell } from '@/features/runs/lib/export';
 import type { BatchFile } from '@/lib/api/endpoints/source-files';
+import { sanitizeCsvCell } from '@/lib/run-export';
 
 const HEADER = ['file', 'status', 'code', 'message', 'row', 'column', 'cell'];
 

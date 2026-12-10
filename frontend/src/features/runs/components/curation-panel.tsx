@@ -47,15 +47,15 @@ import { countLabel } from '@/lib/count-label';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode, NEUTRAL, processStatusMeta, QUALITY_META } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { type PointAddress, pointAddressKey } from '@/lib/validation/curation.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useCurationCommand } from '../hooks/use-curation-command';
 import { type CurationJobOutcome, useReversalJob } from '../hooks/use-curation-job';
-import { runKeys } from '../lib/query-keys';
 import { CURATION_DENIED } from '../lib/run-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];

@@ -20,13 +20,13 @@ import type { RunDataSource } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { profileRepairLink } from '@/lib/profile-repair-link';
+import { runKeys } from '@/lib/run-query-keys';
 import { humanizeCode } from '@/lib/status';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
-import { runKeys } from '../lib/query-keys';
 import { ALIGNMENT_DENIED } from '../lib/run-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 const SOURCES_PAGE_SIZE = 100;
 

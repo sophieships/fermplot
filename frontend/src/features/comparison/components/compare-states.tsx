@@ -1,11 +1,11 @@
 import { IconChartLine, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { useId } from 'react';
+import { MetricPanelSkeleton } from '@/components/charts/metric-panel-skeleton';
 import { SeriesSwatch } from '@/components/charts/series-swatch';
 import { EmptyState } from '@/components/empty-state';
 import { Button } from '@/components/ui/button';
 import { COHORT_GRID_CLASS } from '@/features/comparison/components/cohort-panel-grid';
 import { openedAgo, type RecentCohort } from '@/features/comparison/lib/recent-cohorts';
-import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-skeleton';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 
 /** Skeleton panel count; the caller passes the resolved count so no block vanishes when the grid arrives. */
