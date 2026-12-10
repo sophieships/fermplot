@@ -85,7 +85,16 @@ def _plan(client, run_ids, levels):
     return experiment, factor, units
 
 
-def _channel(engine, run_id, data, *, code=METRIC_CODE, new_acquisition=False, anchor=None):
+def _channel(
+    engine,
+    run_id,
+    data,
+    *,
+    code=METRIC_CODE,
+    new_acquisition=False,
+    anchor=None,
+    timestamped=False,
+):
     with Session(engine) as db:
         run = db.get(Run, UUID(run_id))
         assert run is not None
@@ -110,7 +119,9 @@ def _channel(engine, run_id, data, *, code=METRIC_CODE, new_acquisition=False, a
                 time_hours=hours,
                 value=value,
                 quality=quality,
-                ts_utc=BASE_TS + timedelta(hours=hours) if anchor is not None else None,
+                ts_utc=BASE_TS + timedelta(hours=hours)
+                if anchor is not None or timestamped
+                else None,
             )
             if value is None:
                 reading.value_text = "not recorded"
@@ -275,6 +286,28 @@ def test_panel_grid_is_shared_and_uses_full_resolution_channel_readings(planning
     assert _point(grid, b, 3) == (1, 20, None, None, None)
 
 
+def test_all_bad_channel_acquisition_does_not_exclude_its_run(planning):
+    client, engine, _ = planning
+    first, second = _execution_rows(engine, statuses=("completed",) * 2)
+    _plan(client, [first, second], ["1", "1"])
+    _channel(engine, first, [(0, 10, "good"), (1, 12, "good")])
+    _channel(engine, first, [(0, 100, "bad"), (1, 120, "bad")], new_acquisition=True)
+    _channel(engine, second, [(0, 20, "good"), (1, 22, "good")])
+
+    sparse = _body(_compare(client, [first, second], group_by="run"))
+    assert {item["run_id"]: item["values"] for item in sparse["series"]} == {
+        first: [10, 12],
+        second: [20, 22],
+    }
+    body = _body(_compare(client, [first, second]))
+    [grid], [line] = body["treatment_grids"], body["treatment_series"]
+    assert grid["times"] == [0, 1]
+    assert line["run_ids"] == [first, second]
+    assert line["excluded_runs"] == []
+    assert line["n"] == [2, 2]
+    assert line["mean"] == [15, 17]
+
+
 def test_event_alignment_keeps_pre_anchor_times_and_reports_left_out_runs(planning):
     client, engine, _ = planning
     [first, second, third] = _execution_rows(engine, statuses=("completed",) * 3)
@@ -282,7 +315,7 @@ def test_event_alignment_keeps_pre_anchor_times_and_reports_left_out_runs(planni
     _channel(engine, first, [(1, 2, "good"), (3, 4, "good")], anchor=3)
     _channel(engine, second, [(1, 10, "good")])
     _channel(engine, third, [(1, 30, "good")], anchor=3)
-    _channel(engine, third, [(1, 40, "good")], new_acquisition=True, anchor=None)
+    _channel(engine, third, [(1, 40, "good")], new_acquisition=True, timestamped=True)
     body = _body(_compare(client, [first, second, third], event_anchor_kind=ANCHOR))
     [grid], [line] = body["treatment_grids"], body["treatment_series"]
     assert grid["panel"]["frame"] == "anchor_relative"
@@ -321,6 +354,33 @@ def test_assays_use_the_sample_union_and_remain_separate_from_channels(client, a
     assert _point(assay, line, 6) == pytest.approx((2, 3.4547, 0.1904, 3.3201, 3.5893), abs=0.0001)
     assert channel["times"] == [0, 6, 12]
     assert _point(channel, lines[channel["panel_id"]], 6) == (2, 20, 0, 20, 20)
+
+
+def test_all_bad_assay_acquisition_does_not_exclude_its_run(client, assay_auth):
+    client.headers["Authorization"] = assay_auth
+    first, second = create_run("Two assays"), create_run("One assay")
+    _plan(client, [first, second], ["1", "1"])
+    _upload_assays(
+        client, assay_auth, first, "A,,0,glucose,10,g/L,good\nB,,1,glucose,12,g/L,good\n"
+    )
+    _upload_assays(
+        client, assay_auth, first, "C,,0,glucose,100,g/L,bad\nD,,1,glucose,120,g/L,bad\n"
+    )
+    _upload_assays(
+        client, assay_auth, second, "E,,0,glucose,20,g/L,good\nF,,1,glucose,22,g/L,good\n"
+    )
+
+    sparse = _body(_compare(client, [first, second], metrics=["glucose"], group_by="run"))
+    [excluded] = sparse["quality_exclusions"]
+    plotted = next(series for series in sparse["assay_series"] if series["run_id"] == first)
+    assert excluded["descriptor"]["acquisition"]["id"] != plotted["descriptor"]["acquisition"]["id"]
+    body = _body(_compare(client, [first, second], metrics=["glucose"]))
+    [grid], [line] = body["treatment_grids"], body["treatment_series"]
+    assert grid["times"] == [0, 1]
+    assert line["run_ids"] == [first, second]
+    assert line["excluded_runs"] == []
+    assert line["n"] == [2, 2]
+    assert line["mean"] == [15, 17]
 
 
 def test_assay_union_over_budget_uses_regular_grid_with_censored_breaks(client, assay_auth):

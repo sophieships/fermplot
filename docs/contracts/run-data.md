@@ -27,7 +27,8 @@ interpolation.
 A panel holds one metric, version, unit, method, basis, source kind, and coordinate frame.
 Channels and assays use separate panels. Each line lists its contributing runs and the
 reason for each excluded run. A run without the selected event has reason `no_anchor`.
-A run with more than one native series in the panel has reason `multiple_series`.
+A run with usable readings in more than one native series in the panel has reason
+`multiple_series`.
 A run without usable readings in the panel has reason `no_readings`.
 
 For each member, use its full-resolution readings. Between neighboring readings, apply

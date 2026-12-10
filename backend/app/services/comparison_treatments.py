@@ -161,15 +161,19 @@ class ComparisonTreatments:
     ) -> BracketedLinear | TreatmentExclusionReason:
         if self._anchors is not None and str(run_id) not in self._anchors:
             return "no_anchor"
-        if len(series) > 1:
-            return "multiple_series"
-        readings = next(iter(series.values()), [])
-        if not readings:
-            return "no_readings"
-        readings.sort(key=itemgetter(0))
-        times, values = map(list, zip(*readings, strict=True))
-        trace = BracketedLinear.build(times, values, capped=not assay)
-        return trace if any(value is not None for value in trace.values) else "no_readings"
+        usable = None
+        for readings in series.values():
+            if not readings:
+                continue
+            readings.sort(key=itemgetter(0))
+            times, values = map(list, zip(*readings, strict=True))
+            trace = BracketedLinear.build(times, values, capped=not assay)
+            if all(value is None for value in trace.values):
+                continue
+            if usable is not None:
+                return "multiple_series"
+            usable = trace
+        return usable if usable is not None else "no_readings"
 
     def results(self, budget: int) -> TreatmentLines:
         """Return one line per panel and treatment, indexed by its shared grid."""
