@@ -5,7 +5,7 @@ import { cohortPanels } from '../lib/compare-cohort';
 import { compareEvidenceDraft } from '../lib/compare-evidence';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
 import { assaySeries } from './compare-assay-fixtures';
-import { comparison, RUN_A, series } from './compare-view-fixtures';
+import { comparison, RUN_A } from './compare-view-fixtures';
 
 const runNames = new Map([[RUN_A, 'Run A']]);
 
@@ -59,28 +59,19 @@ describe('Compare assay observations', () => {
     }
   });
 
-  it('leaves the assay acquisition out of a saved selection and names the omitted series', () => {
-    const channel = series(RUN_A);
-    const assay = assaySeries();
-    const handoff = compareEvidenceDraft({
-      comparison: {
-        ...comparison([channel], [RUN_A]),
-        assay_series: [assay],
-      },
-      runIds: [RUN_A],
-      runNames,
-      alignment: 'elapsed',
-      metricNames: ['Product Concentration', 'Methanol'],
-      xDomain: null,
-      showInvalidated: false,
-      units: 'strict',
-      eventBands: [],
-    });
-    expect(handoff.draft).toMatchObject({
-      acquisitionIds: '123e4567-e89b-42d3-a456-426614174001',
-    });
-    expect(handoff.refusals).toContain(
-      'The saved selection leaves out the Methanol assay series on Run A.'
-    );
+  it('refuses to build a draft when the only plotted series is an assay', () => {
+    expect(
+      compareEvidenceDraft({
+        comparison: { ...comparison([], [RUN_A]), assay_series: [assaySeries()] },
+        runIds: [RUN_A],
+        runNames,
+        alignment: 'elapsed',
+        metricNames: ['Methanol'],
+        xDomain: null,
+        showInvalidated: false,
+        units: 'strict',
+        eventBands: [],
+      })
+    ).toBeNull();
   });
 });

@@ -235,6 +235,7 @@ export default function CompareView() {
     if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
   }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
+  const hasChannelPanel = panels.some((panel) => !panel.offline);
   const header = (
     <CompareHeader
       runCount={selectedRunIds.length}
@@ -249,9 +250,14 @@ export default function CompareView() {
       saveEvidence={
         <SaveEvidenceDialog
           variant="default"
-          disabled={!comparison || panels.length === 0}
+          disabled={!comparison || !hasChannelPanel}
+          disabledReason={
+            comparison && panels.length > 0 && !hasChannelPanel
+              ? 'Saved selections hold sensor channels only.'
+              : undefined
+          }
           build={() =>
-            comparison
+            comparison && hasChannelPanel
               ? compareEvidenceDraft({
                   runIds: selectedRunIds,
                   comparison,

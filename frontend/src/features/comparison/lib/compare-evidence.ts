@@ -53,8 +53,13 @@ export function compareEvidenceTitle(metricNames: readonly string[], runCount: n
  * identities, frame and quality the chart on screen was drawn from. Anything Compare is
  * doing that a definition cannot record is refused by name, never dropped.
  */
-export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff {
+export function compareEvidenceDraft(selection: CompareSelection): EvidenceHandoff | null {
   const { comparison } = selection;
+  if (
+    !comparison.series.some(({ descriptor }) => descriptor.acquisition.source_kind === 'timeseries')
+  )
+    return null;
+
   // A metric Compare resolved but got no points for is still part of the selection; taking
   // identities from `series` alone would drop it from the saved definition without a word.
   const named = [
