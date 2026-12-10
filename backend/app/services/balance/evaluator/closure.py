@@ -151,7 +151,7 @@ def evaluate_element_closure(
         if code in unused_species
         for role in spec.species[index].inputs
     }
-    if element is Element.NITROGEN and spec.gas is not None:
+    if not calculation.uses_gas and spec.gas is not None:
         unused.update(gas_inputs(spec.gas))
     elif isinstance(spec.gas, CompositionGas):
         unused.update(unused_gas_inputs(spec.gas))
@@ -173,15 +173,13 @@ def evaluate_element_closure(
         bounds = (bounds[0], min(bounds[1], harvest))
     assay_times = (
         closure_assay_times(record, entries, element, *bounds)
-        if element is not Element.NITROGEN
-        and spec.gas is not None
-        and not isinstance(spec.gas, TotalsGas)
+        if calculation.uses_gas and spec.gas is not None and not isinstance(spec.gas, TotalsGas)
         else []
     )
     gas = None
     if (
         spec.gas is not None
-        and element is not Element.NITROGEN
+        and calculation.uses_gas
         and (isinstance(spec.gas, TotalsGas) or len(assay_times) >= MIN_BALANCE_OBSERVATIONS)
     ):
         gas = gas_totals(

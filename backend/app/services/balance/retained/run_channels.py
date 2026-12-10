@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter
@@ -67,6 +68,7 @@ from app.services.unit_conversion import conversion_root
 
 _FACTS = TypeAdapter(RunFacts)
 _ORIGIN = TypeAdapter(NativeOrigin)
+RunGasPolicy = Literal["unused", "optional", "required"]
 
 
 def invalid_gas_fact(error: Refusal) -> RunFactRefusal:
@@ -77,13 +79,21 @@ def invalid_gas_fact(error: Refusal) -> RunFactRefusal:
     return RunFactRefusal(reason=GAS_SOURCE_INVALID, role=str(detail["field"]), message=str(error))
 
 
+def run_gas_policy(spec: ScientificSpecV2) -> RunGasPolicy:
+    if isinstance(spec.calculation, ClosureCalculation) and not spec.calculation.uses_gas:
+        return "unused"
+    return "required" if isinstance(spec.gas, GasFromRunDeclaration) else "optional"
+
+
 def balance_gas_source(
-    db: Session, workspace_id: UUID, run_id: UUID, *, explicit: bool
+    db: Session, workspace_id: UUID, run_id: UUID, policy: RunGasPolicy
 ) -> tuple[RunGasSourceDeclare | None, RunFactRefusal | None]:
     """Read the scoped declaration and validate explicitly chosen run gas inputs."""
+    if policy == "unused":
+        return None, None
     try:
         source = find_gas_source(db, workspace_id, run_id)
-        if source is not None and explicit:
+        if source is not None and policy == "required":
             validate_gas_source(db, workspace_id, run_id, source.gas, reading=True)
     except Refusal as error:
         return None, invalid_gas_fact(error)
@@ -137,6 +147,7 @@ def run_fact_channels(
     species: Mapping[str, SpeciesIdentity],
 ) -> dict[str, SpecInput]:
     """Name the declared run channels read alongside the authored inputs."""
+    spec = effective_spec(spec, None)
     given: dict[str, SpecInput] = {}
     if spec.calculation.method == "viable_cell_integrals:v1":
         reported = db.scalar(select(MeasurementType).where(MeasurementType.code == "ivcd"))

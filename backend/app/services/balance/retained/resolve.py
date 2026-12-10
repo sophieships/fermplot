@@ -21,7 +21,6 @@ from app.schemas.analysis_conventions import AnalysisConventionsV1
 from app.schemas.balance_roles import cell_biomass_role
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotCataloguePlan
-from app.schemas.gas_specs import GasFromRunDeclaration
 from app.schemas.response_templates import HARVEST_TITER
 from app.schemas.retained_balance import (
     BalanceInputSnapshot,
@@ -64,6 +63,7 @@ from app.services.balance.retained.run_channels import (
     replay_balance,
     run_fact_acquisition_refusal,
     run_fact_channels,
+    run_gas_policy,
 )
 from app.services.balance.run_facts import read_run_facts, volume_sample_order
 from app.services.clock_alignment import alignment_evidence, source_alignment
@@ -143,9 +143,9 @@ def stream_balance(
         else current_analysis_convention(db)
     )
     facts = read_run_facts(db, run_id)
-    explicit_gas = isinstance(spec.gas, GasFromRunDeclaration)
-    gas, fact_refusal = balance_gas_source(db, workspace_id, run_id, explicit=explicit_gas)
-    if explicit_gas and gas is None and fact_refusal is None:
+    gas_policy = run_gas_policy(spec)
+    gas, fact_refusal = balance_gas_source(db, workspace_id, run_id, gas_policy)
+    if gas_policy == "required" and gas is None and fact_refusal is None:
         name = db.scalar(select(Run.name).where(Run.id == run_id, Run.workspace_id == workspace_id))
         fact_refusal = RunFactRefusal(
             reason=GAS_SOURCE_MISSING,
@@ -285,7 +285,7 @@ def stream_balance(
             fact_refusal = run_fact_acquisition_refusal(
                 db, run_id, key, reader, acquisitions[key], run.origin_ts_utc, run.origin_kind
             )
-            if explicit_gas and key.startswith("gas.") and fact_refusal is not None:
+            if gas_policy == "required" and key.startswith("gas.") and fact_refusal is not None:
                 fact_refusal = invalid_gas_fact(invalid_gas_acquisition(key))
     frames = {key: acq.native_origin for key, (acq, _, _) in acquisitions.items() if acq}
     run_clock = bool(

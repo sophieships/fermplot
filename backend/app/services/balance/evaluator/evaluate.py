@@ -16,16 +16,19 @@ from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec
 from app.schemas.gas_specs import EXCHANGE_SPECIES, CompositionGas, GasFromRunDeclaration
 from app.schemas.retained_balance import RunFactRefusal
 from app.schemas.retained_balance_results import ReportedIVCD
-from app.schemas.run_gas import GAS_SOURCE_MISSING, RunGasSourceDeclare
+from app.schemas.run_gas import RunGasSourceDeclare
 from app.services.balance.evaluator.admission import classify_balance_observations
 from app.services.balance.evaluator.evaluation import BalanceEvaluation
 from app.services.balance.evaluator.gas import gas_totals, unused_gas_inputs
 from app.services.balance.evaluator.methods import BALANCE_METHODS, method_implementation_digest
 from app.services.balance.evaluator.productivity import productivity_refusal
 from app.services.balance.evaluator.results import (
+    RUN_FACT_ACQUISITION_NONE,
+    RUN_FACT_GAS_CONFLICT,
     BalanceInputAccounting,
     BalanceResult,
     refused,
+    refused_run_fact,
 )
 from app.services.balance.kernel import GasTotals, Refusal, RefusalReason, Series, window_change
 from app.services.balance.run_facts import RunFacts
@@ -40,10 +43,6 @@ from app.services.scientific_methods import (
 )
 from app.services.unit_conversion import ConversionOverflowError, normalize_value
 
-RUN_FACT_METRIC_UNAPPROVED = "run_fact_metric_unapproved"
-RUN_FACT_ACQUISITION_NONE = "run_fact_acquisition_none"
-RUN_FACT_ACQUISITION_AMBIGUOUS = "run_fact_acquisition_ambiguous"
-RUN_FACT_GAS_CONFLICT = "run_fact_gas_conflict"
 REPORTED_IVCD_INPUT = "run.reported_ivcd"
 
 
@@ -63,7 +62,7 @@ class RunChannels:
 def _closure_reads_gas(spec: ScientificSpecV2) -> bool:
     calculation = spec.calculation
     return calculation.method == "mass_closure:v1" or (
-        isinstance(calculation, ClosureCalculation) and calculation.parameters.element != "nitrogen"
+        isinstance(calculation, ClosureCalculation) and calculation.uses_gas
     )
 
 
@@ -91,6 +90,8 @@ def gas_source_conflict(
 
 def effective_spec(spec: ScientificSpecV2, source: RunGasSourceDeclare | None) -> ScientificSpecV2:
     """Resolve the gas form for evaluation while retaining the authored spec."""
+    if isinstance(spec.gas, GasFromRunDeclaration) and not _closure_reads_gas(spec):
+        return spec.model_copy(update={"gas": None})
     if source is not None and (
         isinstance(spec.gas, GasFromRunDeclaration)
         or (_closure_reads_gas(spec) and gas_source_conflict(spec, source) is None)
@@ -170,20 +171,7 @@ def evaluate_balance_run(
             and refusal.reason == RUN_FACT_ACQUISITION_NONE
         ):
             return refused(base, Refusal(RefusalReason.NO_VOLUME_CHANNEL), refusal.role)
-        outcome = {
-            RUN_FACT_ACQUISITION_NONE: Outcome.MISSING,
-            RUN_FACT_ACQUISITION_AMBIGUOUS: Outcome.AMBIGUOUS,
-            GAS_SOURCE_MISSING: Outcome.MISSING,
-        }.get(refusal.reason, Outcome.INCOMPATIBLE)
-        return replace(
-            base,
-            outcome=outcome,
-            reason=refusal.reason,
-            role=refusal.role,
-            time_hours=refusal.time_hours,
-            sources=refusal.sources,
-            message=refusal.message,
-        )
+        return refused_run_fact(base, refusal)
     if problems := balance_role_problems(spec, identities, species):
         return refused(base, Refusal("balance_role_invalid"), next(iter(problems)))
     base = replace(base, unit=cell_rate_unit(spec, identities, species))

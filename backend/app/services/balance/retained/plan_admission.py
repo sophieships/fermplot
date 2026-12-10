@@ -12,13 +12,13 @@ from app.models.domain import MeasurementType
 from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 from app.schemas.catalogue_readiness import PilotMetricApproval
 from app.schemas.experiment_responses import ResponseSpec
-from app.schemas.gas_specs import GasFromRunDeclaration
 from app.schemas.scientific_specs import ScientificSpecV1, SpecInput
 from app.services.balance.evaluator import REPORTED_IVCD_INPUT, effective_spec
 from app.services.balance.retained.run_channels import (
     balance_gas_source,
     balance_identities,
     run_fact_channels,
+    run_gas_policy,
 )
 from app.services.balance.run_facts import RunFacts, read_run_facts
 from app.services.pilot_catalogue_plans import plan_admission_refusal
@@ -46,9 +46,7 @@ class BalanceRunInputs:
         self, workspace_id: UUID, run_id: UUID, spec: ScientificSpecV2
     ) -> tuple[dict[str, SpecInput], RunFacts, set[str]]:
         """Return run channels and the recipe and species evidence for this spec."""
-        gas, _ = self.gas(
-            workspace_id, run_id, explicit=isinstance(spec.gas, GasFromRunDeclaration)
-        )
+        gas, _ = self.gas(workspace_id, run_id, run_gas_policy(spec))
         facts = self.run(run_id)
         metrics, species = balance_identities(self.db, effective_spec(spec, gas), self.metrics, gas)
         channels = run_fact_channels(self.db, spec, facts, gas, metrics, species)

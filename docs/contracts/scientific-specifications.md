@@ -76,13 +76,13 @@ Partner assays (`dry_cell_weight` or `broth_density`, or a positive constant `in
 
 ### Gas form
 
-`from_run_declaration` reads each run's rig from its workspace-scoped [off-gas source](run-data.md#off-gas-source). The closure applies the same composition calculation as an inline `composition` form. A missing declaration returns `gas_source_missing` with the run named. An unusable declaration returns `gas_source_invalid` with the failing field.
+`from_run_declaration` reads each run's rig from its workspace-scoped [off-gas source](run-data.md#off-gas-source) when the closure uses gas exchange. It applies the same calculation as inline `composition`. Nitrogen closures skip run gas declarations and their inputs. For closures that use the declaration, a missing declaration returns `gas_source_missing` with the run named, and an unusable declaration returns `gas_source_invalid` with the failing field.
 
 The response editor defaults new closure specs to `from_run_declaration` for a nonempty cohort in which every nonarchived home run and current nonarchived reference run has a declaration. Saved specs keep their gas form until revised. The API accepts explicit `composition`, `rates`, and `totals` forms. Declared inlet and outlet flows bind only `mol/h` process-flow metrics.
 
 ### Balance outcome classification
 
-Primary outcome-to-reason mappings (the authoritative complete table is in `backend/app/services/balance/evaluator/results.py`, which also maps codes such as `productivity_outflow_missing`, `end_mass_not_independent`, `too_little_consumed_to_judge`, and `broth_density_missing`):
+The balance kernel and run-fact refusal outcomes are defined in `backend/app/services/balance/evaluator/results.py`. Common balance outcomes include the following.
 
 | Outcome | Reason codes |
 | --- | --- |

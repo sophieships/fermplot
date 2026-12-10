@@ -167,6 +167,10 @@ class ClosureCalculation(Closed):
     method: ClosureMethodName
     parameters: ClosureParameters
 
+    @property
+    def uses_gas(self) -> bool:
+        return self.parameters.element != "nitrogen"
+
 
 class MassClosureCalculation(Closed):
     """``mass_closure:v1``: calculated over independently measured end mass."""
