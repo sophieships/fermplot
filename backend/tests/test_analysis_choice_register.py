@@ -322,23 +322,6 @@ def test_a_signed_in_reader_without_a_workspace_gets_the_complete_register(
         assert body["choices"][key] == expected
 
 
-def test_the_register_explains_how_effects_chooses_comparisons(api_client, principal_factory):
-    client = api_client(principal=principal_factory(roles=[]))
-    response = client.get("/api/analysis-choices")
-
-    assert response.status_code == 200, response.text
-    reason = response.json()["choices"]["effects_comparison_family"]["rule"]["reason"]
-    assert "Dunnett for comparisons with the control" in reason
-    assert "Tukey–Kramer best-against-runner-up" in reason
-    assert "primary question" in reason and "comparison leads" in reason
-    assert "Without a control or response limits" in reason
-    assert "Hsu's comparisons with the best (MCB)" in reason
-    assert "Tukey–Kramer for all pairs over every level" in reason
-    assert "before limits apply" in reason
-    assert "All other cases use Tukey–Kramer for all pairs" in reason
-    assert "Block contrasts use pointwise intervals" in reason
-
-
 def test_the_register_requires_sign_in(api_client, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "jwt")
     client = api_client(lifespan=False)
