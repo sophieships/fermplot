@@ -39,7 +39,6 @@ FiniteNumber = Annotated[StrictNumber, Field(allow_inf_nan=False)]
 FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
 
 
-# Preserve the published decimal pattern while covering Decimal's exponent form.
 DecimalRead = Annotated[
     Decimal,
     WithJsonSchema(
@@ -48,8 +47,7 @@ DecimalRead = Annotated[
             "anyOf": [
                 {
                     "type": "string",
-                    "pattern": r"^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$",
-                    "allOf": [{"type": "string", "pattern": r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"}],
+                    "pattern": r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$",
                 },
                 {
                     "type": "string",

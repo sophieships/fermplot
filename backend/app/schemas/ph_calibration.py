@@ -18,16 +18,7 @@ BufferPH = Annotated[
                 "At most 12 whole-number digits and 12 decimal places are allowed. Leading "
                 "whole-number zeros and trailing fractional zeros do not count."
             ),
-            "anyOf": [
-                {"type": "number"},
-                {
-                    "type": "string",
-                    "pattern": (
-                        r"^(?!^[-+.]*$)[+-]?0*(?:\d{0,12}|"
-                        r"(?=[\d.]{1,25}0*$)\d{0,12}\.\d{0,12}0*$)"
-                    ),
-                },
-            ],
+            "anyOf": [{"type": "number"}, {"type": "string"}],
         },
         mode="validation",
     ),
