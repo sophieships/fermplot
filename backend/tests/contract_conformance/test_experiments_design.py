@@ -32,6 +32,7 @@ OPERATIONS = [
             "factors",
             "matrix",
             "reference-runs",
+            "treatments",
             "completion-snapshots",
         )
     )
@@ -291,6 +292,7 @@ OFFSET_PATHS = {
     "/api/experiments/{experiment_id}/design-units",
     "/api/experiments/{experiment_id}/factors",
     "/api/experiments/{experiment_id}/reference-runs",
+    "/api/experiments/{experiment_id}/treatments",
 }
 
 
@@ -306,6 +308,16 @@ def test_pin_design_offset_overflow(operation, series_study, design_world):
     response = check_case(case, client)
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["query", name]
+
+
+def test_pin_treatments_visible_experiment(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/treatments"))
+    case, client = _pin_case(operation, series_study, design_world)
+    response = check_case(case, client)
+    assert response.status_code == 200
+    [entry] = response.json()["treatments"]
+    assert entry["kind"] == "reference_run"
+    assert entry["run_ids"] == [str(series_study.run_ids[0])]
 
 
 @pytest.mark.parametrize(

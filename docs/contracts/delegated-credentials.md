@@ -160,6 +160,7 @@ These are the only operations open to a delegated credential:
 | `GET /api/experiments/{experiment_id}/responses` | `experiments:read` | workspace |
 | `PUT /api/experiments/{experiment_id}/responses` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}/summary` | `experiments:read` | workspace |
+| `GET /api/experiments/{experiment_id}/treatments` | `experiments:read` | workspace |
 | `GET /api/metrics` | `data:read` | workspace, runs |
 | `GET /api/metrics/{code}` | `data:read` | workspace, runs |
 | `GET /api/event-kinds` | `data:read` | workspace, runs |
@@ -255,9 +256,9 @@ already opened: `GET …/factors`, `GET …/design-units`, `GET …/conditions` 
 `GET …/responses`. They return the authored design the matrix is prepared from. Beyond
 the matrix they return retired items, and the conditions read returns each assignment's
 author name (`actor`) and `actor_principal_id`. The scope also opens `GET …/analysis-plan`
-with revision history. A credential holding only `experiments:draft` writes a draft
-without reading it back. Each receipt carries the experiment's new `ETag` for the next
-`If-Match`.
+with revision history and `GET …/treatments` with planned factor values and run membership.
+A credential holding only `experiments:draft` writes a draft without reading it back.
+Each receipt carries the experiment's new `ETag` for the next `If-Match`.
 
 These experiment operations stay denied to every delegated credential, whatever its scopes:
 
