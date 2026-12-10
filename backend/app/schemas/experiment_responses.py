@@ -204,6 +204,7 @@ class ResponseListResponse(OffsetPage):
 
     paging_after = "responses"
     responses: list[ResponseDefinitionRead]
+    cohort_has_gas_sources: bool = False
 
 
 class RecomputeRequest(BaseModel):

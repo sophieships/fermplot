@@ -95,3 +95,31 @@ it('reads point values, ranges and partial coverage alongside a frozen scalar re
     within(screen.getByRole('row', { name: /Run A/ })).getByText('13.5 frozen g/L')
   ).toBeInTheDocument();
 });
+
+it.each([
+  {
+    outcome: 'incompatible',
+    reason: 'gas_source_invalid',
+    role: 'gas.outlet.oxygen',
+    message: 'Expected one eligible acquisition with compatible units and distinct times.',
+    text: 'Expected one eligible acquisition with compatible units and distinct times. · gas.outlet.oxygen',
+  },
+  {
+    outcome: 'missing',
+    reason: 'gas_source_missing',
+    role: 'run.gas_source',
+    message: 'Run "Run A" is missing a gas source declaration.',
+    text: 'Run "Run A" is missing a gas source declaration.',
+  },
+] as const)('shows the explanation for $reason in the matrix', ({ text, ...refusal }) => {
+  const snapshot = withBalance(study());
+  const balanceCell = cell({
+    response_id: snapshot.responses[1].id,
+    method: 'yield:v1',
+    evidence: null,
+    scalar: balanceResult({ ...refusal, value: null }),
+  });
+  const stored = { ...snapshot, rows: [run({ cells: [cell(), balanceCell] })] };
+  render(<MatrixTable study={stored} selection={emptyMatrixSelection(50)} />);
+  expect(screen.getByText(text)).toBeInTheDocument();
+});

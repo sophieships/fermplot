@@ -38,6 +38,7 @@ export function ResponseEditor({
   onReload,
   balanceMethods = [],
   closureCatalog,
+  cohortHasGasSources = false,
   roleDiagnostics = [],
 }: {
   experimentId: string;
@@ -51,6 +52,7 @@ export function ResponseEditor({
   onReload: () => void;
   balanceMethods?: readonly BalanceMethodOption[];
   closureCatalog?: ClosureCatalog;
+  cohortHasGasSources?: boolean;
   roleDiagnostics?: readonly RoleDiagnostic[];
 }) {
   const toleranceDefaults = authoring?.event_tolerance;
@@ -68,7 +70,13 @@ export function ResponseEditor({
         const balance = draft.balance;
         const balanceOption = balanceMethods.find(({ method }) => method === balance?.method);
         const chooseBalance = (option: BalanceMethodOption) =>
-          update(draft.key, { balance: changeBalanceMethod(balance ?? balanceDraft(), option) });
+          update(draft.key, {
+            balance: changeBalanceMethod(
+              balance ?? balanceDraft(),
+              option,
+              cohortHasGasSources && !draft.original
+            ),
+          });
         const previewProps = {
           experimentId,
           id,

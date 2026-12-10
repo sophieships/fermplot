@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,7 +17,7 @@ from app.models.domain import (
 )
 from app.schemas.balance_roles import MetricIdentity, gas_input_problems
 from app.schemas.gas_specs import CompositionGas, gas_inputs
-from app.schemas.run_gas import RunGasSourceDeclare
+from app.schemas.run_gas import GAS_SOURCE_INVALID, GAS_SOURCE_MISSING, RunGasSourceDeclare
 from app.schemas.scientific_specs import SpecInput
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -25,9 +26,6 @@ from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_commands import locked_run, visible_run
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import balance_unit_check, metric_identity
-
-GAS_SOURCE_INVALID = "gas_source_invalid"
-GAS_SOURCE_MISSING = "gas_source_missing"
 
 
 def read_gas_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunGasSourceDeclare:
@@ -46,12 +44,26 @@ def find_gas_source(db: Session, workspace_id: UUID, run_id: UUID) -> RunGasSour
     """Read the visible run's optional gas declaration."""
     run = visible_run(db, workspace_id, run_id)
     row = db.get(RunGasSource, run.id)
-    return None if row is None else RunGasSourceDeclare.model_validate(row.declaration)
+    if row is None:
+        return None
+    try:
+        return RunGasSourceDeclare.model_validate(row.declaration)
+    except ValidationError as error:
+        first = error.errors(include_input=False)[0]
+        field = ".".join(map(str, first["loc"]))
+        raise invalid_source(field, first["msg"]) from error
 
 
 def invalid_source(field: str, message: str) -> Refusal:
     """Refuse an unusable part of the source declaration."""
     return Refusal(RefusalKind.INVALID, GAS_SOURCE_INVALID, field=field, message=message)
+
+
+def invalid_gas_acquisition(field: str) -> Refusal:
+    """Refuse a gas input without a readable acquisition."""
+    return invalid_source(
+        field, "Expected one eligible acquisition with compatible units and distinct times."
+    )
 
 
 def acquisition_for(given: SpecInput, field: str, run_id: UUID) -> UUID | None:
@@ -77,7 +89,10 @@ def gas_identities(
     return identities
 
 
-def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas) -> None:
+def validate_gas_source(
+    db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas, *, reading: bool = False
+) -> None:
+    """Validate catalog roles and run-local acquisition bindings for a declared rig."""
     inputs = gas_inputs(gas)
     metrics = {
         metric.id: metric
@@ -102,6 +117,8 @@ def _validate(db: Session, workspace_id: UUID, run_id: UUID, gas: CompositionGas
         if acquisition is not None:
             channels = channels.where(MeasurementChannel.acquisition_id == acquisition)
         if db.scalar(select(channels.exists())) is not True:
+            if reading:
+                raise invalid_gas_acquisition(field)
             raise invalid_source(
                 field, "No channel with this acquisition selection and metric is on the run."
             )
@@ -132,7 +149,7 @@ def declare_gas_source(
     after = declaration.model_dump(mode="json")
     revision = run.data_revision
     if before != after:
-        _validate(db, run.workspace_id, run_id, declaration.gas)
+        validate_gas_source(db, run.workspace_id, run_id, declaration.gas)
         if row is None:
             db.add(RunGasSource(run_id=run_id, workspace_id=run.workspace_id, declaration=after))
         else:

@@ -80,19 +80,23 @@ export function balanceDraft(spec?: ScientificSpecV2Output): BalanceDraft {
 
 export function changeBalanceMethod(
   draft: BalanceDraft,
-  option: BalanceMethodOption
+  option: BalanceMethodOption,
+  cohortHasGasSources: boolean
 ): BalanceDraft {
   const inputs: BalanceDraft['inputs'] = {};
   for (const { role } of option.roles) if (draft.inputs[role]) inputs[role] = draft.inputs[role];
+  const gas = cohortHasGasSources ? { form: 'from_run_declaration' as const } : undefined;
   return {
     ...draft,
     method: option.method,
     inputs,
     ...(option.family === 'productivity' &&
       changeProductivityVariant(draft, draft.productivityVariant)),
-    closure: option.method === 'closure:v1' ? (draft.closure ?? closureDraft()) : null,
+    closure: option.method === 'closure:v1' ? (draft.closure ?? { ...closureDraft(), gas }) : null,
     massClosure:
-      option.method === 'mass_closure:v1' ? (draft.massClosure ?? massClosureDraft()) : null,
+      option.method === 'mass_closure:v1'
+        ? (draft.massClosure ?? { ...massClosureDraft(), gas })
+        : null,
   };
 }
 

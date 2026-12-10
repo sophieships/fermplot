@@ -148,7 +148,15 @@ class TotalsGas(Closed):
     carbon_dioxide_release: TotalSpec
 
 
-GasFormSpec = Annotated[CompositionGas | RatesGas | TotalsGas, Field(discriminator="form")]
+class GasFromRunDeclaration(Closed):
+    """Resolve the rig's composition from each run's gas source declaration."""
+
+    form: Literal["from_run_declaration"]
+
+
+GasFormSpec = Annotated[
+    CompositionGas | RatesGas | TotalsGas | GasFromRunDeclaration, Field(discriminator="form")
+]
 
 
 class GasInput(NamedTuple):
@@ -191,10 +199,12 @@ def _composition_inputs(gas: CompositionGas) -> dict[str, GasInput]:
     return keyed
 
 
-def gas_inputs(gas: CompositionGas | RatesGas | TotalsGas) -> dict[str, GasInput]:
+def gas_inputs(gas: GasFormSpec) -> dict[str, GasInput]:
     """Return every metric input of the gas form, keyed ``gas.<path>``, in the form's order."""
     if isinstance(gas, CompositionGas):
         return _composition_inputs(gas)
+    if isinstance(gas, GasFromRunDeclaration):
+        return {}
     keyed: dict[str, GasInput] = {}
     for exchange, species in EXCHANGE_SPECIES.items():
         if isinstance(gas, TotalsGas):

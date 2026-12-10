@@ -91,6 +91,7 @@ class RunFactRefusal(ClosedStrict):
 
     reason: str
     role: str
+    message: str | None = Field(default=None, exclude_if=lambda value: value is None)
     time_hours: float | None = None
     sources: tuple[str, ...] = ()
     clock_alignments: dict[UUID, dict[str, JsonValue]] = Field(default_factory=dict)

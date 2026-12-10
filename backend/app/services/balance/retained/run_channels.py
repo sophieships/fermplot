@@ -6,6 +6,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.quantity_kinds import REPORTED_IVCD_ROOT
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     Acquisition,
     MeasurementChannel,
@@ -28,9 +30,9 @@ from app.schemas.balance_roles import (
     cell_biomass_role,
 )
 from app.schemas.balance_specs import ClosureCalculation, ScientificSpecV2, spec_inputs
-from app.schemas.gas_specs import EXCHANGE_SPECIES, gas_inputs
+from app.schemas.gas_specs import EXCHANGE_SPECIES, GasFromRunDeclaration, gas_inputs
 from app.schemas.retained_balance import BalanceSnapshotContext, RunFactRefusal
-from app.schemas.run_gas import RunGasSourceDeclare
+from app.schemas.run_gas import GAS_SOURCE_INVALID, RunGasSourceDeclare
 from app.schemas.run_solutions import SolutionNotBuilt
 from app.schemas.run_volumes import DensityFromSeries, EvaporationFromSeries
 from app.schemas.scientific_specs import SpecInput
@@ -55,6 +57,7 @@ from app.services.balance.run_facts import RunFacts
 from app.services.clock_alignment import alignment_evidence
 from app.services.retained_channels import ChannelInputs
 from app.services.retained_records import resolved_window_instance
+from app.services.run_gas_sources import find_gas_source, validate_gas_source
 from app.services.scientific_catalog import metric_identity
 from app.services.scientific_methods import (
     Observation,
@@ -65,6 +68,36 @@ from app.services.unit_conversion import conversion_root
 
 _FACTS = TypeAdapter(RunFacts)
 _ORIGIN = TypeAdapter(NativeOrigin)
+RunGasPolicy = Literal["unused", "optional", "required"]
+
+
+def invalid_gas_fact(error: Refusal) -> RunFactRefusal:
+    """Keep the gas route's refusal code and diagnostic on the balance result."""
+    detail = error.detail
+    if not isinstance(detail, dict) or detail.get("code") != GAS_SOURCE_INVALID:
+        raise error
+    return RunFactRefusal(reason=GAS_SOURCE_INVALID, role=str(detail["field"]), message=str(error))
+
+
+def run_gas_policy(spec: ScientificSpecV2) -> RunGasPolicy:
+    if isinstance(spec.calculation, ClosureCalculation) and not spec.calculation.uses_gas:
+        return "unused"
+    return "required" if isinstance(spec.gas, GasFromRunDeclaration) else "optional"
+
+
+def balance_gas_source(
+    db: Session, workspace_id: UUID, run_id: UUID, policy: RunGasPolicy
+) -> tuple[RunGasSourceDeclare | None, RunFactRefusal | None]:
+    """Read the scoped declaration and validate explicitly chosen run gas inputs."""
+    if policy == "unused":
+        return None, None
+    try:
+        source = find_gas_source(db, workspace_id, run_id)
+        if source is not None and policy == "required":
+            validate_gas_source(db, workspace_id, run_id, source.gas, reading=True)
+    except Refusal as error:
+        return None, invalid_gas_fact(error)
+    return source, None
 
 
 def freeze_run_facts(facts: RunFacts) -> dict[str, JsonValue]:
@@ -114,6 +147,7 @@ def run_fact_channels(
     species: Mapping[str, SpeciesIdentity],
 ) -> dict[str, SpecInput]:
     """Name the declared run channels read alongside the authored inputs."""
+    spec = effective_spec(spec, None)
     given: dict[str, SpecInput] = {}
     if spec.calculation.method == "viable_cell_integrals:v1":
         reported = db.scalar(select(MeasurementType).where(MeasurementType.code == "ivcd"))
@@ -181,7 +215,7 @@ def run_fact_channels(
             volume is not None and volume.gas_and_evaporation == "not_counted"
         ):
             gas = consumed_gas(source.gas)
-        if spec.gas is None and gas is not None:
+        if (spec.gas is None or isinstance(spec.gas, GasFromRunDeclaration)) and gas is not None:
             given.update({key: item.spec_input for key, item in gas_inputs(gas).items()})
     return given
 

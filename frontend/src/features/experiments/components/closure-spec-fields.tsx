@@ -14,8 +14,8 @@ import {
   newClosureEntry,
 } from '../lib/closure-drafts';
 import { designSelectClass } from '../lib/design-utils';
-import { AbsentGasFields } from './absent-gas-fields';
 import { BalanceRoleField } from './balance-role-field';
+import { ClosureGasFields } from './closure-gas-fields';
 
 export function ClosureSpecFields({
   experimentId,
@@ -190,10 +190,11 @@ export function ClosureSpecFields({
       >
         Add species entry
       </Button>
-      <AbsentGasFields
+      <ClosureGasFields
+        id={`${id}-gas-form`}
         draft={draft}
         disabled={disabled}
-        onChange={(absentGases) => onChange({ ...draft, absentGases })}
+        onChange={(fields) => onChange({ ...draft, ...fields })}
       />
       <p className="text-muted-foreground text-xs">
         A run with a continuous liquid outflow (chemostat, perfusion, cell bleed) is not closed.

@@ -134,3 +134,7 @@ Typed scientific queries (`series`, `responses`, `table`) enforce whole-operatio
 - **Run export (`GET /api/runs/{run_id}/export`):** ZIP bundle (manifest format version 3, `scientific-dataset-v2`) containing requested time series, assays (with `censoring`), events, phases, sources, curations, and provenance pinned to `data_revision` and catalog fingerprint.
 - **Run declarations:** runs can store workspace-scoped declarations for working volume, off-gas source, DO calibration, solutions, optical-density calibrations, and opening-zero species amounts; each change increments `runs.data_revision` and writes an audit row.
 - **Off-gas reads:** run detail (`GET /api/runs/{run_id}`) and export `run.json` include `has_gas_source`. It is true whenever the run has a stored off-gas source declaration. A gas-series read (`GET /api/runs/{run_id}/gas-series`) for a run without a declaration returns `422 gas_source_missing`.
+
+## Off-gas source
+
+Declare the rig's composition, flow channels, and bases on the run with `PUT /api/runs/{run_id}/gas-source`. The gas-series endpoint and closures using [`from_run_declaration`](scientific-specifications.md#gas-form) read that same declaration. Correcting it increments the run's data revision and marks retained closure results from the earlier revision stale.
