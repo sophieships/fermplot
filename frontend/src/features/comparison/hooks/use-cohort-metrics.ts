@@ -11,8 +11,6 @@ const CATALOG_POINTS_PER_SERIES = 10;
 
 export interface CohortMetrics {
   metrics: PlottableMetric[];
-  assayMetrics: PlottableMetric[];
-  offlineCodes: ReadonlySet<string>;
   events: RunComparisonResponse['events'];
   loading: boolean;
   error: Error | null;
@@ -45,7 +43,6 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
     select: (response) => ({
       events: response.events,
       metrics: response.metrics.map(metricOption),
-      assayMetrics: (response.assay_metrics ?? []).map(metricOption),
     }),
   });
   const metrics = query.data?.metrics ?? [];
@@ -53,10 +50,6 @@ export function useCohortMetrics(runIds: readonly string[]): CohortMetrics {
   return {
     metrics,
     events: query.data?.events ?? {},
-    assayMetrics: query.data?.assayMetrics ?? [],
-    offlineCodes: new Set(
-      metrics.filter((metric) => metric.category === 'offline_assay').map((metric) => metric.code)
-    ),
     loading: query.isLoading,
     error: query.error,
     reload: () => void query.refetch(),

@@ -15,6 +15,8 @@ import {
   type CompareAlignment,
   compareAlignmentOption,
 } from './compare-alignment';
+import { comparisonPlotSeries } from './compare-assay-series';
+import { panelSeriesNames } from './compare-cohort';
 
 export interface CompareSelection {
   runIds: readonly string[];
@@ -56,14 +58,21 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   // A metric Compare resolved but got no points for is still part of the selection; taking
   // identities from `series` alone would drop it from the saved definition without a word.
   const named = [
-    ...comparison.series.map((series) => ({
+    ...comparisonPlotSeries(comparison).map((series) => ({
+      run_id: series.run_id,
       variableName: series.variable_name,
       descriptor: series.descriptor,
     })),
     ...comparison.missing_series.flatMap((missing) =>
       missing.descriptor == null
         ? []
-        : [{ variableName: missing.variable_name, descriptor: missing.descriptor }]
+        : [
+            {
+              run_id: missing.run_id,
+              variableName: missing.variable_name,
+              descriptor: missing.descriptor,
+            },
+          ]
     ),
   ];
   // The order Compare plotted the metrics in, which is the order its title names them in and
@@ -71,6 +80,7 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const requested = comparison.request.metrics ?? [];
   const plotted = new Map(requested.map((name, index) => [name, index]));
   const resolved = named
+    .filter(({ descriptor }) => descriptor.acquisition.source_kind === 'timeseries')
     .map((entry, index) => ({ ...entry, index }))
     .sort(
       (left, right) =>
@@ -83,6 +93,22 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
   const quality = selection.showInvalidated ? DIAGNOSTIC_QUALITY_FILTER : DEFAULT_QUALITY_FILTER;
 
   const refusals: string[] = [];
+  const assays = named.filter(({ descriptor }) => descriptor.acquisition.source_kind === 'assay');
+  const omitted = new Map<string, typeof assays>();
+  for (const assay of assays) {
+    omitted.set(assay.variableName, [...(omitted.get(assay.variableName) ?? []), assay]);
+  }
+  const runLabels = new Map(selection.runIds.map((id) => [id, compareRunLabel(selection, id)]));
+  for (const [code, series] of omitted) {
+    const metric = comparison.metrics.find((entry) => entry.variable_name === code);
+    const assay = comparison.assay_series?.find((entry) => entry.variable_name === code);
+    const label =
+      assay?.variable_display_name ?? metric?.variable_display_name ?? humanizeCode(code);
+    const names = panelSeriesNames(series, runLabels);
+    for (const name of names) {
+      refusals.push(`The saved selection leaves out the ${label} assay series on ${name}.`);
+    }
+  }
   if (selection.units === 'warn') {
     refusals.push(
       'Compare is splitting mixed units into separate panels. A saved selection has no mixed-units setting: the artifact records each series in the unit its acquisition reports.'

@@ -36,7 +36,6 @@ export const CLOCK_ALIGNMENT_FALLBACK_NOTICE =
 export interface ComparisonRequestParams {
   runIds: readonly string[];
   metrics: readonly string[];
-  assayMetricCodes?: readonly string[];
   atTimes?: RunComparisonRequest['at_times'];
   alignment: CompareAlignment;
   occurrence?: EventOccurrence;
@@ -74,7 +73,6 @@ export function useComparisonData(
 
   const runKey = params.runIds.join(',');
   const metricKey = params.metrics.join(',');
-  const assayMetricKey = params.assayMetricCodes?.join(',') ?? '';
   const atTimesKey = JSON.stringify(params.atTimes ?? []);
   const { alignment, occurrence, enabled = true, snapshot, showInvalidated = false } = params;
   const snapshotKey = snapshot?.fingerprint;
@@ -91,8 +89,7 @@ export function useComparisonData(
     controllerRef.current?.abort();
     const runIds = runKey === '' ? [] : runKey.split(',');
     const atTimes: NonNullable<RunComparisonRequest['at_times']> = JSON.parse(atTimesKey);
-    const requestedMetrics = metricKey || assayMetricKey;
-    const metrics = requestedMetrics ? requestedMetrics.split(',') : [];
+    const metrics = metricKey ? metricKey.split(',') : [];
     if (runIds.length === 0 || !enabled) {
       controllerRef.current = null;
       setComparison(null);
@@ -221,7 +218,6 @@ export function useComparisonData(
   }, [
     runKey,
     metricKey,
-    assayMetricKey,
     alignment,
     occurrence,
     enabled,

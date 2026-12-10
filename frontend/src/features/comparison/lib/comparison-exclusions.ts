@@ -11,11 +11,13 @@ export interface ComparisonExclusionGroup {
   reason: ComparisonExclusionReason;
   runIds: string[];
   seriesCount: number;
+  assayOnly: boolean;
 }
 
 const EXCLUSION_REASONS: ComparisonExclusionReason[] = [
   'missing_anchor',
   'missing_absolute_timestamps',
+  'missing_relative_time',
 ];
 
 function isExclusion(reason: RunComparisonMissingReason): reason is ComparisonExclusionReason {
@@ -29,12 +31,19 @@ export function comparisonExclusions(
   const groups = new Map<ComparisonExclusionReason, ComparisonExclusionGroup>();
   for (const entry of comparison.missing_series) {
     if (!isExclusion(entry.reason)) continue;
+    const assay = entry.descriptor?.acquisition.source_kind === 'assay';
     const group = groups.get(entry.reason);
     if (!group) {
-      groups.set(entry.reason, { reason: entry.reason, runIds: [entry.run_id], seriesCount: 1 });
+      groups.set(entry.reason, {
+        reason: entry.reason,
+        runIds: [entry.run_id],
+        seriesCount: 1,
+        assayOnly: assay,
+      });
       continue;
     }
     group.seriesCount += 1;
+    group.assayOnly &&= assay;
     if (!group.runIds.includes(entry.run_id)) group.runIds.push(entry.run_id);
   }
   return [...groups.values()];
@@ -54,5 +63,8 @@ export function exclusionSentence(
     return `${names} ${one ? 'has' : 'have'} no timed ${anchor} event and ${one ? 'is' : 'are'} off this axis.`;
   }
   const series = countLabel(group.seriesCount, 'series', 'series');
-  return `${names}: ${series} ${pluralize(group.seriesCount, 'has', 'have')} points with no absolute timestamp, so ${pluralize(group.seriesCount, 'it is', 'they are')} left off this axis.`;
+  const points = group.assayOnly ? 'samples' : 'points';
+  const coordinate =
+    group.reason === 'missing_relative_time' ? 'run-relative time' : 'absolute timestamp';
+  return `${names}: ${series} ${pluralize(group.seriesCount, 'has', 'have')} ${points} with no ${coordinate}, so ${pluralize(group.seriesCount, 'it is', 'they are')} left off this axis.`;
 }

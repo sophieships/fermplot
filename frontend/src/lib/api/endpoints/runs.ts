@@ -19,6 +19,7 @@ import { decodeComparison, decodeRunData } from './run-series';
 
 export type {
   RunAssayResult,
+  RunComparisonAssaySeries,
   RunComparisonResponse,
   RunComparisonSeries,
   RunDataResponse,

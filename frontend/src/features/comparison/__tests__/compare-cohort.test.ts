@@ -111,7 +111,6 @@ function panelsOf(
     runNames: NAMES,
     units,
     mode,
-    offlineCodes: new Set(),
   });
 }
 
@@ -323,7 +322,6 @@ describe('cohortPanels — flagged points', () => {
       runNames: NAMES,
       units: 'strict',
       mode: 'relative',
-      offlineCodes: new Set(['titer']),
     });
 
     expect(panel.series[0].flaggedPoints).toEqual([]);

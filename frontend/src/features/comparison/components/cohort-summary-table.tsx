@@ -97,7 +97,6 @@ interface CohortSummaryTableProps {
   panels: readonly CohortPanel[];
   metricOptions: readonly { code: string; name: string; unit: string | null }[];
   plottedMetrics: CohortSummaryTableProps['metricOptions'];
-  assayMetrics?: CohortSummaryTableProps['metricOptions'];
   atTimeResults?: readonly AtTimeResult[];
   loading?: boolean;
   columns: readonly CompareColumn[];
@@ -113,7 +112,6 @@ export function CohortSummaryTable({
   panels,
   metricOptions,
   plottedMetrics,
-  assayMetrics,
   atTimeResults,
   loading,
   columns,
@@ -145,9 +143,7 @@ export function CohortSummaryTable({
         const cells: Record<string, SummaryCell> = {};
         for (const column of columns) {
           if (column.aggregation === 'at_t') {
-            const canRead =
-              plottedMetrics.some((metric) => metric.code === column.metricCode) ||
-              assayMetrics?.some((metric) => metric.code === column.metricCode);
+            const canRead = plottedMetrics.some((metric) => metric.code === column.metricCode);
             const cellKey = JSON.stringify([run.id, column.metricCode, column.atHours ?? 0]);
             const atTime = canRead ? atTimeByCell.get(cellKey) : undefined;
             const value = atTime?.value ?? null;
@@ -208,7 +204,6 @@ export function CohortSummaryTable({
       runsById,
       columns,
       plottedMetrics,
-      assayMetrics,
       atTimeByCell,
       loading,
       panelByCode,
@@ -369,10 +364,7 @@ export function CohortSummaryTable({
         </h2>
         <span className="flex-1" />
         <AddColumnPopover
-          metrics={[
-            ...plottedMetrics,
-            ...(assayMetrics ?? []).map((metric) => ({ ...metric, atTimeOnly: true })),
-          ]}
+          metrics={plottedMetrics}
           columns={columns}
           onAdd={(column) => onColumnsChange([...columns, column])}
         />

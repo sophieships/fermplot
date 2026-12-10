@@ -6,6 +6,7 @@ import {
   PanelTableSheet,
   panelTableFeatures,
 } from '@/components/charts/panel-table-sheet';
+import { cohortSampleLabel } from '@/features/comparison/lib/compare-assay-series';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
@@ -20,6 +21,7 @@ interface CohortTableRow {
   seriesName: string;
   value: number | null;
   quality: Quality;
+  sampleLabel?: string;
   observationOrigin: ObservationOrigin;
 }
 
@@ -41,6 +43,7 @@ export function cohortTableRows(panel: CohortPanel): CohortTableRow[] {
         seriesName: entry.seriesName,
         value: sample.value,
         quality: sample.quality,
+        sampleLabel: cohortSampleLabel(sample),
         observationOrigin: sample.observationOrigin,
       }))
     )
@@ -56,6 +59,7 @@ export function CohortTableSheet({
   const all = useMemo(() => (panel ? cohortTableRows(panel) : []), [panel]);
   const rows = useMemo(() => all.slice(0, MAX_TABLE_ROWS), [all]);
   const unit = formatUnitSymbol(panel?.unit ?? null);
+  const offline = panel?.offline;
 
   const columns = useMemo(
     () =>
@@ -69,6 +73,7 @@ export function CohortTableSheet({
               : getValue().toFixed(1),
         }),
         helper.accessor('seriesName', { id: 'series', header: 'Series' }),
+        ...(offline ? [helper.accessor('sampleLabel', { id: 'sample', header: 'Sample' })] : []),
         helper.accessor('value', {
           id: 'value',
           header: 'Value',
@@ -82,7 +87,7 @@ export function CohortTableSheet({
           cell: ({ getValue }) => observationOriginLabel(getValue()),
         }),
       ]),
-    [xMode, clockOriginMs]
+    [xMode, clockOriginMs, offline]
   );
 
   return (

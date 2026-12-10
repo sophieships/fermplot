@@ -7,6 +7,7 @@ import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { assignRunStyles } from '@/lib/run-styles';
 import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
+import { comparisonPlotSeries } from '../lib/compare-assay-series';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
 import type { CompareColumn } from '../lib/compare-summary';
@@ -41,7 +42,6 @@ export interface CohortPanelsInput {
 
 export interface CohortPanelsResult {
   metrics: PlottableMetric[];
-  assayMetrics: PlottableMetric[];
   availableCodes: string[];
   plottedCodes: string[];
   plottedMetrics: PlottableMetric[];
@@ -74,7 +74,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const metricCatalog = useCohortMetrics(runIds);
 
   const metrics = metricCatalog.metrics;
-  const assayMetrics = metricCatalog.assayMetrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
 
   // Precedence: an explicit list, then "show all", then the preset.
@@ -94,9 +93,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const cappedOut = requestedCodes.length - plottedCodes.length;
 
   const atTimes = (input.columns ?? []).flatMap((column) =>
-    column.aggregation === 'at_t' &&
-    (plottedCodes.includes(column.metricCode) ||
-      assayMetrics.some((metric) => metric.code === column.metricCode))
+    column.aggregation === 'at_t' && plottedCodes.includes(column.metricCode)
       ? [{ metric_code: column.metricCode, requested_hours: column.atHours ?? 0 }]
       : []
   );
@@ -106,14 +103,12 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     {
       runIds,
       metrics: plottedCodes,
-      assayMetricCodes:
-        plottedCodes.length === 0 ? assayMetrics.map((metric) => metric.code) : undefined,
       atTimes,
       alignment,
       occurrence: input.occurrence ?? undefined,
       snapshot: input.snapshot,
       showInvalidated: input.showInvalidated,
-      enabled: plottedCodes.length > 0 || atTimes.length > 0,
+      enabled: plottedCodes.length > 0,
     },
     input.onAlignmentFallback
   );
@@ -139,7 +134,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   // "did not load" banner must not claim it failed.
   const failedRunIds = useMemo(() => {
     if (!comparison || plottedCodes.length === 0) return new Set<string>();
-    const withSeries = new Set(comparison.series.map((series) => series.run_id));
+    const withSeries = new Set(comparisonPlotSeries(comparison).map((series) => series.run_id));
     const excluded = new Set(exclusions.flatMap((group) => group.runIds));
     return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
   }, [comparison, runIds, exclusions, plottedCodes.length]);
@@ -175,15 +170,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     [plottedCodes, metrics]
   );
 
-  const offlineCodes = useMemo(
-    () =>
-      new Set(
-        (comparison?.metrics ?? [])
-          .filter((metric) => metric.measurement_category === 'offline_assay')
-          .map((metric) => metric.variable_name)
-      ),
-    [comparison]
-  );
   const panels = useMemo(
     () =>
       comparison
@@ -195,10 +181,9 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
             runNames,
             units,
             mode: axisMode,
-            offlineCodes,
           })
         : [],
-    [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode, offlineCodes]
+    [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode]
   );
 
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.
@@ -212,7 +197,7 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const eventBands = useMemo(() => {
     if (!comparison) return [];
     const descriptorByRun = new Map<string, SeriesDescriptor>();
-    for (const series of comparison.series) {
+    for (const series of comparisonPlotSeries(comparison)) {
       if (!descriptorByRun.has(series.run_id)) {
         descriptorByRun.set(series.run_id, series.descriptor);
       }
@@ -252,7 +237,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   return {
     metrics,
-    assayMetrics,
     availableCodes,
     plottedCodes,
     plottedMetrics,

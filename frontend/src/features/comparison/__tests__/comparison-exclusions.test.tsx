@@ -42,8 +42,8 @@ describe('comparisonExclusions', () => {
     );
 
     expect(groups).toEqual([
-      { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 2 },
-      { reason: 'missing_absolute_timestamps', runIds: [RUN_A], seriesCount: 1 },
+      { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 2, assayOnly: false },
+      { reason: 'missing_absolute_timestamps', runIds: [RUN_A], seriesCount: 1, assayOnly: false },
     ]);
   });
 
@@ -67,7 +67,7 @@ describe('exclusionSentence', () => {
   it('names the anchor a run does not have', () => {
     expect(
       exclusionSentence(
-        { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1 },
+        { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1, assayOnly: false },
         RUN_NAMES,
         'inoculation'
       )
@@ -77,7 +77,12 @@ describe('exclusionSentence', () => {
   it('counts the series dropped for want of a timestamp', () => {
     expect(
       exclusionSentence(
-        { reason: 'missing_absolute_timestamps', runIds: [RUN_A, RUN_B], seriesCount: 3 },
+        {
+          reason: 'missing_absolute_timestamps',
+          runIds: [RUN_A, RUN_B],
+          seriesCount: 3,
+          assayOnly: false,
+        },
         RUN_NAMES,
         'induction'
       )
@@ -91,7 +96,9 @@ describe('CompareAxisNote', () => {
   it('states what the axis left out instead of claiming every run is aligned', () => {
     render(
       <CompareAxisNote
-        exclusions={[{ reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1 }]}
+        exclusions={[
+          { reason: 'missing_anchor', runIds: [RUN_B], seriesCount: 1, assayOnly: false },
+        ]}
         eventAnchor="inoculation"
         runNames={RUN_NAMES}
         diagnostics={[]}

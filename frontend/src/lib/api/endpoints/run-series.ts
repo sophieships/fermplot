@@ -44,6 +44,7 @@ export type RunDataResponse = Omit<
 export type RunComparisonSeries = Omit<WireComparisonSeries, 'observation_origins'> & {
   observation_origins: Origins;
 };
+export type RunComparisonAssaySeries = Schemas['RunComparisonAssaySeries'];
 export type RunComparisonResponse = Omit<WireComparison, 'series'> & {
   series: RunComparisonSeries[];
 };
@@ -60,7 +61,9 @@ function checkColumns(pointCount: number, columns: Record<string, readonly unkno
   }
 }
 
-function checkSeries(series: WireVariable | WireComparisonSeries): number {
+function checkSeries(
+  series: WireVariable | WireComparisonSeries | RunComparisonAssaySeries
+): number {
   if (!Array.isArray(series?.times)) malformed('times must be a point column');
   const count = series.times.length;
   if (
@@ -162,6 +165,19 @@ function decodeComparisonSeries(series: WireComparisonSeries): RunComparisonSeri
   return { ...series, observation_origins: decodeOrigins(series.observation_origins, count) };
 }
 
+function decodeComparisonAssaySeries(series: RunComparisonAssaySeries): RunComparisonAssaySeries {
+  checkColumns(checkSeries(series), {
+    sample_ids: series.sample_ids,
+    sample_codes: series.sample_codes,
+    sample_names: series.sample_names,
+    observation_origins: series.observation_origins,
+    source_time_hours: series.source_time_hours,
+    timestamps: series.timestamps,
+    qualities: series.qualities,
+  });
+  return series;
+}
+
 function decodeAssays(groups: WireRunData['assay_results'], total: number): RunAssayResult[] {
   if (!Array.isArray(groups) || !Number.isSafeInteger(total) || total < 0) {
     malformed('assay groups must be an array with a non-negative result total');
@@ -229,5 +245,12 @@ export function decodeRunData(data: WireRunData): RunDataResponse {
 
 export function decodeComparison(data: WireComparison): RunComparisonResponse {
   if (!Array.isArray(data?.series)) malformed('series must be an array');
-  return { ...data, series: data.series.map(decodeComparisonSeries) };
+  const { assay_series, series, ...comparison } = data;
+  if (assay_series !== undefined && !Array.isArray(assay_series))
+    malformed('assay_series must be an array');
+  return {
+    ...comparison,
+    series: series.map(decodeComparisonSeries),
+    ...(assay_series && { assay_series: assay_series.map(decodeComparisonAssaySeries) }),
+  };
 }

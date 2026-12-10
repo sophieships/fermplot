@@ -134,7 +134,7 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         assert (cell["series_count"], cell["value"]) == (2, None)
     assert plotted.json()["at_time_results"] == unplotted.json()["at_time_results"]
     assert unplotted.json()["quality_exclusions"] == []
-    assert catalog.json().get("assay_metrics", []) == []
+    assert any(metric["variable_name"] == "glucose" for metric in catalog.json()["metrics"])
 
 
 def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category(
@@ -277,7 +277,7 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
     )
     assert compared.status_code == 200, compared.text
     body = compared.json()
-    assert [metric["variable_name"] for metric in body["assay_metrics"]] == ["glucose"]
+    assert [metric["variable_name"] for metric in body["metrics"]] == ["glucose"]
     boundary, outside, censored = body["at_time_results"]
     assert (boundary["value"], boundary["requested_hours"], boundary["observation_hours"]) == (
         2.0,

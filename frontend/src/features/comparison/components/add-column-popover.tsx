@@ -14,7 +14,7 @@ import { formatUnitSymbol } from '@/lib/units';
 import { COMPARISON_HOUR_LIMIT, MAX_COMPARISON_AT_TIMES } from '@/lib/validation/runs.schema';
 
 interface AddColumnPopoverProps {
-  metrics: readonly { code: string; name: string; unit: string | null; atTimeOnly?: boolean }[];
+  metrics: readonly { code: string; name: string; unit: string | null }[];
   columns: readonly CompareColumn[];
   onAdd: (column: CompareColumn) => void;
 }
@@ -113,20 +113,18 @@ export function AddColumnPopover({ metrics, columns, onAdd }: AddColumnPopoverPr
               )}{' '}
               — read as
             </p>
-            {!metric.atTimeOnly && (
-              <div className="flex flex-wrap gap-1.5">
-                {COMPARE_AGGREGATIONS.filter((entry) => entry !== 'at_t').map((aggregation) => (
-                  <Button
-                    key={aggregation}
-                    variant="outline"
-                    size="xs"
-                    onClick={() => add(aggregation)}
-                  >
-                    <span className="capitalize">{AGGREGATION_LABEL[aggregation]}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap gap-1.5">
+              {COMPARE_AGGREGATIONS.filter((entry) => entry !== 'at_t').map((aggregation) => (
+                <Button
+                  key={aggregation}
+                  variant="outline"
+                  size="xs"
+                  onClick={() => add(aggregation)}
+                >
+                  <span className="capitalize">{AGGREGATION_LABEL[aggregation]}</span>
+                </Button>
+              ))}
+            </div>
             <div className="mt-2.5 flex items-center gap-1.5 border-t pt-2.5">
               <span className="text-xs text-muted-foreground">At t</span>
               <Input

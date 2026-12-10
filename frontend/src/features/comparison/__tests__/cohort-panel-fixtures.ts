@@ -3,7 +3,8 @@ import {
   fixtureDescriptor,
   fixtureOrigin,
 } from '@/lib/validation/__tests__/series-fixtures';
-import type { CohortPanel, CohortSample } from '../lib/compare-cohort';
+import type { CohortSample } from '../lib/compare-assay-series';
+import type { CohortPanel } from '../lib/compare-cohort';
 
 export function cohortSample(overrides: Partial<CohortSample> = {}): CohortSample {
   return {
