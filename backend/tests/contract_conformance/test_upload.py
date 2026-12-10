@@ -179,7 +179,7 @@ def test_pin_upload_refusals(upload_environment, body):
 
 
 @pytest.mark.parametrize(
-    ("fields", "code"),
+    "fields,code",
     [
         pytest.param({}, "upload_csv_extension_unsupported", id="plain"),
         pytest.param(

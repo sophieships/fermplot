@@ -399,28 +399,39 @@ def test_a_report_the_run_cannot_take_fails_the_job_naming_the_line(
 
 
 @pytest.mark.parametrize(
-    ("name", "form", "status"),
+    ("name", "form", "code"),
     [
         (
             VI_CELL,
             {"assay_reader": _reader("vi_cell_xr", {"Sample ID": "viable_cell_density"})},
-            422,
+            "assay_reader_invalid",
         ),
-        (VI_CELL, {"assay_reader": _reader("nucleoview", MAPS["vi_cell_xr"])}, 422),
-        (NUCLEOVIEW, {"assay_reader": _reader("nucleoview", {})}, 422),
-        (VI_CELL, {"assay_reader": _reader("vi_cell_xr"), "upload_name": "report.csv"}, 400),
-        (NUCLEOVIEW, {"assay_reader": _reader("nucleoview"), "upload_name": "report.txt"}, 400),
+        (
+            VI_CELL,
+            {"assay_reader": _reader("nucleoview", MAPS["vi_cell_xr"])},
+            "assay_reader_invalid",
+        ),
+        (NUCLEOVIEW, {"assay_reader": _reader("nucleoview", {})}, "assay_reader_invalid"),
+        (
+            VI_CELL,
+            {"assay_reader": _reader("vi_cell_xr"), "upload_name": "report.csv"},
+            "assay_reader_extension_unsupported",
+        ),
+        (
+            NUCLEOVIEW,
+            {"assay_reader": _reader("nucleoview"), "upload_name": "report.txt"},
+            "assay_reader_extension_unsupported",
+        ),
     ],
     ids=["not_a_result", "other_format_keys", "no_analytes", "vi_cell_as_csv", "nucleoview_as_txt"],
 )
 def test_a_reader_the_route_cannot_take_is_refused_before_anything_is_stored(
-    ingest_env, client, name, form, status
+    ingest_env, client, name, form, code
 ):
     run_id = create_run("report-reader-admission")
 
     response = _upload(client, ingest_env, run_id, name, **form)
 
-    assert response.status_code == status, response.text
-    if status == 422:
-        assert response.json()["detail"]["code"] == "assay_reader_invalid"
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == code
     assert _sources(run_id) == []
