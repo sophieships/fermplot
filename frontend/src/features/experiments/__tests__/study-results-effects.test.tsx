@@ -262,7 +262,7 @@ describe('Study effects', () => {
     });
     const panel = await openEffects(effects);
     expect(
-      within(panel).getByRole('heading', { name: 'Each term judged alone at 95%' })
+      within(panel).getByRole('heading', { name: 'Type II ANOVA · Each term judged alone at 95%' })
     ).toBeVisible();
     expect(
       within(panel).getByRole('columnheader', { name: 'Detection threshold (t × SE)' })
@@ -274,7 +274,7 @@ describe('Study effects', () => {
     ).toBeVisible();
     const screening = within(screen.getByRole('region', { name: 'Effects of Titer (log)' }));
     expect(
-      screening.getByRole('heading', { name: 'Each factor judged alone at 90%' })
+      screening.getByRole('heading', { name: 'Type II ANOVA · Each factor judged alone at 90%' })
     ).toBeVisible();
     expect(
       screening.getByRole('columnheader', {

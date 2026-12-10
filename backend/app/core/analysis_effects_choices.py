@@ -61,8 +61,14 @@ EFFECTS_CHOICES: Mapping[EffectsChoiceKey, ChoiceEntry] = {
         _EFFECTS,
         "effects_adjustment_by_factor",
         1,
-        "Effects uses Dunnett for comparisons with a declared control and Tukey–Kramer"
-        " for all pairs. Block contrasts use pointwise intervals.",
+        "With a declared control, Effects uses Dunnett for comparisons with the control."
+        " When maximizing or minimizing, Effects adds a Tukey–Kramer best-against-runner-up"
+        " comparison if neither level is the control. The analysis plan's primary question"
+        " determines whether the control comparison or the best-against-runner-up comparison leads."
+        " Without a control or response limits, maximizing or minimizing uses Hsu's comparisons"
+        " with the best (MCB). Without a control and with response limits, maximizing or minimizing"
+        " uses Tukey–Kramer for all pairs over every level, computed before limits apply."
+        " All other cases use Tukey–Kramer for all pairs. Block contrasts use pointwise intervals.",
         "tests/test_study_effects_comparisons.py::test_adjusted_intervals_match_independent_unequal_group_references",
         facts=("control_levels",),
         schema_paths=("EffectsFit.comparison_family", "EffectsFit.effects.adjustment"),
