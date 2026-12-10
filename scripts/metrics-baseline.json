@@ -27,7 +27,7 @@
   "session_commit_allowlist": 40,
   "http_exception_allowlist": 200,
   "review_rules_allowlist": 3,
-  "doc_style_exempt": 40,
+  "doc_style_exempt": 39,
   "depcruise_ignores": 8,
   "cross_feature_import_edges": 76
  }
