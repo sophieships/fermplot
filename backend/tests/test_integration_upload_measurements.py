@@ -788,7 +788,6 @@ def test_malformed_upload_dead_letters_with_its_code_and_a_failed_upload(
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "duplicate_timestamp"
         job = db.get_one(IngestionJob, payload["job_id"])
-        assert job is not None
         queue = db.get_one(Job, job.id)
         assert (queue.state, queue.lease_owner) == ("failed", None)
 
