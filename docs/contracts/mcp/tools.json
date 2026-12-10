@@ -6503,8 +6503,7 @@
                 "type": "string"
               },
               "objective": {
-                "$ref": "#/$defs/ResponseObjective",
-                "title": "Objective"
+                "$ref": "#/$defs/ResponseObjective"
               },
               "position": {
                 "maximum": 2147483647,
