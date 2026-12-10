@@ -1,9 +1,10 @@
-import type { components } from '../generated/openapi';
+import type { components, paths } from '../generated/openapi';
 import { openapiRequest } from '../openapi-client';
 import type { RequestConfig } from '../types';
 
 type Schemas = components['schemas'];
-export type SolutionDeclaration = Schemas['RunSolutionDeclare-Input'];
+export type SolutionDeclaration =
+  paths['/api/runs/{run_id}/solutions']['post']['requestBody']['content']['application/json'];
 export type DeclaredSolution = Schemas['RunSolutionRead'];
 export type SolutionAddition = Schemas['AdditionDeclare'];
 
