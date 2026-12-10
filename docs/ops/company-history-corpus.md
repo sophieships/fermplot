@@ -120,4 +120,4 @@ pinned workbook. The corpus loader stores program, site, scale and product in
 `run_metadata`. The `GET /api/runs` and `/api/runs/facets` endpoints read the
 Runs table's Program / Site / Scale columns from there. The loader uses the manifest's
 organism string to set the run's organism and strain
-(`docs/contracts/organisms.md`), outside `run_metadata`.
+(`docs/contracts/metric-identity.md`), outside `run_metadata`.

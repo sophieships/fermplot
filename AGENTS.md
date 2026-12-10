@@ -15,7 +15,8 @@ with the source code, follow the source code and fix this file.
 - Test and CI targets run against guarded, disposable per-checkout test databases. Run and
   rerun them freely. Overlapping runs against the same database refuse before resetting it.
   Require both `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL`; never point them at a
-  development or production database.
+  development or production database. Avoid `make test-db-prune PRUNE_ARGS='--all-test-databases --yes'`
+  while other worktrees are active, because it drops every checkout's test database on the server.
 - `CI success` runs `make ci-pr` in two jobs (integration lane and static/unit/frontend lane),
   selecting static checks, the `core` test set, and diff-selected tests (capped at 30 backend
   and 25 frontend files). Added or modified test files always run outside the caps. When
@@ -29,14 +30,17 @@ with the source code, follow the source code and fix this file.
   but breaks the merge train or `main`, add the narrowest `core` test rather than widening
   `SENSITIVE`.
 - Keep PRs in **draft** while iterating. Push and inspect `gh pr checks` and the run summary
-  instead of running full suites locally. Mark the PR ready once `CI success (draft)` is green,
-  which runs the pre-merge `CI success` check. If `gh pr checks` shows only `skipping` after
-  `Detect changed areas`, toggle `gh pr ready --undo && gh pr ready`.
-- Auto-merge is off (`gh pr merge --auto` fails). Once `CI success` is green and review is
-  complete, add the `queue` label (`gh pr edit <n> --add-label queue`). The merge train
-  batches up to five queued PRs, runs combined-diff lanes, and merges on green. Use
-  `queue-priority` only for CI or train repairs. Remove `queue` before pushing changes that
-  need re-review.
+  instead of running full suites locally; when only CI is running, end the turn. `main`'s state
+  never blocks a PR—a red `CI success` means the PR itself is broken (failed jobs rerun once
+  automatically). Mark the PR ready once `CI success (draft)` is green, which runs the pre-merge
+  `CI success` check. If `gh pr checks` shows only `skipping` after `Detect changed areas`, toggle
+  `gh pr ready --undo && gh pr ready`.
+- Auto-merge is off (`gh pr merge --auto` fails). Leave `queue` off while a review or owner
+  decision is open. Once `CI success` is green and review is complete, add the `queue` label
+  (`gh pr edit <n> --add-label queue`). The merge train batches up to five queued PRs, runs
+  combined-diff lanes, and merges on green (removing `queue` and commenting if a PR conflicts or
+  fails). Use `queue-priority` only for CI or train repairs. Remove `queue` before pushing changes
+  that need re-review.
 - For stacked PRs, target the parent's branch as base. If the parent merges first, retarget
   with `gh pr edit <n> --base main` **before** merging `main` into the child, then re-apply
   `queue`.
@@ -44,7 +48,8 @@ with the source code, follow the source code and fix this file.
   issue (`CI over budget`, nightly failures) takes top priority; independent PRs still merge.
 - All CI jobs run on GitHub-hosted runners (`docs/verification-commands.md#ci-runner-selection`).
   Manual workflow checks (`gh workflow run ci.yml --ref <branch>`) run at most twice per
-  workflow change, never on `main` or `train/*`, and never for publish/deploy workflows.
+  workflow change, only for workflows outside PR CI, never on `main` or `train/*`, and never for
+  workflows that publish, deploy, or write stored data. Never add temporary workflow files.
 - `make ci-scale` runs on full CI runs with backend changes. Run `gh workflow run ci.yml --ref <branch>`
   before a release or after changes to ingestion, corpus loading, reset, or measurement lineage.
 - `scripts/metrics-baseline.json` ratchets downward only (`make metrics-baseline`). Loosening
@@ -89,11 +94,12 @@ the same PR that changes behavior.
   request bodies never choose an owner. Hidden workspaces or objects return generic `404`;
   insufficient roles can return `403 workspace_permission_denied` before lookup. Enforce
   same-workspace lineage in PostgreSQL constraints/triggers, not only in Python.
-- **Schema migrations:** Alpha's database is rebuildable pre-v0.1 (`docs/pre-v0-1-migration-policy.md`).
-  Add a new Alembic revision on head, stating in its docstring whether alpha needs a corpus
-  reload. Never edit `backend/alembic/baseline/`, merged revisions, or `alembic_version`.
-  Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`) whenever a release cannot read
-  data written by the previous release.
+- **Schema migrations:** Alpha's database is rebuildable until a first real user
+  (`docs/pre-v0-1-migration-policy.md`). Add a new Alembic revision on head, stating in its
+  docstring whether alpha needs a corpus reload. Never edit `backend/alembic/baseline/`, merged
+  revisions, or `alembic_version`. Bump `DATA_GENERATION` (`backend/app/core/data_generation.py`)
+  whenever a release cannot read data written by the previous release; bumping it causes
+  `scripts/ops/deploy.sh` to refuse an in-place deploy so alpha runs a slot rebuild instead.
 - **Scientific reproducibility:** Cite the published method or standard in `docs/contracts/`
   for any new or changed calculation and add reference test cases covering edge conventions.
   When a scientific regression baseline changes, bump the corresponding version constant so
@@ -106,8 +112,9 @@ the same PR that changes behavior.
 
 - **Write paths:** Use `run_scoped_command` (`api/command_routes.py`) for workspace writes
   (`docs/agents/write-path.md`) and `run_global_command` (`services/global_commands.py`) for
-  platform/credential writes. `make lint-session-commits` rejects unlisted `db.commit()` calls
-  outside `backend/session-commit-allowlist.txt`.
+  platform/credential writes. Do not copy legacy `Depends(require_workspace_*)` handlers with a
+  bare `db.commit()`. `make lint-session-commits` rejects unlisted `db.commit()` calls outside
+  `backend/session-commit-allowlist.txt`.
 - **Comments and docstrings:** Follow `.claude/skills/code-comments/SKILL.md`. Omit comments
   that describe what code does; explain only non-obvious constraints a reader would otherwise
   break. Keep Google-style Python docstrings where Ruff requires them.

@@ -110,7 +110,7 @@ def test_scientific_passive_and_standard_terms_pass(tmp_path: Path) -> None:
             ),
             "docs/adr/0042-one-vessel.md:5: 40 words in one sentence",
         ),
-        ("The pipeline leverages robust streaming.", 'slop phrase: "leverages"'),
+        ("The pipeline is leveraging robust streaming.", 'slop phrase: "leveraging"'),
         ("One organisation owns the tenant.", 'replaced term or spelling: "organisation"'),
         ("The audit ledger holds each change.", 'replaced term or spelling: "audit ledger"'),
         ("fermPlot will delete the reading.", 'future tense: "will"'),
@@ -464,6 +464,46 @@ def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Pat
     assert "CODE_OF_CONDUCT.md" not in result.stdout
     assert "docs/evidence/" not in result.stdout
     assert "docs/contracts/mcp/" not in result.stdout
+    assert "docs/contracts/fixtures/" not in result.stdout
+
+
+def test_fenced_code_and_statistical_terms_do_not_false_positive(tmp_path: Path) -> None:
+    text = (
+        "# Regression diagnostics\n\n"
+        "The diagonal elements are the observation leverages. "
+        "The leverage a setting has bounds extrapolation. "
+        "Use heteroskedasticity-robust standard errors. "
+        "This does not guarantee zero downtime.\n\n"
+        "Status: queued or running.\n\n"
+        "```yaml\n"
+        "# 2026-12-01\n"
+        "status: queued\n"
+        "Date: 2026-01-02\n"
+        "```\n"
+    )
+    _repository(tmp_path, {"docs/ops/diagnostics.md": text})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_bold_and_list_stamps_and_long_lowercase_steps_fail(tmp_path: Path) -> None:
+    text = (
+        "# Runbook\n\n"
+        "- **Status:** Locked on 2026-11-01\n\n"
+        "**Amendment (2026-09-05).** Replaces the old rule.\n\n"
+        "1. run the full suite across every workspace and wait for the entire database migration "
+        "check to complete before opening any pull request on the active development branch.\n"
+    )
+    _repository(tmp_path, {"docs/ops/bad.md": text})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert "docs/ops/bad.md:3: dated status or lock stamp" in result.stdout
+    assert "docs/ops/bad.md:5: dated status or lock stamp" in result.stdout
+    assert "docs/ops/bad.md:7: procedure step:" in result.stdout
 
 
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:

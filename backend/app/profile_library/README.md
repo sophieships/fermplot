@@ -2,7 +2,7 @@
 
 Each directory is one export layout of an instrument's software, approved on a public
 export. A workspace imports an entry as a proposed profile on its own staged file and
-approves it there (`docs/contracts/source-profiles.md`, "Library").
+approves it there (`docs/contracts/source-interpretation.md`).
 
 ## Contributing
 
@@ -14,7 +14,7 @@ digits and hyphens, holding:
   SHA-256, license, and attribution. The origin also includes the documentation that
   resolved the layout and the `accounting` for reading the export under that layout.
   The accounting fields are `rows_read`, `rows_excluded`, `rows_unread`, and `blank_rows`.
-- `profile.json` holds the layout (grammar 1, `docs/contracts/layout-profiles.md`) and the
+- `profile.json` holds the layout (grammar 1, `docs/contracts/source-interpretation.md`) and the
   rules for timeseries channels. In a samples layout, `analyte` columns name metrics by
   `code` and declare units by `symbol` when the export omits them. For an export with a
   `series_key`, the skeleton tests select the first series and check its accounting

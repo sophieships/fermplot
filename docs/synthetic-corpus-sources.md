@@ -40,7 +40,7 @@ declares one dry inlet and one dry outlet using the ingested channels. The gas b
 supplies outlet flow, OUR, CER, RQ and the gas terms for closure. The exported
 `OUR (mmol/L*hr)` and `CER (mmol/L*hr)` appear beside these results as **Reported**.
 The CHO file supplies titer and IVCD, the inputs to cell-specific productivity.
-[Reactor gas contract](contracts/reactor-gas.md#outlet-flow)
+[Reactor gas contract](contracts/reactor-gas.md#outlet-flow-and-exchange-rates)
 
 ## Elemental composition
 

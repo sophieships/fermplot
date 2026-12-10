@@ -20,14 +20,13 @@ from pathlib import Path, PurePosixPath
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 EXEMPT = "scripts/doc-style-exempt.txt"
-# Adopted legal text, immutable dated records, generated references, and fixture/design exports.
+# Adopted legal text, immutable dated records, generated references, and fixture docs.
 NOT_CHECKED = (
     "CODE_OF_CONDUCT.md",
     "docs/evidence/*",
     "docs/performance/*",
     "docs/contracts/mcp/*",
     "docs/contracts/fixtures/*",
-    "docs/design/*",
 )
 
 MAX_SENTENCE_WORDS = 35
@@ -43,8 +42,8 @@ ADR_HEADINGS = [
 ]
 
 SLOP_WORDS = (
-    r"leverag(?:es|ed|ing)|leverage\s+(?:a|an|the|our|this|these|existing)\b|"
-    r"robust|seamless\w*|under the hood|source of truth|first-class|"
+    r"leveraged|leveraging|leverage\s+(?:our|this|these|existing)\b|"
+    r"(?<!-)robust|seamless\w*|under the hood|source of truth|first-class|"
     r"earns? its keep|dial worth turning"
 )
 REPLACED_TERMS = (
@@ -55,13 +54,19 @@ VAGUE_PHRASES = (
     r"which is its own|in its own right|as such|in terms of|with respect to|and/or|etc\."
 )
 HISTORY_PROSE = (
-    r"supersedes\s+D\d+|replaces the (?:two )?(?:section|translation|rule)s? above|"
-    r"before this amendment|previously,|this is not a claim that|this does not guarantee"
+    r"supersedes\s+(?:D\d+|the rule above)|"
+    r"replaces the (?:two )?(?:section|translation|rule)s? above|"
+    r"before this amendment|previously,|this is not a claim that"
 )
 FUTURE = r"will|shall|going to"
 MODALS = re.compile(r"\b(?:[Ss]hould|may|[Mm]ight|[Cc]ould)(?:n['’]t)?(?!\w)")
 STATUS_STAMP = re.compile(
-    r"^\*{0,2}(?:Status|Date|Decision date|Locked)\*{0,2}:\*{0,2}(?:\s|$)", re.IGNORECASE
+    r"^(?:[-*>]\s*)?(?:"
+    r"\*\*(?:Status|Date|Decision date|Locked):?\*\*|"
+    r"\*\*Amendment\s*\(20\d\d-\d\d-\d\d\)|"
+    r"(?:Status|Date|Decision date|Locked):\s*(?:locked|frozen|20\d\d-\d\d-\d\d)"
+    r")",
+    re.IGNORECASE,
 )
 
 LIST_MARKER = re.compile(r"^(?:[-+*]|(?P<number>[0-9]{1,9})[.)])[ \t]+")
@@ -169,7 +174,7 @@ def _plain(block: str) -> str:
 
 
 def _is_enumeration(sentences: list[str]) -> bool:
-    """Return True when a numbered item is a clause enumeration rather than a procedure step."""
+    """Return True when a numbered item is a clause enumeration rather than an imperative step."""
     if len(sentences) != 1:
         return False
     text = sentences[0].strip()
@@ -178,14 +183,14 @@ def _is_enumeration(sentences: list[str]) -> bool:
 
 def _step_faults(sentences: list[str]) -> list[str]:
     """Return faults for one numbered procedure step."""
-    if _is_enumeration(sentences):
-        return []
     faults = []
     count = sum(len(WORD.findall(sentence)) for sentence in sentences)
     if count > MAX_STEP_WORDS:
         faults.append(f"procedure step: {count} words, limit {MAX_STEP_WORDS}")
     if len(sentences) > 1:
         faults.append(f"procedure step: one sentence per step (found {len(sentences)})")
+    if _is_enumeration(sentences):
+        return faults
     if sentences and (first := WORD.search(STEP_INTRO.sub("", sentences[0], count=1))):
         word = first[0].rstrip(".")
         lower = word.lower()
@@ -230,10 +235,22 @@ def _prose_faults(text: str, *, check_modals: bool) -> list[tuple[int, str]]:
                 faults.append((line, f'{label}: "{match.group(0)}"'))
     for line, sentences in steps.items():
         faults.extend((line, message) for message in _step_faults(sentences))
-    for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith("#") and re.search(r"20\d\d-\d\d-\d\d|amendment", line, re.IGNORECASE):
+    fence = ""
+    for number, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        marker = FENCE.fullmatch(stripped)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2]:
+                fence = ""
+            continue
+        if marker:
+            fence = marker[1]
+            continue
+        if stripped.startswith("#") and re.search(
+            r"20\d\d-\d\d-\d\d|amendment", stripped, re.IGNORECASE
+        ):
             faults.append((number, "heading holds a date or says amendment"))
-        if STATUS_STAMP.match(line):
+        if STATUS_STAMP.match(stripped):
             faults.append((number, "dated status or lock stamp"))
     return faults
 

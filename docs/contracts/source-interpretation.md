@@ -4,7 +4,7 @@ Rules governing how uploaded files are parsed into timestamps, elapsed hours, ve
 
 ## Value fidelity and parsers
 
-- **Verbatim raw text:** `measurements_raw.value_raw` and `time_raw` preserve the exact CSV cell text after `utf-8-sig` decoding; numeric values are parsed from that text. Typed workbook cells store the shortest decimal round-tripping the binary64 value.
+- **Verbatim raw text and numeric parsing:** `measurements_raw.value_raw` and `time_raw` preserve the exact CSV cell text after `utf-8-sig` decoding; numeric values are parsed from that text. Typed workbook cells store the shortest decimal round-tripping the binary64 value. Decimal commas (`1,5`) and underscores (`1_000`) are rejected as non-numeric, and recognized missing-value markers (`""`, `NA`, `N/A`, `NaN`, `null`, `-`, `nd`, `<LOD`) map to `blank` or `nan` rather than zero. Infinities preserve `pos_inf` or `neg_inf`, and any value overflowing finite binary64 after canonical unit conversion fails the ingestion job with `non_finite_value`.
 - **All-or-nothing parsing:** `fermplot_csv_v3` reads all selected columns or refuses the entire file without dropping bad cells, naming the failing row, column, and cell text. Assay CSV headers are matched positionally after stripping BOM and whitespace (retaining source spelling).
 - **Supported adapters:**
   - Plain time-series CSV (`fermplot_csv_v3`) and plain assay CSV.
@@ -17,7 +17,7 @@ Rules governing how uploaded files are parsed into timestamps, elapsed hours, ve
 ## Timestamps, run time origin, and clock alignment
 
 - **Time zone localization:** naive source timestamps are localized in the upload's validated IANA time zone and converted to UTC. Nonexistent or ambiguous local times (DST transitions) are refused without shifting.
-- **Run time origin:** `runs.origin_ts_utc` and `runs.origin_kind` (`declared` or `derived`) are co-null. For timestamped sources, `time_hours = (ts_utc − origin_ts_utc) / 3600`. Without an explicit declaration, fermPlot derives the origin from the earliest absolute timestamp across successful time-series ingestions.
+- **Run time origin and atomic rebasing:** `runs.origin_ts_utc` and `runs.origin_kind` (`declared` or `derived`) are co-null. For timestamped sources, `time_hours = (ts_utc − origin_ts_utc) / 3600`. Without an explicit declaration, fermPlot derives the origin from the earliest absolute timestamp across successful time-series ingestions. When a concurrent or later upload introduces an earlier timestamp, publication checks the locked run origin against the origin used during parsing. It then moves the derived origin backward and rebases existing timestamp-shaped rows atomically while leaving elapsed-only rows untouched (`backend/app/services/run_time_frame_publication.py`).
 - **Projected instants:** a declared origin projects `origin + time_hours` onto elapsed-only (`Time (h)`) rows with `time_source = 'projected'`; projected instants keep elapsed-source duplicate semantics.
 - **Declared clock alignment:** `PUT` / `DELETE /api/data-sources/{data_source_id}/clock-alignment` (`{"kind": "run_zero"}`, no offset) declares that a `source_relative` source's `0 h` matches the run's `0 h`. Changing an alignment increments `runs.data_revision`.
 

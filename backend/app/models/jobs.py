@@ -39,8 +39,8 @@ JOB_AUTHORITY_CHECK = (
 class Job(Base):
     """One unit of background work of one kind, from its command to its outcome.
 
-    ``docs/contracts/jobs.md`` holds the rules; the trigger ``fermplot_guard_job`` and the
-    CHECKs below enforce them.
+    ``docs/contracts/scientific-response-jobs.md`` holds the rules; the trigger
+    ``fermplot_guard_job`` and the CHECKs below enforce them.
 
     Attributes:
         id: Job identity, which a kind's subject row shares.

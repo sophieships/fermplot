@@ -23,7 +23,7 @@ class JobState(StrEnum):
 
 
 class JobActor(StrEnum):
-    """Who may move a job (``docs/contracts/jobs.md``)."""
+    """Who may move a job (``docs/contracts/scientific-response-jobs.md``)."""
 
     COMMAND = "command"
     WORKER = "worker"

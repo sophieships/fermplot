@@ -62,8 +62,8 @@ Partner assays (`dry_cell_weight` or `broth_density`, or a positive constant `in
 | `growth_rate_on_amounts:v1` | `concentration` | `sampled_volume` | `1/h` |
 | `specific_rate:v1`, `mean_specific_rate:v1` | `species`, `biomass` | `sampled_volume`, `delivered` | `g/(g·h)`, `pg/cell/day`, or `pmol/cell/day` |
 | `viable_cell_integrals:v1` | `biomass` | None | `cells·day` (IVCC), `cells·day/L` (IVCD) |
-| `closure:v1` | `species` list | `sampled_volume`, `gas`, `absent_gases` | `mol/mol` |
-| `mass_closure:v1` | None | `sampled_volume`, `gas` (or `oxygen_uptake`, `carbon_dioxide_release`) | `g/g` |
+| `closure:v1` | None (declares top-level `species` list) | `sampled_volume` (plus top-level `gas`, `absent_gases`) | `mol/mol` |
+| `mass_closure:v1` | None | `sampled_volume` (plus top-level `gas`, or `oxygen_uptake`, `carbon_dioxide_release`) | `g/g` |
 
 ### Balance input rules
 
@@ -75,6 +75,8 @@ Partner assays (`dry_cell_weight` or `broth_density`, or a positive constant `in
 - **Intervals:** `growth_rate_on_amounts:v1` reports a 95% slope interval covering fit scatter only; net formation, yields, specific rates, and closures withhold uncertainty intervals (`not_propagated_through_balance`).
 
 ### Balance outcome classification
+
+Primary outcome-to-reason mappings (the authoritative complete table is in `backend/app/services/balance/evaluator/results.py`, which also maps codes such as `productivity_outflow_missing`, `end_mass_not_independent`, `too_little_consumed_to_judge`, and `broth_density_missing`):
 
 | Outcome | Reason codes |
 | --- | --- |

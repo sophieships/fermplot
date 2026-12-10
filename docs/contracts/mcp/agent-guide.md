@@ -100,7 +100,7 @@ or `dimensionless: true`. No tool lists the unit catalogue: use a unit id the hu
 gives you, or a dimensionless quantity.
 
 Response specifications can select `event_span` with `start` and `end` event
-selectors. The [scientific method list](../scientific-specifications.md#methods)
+selectors. The [scientific method list](../scientific-specifications.md#scalar-methods)
 also describes the balance evaluator's `specific_rate:v1` and
 `mean_specific_rate:v1`. This tool authors scalar version 1 specifications.
 

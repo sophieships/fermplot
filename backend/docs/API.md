@@ -178,15 +178,15 @@ to retry and `POST /api/ingestions/{data_source_id}/reprocess` to reprocess.
 Reprocessing creates a new job and new raw, normalized and curated rows. It keeps the
 earlier raw rows and preserves confirmed metric mappings. `POST /api/data-sources/{data_source_id}/channel-rules` pins a profiled
 source to a newer approved revision of its source profile and reprocesses it under that
-revision's channel rules (`docs/contracts/source-profiles.md`). A missing retained source file is `404 {"code": "source_file_missing", ...}`.
-Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
+revision's channel rules (`docs/contracts/source-interpretation.md`). A missing retained source file is `404 {"code": "source_file_missing", ...}`.
+Lease, retry and replay rules: `docs/contracts/scientific-response-jobs.md` and `docs/contracts/measurement-rw.md`.
 
 ### Runs
 
 | Method | Path | Notes |
 | --- | --- | --- |
 | `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination (`flagged=true` keeps runs with a `suspect` or `bad` measurement); facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
-| `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
+| `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-data.md` |
 | `GET` | `/api/runs/{run_id}` | Detail |
 | `PATCH` | `/api/runs/{run_id}` | Scientist; `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`); 200 receipt |
 | `DELETE` | `/api/runs/{run_id}` | Admin; sets `status = archived`, optional `reason` for the audit row; 200 receipt |
@@ -213,7 +213,7 @@ have relative time), `max_points_per_series`, `quality`, `event_anchor_kind`, `o
 synthesize missing points.
 
 Both comparison and run data use one detached series preparation service through adapters
-(`docs/contracts/scientific-queries.md`). Both retain their request and response shapes,
+(`docs/contracts/run-data.md`). Both retain their request and response shapes,
 cache protocol and conflict codes.
 
 `GET /api/runs/{run_id}/export` streams a ZIP with `manifest.json`, `run.json`,
@@ -252,7 +252,7 @@ plan/context and 403 revoked authority.
 
 Response authoring and preview accept `event_span` with a `start` and an `end`
 event selector in a scalar specification. The
-[scientific method list](../../docs/contracts/scientific-specifications.md#methods)
+[scientific method list](../../docs/contracts/scientific-specifications.md#scalar-methods)
 also describes the separate balance evaluator, including `specific_rate:v1` and
 `mean_specific_rate:v1`. Response jobs take scalar version 1 specifications.
 

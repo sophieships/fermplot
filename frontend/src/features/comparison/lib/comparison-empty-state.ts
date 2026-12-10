@@ -46,7 +46,7 @@ export type ComparisonEmptyState = {
 
 function filterHint(code: RunComparisonWarningCode, alignment: RunComparisonAlignmentMode) {
   // An absolute read plots timestamps, where the anchor rewrites nothing and so drops nothing:
-  // clearing it would bring no point back (`docs/contracts/run-comparison.md`).
+  // clearing it would bring no point back (`docs/contracts/run-data.md`).
   if (code === 'missing_anchor' && alignment === 'absolute') return null;
   return FILTER_HINTS[code] ?? null;
 }

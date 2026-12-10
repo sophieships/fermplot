@@ -11,7 +11,7 @@ Gas exchange produces two signed cumulative series in grams:
 
 Negative steps (net O₂ release or net CO₂ uptake) are preserved without clipping and reported in `oxygen_given_back` and `carbon_dioxide_taken_up` spans.
 
-**Respiratory quotient (`RQ`):** ratio of net molar CO₂ release to net molar O₂ uptake over an interval. Nonpositive net O₂ uptake over the interval returns `non_positive_consumption`. For displayed off-gas RQ series, `off_gas_oxygen_drop:v1` requires at least `0.05` percentage points of O₂ drop, and `off_gas_mass_basis_tolerance:v1` sets a `1%` relative check tolerance against controller-reported RQ.
+**Respiratory quotient (`RQ`):** ratio of net molar CO₂ release to net molar O₂ uptake over an interval. Nonpositive net O₂ uptake over the interval returns `non_positive_consumption`. For displayed off-gas RQ series, `off_gas_oxygen_drop:v1` requires at least `0.05` percentage points of O₂ drop. `off_gas_mass_basis_tolerance:v1` flags a controller-reported RQ within `1%` relative tolerance of the molar RQ scaled by `44.01 / 32.00` (indicating a mass-basis RQ).
 
 ## Input forms
 
