@@ -91,7 +91,7 @@ version = "acb8a0163e3dcedbe71497e406925723456eab2b"
 "docs/performance/bounded-run-data.md" = 27394
 "docs/performance/same-dataset-baseline.md" = 24001
 "docs/synthetic-corpus-sources.md" = 64174
-"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 34903
+"frontend/src/components/charts/__tests__/metric-panel-option.test.tsx" = 32734
 "frontend/src/components/charts/__tests__/run-time-series-option.test.tsx" = 39764
 "frontend/src/components/charts/metric-panel-option.ts" = 26818
 "frontend/src/components/ui/sidebar.tsx" = 24662
@@ -185,6 +185,10 @@ target = 0
 tool = "recorded"
 target = 0
 
+[metrics.metric."frontend.helper_text_suppressions"]
+tool = "recorded"
+target = 0
+
 [metrics.metric."repo.over_cap_files"]
 tool = "over_cap"
 target = 0
@@ -220,6 +224,12 @@ removals_tighten = true
 kind = "pattern"
 file = "backend/session-commit-allowlist.txt"
 pattern = '^backend/app/\S+\.py::\S+$'
+removals_tighten = true
+
+[metrics.ignore_list.review_rules_allowlist]
+kind = "pattern"
+file = "scripts/review-rules-allowlist.txt"
+pattern = '^constant-assert backend/tests/[^\s:]+\.py::(?:<module>|[^\W\d]\w*(?:\.[^\W\d]\w*)*)$'
 removals_tighten = true
 
 [metrics.ignore_list.doc_style_exempt]

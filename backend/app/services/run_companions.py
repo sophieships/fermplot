@@ -23,7 +23,7 @@ from app.models.domain import (
     Sample,
     Unit,
 )
-from app.schemas.runs import ComparisonEventSummary, ProcessPhaseRead, RunEventSummary
+from app.schemas.runs import KindedRunEventSummary, ProcessPhaseRead, RunEventSummary
 from app.schemas.samples import CanonicalStatus, SampleRead
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.assay_reads import (
@@ -46,7 +46,7 @@ class _RunCompanions(TypedDict):
     sample_total: int
     assay_result_total: int
     assay_censored_total: int
-    events: list[RunEventSummary]
+    events: list[KindedRunEventSummary]
     phases: list[ProcessPhaseRead]
 
 
@@ -109,9 +109,9 @@ def process_phase_read(phase: ProcessPhase) -> ProcessPhaseRead:
     )
 
 
-def comparison_event_summary(row: RunEvent) -> ComparisonEventSummary:
-    """Include the recorded kind on an event available for Compare alignment."""
-    return ComparisonEventSummary(**run_event_summary(row).model_dump(), event_kind=row.event_kind)
+def kinded_run_event_summary(row: RunEvent) -> KindedRunEventSummary:
+    """Include the recorded kind on an event a chart draws or Compare aligns on."""
+    return KindedRunEventSummary(**run_event_summary(row).model_dump(), event_kind=row.event_kind)
 
 
 def read_cohort_events[EventRead: RunEventSummary](
@@ -397,7 +397,7 @@ def read_run_companions(
         "sample_total": samples.count(),
         "assay_result_total": assay_total,
         "assay_censored_total": assay_censored_total,
-        "events": read_cohort_events(db, [str(run_id)], run_event_summary)[str(run_id)],
+        "events": read_cohort_events(db, [str(run_id)], kinded_run_event_summary)[str(run_id)],
         "phases": read_cohort_phases(db, [str(run_id)])[str(run_id)],
     }
     return companions, described(assay_rows), described(censored_rows)

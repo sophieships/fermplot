@@ -3,14 +3,17 @@ import { MetricPanel } from '@/components/charts/metric-panel';
 import {
   type MetricPanelEventBand,
   metricPanelLogOmissions,
+  panelEventMarkers,
   type RunTimeAxisMode,
   type YAxisScale,
 } from '@/components/charts/metric-panel-option';
+import { eventLabelsAt } from '@/components/charts/run-event-markers';
 import type { UnitReconciliation } from '@/features/comparison/hooks/use-comparison-params';
 import {
   type CohortPanel,
   cohortCoordinateDomain,
   cohortHoverRows,
+  cohortPanelAlignedToEvent,
   cohortPanelFootnote,
   cohortPanelXAxisName,
   cohortUnitNote,
@@ -114,6 +117,7 @@ export function CohortPanelGrid({
         yDomain: panel.yDomain,
         xMode,
         xAxisName: cohortPanelXAxisName(panel),
+        alignedToEvent: cohortPanelAlignedToEvent(panel),
         clockOriginMs,
       })),
     [panels, eventBands, xDomain, xMode, clockOriginMs]
@@ -261,6 +265,10 @@ export function CohortPanelGrid({
             xMode={xMode}
             widthPx={COHORT_HOVER_CARD_WIDTH_PX}
             showRowUnits={false}
+            events={eventLabelsAt(
+              panelEventMarkers(linearCharts[panels.indexOf(hovered)]),
+              cursorHours
+            )}
             subtitle={
               <>
                 {hovered.name}

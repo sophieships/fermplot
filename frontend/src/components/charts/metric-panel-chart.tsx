@@ -1,5 +1,5 @@
 import { IconDots } from '@tabler/icons-react';
-import { LineChart, ScatterChart } from 'echarts/charts';
+import { CustomChart, LineChart, ScatterChart } from 'echarts/charts';
 import {
   DataZoomComponent,
   GridComponent,
@@ -7,7 +7,6 @@ import {
   MarkLineComponent,
   TooltipComponent,
 } from 'echarts/components';
-import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
@@ -26,6 +25,7 @@ import { useChartTheme } from '@/lib/chart-theme';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';
+import { showChartCursor } from './chart-cursor';
 import { type ChartWindow, type DataZoomEvent, dataZoomWindow } from './chart-window';
 import { EChart } from './echart';
 import { PANEL_RIGHT_PX, PANEL_Y_GUTTER_PX } from './event-label-placement';
@@ -35,10 +35,11 @@ import {
   metricPanelLogOmissions,
   nearestPlottedHours,
   PANEL_CHART_HEIGHT_PX,
-  PANEL_WIDTH,
+  panelEventMarkers,
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
+import { eventHoursNear } from './run-event-markers';
 import { SeriesSwatch } from './series-swatch';
 
 echarts.use([
@@ -47,13 +48,14 @@ echarts.use([
   DataZoomComponent,
   MarkLineComponent,
   MarkAreaComponent,
+  CustomChart,
   LineChart,
   ScatterChart,
   CanvasRenderer,
 ]);
 
 export interface MetricPanelProps {
-  chart: Omit<MetricPanelInput, 'theme' | 'plotWidthPx'>;
+  chart: Omit<MetricPanelInput, 'theme'>;
   groupId: string;
   footnote: React.ReactNode;
   /** The linked group's cursor time, drawn on this panel whichever panel the pointer is over. */
@@ -86,27 +88,6 @@ interface SavedZoom {
   xDomain: readonly [number, number];
 }
 
-type CursorTarget = Pick<ECharts, 'convertToPixel' | 'dispatchAction'>;
-
-/** Draws the panel's cursor at `hours`, or hides it. */
-export function showPanelCursor(instance: CursorTarget, hours: number | null): void {
-  if (hours === null) {
-    instance.dispatchAction({ type: 'updateAxisPointer', currTrigger: 'leave' }, { silent: true });
-    return;
-  }
-  // `x` and `y` must name a point inside the grid or ECharts hides the pointer; the value
-  // itself comes from `axesInfo`. Silent, so the linked group does not re-dispatch it.
-  instance.dispatchAction(
-    {
-      type: 'updateAxisPointer',
-      x: instance.convertToPixel({ xAxisIndex: 0 }, hours),
-      y: PANEL_CHART_HEIGHT_PX / 2,
-      axesInfo: [{ axisDim: 'x', axisIndex: 0, value: hours }],
-    },
-    { silent: true }
-  );
-}
-
 /** One metric on one axis, in one card (#568). */
 export function MetricPanel({
   chart,
@@ -132,29 +113,9 @@ export function MetricPanel({
   const headingId = useId();
   const logReasonId = useId();
   const unit = formatUnitSymbol(chart.unit);
-  const plotRef = useRef<HTMLDivElement>(null);
-  const [plotWidthPx, setPlotWidthPx] = useState(PANEL_WIDTH);
-
-  useLayoutEffect(() => {
-    const element = plotRef.current;
-    if (!element) return;
-    const measure = (width: number) => {
-      if (width > 0) setPlotWidthPx(width);
-    };
-    measure(element.clientWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) measure(entry.contentRect.width);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
   // Memoised: `echarts-for-react` deep-compares `option` and a differing one costs the
   // zoom, and a rebuilt option never compares equal because its formatters are functions.
-  const option = useMemo(
-    () => buildMetricPanelOption({ ...chart, theme, plotWidthPx }),
-    [chart, plotWidthPx, theme]
-  );
+  const option = useMemo(() => buildMetricPanelOption({ ...chart, theme }), [chart, theme]);
 
   const [instance, setInstance] = useState<EChartsInstance | null>(null);
   const fade = useCallback(
@@ -167,11 +128,10 @@ export function MetricPanel({
           dimmed: dimmedSeriesKeys.has(entry.key),
         })),
         theme,
-        plotWidthPx,
       });
       target.setOption({ series: faded.series }, { notMerge: false });
     },
-    [dimmedSeriesKeys, chart, theme, plotWidthPx]
+    [dimmedSeriesKeys, chart, theme]
   );
   const fadeRef = useRef(fade);
   fadeRef.current = fade;
@@ -183,7 +143,7 @@ export function MetricPanel({
 
   // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
   // read in the cleanup, before the replacement is applied, and put back after it, so a scale
-  // or width change keeps the time window the linked panels still show. A new x domain resets it.
+  // change keeps the time window the linked panels still show. A new x domain resets it.
   const savedZoomRef = useRef<SavedZoom | null>(null);
   useLayoutEffect(() => {
     if (!instance) return;
@@ -246,9 +206,15 @@ export function MetricPanel({
       const point = [event.clientX - box.left, event.clientY - box.top];
       const hoursAt = (x: number) => Number(instance.convertFromPixel({ xAxisIndex: 0 }, x));
       const visible = [hoursAt(PANEL_Y_GUTTER_PX), hoursAt(box.width - PANEL_RIGHT_PX)] as const;
+      const onEvent = eventHoursNear(
+        panelEventMarkers(chart),
+        point[0],
+        (hours) => Number(instance.convertToPixel({ xAxisIndex: 0 }, hours)),
+        (px) => px >= PANEL_Y_GUTTER_PX && px <= box.width - PANEL_RIGHT_PX
+      );
       cursorRef.current?.(
         instance.containPixel({ gridIndex: 0 }, point)
-          ? nearestPlottedHours(chart, hoursAt(point[0]), visible, cursorStops)
+          ? (onEvent ?? nearestPlottedHours(chart, hoursAt(point[0]), visible, cursorStops))
           : null
       );
     },
@@ -259,7 +225,7 @@ export function MetricPanel({
   // the frame is painted.
   useLayoutEffect(() => {
     if (!instance || instance.isDisposed()) return;
-    showPanelCursor(instance, cursorHours);
+    showChartCursor(instance, cursorHours, PANEL_CHART_HEIGHT_PX / 2);
   }, [cursorHours, option, instance]);
 
   return (
@@ -351,7 +317,6 @@ export function MetricPanel({
       </header>
       <div className="relative">
         <div
-          ref={plotRef}
           className="mt-1"
           role="img"
           aria-label={plotLabel ?? `${chart.metricName} against elapsed hours`}

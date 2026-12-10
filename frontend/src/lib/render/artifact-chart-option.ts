@@ -2,7 +2,6 @@ import {
   buildMetricPanelOption,
   type MetricPanelInput,
   type MetricPanelOption,
-  PANEL_WIDTH,
 } from '@/components/charts/metric-panel-option';
 import type { RenderChart, RenderOptions } from './artifact-rendering';
 
@@ -30,7 +29,6 @@ export function artifactChartOption(chart: RenderChart, options: RenderOptions):
     phaseBands: chart.phaseBands,
     productionBand: null,
     xDomain: chart.xDomain,
-    plotWidthPx: Math.max(options.width, PANEL_WIDTH),
     xMode: chart.xMode,
     xAxisName: chart.xAxisLabel,
     clockOriginMs: chart.clockOriginMs,

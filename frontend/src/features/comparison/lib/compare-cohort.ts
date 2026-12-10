@@ -343,6 +343,11 @@ export function cohortXDomain(panels: readonly CohortPlot[]): [number, number] |
   return numericExtent(hours);
 }
 
+/** The panel's hours count from an event Compare aligned the runs to, which its axis title names. */
+export function cohortPanelAlignedToEvent(panel: CohortPlot | undefined): boolean {
+  return panel?.series[0]?.descriptor?.view.frame === 'anchor_relative';
+}
+
 export function cohortPanelXAxisName(panel: CohortPlot | undefined): string | undefined {
   if (panel?.anchorLabel) return `Hours from ${panel.anchorLabel}`;
   const view = panel?.series[0]?.descriptor?.view;

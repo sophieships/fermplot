@@ -183,11 +183,8 @@ function panelsFor(response: Partial<Response>, runIds: string[] = [RUN_ID]) {
   ).result.current;
 }
 
-// Run A's bands, measured from its 02:00 anchor.
-const RUN_A_BANDS = [
-  { label: 'Inoculation', from: 0, to: 0 },
-  { label: 'Induction', from: 24, to: 24 },
-];
+// Run A's bands, measured from its 02:00 anchor, which the axis title names.
+const RUN_A_BANDS = [{ label: 'Induction', from: 24, to: 24, kind: 'induction', everyRun: true }];
 
 describe('cohort event bands', () => {
   it('places the bands at the anchor the server aligned the curves on', () => {

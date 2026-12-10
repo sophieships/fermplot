@@ -78,6 +78,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
       metricName: string;
       series?: { flaggedPoints?: { quality: string }[] }[];
       xAxisName?: string;
+      alignedToEvent?: boolean;
       yScale?: 'linear' | 'log';
     };
     onCursorChange?: (hours: number | null) => void;
@@ -90,6 +91,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
         type="button"
         data-testid="metric-panel"
         data-x-axis-name={chart.xAxisName}
+        data-aligned={String(chart.alignedToEvent)}
         data-y-scale={chart.yScale ?? 'linear'}
         data-log-reason={logUnavailableReason ?? ''}
         data-flagged={(chart.series ?? [])
@@ -247,7 +249,9 @@ describe('CohortPanelGrid x axis', () => {
 
     const [anchored, runRelative] = screen.getAllByTestId('metric-panel');
     expect(anchored).toHaveAttribute('data-x-axis-name', 'Hours from induction');
+    expect(anchored).toHaveAttribute('data-aligned', 'true');
     expect(runRelative).toHaveAttribute('data-x-axis-name', 'Elapsed hours');
+    expect(runRelative).toHaveAttribute('data-aligned', 'false');
   });
 });
 
