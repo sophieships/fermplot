@@ -177,103 +177,71 @@ Alpha sends every container's log to CloudWatch Logs; see [logs.md](logs.md).
 
 ---
 
-## (c) Publishing images (on the Mac)
+## (c) Publishing images
 
 ```bash
-cd <your fermplot checkout>
-git checkout main && git pull
 make publish-images
 ```
 
-`make publish-images` exports the `HEAD` commit with `git archive` and uses the export
-for both Dockerfiles and every build context. Local edits and files outside the commit
-are excluded. Every publish requires a successful `ci.yml` run on `main` (push or
-dispatch) or a successful merge train status for that exact commit.
+`make publish-images` dispatches `.github/workflows/publish-images.yml` on `main` for the
+head of `main` and prints the run URL. `PUBLISH_SHA=<full sha>` publishes an older
+commit on `main` instead. Without `make`:
 
-By default, the checkout must be clean and on `main` at `origin/main`. `FORCE=1`
-skips those checkout checks. The buildx builder `fermplot-multiarch` builds
-`linux/arm64,linux/amd64` for the backend and frontend under `sha-<short>`.
-Only a clean, unforced publish moves `:latest`, after both release tags are available.
-The release packages are `ghcr.io/sophieships/fermplot/backend` and
-`ghcr.io/sophieships/fermplot/frontend`. Builds read and write the registry cache at
-`ghcr.io/sophieships/fermplot-backend:buildcache` and
-`ghcr.io/sophieships/fermplot-frontend:buildcache` in the private packages.
+```bash
+gh workflow run publish-images.yml -R sophieships/fermplot --ref main -f sha=<full sha>
+```
 
-**A published `sha-<short>` tag never moves.** Before it builds an image,
-`make publish-images` asks the registry for that image's `sha-<short>` tag:
+The workflow refuses a commit that is not on `main`. Every publish also requires a
+successful `ci.yml` run on `main` (push or dispatch) or a successful merge train status
+for that exact commit. The tag is `sha-` and the first nine characters of the commit.
 
-- The registry has the tag: the image is not built and not pushed. The recipe prints its
-  digest (`ghcr.io/sophieships/fermplot/<image>@sha256:...`).
-- The registry answers that the tag is not found: the recipe builds and pushes the image
-  and prints the new digest.
-- Any other answer (no network, no login, a registry error): the recipe stops before it
-  builds.
+Each image builds for `linux/amd64` on `ubuntu-24.04` and for `linux/arm64` on
+`ubuntu-24.04-arm`, both natively. Each leg pushes by digest, and the last job joins the
+two into one multi-arch tag. That job adds a build provenance attestation to each new
+image and writes both digests to the run summary.
+The build jobs and that last job run in the `release` environment. They push with the
+run's `GITHUB_TOKEN`, so no machine stores a registry push credential.
+
+`:latest` moves only after both release tags are available, and only when the commit
+is the head of `main`. The release packages are `ghcr.io/sophieships/fermplot/backend`
+and `ghcr.io/sophieships/fermplot/frontend`. Each architecture reads and writes its own
+registry cache, `buildcache-amd64` or `buildcache-arm64`, in the private
+`ghcr.io/sophieships/fermplot-backend` and `ghcr.io/sophieships/fermplot-frontend`
+packages.
+
+**A published `sha-<short>` tag never moves.** Before it builds an image, the workflow
+asks the registry for that image's `sha-<short>` tag:
+
+- The registry has the tag: the workflow neither builds nor pushes the image. The run
+  summary shows its digest.
+- The registry answers that it has no such tag: the workflow builds and pushes the
+  image, and the run summary shows the new digest.
+- Any other answer: the workflow stops before it builds.
 
 To replace a bad image, merge a fix and publish the new commit. Do not delete a tag to
-publish it again: a rebuild gives a new digest, and the deploy log and the slot records
+publish it again. A rebuild gives a new digest, and the deploy log and the slot records
 name the old one.
+
+If a run fails after it publishes one image, run the workflow again for the same commit.
+It keeps each image whose tag exists and builds only the missing one. Deploy only after
+a run whose summary shows both digests.
 
 The frontend image holds no settings, so one image serves every deployment. The browser
 asks the backend for the auth mode. Production uses `jwt`, the default when
 `AUTH_MODE` is unset.
 
-One-time push credential, Sophie's login:
-
-```bash
-gh auth refresh -s write:packages,read:packages
-gh auth token | docker login ghcr.io -u sophieships --password-stdin
-```
-
-Verify a publish is multi-arch:
+Verify that both architectures are present:
 
 ```bash
 docker manifest inspect ghcr.io/sophieships/fermplot/backend:latest | grep architecture
 docker manifest inspect ghcr.io/sophieships/fermplot/frontend:latest | grep architecture
 ```
 
-### Two-node builder: amd64 on the build host
-
-`fermplot-multiarch` has two nodes: the Mac builds `linux/arm64` natively and
-the build host (x86_64, over Tailscale SSH) builds `linux/amd64` natively. Under QEMU
-on the Mac the amd64 Next.js build took 72 minutes (2026-08-26), long enough for the
-buildx client session to expire, after which the push loops on
-`no active session ... context deadline exceeded`. With both legs native a frontend
-publish takes minutes.
-
-One-time setup on the Mac (`make publish-images` creates the builder if missing; these
-commands add and pin the nodes):
+The workflow attests an image that it builds for main's head. It does not attest an image that it builds for an older commit (`PUBLISH_SHA`), because the attestation names the commit that started the run. For an image of main's head, verify the attestation:
 
 ```bash
-docker buildx create --append --name fermplot-multiarch \
-  --platform linux/amd64 ssh://<user>@<build-host>
-# Pin the Mac node to arm64. Without this buildx still hands amd64 to the Mac's
-# emulated leg, because that node advertises linux/amd64 too.
-docker buildx create --name fermplot-multiarch --node fermplot-multiarch0 \
-  --platform linux/arm64 desktop-linux
-docker buildx inspect --bootstrap fermplot-multiarch   # both nodes "running"
+gh attestation verify oci://ghcr.io/sophieships/fermplot/backend:sha-<short> -R sophieships/fermplot
 ```
-
-The box needs no GHCR login: registry credentials travel from the Mac's docker config
-through the build session. The daemon must be reachable as
-`docker -H ssh://<user>@<build-host> info`; check that first when the node shows
-`inactive`. Prove routing with a throwaway build; the amd64 line must print the box's
-CPU, not `VirtualApple`:
-
-```bash
-printf 'FROM alpine:3.20\nRUN grep -m1 "model name" /proc/cpuinfo || uname -m\n' > /tmp/Dockerfile.route
-docker buildx build --builder fermplot-multiarch --platform linux/amd64,linux/arm64 \
-  --no-cache --progress=plain /tmp
-```
-
-If the push stalls on `no active session`, stop the client (Ctrl-C) and run
-`make publish-images` again. A tag appears in the registry only after its whole image is
-pushed, so the rerun keeps each image whose tag exists and builds only the missing one.
-The built layers are still in the builder's cache, so that build hits `CACHED` on both
-frontend build legs and only pushes. Deploy only after a run that ends with both digests
-printed.
-
-Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resources); a
-2-CPU VM made even the native arm64 leg take about 10 minutes.
 
 ---
 
@@ -706,11 +674,12 @@ when it classifies the release as `migration` and the operator gave `--allow-mig
 migration before stopping containers. Direct `deploy.sh` calls and slot commands omit
 the approved kind and can migrate under the lock.
 
-After a merge to `main`, publish the images, then deploy the `sha-<short>` tag that the
-publish printed. Both commands run on the Mac:
+After a merge to `main`, publish the images, then deploy the `sha-<short>` tag in the
+publish run's summary once the run succeeds. Both commands run on the Mac:
 
 ```bash
-cd <your fermplot checkout> && git checkout main && git pull && make publish-images
+make publish-images
+git fetch origin main
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
@@ -946,9 +915,9 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
 - **The Elastic IP is attached.** AWS bills an unattached Elastic IP by the hour, and a
   stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
   must show an `InstanceId` for `<alpha-origin-ip>` (`--region us-west-1`).
-- **GitHub Actions never builds an image.** `.github/workflows/` holds only `ci.yml`, and
-  `gh run list` shows no image build. Images come from `make publish-images` on the Mac.
-  This protects the fleet's 2,000-minute cap.
+- **Only the publish workflow builds images.** `gh run list --workflow publish-images.yml`
+  shows one run per release. The repository is public, so its runs on standard
+  GitHub-hosted runners count against no minute cap.
 - **Two EBS volumes**, 20 GB root and 40 GB data, and one S3 bucket under a 35-day
   lifecycle. Watch `df -h /srv/fermplot` and
   `aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --summarize --human-readable`. The

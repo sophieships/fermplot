@@ -178,8 +178,8 @@ OIDC token, so the repository stores no Codecov secret.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every dispatch outside a merge-train batch runs every lane. The
-[agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
-`make publish-images` requires a green CI run on main for the exact commit, or the
+[agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence.
+The image publish workflow requires a green CI run on main for the exact commit, or the
 merge train's status on it.
 
 The browser journey runs on main and on manual dispatch, including merge-train dispatches.
@@ -212,7 +212,8 @@ the named files that exist in its tree, through the pull-request gate's path-sco
 
 ### CI runner selection
 
-Each job specifies a GitHub-hosted runner, either `ubuntu-24.04` or `ubuntu-latest`.
+Each job specifies a GitHub-hosted runner: `ubuntu-24.04`, `ubuntu-latest`, or
+`ubuntu-24.04-arm` for the arm64 image builds in `publish-images.yml`.
 In `ci.yml`, the browser journey uses `ubuntu-latest` and the other jobs use
 `ubuntu-24.04`. The two bounded pull-request gate jobs run on separate
 `ubuntu-24.04` runners so integration tests have their own CPU capacity.

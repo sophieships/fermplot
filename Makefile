@@ -98,10 +98,8 @@ help:
 	@echo "  make hooks                 Enable .githooks (file-size cap, type check, plain language, public text) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"
-	@echo "  make publish-images        Build and push multi-arch GHCR images from this machine"
-	@echo "                             One-time login for the push credential:"
-	@echo "                               gh auth refresh -s write:packages,read:packages"
-	@echo "                               gh auth token | docker login ghcr.io -u $(IMAGE_OWNER) --password-stdin"
+	@echo "  make publish-images        Dispatch the image publish workflow for main's head"
+	@echo "                             (PUBLISH_SHA=<full sha> publishes an older main commit)"
 
 CI_GATE_ARGS ?=
 ci:

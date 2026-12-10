@@ -34,7 +34,7 @@ needs fixing.
   A train merge pushes with the workflow token, which starts no main run: the train's
   status on the merge commit is main's check. A merge outside the train starts a main
   run; main keeps one active run and the newest pending snapshot, and every main run runs
-  every lane. `make publish-images` requires a green CI run on main for the exact commit,
+  every lane. The image publish workflow requires a green CI run on main for the exact commit,
   or the merge train's status on it.
   When `make test-changed` reports a backend cap or a change it cannot classify, run the
   integration tests that cover your change with `make test-integration` and `TEST_PATHS`.

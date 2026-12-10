@@ -162,7 +162,6 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
         "scripts/layout_skeleton/skeleton_times.py",
         "scripts/ops/pg-backup-to-s3.sh",
         "scripts/ops/deploy.sh",
-        "scripts/ops/publish-images.sh",
         "infra/alpha/bootstrap-host.sh",
     ],
 )

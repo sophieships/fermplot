@@ -1,0 +1,285 @@
+name: Publish images
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One group for every commit: the publish job moves :latest.
+concurrency:
+  group: publish-images
+  cancel-in-progress: false
+
+env:
+  IMAGES: ghcr.io/sophieships/fermplot
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Check commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      latest: ${{ steps.check.outputs.latest }}
+      matrix: ${{ steps.check.outputs.matrix }}
+      backend_digest: ${{ steps.check.outputs.backend_digest }}
+      frontend_digest: ${{ steps.check.outputs.frontend_digest }}
+    steps:
+      - name: Check the commit and the registry
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          die() { echo "::error::$*"; exit 1; }
+
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be a full 40-character commit SHA, got '$SHA'."
+          [ "$GITHUB_REF" = refs/heads/main ] || die "dispatch this workflow from main, not $GITHUB_REF."
+
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)" \
+            || die "cannot compare $SHA with main; refusing."
+          case "$status" in
+            identical | ahead) ;;
+            *) die "$SHA is not on main (compare status '$status'); images ship from main." ;;
+          esac
+
+          green="$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch main \
+            --commit "$SHA" --status success --json event \
+            --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" \
+            || die "cannot read the CI runs for $SHA; refusing."
+          if [ "$green" = 0 ]; then
+            green="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses" \
+              --jq '[.[] | select(.context == "merge train" and .state == "success" and .creator.login == "github-actions[bot]")] | length')" \
+              || die "cannot read the commit statuses of $SHA; refusing."
+          fi
+          [ "$green" != 0 ] || die "$SHA has no green CI run on main and no merge train status. Main coalesces runs, and a train's status is on the last commit it landed; publish a main commit that has one."
+
+          tag="sha-${SHA:0:9}"
+          head="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" || die "cannot read main's head; refusing."
+
+          # imagetools reports a missing tag as "<ref>: not found". Any other failure
+          # refuses: taking an unreachable registry for a missing tag would push over a release.
+          matrix='[]'
+          for image in backend frontend; do
+            ref="$IMAGES/$image:$tag"
+            if answer="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$ref" 2>&1)"; then
+              [[ "$answer" =~ ^sha256:[0-9a-f]{64}$ ]] \
+                || die "the registry answered '$answer' for $ref, which is not a digest; refusing."
+              echo "$ref is already published as $IMAGES/$image@$answer; kept, not rebuilt."
+              echo "${image}_digest=$answer" >> "$GITHUB_OUTPUT"
+              continue
+            fi
+            case "$answer" in
+              *": not found"*) ;;
+              *) die "cannot read $ref from the registry, so whether it is published is unknown; refusing: $answer" ;;
+            esac
+            contexts=""
+            if [ "$image" = frontend ]; then
+              contexts=$'golden=docs/contracts/fixtures/golden\nnginx-config=docker/frontend'
+            fi
+            matrix="$(jq -c --arg image "$image" --arg contexts "$contexts" \
+              '. + [{image: $image, arch: "amd64", runner: "ubuntu-24.04", contexts: $contexts},
+                    {image: $image, arch: "arm64", runner: "ubuntu-24.04-arm", contexts: $contexts}]' \
+              <<< "$matrix")"
+          done
+
+          {
+            echo "tag=$tag"
+            echo "latest=$([ "$head" = "$SHA" ] && echo true || echo false)"
+            echo "matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image }} (${{ matrix.arch }})
+    needs: check
+    if: needs.check.outputs.matrix != '[]'
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # Each architecture keeps its own cache tag: both legs exporting mode=max to one
+      # tag would overwrite each other's layers.
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.image }}
+          file: docker/${{ matrix.image }}/Dockerfile
+          build-contexts: ${{ matrix.contexts }}
+          target: runner
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ inputs.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGES }}-${{ matrix.image }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMAGES }}-${{ matrix.image }}:buildcache-${{ matrix.arch }},mode=max
+          outputs: type=image,name=${{ env.IMAGES }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.image }}-${{ matrix.arch }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build reported no digest ('$DIGEST')."; exit 1; }
+          mkdir -p digests
+          echo "$DIGEST" > "digests/$NAME"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish manifests
+    needs: [check, build]
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the digests
+        if: needs.build.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Create the multi-arch manifests
+        id: manifests
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          BACKEND_DIGEST: ${{ needs.check.outputs.backend_digest }}
+          FRONTEND_DIGEST: ${{ needs.check.outputs.frontend_digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Images for \`$TAG\`"
+            echo
+            echo "| Image | Digest | |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for image in backend frontend; do
+            published="${image^^}_DIGEST"
+            digest="${!published}"
+            note="already published, kept"
+            # A re-run of this job keeps the check job's outputs: read the registry again
+            # so a tag another run published since is never overwritten.
+            if [ -z "$digest" ]; then
+              if current="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGES/$image:$TAG" 2>&1)"; then
+                [[ "$current" =~ ^sha256:[0-9a-f]{64}$ ]] \
+                  || { echo "::error::the registry answered '$current' for $IMAGES/$image:$TAG; refusing."; exit 1; }
+                digest="$current"
+              elif [[ "$current" != *": not found"* ]]; then
+                echo "::error::cannot read $IMAGES/$image:$TAG from the registry; refusing: $current"
+                exit 1
+              fi
+            fi
+            if [ -z "$digest" ]; then
+              refs=()
+              for arch in amd64 arm64; do
+                file="digests/$image-$arch"
+                [ -s "$file" ] || { echo "::error::no $arch digest for $image."; exit 1; }
+                refs+=("$IMAGES/$image@$(cat "$file")")
+              done
+              docker buildx imagetools create --tag "$IMAGES/$image:$TAG" "${refs[@]}"
+              digest="$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$IMAGES/$image:$TAG")"
+              [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+                || { echo "::error::pushed $IMAGES/$image:$TAG, but the registry answered '$digest'."; exit 1; }
+              note="built"
+              echo "${image}_new=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "${image}_digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "$IMAGES/$image:$TAG is $IMAGES/$image@$digest ($note)."
+            echo "| \`$IMAGES/$image\` | \`$digest\` | $note |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      # The attestation names the dispatch commit as the source, so it is made only when
+      # that is the commit built.
+      - name: Attest the backend
+        if: steps.manifests.outputs.backend_new == 'true' && inputs.sha == github.sha
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGES }}/backend
+          subject-digest: ${{ steps.manifests.outputs.backend_digest }}
+
+      - name: Attest the frontend
+        if: steps.manifests.outputs.frontend_new == 'true' && inputs.sha == github.sha
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGES }}/frontend
+          subject-digest: ${{ steps.manifests.outputs.frontend_digest }}
+
+      # :latest moves only after both images exist, and only to main's head: a publish of
+      # an older commit must not move production's default backwards.
+      - name: Move latest
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          LATEST: ${{ needs.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          if [ "$LATEST" != true ]; then
+            echo "Left \`:latest\` in place: the commit is not main's head." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for image in backend frontend; do
+            docker buildx imagetools create --tag "$IMAGES/$image:latest" "$IMAGES/$image:$TAG" || {
+              echo "::error::$IMAGES/$image:latest did not move, and any image before it in backend, frontend order is already at $TAG; the deploy host would pull a mismatched set. Re-run, or point the moved tags back at the previous release."
+              exit 1
+            }
+          done
+          echo "Moved \`:latest\` to \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
