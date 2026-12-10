@@ -8,9 +8,9 @@ from sqlalchemy.orm import Session
 from app.api.channel_rules_commands import APPLY_OPERATION, apply_channel_rules
 from app.api.ingestion_queue import ingestion_command
 from app.api.refusals import coded_refusal, refusal_responses
+from app.auth import require_idempotency_key
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_technician
-from app.core.commands import require_idempotency_key
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal

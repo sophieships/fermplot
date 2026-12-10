@@ -23,13 +23,13 @@ from app.api.upload_files import (
     validate_mime_type,
     validate_zip_upload,
 )
-from app.core.authorization import active_workspace, require_workspace_technician
-from app.core.clock import transaction_time
-from app.core.commands import (
+from app.auth import (
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
 )
+from app.core.authorization import active_workspace, require_workspace_technician
+from app.core.clock import transaction_time
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,
     LAYOUT_WORKBOOK_PROFILE_REQUIRED,

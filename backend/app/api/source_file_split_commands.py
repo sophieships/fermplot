@@ -25,8 +25,8 @@ from app.api.upload_sources import (
     queue_ingestion,
     stage_upload_audits,
 )
+from app.auth import apply_receipt_headers
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.commands import apply_receipt_headers
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.core.source_interpretation import SourceInterpretation
 from app.core.study_limits import PLANNING_LIMITS

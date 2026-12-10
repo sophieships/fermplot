@@ -26,8 +26,8 @@ from app.api.upload_files import (
     validate_mime_type,
     validate_zip_upload,
 )
+from app.auth import require_idempotency_key
 from app.core.authorization import active_workspace, require_workspace_technician
-from app.core.commands import require_idempotency_key
 from app.core.layout_profile import (
     LAYOUT_PROFILE_INVALID,
     LayoutProfile,

@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.core.commands import assert_record_revision
+from app.auth import assert_record_revision
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import AuditAction, Run, TargetType, Vessel

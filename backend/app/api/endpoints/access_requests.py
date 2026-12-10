@@ -25,8 +25,8 @@ from sqlalchemy.orm import Session
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
 from app.api.refusals import UNKNOWN_ROLE, coded_refusal, refusal_responses, validation_responses
+from app.auth import optional_idempotency_key
 from app.core.authorization import require_platform_admin
-from app.core.commands import optional_idempotency_key
 from app.core.digests import canonical_request_hash
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db

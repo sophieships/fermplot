@@ -7,10 +7,11 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command
 from app.api.job_commands import JOB_CANCEL_RESPONSES, job_receipt
+from app.auth import optional_idempotency_key
 from app.core.authorization import require_workspace_technician, require_workspace_viewer
-from app.core.commands import optional_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import PreconditionRequiredError
 from app.models.domain import TargetType
 from app.schemas.artifacts import (
     ARTIFACT_PAGE_MAX,
@@ -20,7 +21,7 @@ from app.schemas.artifacts import (
 from app.schemas.auth import Principal
 from app.schemas.experiment_responses import JobCommandReceiptRead
 from app.services.artifact_requests import public_revision, read_request, read_requests
-from app.services.command_receipts import CommandRequest, PreconditionRequiredError
+from app.services.command_receipts import CommandRequest
 from app.services.jobs import cancel_job
 
 router = APIRouter(route_class=no_store_route("invalid_artifact_request"))

@@ -14,6 +14,7 @@ from app.api.experiment_commands import (
     experiment_receipt_response,
 )
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
+from app.auth import optional_idempotency_key
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
@@ -22,7 +23,6 @@ from app.core.authorization import (
     require_workspace_viewer,
     workspace_not_found,
 )
-from app.core.commands import optional_idempotency_key
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db

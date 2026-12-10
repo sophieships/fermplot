@@ -9,8 +9,8 @@ from app.api.command_routes import BodyLimit, no_store_route
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
 from app.api.source_file_batch_commands import BATCH_INVALID, plan_batch
 from app.api.source_file_batch_ingest import ingest_step
+from app.auth import require_idempotency_key
 from app.core.authorization import active_workspace, require_workspace_technician
-from app.core.commands import require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind

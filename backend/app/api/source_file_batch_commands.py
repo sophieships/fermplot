@@ -14,9 +14,9 @@ from app.api.source_file_split_commands import (
     taken_names,
     unit_problem,
 )
+from app.auth import apply_receipt_headers
 from app.core.authorization import active_workspace
 from app.core.clock import statement_time
-from app.core.commands import apply_receipt_headers
 from app.kernel.refusals import BatchRefusal, NotVisible
 from app.models.domain import (
     BatchFileOutcome,

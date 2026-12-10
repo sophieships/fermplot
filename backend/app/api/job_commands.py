@@ -4,7 +4,7 @@ from fastapi import Response
 
 from app.api.command_routes import command_receipt
 from app.api.refusals import TEXT, coded_refusal, refusal_responses
-from app.core.commands import apply_receipt_headers
+from app.auth import apply_receipt_headers
 from app.kernel.wire import versioned_etag
 from app.models.domain import TargetType
 from app.schemas.experiment_responses import JobCommandReceiptRead, JobCommandResultRead

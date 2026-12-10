@@ -11,7 +11,7 @@ from app.core.authorization import workspace_not_found
 from app.core.clock import database_now
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import PreconditionRequiredError, Refusal, RefusalKind
 from app.kernel.wire import versioned_etag
 from app.models.domain import (
     Experiment,
@@ -21,12 +21,7 @@ from app.models.domain import (
     Run,
 )
 from app.services.analysis_plans import ensure_analysis_plan
-from app.services.command_receipts import (
-    CommandContext,
-    CommandResult,
-    ExperimentResultReference,
-    PreconditionRequiredError,
-)
+from app.services.command_receipts import CommandContext, CommandResult, ExperimentResultReference
 from app.services.experiment_conditions import carry_recorded_conditions
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_lifecycle import apply_transition, transition_allowed

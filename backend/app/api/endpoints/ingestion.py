@@ -13,6 +13,7 @@ from app.api.ingestion_queue import (
     refuse_active_generation,
 )
 from app.api.upload_sources import refuse_reinterpreted_source
+from app.auth import optional_idempotency_key, require_idempotency_key
 from app.core.attempt_policies import policy_for
 from app.core.auth import require_auth
 from app.core.authorization import (
@@ -22,7 +23,6 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.ingestion_status import (
     INGESTION_FAILED,
     IngestionJobOrigin,

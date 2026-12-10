@@ -7,12 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response
+from app.auth import optional_idempotency_key, require_idempotency_key
 from app.core.authorization import (
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
 )
-from app.core.commands import optional_idempotency_key, require_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
