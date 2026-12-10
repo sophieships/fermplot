@@ -258,6 +258,7 @@ removals_tighten = true
 include_hosted = true
 
 [ci_budget.jobs."ci.yml"]
+"Advance the merge train" = 9
 "Backend (unit, security, docs)" = 240
 "Backend integration (1)" = 450
 "Backend integration (2)" = 450
