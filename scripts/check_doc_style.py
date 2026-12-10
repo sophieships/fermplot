@@ -14,8 +14,10 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import unicodedata
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
+from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -98,16 +100,44 @@ _SECTION_TITLE = r'"[^"\s](?:[^"]*[^"\s])?"'
 _RULE_TARGET = rf"`[\w./-]+`(?:, {_SECTION_TITLE}(?: and {_SECTION_TITLE})?)?"
 ADR_RULE = re.compile(rf"Rule: {_RULE_TARGET}(?:,? and {_RULE_TARGET})?\.")
 MARKDOWN_LINK = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 
 def _heading_slug(title: str) -> str:
-    slug = re.sub(r"`", "", title).strip().lower()
-    slug = re.sub(r"[^\w\s-]", "", slug)
-    return re.sub(r"\s+", "-", slug)
+    """Match github-slugger on CommonMark ATX heading text."""
+    title = re.sub(r"[ \t]+#+[ \t]*$", "", title.strip())
+    if re.fullmatch(r"#+", title):
+        return ""
+    spans: list[str] = []
+
+    def _save_code_span(match: re.Match[str]) -> str:
+        inner = match.group(2)
+        if len(inner) >= 2 and inner[0] == " " and inner[-1] == " " and inner.strip(" "):
+            inner = inner[1:-1]
+        spans.append(inner)
+        return f"\x00{len(spans) - 1}\x00"
+
+    plain = CODE_SPAN.sub(_save_code_span, title)
+    plain = re.sub(r"!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)", r"\1", plain)
+    plain = re.sub(r"!?\[([^\]]*)\]\[[^\]]*\]", r"\1", plain)
+    plain = re.sub(r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])", r"\1", plain)
+    plain = re.sub(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)", r"\2", plain)
+    plain = re.sub(r"(\*{1,3}|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", plain)
+    plain = re.sub(r"\x00(\d+)\x00", lambda match: spans[int(match.group(1))], plain)
+    out: list[str] = []
+    for ch in plain.strip().lower():
+        if ch in ("-", "_"):
+            out.append(ch)
+        elif ch == " ":
+            out.append("-")
+        elif unicodedata.category(ch)[0] in ("L", "M", "N"):
+            out.append(ch)
+    return "".join(out)
 
 
 def _markdown_anchors(text: str) -> set[str]:
     anchors: set[str] = set()
+    occurrences: dict[str, int] = {}
     fence = ""
     for raw in text.splitlines():
         stripped = raw.strip()
@@ -120,7 +150,21 @@ def _markdown_anchors(text: str) -> set[str]:
             fence = marker[1]
             continue
         if re.match(r"^#{1,6}\s+", stripped):
-            anchors.add(_heading_slug(re.sub(r"^#{1,6}\s+", "", stripped)))
+            base = _heading_slug(re.sub(r"^#{1,6}\s+", "", stripped))
+            if not base:
+                continue
+            if base in occurrences:
+                count = occurrences[base] + 1
+                candidate = f"{base}-{count}"
+                while candidate in occurrences:
+                    count += 1
+                    candidate = f"{base}-{count}"
+                occurrences[base] = count
+                occurrences[candidate] = 0
+                anchors.add(candidate)
+            else:
+                occurrences[base] = 0
+                anchors.add(base)
     return anchors
 
 
@@ -160,7 +204,7 @@ def _link_faults(
                 if anchors is None:
                     anchors = _markdown_anchors(_read(dest))
                     anchor_cache[dest] = anchors
-                if fragment not in anchors:
+                if fragment not in anchors and unquote(fragment) not in anchors:
                     faults.append((number, f'broken heading anchor: "{target}"'))
     return faults
 
