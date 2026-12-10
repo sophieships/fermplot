@@ -396,7 +396,7 @@ def promote_upload[Payload](
                         cleaned_paths=tuple(created_paths),
                         storage_root=storage_root,
                     )
-                except Exception:  # accounting runs after the commit and must not fail it
+                except Exception:  # cleanup runs on failure and must not replace the original error
                     logger.warning(
                         "Unpublished upload reservation %s requires reconciliation",
                         reservation_id,
