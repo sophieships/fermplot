@@ -226,7 +226,7 @@ export interface CohortPanelInput {
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
   const { comparison, metricCodes, runIds, runStyles, runNames, units, mode } = input;
   const order = new Map(runIds.map((id, index) => [id, index]));
-  return metricCodes.flatMap((code) => {
+  const panels = metricCodes.flatMap((code) => {
     const entries = comparison.series
       .filter((entry) => entry.variable_name === code && order.has(entry.run_id))
       .sort((left, right) => (order.get(left.run_id) ?? 0) - (order.get(right.run_id) ?? 0));
@@ -325,6 +325,40 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
         ),
       };
     });
+  });
+
+  const keysByLabel = new Map<string, string | null>();
+  for (const { coordinateLabel, coordinateKey } of panels) {
+    const key = keysByLabel.get(coordinateLabel);
+    keysByLabel.set(
+      coordinateLabel,
+      key === undefined || key === coordinateKey ? coordinateKey : null
+    );
+  }
+
+  return panels.map((panel) => {
+    const { coordinateLabel, coordinateKey } = panel;
+    if (keysByLabel.get(coordinateLabel) !== null) return panel;
+
+    const members = [...new Set(panel.series.map(({ runId }) => runId))];
+    const names = members
+      .slice(0, 2)
+      .map((runId) => runNames.get(runId) ?? `Run ${runIds.indexOf(runId) + 1}`);
+    if (members.length > 2) names.push(`${formatCount(members.length - 2)} more`);
+    const prefix = coordinateLabel.endsWith(')')
+      ? `${coordinateLabel.slice(0, -1)} · `
+      : `${coordinateLabel} (`;
+    const labelWithNames = `${prefix}${names.join(', ')}`;
+    let label = `${labelWithNames})`;
+    for (
+      let clock = 2;
+      keysByLabel.has(label) && keysByLabel.get(label) !== coordinateKey;
+      clock++
+    ) {
+      label = `${labelWithNames} · clock ${clock})`;
+    }
+    keysByLabel.set(label, coordinateKey);
+    return { ...panel, coordinateLabel: label };
   });
 }
 
