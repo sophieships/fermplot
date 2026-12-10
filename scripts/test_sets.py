@@ -28,6 +28,7 @@ CONFORMANCE = BACKEND / "tests" / "contract_conformance"
 CONFORMANCE_SELECTION_CAP = 6
 ANALYSIS_SCORING_TESTS = (
     "backend/tests/test_analysis_scoring.py",
+    "backend/tests/test_analysis_scoring_campaigns.py",
     "backend/tests/test_synth_analysis_scoring.py",
 )
 ANALYSIS_SCORING = "backend/scripts/analysis_scoring/"
