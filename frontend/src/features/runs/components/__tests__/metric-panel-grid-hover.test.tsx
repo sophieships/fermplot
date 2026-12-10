@@ -194,6 +194,51 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
     expect(within(card).queryByTestId('hover-row-detail-ph')).not.toBeInTheDocument();
   });
 
+  it('names the event under the pointer and reads the panels at its hour (#76)', async () => {
+    render(
+      <MetricPanelGrid
+        panels={[
+          panel('Glucose', {
+            points: [
+              [0, 1],
+              [6, 2],
+              [12, 3],
+            ],
+          }),
+        ]}
+        groupId="test-group"
+        xDomain={[0, 12]}
+        xMode="relative"
+        clockOriginMs={null}
+        events={[
+          { hours: 4.2, label: 'Antifoam addition', kind: 'antifoam_addition' },
+          { hours: 9, label: 'Induction', kind: 'induction' },
+        ]}
+        productionBand={null}
+        slotColor={(slot) => `rgb(${slot}, 0, 0)`}
+        seriesSlots={new Map()}
+        onExportPanel={vi.fn()}
+      />
+    );
+    const plot = await screen.findByRole('img', { name: 'Glucose against elapsed hours' });
+    const grid = screen.getByTestId('metric-panel-grid');
+
+    // 98 px is 4.4 h: 2 px from the antifoam mark, and nearer 6 h than 0 h among the points.
+    fireEvent.mouseMove(grid, { clientX: 98, clientY: 40 });
+    fireEvent.pointerMove(plot, { clientX: 98, clientY: 40 });
+
+    const card = screen.getByTestId('metric-hover-card');
+    expect(lastCursorHours(0)).toBe(4.2);
+    expect(card).toHaveTextContent('4.2 h');
+    expect(within(card).getByTestId('hover-card-events')).toHaveTextContent(/^Antifoam addition$/);
+
+    fireEvent.mouseMove(grid, { clientX: 114, clientY: 40 });
+    fireEvent.pointerMove(plot, { clientX: 114, clientY: 40 });
+
+    expect(lastCursorHours(0)).toBe(6);
+    expect(screen.queryByTestId('hover-card-events')).not.toBeInTheDocument();
+  });
+
   it('names the sample of the matched assay point and colours rows by series slot (#1265, #1266)', async () => {
     await renderGridAndHoverGlucose();
 

@@ -40,6 +40,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
         "lint-imports",
         "lint-session-commits",
         "lint-string-refusals",
+        "lint-review-rules",
         "ci-scientific-versions",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")

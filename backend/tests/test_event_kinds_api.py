@@ -210,6 +210,12 @@ def test_a_scientist_can_reclassify_an_event_and_record_its_trigger(
         "transfer",
         trigger,
     )
+    charted = run_fact_client.get(
+        f"{run_path}/data", params={"series_representation": "acquisition-v2"}
+    ).json()["events"]
+    assert [(event["event_type"], event["event_kind"]) for event in charted] == [
+        ("Harvest", "transfer")
+    ]
     assert row["kind_origin"]["kind"] == "person"
     assert row["kind_origin"]["principal_id"] == str(DEVELOPER_USER_ID)
     assert row["kind_origin"]["actor"]

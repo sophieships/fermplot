@@ -9,7 +9,7 @@ import {
 import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { assignRunStyles } from '@/lib/run-styles';
-import { seriesClockOriginMs } from '@/lib/series-identity';
+import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
@@ -215,17 +215,21 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
 
   const eventBands = useMemo(() => {
     if (!comparison) return [];
-    const originMsByRun = new Map<string, number | null>();
+    const descriptorByRun = new Map<string, SeriesDescriptor>();
     for (const series of comparison.series) {
-      if (!originMsByRun.has(series.run_id)) {
-        originMsByRun.set(series.run_id, seriesClockOriginMs(series.descriptor));
+      if (!descriptorByRun.has(series.run_id)) {
+        descriptorByRun.set(series.run_id, series.descriptor);
       }
     }
-    const runs = runIds.map((runId) => ({
-      runId,
-      events: cohortRunEvents.get(runId) ?? [],
-      originMs: originMsByRun.get(runId) ?? null,
-    }));
+    const runs = runIds.map((runId) => {
+      const descriptor = descriptorByRun.get(runId);
+      return {
+        runId,
+        events: cohortRunEvents.get(runId) ?? [],
+        originMs: descriptor ? seriesClockOriginMs(descriptor) : null,
+        anchorEventId: descriptor?.view.anchor_event_id,
+      };
+    });
     const bands = bandsInDomain(cohortEventBands(runs, axisMode), xDomain);
     return axisMode === 'clock' ? bandsNarrowerThanHalf(bands, xDomain) : bands;
   }, [comparison, cohortRunEvents, runIds, axisMode, xDomain]);

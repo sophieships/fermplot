@@ -8,10 +8,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { buildRunMetricPanels, runPanelGroups } from '@/features/runs/lib/run-panel-data';
 import type {
+  KindedRunEventSummary,
   RunAssayResult,
   RunDataResponse,
   RunDataVariable,
-  RunEventSummary,
 } from '@/lib/api/endpoints/runs';
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { assaySeriesForSnapshot } from '@/lib/assay-overlay';
@@ -42,7 +42,7 @@ interface RunOverlayChartProps {
   variables: readonly RunDataVariable[];
   assayResults: RunAssayResult[];
   samples: SampleRead[];
-  events?: readonly RunEventSummary[];
+  events?: readonly KindedRunEventSummary[];
   slotColor: (slot: number) => string;
   /** Colour slot by series id or assay group key, from `seriesColorSlots`. */
   seriesSlots: ReadonlyMap<string, number>;

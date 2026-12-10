@@ -150,6 +150,11 @@ export function useSlotColor(): (slot: number) => string {
  * built that way is dropped. Unrecognised input returns `transparent` rather than an opaque block.
  */
 export function withAlpha(color: string, alpha: number): string {
+  const rgb = rgbOf(color);
+  return rgb ? `rgba(${rgb.join(', ')}, ${alpha})` : 'transparent';
+}
+
+function rgbOf(color: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{3,8})$/i.exec(color.trim());
   if (hex) {
     const digits = hex[1];
@@ -158,7 +163,7 @@ export function withAlpha(color: string, alpha: number): string {
         ? (i: number) => digits[i].repeat(2)
         : (i: number) => digits.slice(i * 2, i * 2 + 2);
     const [r, g, b] = [0, 1, 2].map((i) => Number.parseInt(expand(i), 16));
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    return [r, g, b];
   }
 
   const rgb = /^rgba?\(([^)]+)\)$/i.exec(color.trim());
@@ -166,11 +171,42 @@ export function withAlpha(color: string, alpha: number): string {
     const [r, g, b] = rgb[1]
       .split(/[\s,/]+/)
       .filter(Boolean)
-      .slice(0, 3);
-    if (r !== undefined && g !== undefined && b !== undefined) {
-      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      .slice(0, 3)
+      .map(Number);
+    if ([r, g, b].every(Number.isFinite)) return [r, g, b];
+  }
+  return null;
+}
+
+function luminance([r, g, b]: readonly number[]): number {
+  const [lr, lg, lb] = [r, g, b].map((channel) => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+function contrast(a: readonly number[], b: readonly number[]): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const SMALL_TEXT_CONTRAST = 4.5;
+
+/**
+ * `color` darkened or lightened just enough to read as small text on `background` (WCAG AA,
+ * 4.5:1), keeping its hue. Input either function cannot parse comes back unchanged.
+ */
+export function readableOn(color: string, background: string): string {
+  const ink = rgbOf(color);
+  const ground = rgbOf(background);
+  if (!ink || !ground) return color;
+  const toward = luminance(ground) > 0.18 ? 0 : 255;
+  for (let step = 0; step <= 20; step += 1) {
+    const mixed = ink.map((channel) => Math.round(channel + ((toward - channel) * step) / 20));
+    if (contrast(mixed, ground) >= SMALL_TEXT_CONTRAST) {
+      return step === 0 ? color : `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
     }
   }
-
-  return 'transparent';
+  return color;
 }
