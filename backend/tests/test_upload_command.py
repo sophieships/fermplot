@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session
 
 from app.api import upload_commands
-from app.core.capabilities import configured_capabilities
+from app.auth import configured_capabilities
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.kernel.wire import RECEIPT_ID_HEADER
 from app.models.domain import AuditLog, CommandReceipt

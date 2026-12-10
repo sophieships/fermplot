@@ -98,10 +98,9 @@ from app.api.refusals import (
     refusal_handler,
     refusal_response,
 )
-from app.auth import enforce_delegated_policy
+from app.auth import configured_capabilities, enforce_delegated_policy
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
-from app.core.capabilities import configured_capabilities
 from app.core.mail import email_backend
 from app.core.origins import allowed_origins, development_hosts
 from app.core.passwords import warm_password_hasher

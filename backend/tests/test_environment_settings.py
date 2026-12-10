@@ -8,7 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.core import capabilities, delegated_credentials, demo_access, performance, tokens
+from app.auth import configured_capabilities
+from app.core import delegated_credentials, demo_access, performance, tokens
 from app.mcp.settings import AdapterConfigurationError, AdapterSettings
 from app.services import audit_context, command_transactions, retained_storage_operations
 from app.workers import __main__ as workers
@@ -407,7 +408,7 @@ def test_feature_flag_policy(monkeypatch, name, raw, expected):
         monkeypatch.delenv(f"FEATURE_{feature.upper()}_ENABLED", raising=False)
     if raw is not None:
         monkeypatch.setenv(variable, raw)
-    _check(lambda: capabilities.configured_capabilities()[name], expected, variable)
+    _check(lambda: configured_capabilities()[name], expected, variable)
 
 
 @pytest.mark.parametrize(

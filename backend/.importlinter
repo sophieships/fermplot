@@ -74,7 +74,6 @@ ignore_imports =
     app.core.ambr.history -> app.models.domain
     app.core.auth -> app.models.domain
     app.core.authorization -> app.models.domain
-    app.core.capabilities -> app.models.domain
     app.core.commands -> app.models.domain
     app.core.csv_processor -> app.models.domain
     app.core.delegated_credentials -> app.models.domain

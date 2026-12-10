@@ -5,7 +5,7 @@ from typing import get_args
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.capabilities import configured_capabilities, session_capabilities
+from app.auth import configured_capabilities, session_capabilities
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.capabilities import CapabilityState, SwitchableCapability

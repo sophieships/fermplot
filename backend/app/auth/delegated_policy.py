@@ -154,7 +154,7 @@ def resolve_delegated_request(request: Request) -> Principal:
         Refusal: 403 when the operation, scope set or resource mode does not cover it,
             404 when the granted workspace is no longer live for this bearer.
     """
-    from app.core.capabilities import configured_capabilities
+    from app.auth.capabilities import configured_capabilities
 
     secret = presented_delegated_secret(request.headers)
     if not configured_capabilities()["agent_access"]:

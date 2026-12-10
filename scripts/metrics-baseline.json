@@ -23,7 +23,7 @@
  "ignore_lists": {
   "vulture_whitelist": 41,
   "knip_ignores": 1,
-  "importlinter_ignores": 29,
+  "importlinter_ignores": 28,
   "session_commit_allowlist": 40,
   "http_exception_allowlist": 198,
   "review_rules_allowlist": 3,
