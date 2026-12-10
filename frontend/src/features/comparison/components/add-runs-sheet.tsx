@@ -1,4 +1,5 @@
 import { IconSearch } from '@tabler/icons-react';
+import { useQueries } from '@tanstack/react-query';
 import { useMemo, useRef, useState } from 'react';
 import { LoadError } from '@/components/load-error';
 import { TablePagination } from '@/components/table-pagination';
@@ -24,12 +25,16 @@ import {
 import { useRunFacetOptions } from '@/features/comparison/hooks/use-run-facet-options';
 import { RUN_LIBRARY_PAGE_SIZE, useRunLibrary } from '@/features/comparison/hooks/use-run-library';
 import { useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
+import { experimentTreatmentsQueryOptions } from '@/lib/api/endpoints/experiment-treatments';
 import type { RunListItem } from '@/lib/api/endpoints/runs';
+import type { components } from '@/lib/api/generated/openapi';
 import { countLabel } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatDuration } from '@/lib/run-utils';
 import { RUN_STATUS_META } from '@/lib/status';
+import { formatUnitSymbol } from '@/lib/units';
 import { RunStatusSchema } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type { CohortRun } from './cohort-strip';
 
 /** A Radix Select item may not hold the empty string, so "no filter" is a word. */
@@ -61,6 +66,7 @@ interface AddRunsSheetProps {
 }
 
 export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRunsSheetProps) {
+  const { scopeKey } = useCurrentUser();
   const cohortIds = useMemo(() => cohort.map((run) => run.id), [cohort]);
   const [filters, setFilters] = useState<FilterState>(NO_FILTERS);
   const [draft, setDraft] = useState<readonly string[]>(cohortIds);
@@ -109,6 +115,15 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
   ]);
 
   const groups = useMemo(() => groupByExperiment(library.runs), [library.runs]);
+  const treatments = useQueries({
+    queries: open
+      ? groups.flatMap(({ key }) =>
+          key === null
+            ? []
+            : [{ ...experimentTreatmentsQueryOptions(scopeKey, key), select: factorLabelsByRun }]
+        )
+      : [],
+  });
   const listed = useMemo(() => groups.flatMap((group) => group.runs), [groups]);
   const unselected = listed.filter((run) => !draft.includes(String(run.id)));
 
@@ -274,7 +289,7 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                   </Button>
                 )}
               </div>
-              {groups.map((group) => (
+              {groups.map((group, index) => (
                 <div key={group.key ?? UNGROUPED}>
                   {groups.length > 1 && (
                     <p
@@ -288,6 +303,9 @@ export function AddRunsSheet({ open, onOpenChange, cohort, cap, onApply }: AddRu
                     <ResultRow
                       key={run.id}
                       run={run}
+                      factorValues={
+                        group.key === null ? undefined : treatments[index]?.data?.get(run.id)
+                      }
                       checked={draft.includes(String(run.id))}
                       atCap={atCap}
                       onToggle={(checked) => toggle(String(run.id), checked)}
@@ -345,6 +363,21 @@ function groupByExperiment(runs: readonly RunListItem[]): ExperimentGroup[] {
   return ungrouped ? [...named, ungrouped] : named;
 }
 
+function factorLabelsByRun(treatments: readonly components['schemas']['TreatmentRead'][]) {
+  return new Map(
+    treatments.flatMap(({ factor_values, run_ids }) => {
+      const label = factor_values
+        .map(({ factor_name, value_numeric, value_categorical, unit_symbol }) =>
+          [factor_name, value_numeric ?? value_categorical, formatUnitSymbol(unit_symbol)]
+            .filter((part) => part !== null)
+            .join(' ')
+        )
+        .join(' · ');
+      return run_ids.map((id) => [id, label] as const);
+    })
+  );
+}
+
 function FilterSelect({
   label,
   value,
@@ -378,12 +411,14 @@ function FilterSelect({
 
 function ResultRow({
   run,
+  factorValues,
   checked,
   atCap,
   onToggle,
   onSwapIn,
 }: {
   run: RunListItem;
+  factorValues?: string;
   checked: boolean;
   atCap: boolean;
   onToggle: (checked: boolean) => void;
@@ -410,6 +445,9 @@ function ResultRow({
           </span>
           {duration !== '--' && <span className="shrink-0 tabular-nums">· {duration}</span>}
         </span>
+        {factorValues && (
+          <span className="wrap-break-word text-xs text-muted-foreground">{factorValues}</span>
+        )}
       </span>
       <StatusBadge status={run.status} className="shrink-0" />
     </label>
