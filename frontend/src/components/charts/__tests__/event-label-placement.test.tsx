@@ -147,6 +147,62 @@ describe('layoutEventLabels', () => {
     expect(placed.length).toBeLessThan(5);
     expectApart(placed);
   });
+
+  it('fits all four labels in a 313px run panel', () => {
+    const plot = { left: PANEL_Y_GUTTER_PX, right: 313 - PANEL_RIGHT_PX };
+    const events = [
+      { hours: 82, text: 'Harvest', width: 37 },
+      { hours: 97, text: 'Feed start', width: 35 },
+      { hours: 119, text: 'Addition', width: 45 },
+      { hours: 237, text: 'Transfer', width: 44 },
+    ];
+    const requests = events.map(({ hours, text }) => ({ rulePx: plot.left + hours, text }));
+    const measureText = platformApi.measureText;
+    // Feed start must be narrow enough for Harvest's leader to pass under its end.
+    echarts.setPlatformAPI({
+      measureText: (text: string, font?: string) => {
+        const event = events.find((event) => event.text === text);
+        return font?.includes('Narrow Sans') && event
+          ? ({ width: event.width } as TextMetrics)
+          : measureText(text, font);
+      },
+    });
+    try {
+      const placed = layoutEventLabels(
+        requests,
+        requests.map(({ rulePx }) => rulePx),
+        plot,
+        "'Narrow Sans', sans-serif"
+      );
+
+      expect(placed.map(({ text, side, left, leader }) => [text, side, left, leader])).toEqual([
+        ['Harvest', 'left', 70, true],
+        ['Feed start', 'left', 113, false],
+        ['Addition', 'right', 176, false],
+        ['Transfer', 'left', 244, false],
+      ]);
+    } finally {
+      echarts.setPlatformAPI({ measureText });
+    }
+  });
+
+  it('lays out 200 event times without a search blow-up', () => {
+    const plot = { left: 0, right: 1500 };
+    const requests = Array.from({ length: 200 }, (_, index) => ({
+      rulePx: 7.5 * index,
+      text: ['Feed start', 'Addition', 'Transfer', 'Harvest'][index % 4],
+    }));
+    const rules = requests.map(({ rulePx }) => rulePx);
+    const runs = 20;
+    layoutEventLabels(requests, rules, plot, FONT);
+    const started = performance.now();
+    for (let run = 0; run < runs; run += 1) layoutEventLabels(requests, rules, plot, FONT);
+    const average = (performance.now() - started) / runs;
+
+    // CI runs DOM tests up to 13x slower than a laptop (5.6 ms here). The bound catches a search
+    // that grows exponentially, which takes seconds, not a slow frame.
+    expect(average, `average layout time: ${average.toFixed(2)} ms`).toBeLessThan(250);
+  });
 });
 
 describe('mergeCoincidentMarkers', () => {
