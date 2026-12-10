@@ -8,6 +8,8 @@ import { createTestQueryClient } from '@/__tests__/query-client';
 import { ingestionJob, ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
+import * as errorUtils from '@/lib/error-utils';
+import { makeQueryClient } from '@/lib/query-client';
 import DataLibraryView from '../data-library-view';
 
 vi.mock(
@@ -22,6 +24,7 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const { ingestionsAPI } = await import('@/lib/api/endpoints/ingestions');
+const getIngestion = vi.mocked(ingestionsAPI.get);
 const listIngestions = vi.mocked(ingestionsAPI.list);
 
 function job(overrides: Partial<IngestionJobListItem> = {}): IngestionJobListItem {
@@ -57,8 +60,16 @@ function pageOfJobs(startIndex: number): IngestionJobListItem[] {
   );
 }
 
-function renderView(search = '') {
-  const client = createTestQueryClient();
+function detail(status: IngestionJobListItem['status']) {
+  return {
+    ...ingestionJob({ filename: 'fedbatch.csv', status }),
+    step_details: {},
+    retry_allowed: false,
+    result: null,
+  };
+}
+
+function renderView(search = '', client = createTestQueryClient()) {
   return renderAt(
     search ? `/data-library?${search}` : '/data-library',
     <QueryClientProvider client={client}>
@@ -103,24 +114,66 @@ describe('DataLibraryView', () => {
     expect(screen.getByText('4.0 KiB')).toBeInTheDocument();
   });
 
-  it('opens the ingestion named in the URL and links to its run', async () => {
-    listIngestions.mockResolvedValue(listing([]));
-    vi.mocked(ingestionsAPI.get).mockResolvedValue({
-      ...ingestionJob({ filename: 'fedbatch.csv' }),
-      step_details: {},
-      retry_allowed: false,
-      result: null,
-    });
-    const { router } = await renderView('ingestion=job-1');
+  it('opens the ingestion named in the URL, links to its run and refreshes on reopening', async () => {
+    listIngestions.mockResolvedValue(listing([job()]));
+    getIngestion.mockResolvedValue(detail('completed'));
+    const { router } = await renderView('ingestion=job-1', makeQueryClient());
 
     const dialog = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
-    expect(ingestionsAPI.get).toHaveBeenCalledWith('job-1', expect.anything());
+    expect(getIngestion).toHaveBeenCalledWith('job-1', expect.anything());
+    expect(within(dialog).getByText('Completed')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Open run' })).toHaveAttribute(
       'href',
       '/runs/run-1'
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(router.state.location.href).toBe('/data-library'));
+
+    getIngestion.mockResolvedValue(detail('superseded'));
+    await userEvent.click(screen.getByRole('link', { name: 'fedbatch.csv' }));
+    const reopened = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
+    expect(await within(reopened).findByText('Superseded')).toBeInTheDocument();
+  });
+
+  it('refreshes the running ingestion in the dialog until it completes', async () => {
+    vi.useFakeTimers();
+    listIngestions.mockResolvedValue(listing([]));
+    getIngestion
+      .mockResolvedValueOnce(detail('running'))
+      .mockResolvedValueOnce(detail('running'))
+      .mockResolvedValue(detail('completed'));
+    await renderView('ingestion=job-1');
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+
+    const dialog = within(screen.getByRole('dialog', { name: 'fedbatch.csv' }));
+    expect(dialog.getByText('Running')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(getIngestion).toHaveBeenCalledTimes(2);
+    expect(dialog.getByText('Running')).toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(1999));
+    expect(getIngestion).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(2));
+    expect(dialog.getByText('Completed')).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    expect(getIngestion).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows a hidden or deleted ingestion without retries or logging', async () => {
+    vi.useFakeTimers();
+    const logError = vi.spyOn(errorUtils, 'logError').mockImplementation(() => undefined);
+    listIngestions.mockResolvedValue(listing([]));
+    getIngestion.mockRejectedValue(new APIError(404, 'Not Found'));
+    await renderView('ingestion=missing', makeQueryClient());
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+
+    const dialog = within(screen.getByRole('dialog', { name: 'Ingestion details' }));
+    expect(dialog.getByRole('alert')).toHaveTextContent(
+      'This ingestion is not visible in this workspace.'
+    );
+    expect(dialog.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(getIngestion).toHaveBeenCalledTimes(1);
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it('loads and edits a filename filter from the URL, returning to the first page', async () => {
@@ -130,10 +183,10 @@ describe('DataLibraryView', () => {
       const start = offset ?? 0;
       return listing(pageOfJobs(start + 1), { total: 75, offset: start });
     });
-    const { router } = await renderView('page=3&search=old');
+    const { router } = await renderView('page=3&search=%20old%20');
     await screen.findByText('file-51.csv');
     const filter = screen.getByRole('searchbox', { name: 'Filter by filename' });
-    expect(filter).toHaveValue('old');
+    expect(filter).toHaveValue(' old ');
     expect(listIngestions).toHaveBeenCalledWith(
       { limit: 25, offset: 50, search: 'old' },
       expect.anything()

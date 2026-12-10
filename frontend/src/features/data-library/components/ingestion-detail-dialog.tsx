@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { LoadError } from '@/components/load-error';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,7 +13,10 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { IngestionStatus } from '@/features/upload';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { isAPIError } from '@/lib/api/errors';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { OPEN_JOB_STATUSES, pollingSuccessDelay } from '@/lib/ingestion-polling';
+import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClose: () => void }) {
@@ -25,18 +29,30 @@ export function IngestionDetailDialog({ jobId, onClose }: { jobId: string; onClo
   } = useQuery({
     queryKey: ['data-library', scopeKey, 'ingestion', jobId],
     queryFn: ({ signal }) => ingestionsAPI.get(jobId, { signal }),
+    staleTime: 0,
+    retry: retryUnlessRefused,
+    meta: { handledErrorStatus: 404 },
+    refetchInterval: ({ state }) =>
+      state.status === 'success' && state.data && OPEN_JOB_STATUSES.has(state.data.status)
+        ? pollingSuccessDelay(state.dataUpdateCount)
+        : false,
   });
+  const notVisible = isAPIError(error) && error.status === 404;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="[overflow-wrap:anywhere]">
-            {job?.filename || 'Ingestion details'}
+            {(notVisible ? null : job?.filename) || 'Ingestion details'}
           </DialogTitle>
           <DialogDescription className="sr-only">Ingestion status and run</DialogDescription>
         </DialogHeader>
-        {isError ? (
+        {notVisible ? (
+          <Alert variant="error">
+            <AlertDescription>This ingestion is not visible in this workspace.</AlertDescription>
+          </Alert>
+        ) : isError ? (
           <LoadError error={error} onRetry={() => void refetch()} />
         ) : job ? (
           <div className="space-y-3">

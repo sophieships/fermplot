@@ -102,10 +102,11 @@ function DataLibraryContent(): React.ReactElement {
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
   const [debouncedSearch] = useDebounce(search, 300);
   const isDebouncing = search !== debouncedSearch;
+  const filenameSearch = debouncedSearch.trim() || undefined;
 
   const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
     offset,
-    search: debouncedSearch || undefined,
+    search: filenameSearch,
     enabled: !isDebouncing,
   });
   const jobs = data?.jobs ?? [];
@@ -145,7 +146,7 @@ function DataLibraryContent(): React.ReactElement {
         }
       />
     );
-  } else if (jobs.length === 0 && search) {
+  } else if (jobs.length === 0 && filenameSearch) {
     sources = <EmptyState icon={IconDatabase} title="No matching filenames" />;
   } else if (jobs.length === 0) {
     sources = (

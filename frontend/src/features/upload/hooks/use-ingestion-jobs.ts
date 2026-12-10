@@ -6,6 +6,7 @@ import {
   MAX_FAILED_STATUS_READS,
   OPEN_JOB_STATUSES,
   pollingFailureDelay,
+  pollingSuccessDelay,
 } from '@/lib/ingestion-polling';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -52,7 +53,7 @@ export function useIngestionJobs({
         if (!signal.aborted) {
           cadence.failures = 0;
           cadence.paused = false;
-          cadence.delay = Math.min(1000 * 2 ** Math.min(cadence.successes++, 3), 5000);
+          cadence.delay = pollingSuccessDelay(++cadence.successes);
         }
         return data;
       } catch (error) {
