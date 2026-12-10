@@ -78,19 +78,17 @@ def planned_study_units(
             and row.sample_role in ("treatment", "control")
             and row.id not in unexecuted
         ):
-            unexecuted[row.id] = PreparedUnit.model_validate(
-                dict(
-                    id=row.id,
-                    label=row.label,
-                    position=row.position,
-                    sample_role=row.sample_role,
-                    design_role=row.design_role,
-                    block_label=row.block_label,
-                    whole_plot_label=row.whole_plot_label,
-                    replicate_group=row.replicate_group,
-                    replicate_kind=row.replicate_kind,
-                    placement=row.placement,
-                )
+            unexecuted[row.id] = PreparedUnit(
+                id=row.id,
+                label=row.label,
+                position=row.position,
+                sample_role=row.sample_role,
+                design_role=DesignRole(row.design_role).value,
+                block_label=row.block_label,
+                whole_plot_label=row.whole_plot_label,
+                replicate_group=row.replicate_group,
+                replicate_kind=row.replicate_kind,
+                placement=row.placement,
             )
         if assignment is None:
             continue

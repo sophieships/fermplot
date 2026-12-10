@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from sqlalchemy import (
     CheckConstraint,
@@ -186,7 +187,7 @@ class ConditionAssignment(Base):
     binding_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     factor_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     factor_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    kind: Mapped[Literal["planned", "recorded"]] = mapped_column(String(20), nullable=False)
     value_numeric: Mapped[Decimal | None] = mapped_column(Numeric(), nullable=True)
     value_categorical: Mapped[str | None] = mapped_column(String(120), nullable=True)
     provenance: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -668,7 +668,7 @@ class ExperimentDesignUnit(Base):
     design_role: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=DesignRole.UNSPECIFIED.value
     )
-    replicate_kind: Mapped[str] = mapped_column(
+    replicate_kind: Mapped[Literal["independent", "grouped", "unspecified"]] = mapped_column(
         String(20), nullable=False, server_default=ReplicateKind.UNSPECIFIED.value
     )
     block_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -857,7 +857,7 @@ class FactorDefinition(Base):
     experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    kind: Mapped[Literal["numeric", "categorical"]] = mapped_column(String(20), nullable=False)
     retired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),

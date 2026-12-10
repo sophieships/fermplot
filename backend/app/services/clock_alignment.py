@@ -88,30 +88,30 @@ def list_run_data_sources(
     return RunDataSourceListResponse(
         run_id=run_id,
         data_sources=[
-            RunDataSourceRead.model_validate(
-                dict(
-                    id=source.id,
-                    source_type=source.source_type,
-                    source_kind=source.source_kind,
-                    source_name=source.source_name,
-                    filename=filename,
-                    created_at=source.created_at,
-                    origin_provenance=source.origin_provenance,
-                    clock_alignment=(
-                        None
-                        if alignment is None
-                        else ClockAlignmentRead.model_validate(
-                            dict(
-                                kind=alignment.kind,
-                                actor_name=alignment.actor_name,
-                                declared_at=alignment.declared_at,
-                            )
-                        )
-                    ),
-                    source_profile=profiles.get(source.id),
-                    channel_rules_revision_id=source.channel_rules_revision_id,
-                    rules_stale=source.channel_rules_revision_id in stale_pins,
-                )
+            RunDataSourceRead(
+                id=source.id,
+                source_type=source.source_type,
+                source_kind=source.source_kind,
+                source_name=source.source_name,
+                filename=filename,
+                created_at=source.created_at,
+                origin_provenance=(
+                    None
+                    if source.origin_provenance is None
+                    else DataSourceOriginProvenance(source.origin_provenance).value
+                ),
+                clock_alignment=(
+                    None
+                    if alignment is None
+                    else ClockAlignmentRead(
+                        kind=alignment.kind,
+                        actor_name=alignment.actor_name,
+                        declared_at=alignment.declared_at,
+                    )
+                ),
+                source_profile=profiles.get(source.id),
+                channel_rules_revision_id=source.channel_rules_revision_id,
+                rules_stale=source.channel_rules_revision_id in stale_pins,
             )
             for source, filename, alignment in rows
         ],

@@ -21,6 +21,14 @@ from app.models.base import Base
 from app.models.core import vocabulary_check
 
 DelegatedRoleCeilingName = Literal["viewer", "technician", "scientist"]
+DelegatedScopeName = Literal[
+    "data:read",
+    "experiments:read",
+    "experiments:draft",
+    "artifacts:read",
+    "artifacts:draft",
+    "templates:read",
+]
 
 
 class DelegatedResourceMode(StrEnum):
@@ -168,7 +176,7 @@ class DelegatedCredentialScope(Base):
         ForeignKey("delegated_credentials.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
+    scope: Mapped[DelegatedScopeName] = mapped_column(String(32), primary_key=True)
 
 
 class DelegatedCredentialRun(Base):

@@ -86,23 +86,21 @@ def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredenti
         .filter(DelegatedCredentialUsage.credential_id == credential.id)
         .scalar()
     )
-    return DelegatedCredentialSummary.model_validate(
-        dict(
-            id=credential.id,
-            name=credential.name,
-            fingerprint=credential.fingerprint,
-            workspace_id=credential.workspace_id,
-            role_ceiling=credential.role_ceiling,
-            resource_mode=DelegatedResourceMode(credential.resource_mode).value,
-            scopes=scopes,
-            run_ids=run_ids,
-            includes_future_study_runs=credential.resource_mode == "workspace",
-            status=_status(db, credential),
-            issued_at=credential.issued_at,
-            expires_at=credential.expires_at,
-            revoked_at=credential.revoked_at,
-            last_used_at=last_used_at,
-        )
+    return DelegatedCredentialSummary(
+        id=credential.id,
+        name=credential.name,
+        fingerprint=credential.fingerprint,
+        workspace_id=credential.workspace_id,
+        role_ceiling=credential.role_ceiling,
+        resource_mode=DelegatedResourceMode(credential.resource_mode).value,
+        scopes=scopes,
+        run_ids=run_ids,
+        includes_future_study_runs=credential.resource_mode == "workspace",
+        status=_status(db, credential),
+        issued_at=credential.issued_at,
+        expires_at=credential.expires_at,
+        revoked_at=credential.revoked_at,
+        last_used_at=last_used_at,
     )
 
 
