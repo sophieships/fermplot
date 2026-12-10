@@ -1,15 +1,17 @@
 # Production Deployment — `alpha.fermplot.com`
 
-The deployment authority for FermPlot's one deployment, `alpha.fermplot.com`.
-`docker/README.md` covers local Docker only. Host and AWS facts below were verified on
-2026-09-23. Where a command needs a value that changes, the value is named; otherwise
-the command is copy-pasteable. `<aws-account-id>` is the AWS account number:
-`aws sts get-caller-identity --query Account --output text` prints it. `<alpha-origin-ip>`
-is the Elastic IP: after the `terraform init` in (b), `terraform output -raw public_ip` in
-`infra/alpha/` prints it. The service topology follows the current Compose files;
-recheck host observations before a maintenance window.
+This guide governs FermPlot's one deployment, `alpha.fermplot.com`.
+`docker/README.md` covers local Docker only. The host and AWS details come from the
+2026-09-23 verification. When a command needs a value that changes, this guide names
+the value. Copy and paste all other commands.
 
-Section letters (a)-(m) are referenced from other docs; keep them. The
+`<aws-account-id>` is the AWS account number.
+`aws sts get-caller-identity --query Account --output text` prints it. `<alpha-origin-ip>`
+is the Elastic IP. After the `terraform init` in (b), `terraform output -raw public_ip` in
+`infra/alpha/` prints it. The service topology follows the current Compose files.
+Recheck the host details before a maintenance window.
+
+Other docs refer to section letters (a)-(m). Keep those letters. The
 [metric catalog](metric-catalog.md), the [company-history corpus](company-history-corpus.md)
 and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own files.
 
@@ -66,8 +68,8 @@ data they handle change, update the [privacy notice](https://fermplot.com/privac
 The stack has seven services. `FEATURE_REPORTS_ENABLED` enables reports; see the
 [capability gates](workbench-capabilities.md).
 
-Images are built on the Mac and pushed to GHCR; the box only pulls. GitHub Actions
-never builds an image.
+The publish workflow builds the images on GitHub-hosted runners and pushes them to GHCR.
+The host only pulls images. No other machine builds or pushes a release image.
 
 Access:
 
@@ -98,11 +100,11 @@ Already on the box; do not redo:
 | IAM | role `fermplot-alpha-backup`, attached as the instance profile; no AWS keys on the box. Inline policies: `s3:PutObject` and `s3:ListBucket` on that bucket's `alpha/` prefix; `ses:SendEmail` as `noreply@fermplot.com` on the us-east-1 `fermplot.com` identity and `fermplot-beta` configuration set; `cloudwatch:PutMetricData` in namespace `fermplot/capacity` in any region, used by the capacity metrics and the backup heartbeat (added by hand, not in Terraform) |
 | DNS | `alpha.fermplot.com` A -> `<alpha-origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
-`nofail` is required: without it a detached data volume stops the box booting into
-anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
-`RequiresMountsFor=/srv/fermplot` on `docker.service`, so a boot without the volume
-leaves Docker failed with `Dependency failed` and starts no container. Once the volume
-is attached, `sudo systemctl start docker` mounts it and starts the stack.
+`nofail` is required. A detached data volume prevents the host from booting far enough
+for SSH without this setting. A drop-in from `infra/alpha/bootstrap-host.sh` sets
+`RequiresMountsFor=/srv/fermplot` on `docker.service`. If the host boots without the
+volume, Docker fails with `Dependency failed` and starts no containers. Once you attach
+the volume, `sudo systemctl start docker` mounts it and starts the stack.
 
 Without the CloudWatch overlay, each service keeps three 10 MB `json-file` logs on the
 root volume. Alpha's container logs are in [CloudWatch](logs.md#read-the-logs).
@@ -135,8 +137,9 @@ before any apply: for an existing host it should list only the change you made.
 
 ### Data directory ownership
 
-The data directories are bind-mounted into containers that run as non-root, and a
-container cannot chown its own mount. Once, on the host:
+Compose bind-mounts the data directories into containers that run without root
+privileges. A container cannot change the owner of its own mount. Run these commands
+once on the host.
 
 ```bash
 ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-data,deploy,corpus} \
@@ -151,15 +154,16 @@ ssh fermplot-alpha 'sudo mkdir -p /srv/fermplot/{pgdata,storage/uploads,backend-
   creates them with `--system`). Confirm for a given image with
   `docker run --rm --entrypoint id ghcr.io/sophieships/fermplot/backend:latest`.
   Wrong ownership on `storage`, `storage/uploads` or `backend-data` makes the first
-  upload fail with `EACCES`. `storage` is the mount, not `storage/uploads`: the
-  retained-file exclusion locks are created beside `uploads`
-  (`docs/ops/retained-storage.md`), so the parent must be writable too.
+  upload fail with `EACCES`. The mount is `storage`, which contains `storage/uploads`.
+  FermPlot creates the retained-file exclusion locks beside `uploads`
+  (`docs/ops/retained-storage.md`). The parent must be writable too.
 - `70:70` is `postgres` in `postgres:16-alpine`. That image's entrypoint chowns
   `PGDATA` itself, so this line is a precaution only.
-- `corpus` is bind-mounted **read-only** at `/corpus`, so the container user does not
-  matter, but `ubuntu` must own it because the [corpus load](company-history-corpus.md) `rsync`s into it over `ssh`.
-  Compose creates it root-owned on first `up` if missing; the stack starts either way,
-  but that copy fails until it is chowned.
+- Compose bind-mounts `corpus` **read-only** at `/corpus`, so the container user does not
+  matter. `ubuntu` must own the directory because the [corpus load](company-history-corpus.md)
+  uses `rsync` to copy files into it over `ssh`. If the directory is missing, Compose
+  creates it with root as the owner on the first `up`. The stack starts either way.
+  The copy fails until you change the owner.
 
 ### Capacity metrics
 
@@ -237,7 +241,10 @@ docker manifest inspect ghcr.io/sophieships/fermplot/backend:latest | grep archi
 docker manifest inspect ghcr.io/sophieships/fermplot/frontend:latest | grep architecture
 ```
 
-The workflow attests an image that it builds for main's head. It does not attest an image that it builds for an older commit (`PUBLISH_SHA`), because the attestation names the commit that started the run. For an image of main's head, verify the attestation:
+The workflow attests an image that it builds for main's head. The attestation names
+the commit that started the run. For that reason, the workflow skips attestation for
+an image that it builds for an older commit (`PUBLISH_SHA`). Verify the attestation
+for an image of main's head.
 
 ```bash
 gh attestation verify oci://ghcr.io/sophieships/fermplot/backend:sha-<short> -R sophieships/fermplot
@@ -276,20 +283,22 @@ rsync -av --relative \
   fermplot-alpha:/srv/fermplot/deploy/
 ```
 
-`--relative` preserves `docker/nginx/...` and `scripts/ops/...` under the destination;
-the compose file bind-mounts the nginx files by relative path, so a flattened copy
-starts an nginx container with no config.
+`--relative` preserves `docker/nginx/...` and `scripts/ops/...` under the destination.
+The compose file bind-mounts the nginx files by relative path. If you copy the files
+without their directories, the nginx container starts without a configuration.
 
 After the first deploy, `scripts/ops/alpha-deploy.sh` (g) syncs the same files on every
 deploy, from the commit of the tag it deploys.
 
-The compose nginx reads its template only when it starts, and `up -d` does not recreate a
-container whose bind-mounted file changed: after a sync that changed `docker/nginx/*`, run
+The Compose nginx reads its template only at startup. A change to a bind-mounted file
+does not cause `up -d` to recreate a container. After a sync changes `docker/nginx/*`, run
 `docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml restart nginx`
-on the box. Recreating `backend` or `frontend` needs no nginx restart: the template
-re-resolves both names through Docker's DNS every 10 s, so a container that comes back on a
-new address is reached within that window. `scripts/ops/nginx-reresolve-rehearsal.sh`
-checks this on a workstation's Docker.
+on the host.
+
+Recreating `backend` or `frontend` needs no nginx restart. The template makes nginx
+resolve both names through Docker's DNS every 10 s. If a container gets a new address,
+nginx reaches it within that window. `scripts/ops/nginx-reresolve-rehearsal.sh` checks
+this with Docker on a workstation.
 
 The production stack runs one API process and one worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
@@ -301,7 +310,7 @@ and connection budget, including the 20-connection operator and maintenance rese
 
 ### 3. `.env.prod`
 
-Created on the box, once, mode 600. Never committed; never leaves the box.
+Create the file once on the host with mode 600. Never commit it or copy it off the host.
 
 ```bash
 ssh fermplot-alpha
@@ -354,12 +363,12 @@ unpinned stack can migrate the database.
 
 Alpha enables artifacts, reports and agent access (`docs/ops/workbench-capabilities.md`).
 Artifacts, boards, templates and reports run inside the seven containers.
-Mint agent credentials with short
-lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
+Create agent credentials with short lifetimes. `EMAIL_BACKEND=ses` sends mail through
+SES in us-east-1 (m).
 
 The API container reads `.env.prod`, including the session signing key and the database
 owner's credentials. `backend/docker-entrypoint.sh` uses those credentials to migrate,
-repair the application role and seed the metric catalogue, then removes them from the
+repair the application role and seed the metric catalog, then removes them from the
 API process through `backend/drop-owner-credentials.sh`. A command run with `docker exec`
 in the API container receives its configured environment, including the owner credentials.
 The worker receives the restricted application `DATABASE_URL` and its runtime settings.
@@ -368,30 +377,32 @@ and database environments scoped to the settings each service uses.
 
 Five values fail without naming themselves when wrong:
 
-- **`ALLOWED_ORIGINS` must contain `https://alpha.fermplot.com`.** Besides CORS,
-  `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) uses it as the
-  CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`, including
-  `/api/auth/login`, `logout` and `refresh` and every state-changing request from the
-  experiment adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)), which sends `Origin: <base-url>`. A wrong origin fails
-  sign-in with `403 untrusted_origin` while everything else looks healthy.
+- **`ALLOWED_ORIGINS` must contain `https://alpha.fermplot.com`.** The setting controls
+  CORS. `TrustedOriginMiddleware` (`backend/app/middleware/trusted_origin.py`) also
+  uses it as the CSRF trusted set for every `POST`, `PUT`, `PATCH` and `DELETE`.
+  This includes `/api/auth/login`, `logout` and `refresh` and every state-changing
+  request from the experiment adapter ([empty-database-bootstrap.md](empty-database-bootstrap.md)).
+  The adapter sends `Origin: <base-url>`. With a wrong origin, sign-in fails with
+  `403 untrusted_origin` while everything else looks healthy.
 - **`JWT_SECRET` must be at least 32 characters** (`MIN_SECRET_LENGTH` in
   `backend/app/core/tokens.py`). It signs sessions: changing it signs everyone out.
 - **`POSTGRES_PASSWORD` and `MIGRATION_DATABASE_URL` must carry the same password.**
   `POSTGRES_PASSWORD` is what initdb gives the owner role `fermplot` on first start;
   `MIGRATION_DATABASE_URL` is how the backend connects as that role to migrate. If they
   differ, the entrypoint fails at `alembic upgrade`.
-- **Both DSNs are required, and `DATABASE_URL` names a role nothing else in production
-  creates.** `fermplot_app` is created by `docker/db/init-app-role.sql` from Postgres's
-  initdb hook, and only `docker-compose.dev.yml` mounts that file. On this box the role
-  is created by the entrypoint's `python -m app.db.app_role`
-  (`backend/docker-entrypoint.sh`), which `docker-compose.prod.yml` enables by
-  defaulting `REPAIR_APP_DB_ROLE` to `1`. It runs after migrations, is idempotent, and
-  sets the role's password to exactly what `DATABASE_URL` carries before re-granting
-  the least-privilege runtime set (`backend/app/db/app_role.py`), so the DSN is the
-  source of truth for that password. The entrypoint skips the repair silently if either
-  DSN is missing, and the first `up -d` then dies in `app.db.workspace_readiness` with a
-  password-authentication failure for a role that was never created. Do not reuse the
-  owner's password.
+- **Both DSNs are required. In production, only the entrypoint creates the role that
+  `DATABASE_URL` names.** Postgres's initdb hook creates `fermplot_app` with
+  `docker/db/init-app-role.sql`. Only `docker-compose.dev.yml` mounts that file.
+  On the production host, the entrypoint creates the role with `python -m app.db.app_role`
+  (`backend/docker-entrypoint.sh`). The `docker-compose.prod.yml` file enables this
+  command by setting `REPAIR_APP_DB_ROLE` to `1` by default.
+
+  The command runs after migrations and is idempotent. It takes the role's password
+  directly from `DATABASE_URL`. It then restores the minimum runtime privileges
+  (`backend/app/db/app_role.py`). If either DSN is missing, the entrypoint silently
+  skips the repair. On the first `up -d`, `app.db.workspace_readiness` then fails
+  password authentication because the entrypoint never creates the role. Do not reuse
+  the owner's password.
 - Percent-encode any `/`, `+`, `@`, `:` or `#` in a password before pasting it into a
   DSN, or generate DSN-safe passwords with `openssl rand -hex 32`.
 
@@ -402,11 +413,13 @@ ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/deploy.sh'
 ```
 
 `deploy.sh` pulls, checks the data generation, migrates the empty database and starts
-the stack. For any `docker compose` command by hand, `--env-file .env.prod` is required: `env_file:` populates containers but is never read
-for `${...}` interpolation, so without the flag `IMAGE_TAG`, `DATABASE_URL` and the
-`POSTGRES_*` values interpolate from `.env` or from nothing. Do not *export*
-`IMAGE_TAG` in that shell: an exported value outranks `--env-file` and silently defeats
-a pinned rollback.
+the stack. Every manual `docker compose` command requires `--env-file .env.prod`.
+Compose uses `env_file:` to populate containers. It never reads that setting for
+`${...}` interpolation. Without the flag, `IMAGE_TAG`, `DATABASE_URL` and the
+`POSTGRES_*` values come from `.env` or are empty.
+
+Do not *export* `IMAGE_TAG` in that shell. An exported value outranks `--env-file`
+and silently defeats a pinned rollback.
 
 Alias for the box:
 
@@ -451,42 +464,47 @@ Once an account exists, [check the client address](logs.md#check-the-client-addr
 
 ## (e) First administrator, then the demo corpus
 
-Sophie runs this herself and types the password; nothing is emailed. `-t` is required
-because the command prompts.
+Sophie runs the command herself and types the password. The command sends no email.
+The command requires `-t` because it prompts for input.
 
 ```bash
 ssh -t fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.bootstrap_admin'
 ```
 
-It prompts for the address, then the password twice, and creates the account, the
-`default` workspace, the platform `admin` grant, and an admin membership. Optional
-flags: `--email` (also read from `BOOTSTRAP_ADMIN_EMAIL`), `--display-name`,
-`--workspace-slug`, `--workspace-name`, `--force-add`. `BOOTSTRAP_ADMIN_PASSWORD`
-replaces the prompt for a non-TTY run; prefer the prompt. Use the project-owned
-administrator address (`sophie@fermplot.com`), not a personal one: access-request
+The command prompts for the address and then prompts for the password twice. It creates
+the account, the `default` workspace, the platform `admin` grant, and an admin membership.
+The optional flags are `--email` (the command also reads `BOOTSTRAP_ADMIN_EMAIL`),
+`--display-name`, `--workspace-slug`, `--workspace-name`, and `--force-add`.
+`BOOTSTRAP_ADMIN_PASSWORD` replaces the prompt for a non-TTY run. Prefer the prompt.
+
+Use only the project-owned administrator address (`sophie@fermplot.com`). Access-request
 notifications go to the address that must be able to sign in to the review page.
-Alpha's workspace is `alpha-studies`: pass
-`--workspace-slug alpha-studies --workspace-name "Demo Lab"`, then continue with [empty-database-bootstrap.md](empty-database-bootstrap.md).
+Alpha's workspace is `alpha-studies`. Pass
+`--workspace-slug alpha-studies --workspace-name "Demo Lab"`, then continue with
+[empty-database-bootstrap.md](empty-database-bootstrap.md).
 
-The command is idempotent and never rewrites an existing account's password. It refuses
-if the database already holds accounts and the given address is not already a platform
-administrator; `--force-add` is the override, because a colliding address would
-otherwise silently promote an ordinary user.
+The command is idempotent and never rewrites an existing account's password. If the
+database already holds accounts, the command refuses an address that does not already
+belong to a platform administrator. The refusal prevents an address match from silently
+promoting an ordinary user. `--force-add` overrides the refusal.
 
-Once the stack is up, `/forgot-password` is the self-service reset, and an admin can set
+Once the stack is up, `/forgot-password` provides self-service reset. An admin can set
 a password through `PATCH /api/users/{id}`. That endpoint refuses to deactivate the
-last active platform administrator with a password (`409 last_platform_admin`);
-passwordless seeded administrators and workspace-only admins do not count as recovery
+last active platform administrator with a password (`409 last_platform_admin`).
+Passwordless seeded administrators and workspace-only admins do not count as recovery
 accounts. Create another platform administrator with a password before deactivating
-the current one. Platform-role changes are not exposed by the account update API.
-For operator recovery when no administrator can sign in, run the bootstrap command
-with a new administrator address and `--force-add`; it never resets an existing password.
+the current one. The account update API offers no platform-role changes.
 
-**Demo corpus.** Production seeds no development data: `docker-entrypoint.sh` runs the
-development personas and `DEV_DATA_PROFILE` only when `ENV=development`, and refuses
-`DEV_DATA_PROFILE` otherwise. A demo box therefore needs a curated workspace created
-after bootstrap from the synthetic QA corpus in `backend/sample-data/v2/`. The seeder is
-`python -m app.db.seed_demo_corpus`; **its docstring gives the exact invocation**,
+If no administrator can sign in, run the bootstrap command with a new administrator
+address and `--force-add` to recover access. The command never resets an existing password.
+
+**Demo corpus.** Production seeds no development data. `docker-entrypoint.sh` runs the
+development personas and `DEV_DATA_PROFILE` only when `ENV=development`. It refuses
+`DEV_DATA_PROFILE` otherwise. A demo host therefore needs a workspace with curated data.
+Create that workspace after bootstrap from the synthetic QA corpus in
+`backend/sample-data/v2/`.
+
+The seeder is `python -m app.db.seed_demo_corpus`. **Its docstring gives the exact invocation**,
 including which workspace it creates and which files it uploads. The corpus is entirely
 synthetic.
 
@@ -504,20 +522,21 @@ workspace exists:
 ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml exec backend python -m app.db.ensure_demo_user'
 ```
 
-It reads the address from `DEMO_USER_EMAIL` (or `--email`), creates the account with
-no password, and makes it a `viewer` of the example workspace `DEMO_WORKSPACE_SLUG`
-names (`alpha-studies` on alpha; `--workspace-slug` overrides it). It
-is idempotent, and it refuses, writing nothing, when the address belongs to an
-account with a password, a platform role or another membership. The users API
-refuses to invite the account, set its password or grant it a membership
-(`409 demo_account`). The backend applies the same check on every demo request: if
-the account later holds more than `viewer` on one workspace, `/api/auth/demo` answers
-`503` and the login page hides the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
-`{"available":true}` is the check that the entry works.
+The command reads the address from `DEMO_USER_EMAIL` (or `--email`). It creates the
+account without a password and makes it a `viewer` of the example workspace that
+`DEMO_WORKSPACE_SLUG` names (`alpha-studies` on alpha). The `--workspace-slug` flag
+overrides that choice. The command is idempotent. It refuses the address without
+writing anything if the account has a password, a platform role, or another membership.
 
-Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
-address (each /64 for IPv6) has its own rate budget, and `/forgot-password` never mails
-the demo address. The worker deletes revoked, expired and over-cap session rows every
+The users API refuses to invite the account, set its password or grant it a membership
+(`409 demo_account`). The backend applies the same check on every demo request. If
+the account later holds more than `viewer` on one workspace, `/api/auth/demo` answers
+`503`. The login page hides the button in that case. To check that demo sign-in works,
+verify that `GET https://alpha.fermplot.com/api/auth/demo` returns `{"available":true}`.
+
+The backend cannot renew demo sessions after `DEMO_SESSION_HOURS` (default 4). Each
+visitor address (each /64 for IPv6) has its own rate budget. `/forgot-password` never
+mails the demo address. The worker deletes revoked, expired and over-cap session rows every
 `SESSION_PURGE_INTERVAL_SECONDS` (3600 seconds by default). If the interval changes,
 update the [privacy notice](https://fermplot.com/privacy).
 
@@ -564,9 +583,10 @@ sudo chmod 600 /etc/ssl/cloudflare/fermplot.key
 cat /tmp/fermplot.csr
 ```
 
-**API route.** The Origin CA endpoint authenticates with the account's *Origin CA Key*
-(Cloudflare dashboard > SSL/TLS > Origin Server > "Origin CA Key"), passed as
-`X-Auth-User-Service-Key`; which is separate from session and delegated credentials:
+**API route.** The Origin CA endpoint authenticates with the account's *Origin CA Key*.
+Find it under Cloudflare dashboard > SSL/TLS > Origin Server > "Origin CA Key".
+Pass the key as `X-Auth-User-Service-Key`. The key is separate from session and
+delegated credentials.
 
 ```bash
 # on the box; needs jq
@@ -591,11 +611,13 @@ rm -f /tmp/fermplot.csr /tmp/origin-ca.json /tmp/origin-ca-response.json
 `requested_validity: 5475` is 15 years. Check `.success` in the response before trusting
 the certificate; on failure `.errors` says why.
 
-**Dashboard route**, equivalent, no key needed: fermplot.com > SSL/TLS > Origin Server >
-Create Certificate > "Use my private key and CSR" (paste the CSR above), RSA, hostname
-`alpha.fermplot.com`, 15 years; copy the PEM into
-`/etc/ssl/cloudflare/fermplot.pem`. Letting Cloudflare generate the key instead shows
-the private key in a browser and requires pasting it onto the box; prefer the CSR.
+**Dashboard route.** This route produces the same result with no key needed. Go to
+fermplot.com > SSL/TLS > Origin Server > Create Certificate > "Use my private key and CSR".
+Paste the CSR above and select RSA, hostname `alpha.fermplot.com`, and 15 years.
+Copy the PEM into `/etc/ssl/cloudflare/fermplot.pem`.
+
+If Cloudflare generates the key for you, it shows the private key in your browser and
+requires you to paste it onto the host. Prefer the CSR.
 
 Verify:
 
@@ -607,10 +629,11 @@ sudo openssl rsa  -in /etc/ssl/cloudflare/fermplot.key -noout -modulus | md5sum 
 
 ### Host vhost
 
-`docker/nginx/app-vhost.example.conf` is the server block; its header comment carries
-the install detail. It terminates TLS with the pair above, restores the visitor address
-from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 51M body (the app’s
-50 MiB file cap plus multipart framing) and a 300s read timeout, and does not cache `/api/`.
+`docker/nginx/app-vhost.example.conf` is the server block. Its header comment explains
+how to install it. The server block terminates TLS with the key and certificate above.
+It restores the visitor address from `CF-Connecting-IP` for Cloudflare's published
+ranges. It allows a 51M body (the app’s 50 MiB file cap plus multipart framing) and a
+300s read timeout. It does not cache `/api/`.
 
 When host nginx cannot reach `127.0.0.1:8080` (its own 502 or 504), it answers 503 with
 `docker/nginx/maintenance.html`, `Retry-After: 120` and `Cache-Control: no-store`, on every
@@ -630,9 +653,9 @@ ssh fermplot-alpha '
 The reload is graceful: open connections finish on the old workers, so it costs no downtime.
 Without the page file the 503 still goes out, with nginx's default 503 body.
 
-The compose nginx serves the same page when it cannot reach the backend or the frontend
-(its own 502 only), so an in-place deploy that restarts the backend shows the page too. It
-does not map 504: the backend sends its own 504s.
+The Compose nginx serves the same page when it cannot reach the backend or frontend
+and generates its own 502. An in-place deploy that restarts the backend thus shows the
+page too. Compose nginx does not map 504 because the backend sends its own 504s.
 
 `scripts/ops/maintenance-page-rehearsal.sh` runs the vhost and the compose nginx template in
 Docker against dead and stub upstreams; rerun it after changing either.
@@ -648,9 +671,9 @@ dig +short alpha.fermplot.com          # Cloudflare anycast addresses, not <alph
 curl -sSI https://alpha.fermplot.com/   # 200, server: cloudflare
 ```
 
-`dig` returning the Elastic IP means the record is grey-clouded. Fix that first: the
-origin certificate is not publicly trusted, so a browser reaching the box directly gets
-a certificate error.
+If `dig` returns the Elastic IP, the record bypasses the Cloudflare proxy. Fix the record
+first. Browsers do not trust the origin certificate by default. A browser that reaches the host
+directly reports a certificate error.
 
 ---
 
@@ -698,14 +721,15 @@ docker exec fermplot-db psql -U fermplot -d fermplot -Atc \
 # 1.1|command line
 ```
 
-A `command:` change reaches a running container only when the container is recreated;
-`up -d` does that when the service definition changed. It restarts the database: a few
-seconds of `/health` 503 from the backend, no data loss (the data directory is the EBS
-bind mount). To back the setting out, remove the `command:` line and `up -d db` again.
+A running container picks up a `command:` change only when Compose recreates it.
+`up -d` recreates the container when the service definition changes. That restarts the
+database, and the backend returns 503 from `/health` for a few seconds. The data remains
+intact because the data directory is the EBS bind mount. To undo the setting, remove the
+`command:` line and run `up -d db` again.
 
 Do not set it with `ALTER SYSTEM`: the command-line option outranks
-`postgresql.auto.conf`, so the hidden value would surface only after the `command:` line
-is removed. To clear one:
+`postgresql.auto.conf`. The hidden setting takes effect only after you remove the
+`command:` line. To clear the hidden setting, run these commands.
 
 ```bash
 docker exec fermplot-db psql -U fermplot -d fermplot -c "ALTER SYSTEM RESET random_page_cost"
@@ -736,7 +760,7 @@ tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags and digests that ran
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
-`sha-<short>` identifies the commit the images were built from.
+`sha-<short>` identifies the commit the build used for the images.
 `docker buildx imagetools inspect ghcr.io/sophieships/fermplot/backend:sha-<short>`
 confirms a tag exists in the public backend package. A tag never moves (c), so its
 digest is the `from_images=` of the log line. An automatic rollback by `alpha-deploy.sh`
@@ -763,7 +787,7 @@ its credentials belong to; `FERMPLOT_BACKUP_BUCKET` overrides it, and
 The bucket's lifecycle rule deletes each dump 35 days after upload
 ([SQL backup retention](data-volume-recovery.md#sql-backup-retention)).
 
-Install (the script is synced to the box by (d)(2)). Use the
+Install the backup job after you sync the script to the host in (d)(2). Use the
 [backup client rollout](hybrid-transport.md#backup-uploads) to verify hybrid TLS on S3
 before switching the root cron entry:
 
@@ -785,19 +809,22 @@ file and the docker socket both need it. Cron sends no mail: the script writes o
 its log and the box has no mail agent. The script appends the system directories to
 `PATH`; cron's does not include `docker` or `aws`.
 
-**Backup heartbeat.** After `aws s3 ls` finds the uploaded
-object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacity`,
-dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
-and the script exits 1. A run killed mid-dump can still upload that day's object: gzip
-closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
-an error. Check the backup log for a successful run that wrote the key before using the
-object. If the run failed, rerun the script with a fresh `--suffix`. The existing
-`fermplot-cloudwatch-capacity-metric` policy allows the heartbeat. The
-`fermplot-backup-missed` alarm fires after 26 hourly periods without it and calls the
-alarm email function; it is created with the CLI, beside the stuck-state alarms
-([stuck-states.md](stuck-states.md#schedule-and-alarms)). Setting `backup_alert_email`
-imports it into the [backup Terraform configuration](data-volume-recovery.md). Check the
-state after a successful backup:
+**Backup heartbeat.** After `aws s3 ls` finds the uploaded object, the script publishes
+`backup_succeeded` = 1 (namespace `fermplot/capacity`, dimension `Prefix=alpha`, us-east-1).
+If the dump, upload, or check fails, the script publishes nothing and exits 1.
+
+If something kills a backup during the dump, it can still upload that day's object.
+gzip closes a valid stream over a truncated dump. The dump passes `gzip -t` and can restore without
+an error. Before using the object, check the backup log for a successful backup that
+wrote the key. If the backup failed, rerun the script with a fresh `--suffix`.
+
+The existing `fermplot-cloudwatch-capacity-metric` policy allows the heartbeat.
+The `fermplot-backup-missed` alarm fires after 26 hourly periods without a heartbeat.
+The alarm calls the email function. The operator creates the alarm with the CLI, alongside
+the stuck-state alarms ([stuck-states.md](stuck-states.md#schedule-and-alarms)).
+Setting `backup_alert_email` imports the alarm into the
+[backup Terraform configuration](data-volume-recovery.md). Check the alarm state after
+a successful backup.
 
 ```bash
 aws cloudwatch describe-alarms --region us-east-1 --alarm-names fermplot-backup-missed \
@@ -816,27 +843,31 @@ TZ=UTC aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --human-readable 
   | awk '$NF ~ /\.sql\.gz$/' | LC_ALL=C sort -k1,1 -k2,2 | tail -n 7
 ```
 
-**Restore rehearsal runs on the Mac**, not on the box. The instance profile is write-only
-on purpose: `aws s3 cp` *down* returns `AccessDenied` there, and granting `s3:GetObject`
-would let a compromised box read its own backup history. The Mac's `aws` is
-authenticated as `arn:aws:iam::<aws-account-id>:user/<iam-user>`.
+**Run the restore rehearsal on the Mac only.** The instance profile is write-only on
+purpose. On the host, `aws s3 cp` *down* returns `AccessDenied`. Granting `s3:GetObject`
+would let a compromised host read its own backup history. The Mac's `aws` authenticates
+as `arn:aws:iam::<aws-account-id>:user/<iam-user>`.
 
 ```bash
 cd <your fermplot checkout>
 ./scripts/ops/pg-restore-rehearsal.sh
 ```
 
-It downloads the `alpha/*.sql.gz` object with the most recent modification time,
-checks the gzip stream, starts a throwaway `postgres:16-alpine`, creates the
-`fermplot` and `fermplot_app` roles the dump's
-`OWNER`/`GRANT` statements name (a plain `pg_dump` carries no `CREATE ROLE`), restores
-with `ON_ERROR_STOP=1`, prints row counts for `users`, `workspaces` and `runs`, and
-removes the container on exit, success or failure. Non-zero exit means the backup is not
-usable. A killed rehearsal (SIGKILL, a closed laptop lid that ends the shell) skips that
-cleanup: the next run replaces the `fermplot-restore-rehearsal` container, but the
-`mktemp -d` directory holding the downloaded production dump stays. The script prints no
-path for it; find it with `ls -d "${TMPDIR:-/tmp}"/tmp.*/backup.sql.gz` and delete that
-directory by its literal path.
+The script downloads the `alpha/*.sql.gz` object with the most recent modification time.
+It checks the gzip stream and starts a disposable `postgres:16-alpine` container.
+It creates the `fermplot` and `fermplot_app` roles that the dump's `OWNER`/`GRANT`
+statements name. A plain `pg_dump` carries no `CREATE ROLE`.
+
+The script restores the dump with `ON_ERROR_STOP=1` and prints row counts for `users`,
+`workspaces` and `runs`. It removes the container on exit, whether the rehearsal succeeds
+or fails. A nonzero exit means the backup is unusable.
+
+When something kills the rehearsal, the script skips cleanup. Examples include SIGKILL
+and a closed laptop lid that ends the shell.
+The next rehearsal replaces the `fermplot-restore-rehearsal` container. The `mktemp -d`
+directory still holds the downloaded production dump. The script prints no path for it.
+Find it with `ls -d "${TMPDIR:-/tmp}"/tmp.*/backup.sql.gz` and delete the directory by
+its literal path.
 
 Rehearse at least quarterly, and before any migration that is not trivially reversible.
 
@@ -861,18 +892,18 @@ gzip -dc /tmp/<dump>.sql.gz | docker compose --env-file .env.prod \
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
-The dump is a plain `pg_dump` with no `CREATE DATABASE`, so it must be piped into an
-empty `fermplot` database: piped into `-d postgres` it would load every table into the
-`postgres` database. Keeping the old database as `fermplot_failed` needs its size free on
-the data volume (`df -h /srv/fermplot`); drop it with `DROP DATABASE fermplot_failed` once
-the restored stack passes the health checks in (d)(5). Rehearse the exact commands in the
-throwaway container first.
+The dump is a plain `pg_dump` with no `CREATE DATABASE`. You must pipe it into an
+empty `fermplot` database. With `-d postgres`, the load would put every table into the
+`postgres` database. Keeping the old database as `fermplot_failed` needs its size in
+free space on the data volume (`df -h /srv/fermplot`). Drop it with
+`DROP DATABASE fermplot_failed` once the restored stack passes the health checks in
+(d)(5). Rehearse the exact commands in the disposable container first.
 
-If the `gzip -dc | psql` load is interrupted, `fermplot` is half loaded and the app
-services are still stopped. Do not rerun the block from the top: the rename would fail
-because `fermplot_failed` already exists, and it holds the only good copy. Run
-`DROP DATABASE fermplot`, then only the `CREATE DATABASE` and `gzip -dc` steps, then
-`up -d`.
+If the `gzip -dc | psql` load stops partway through, `fermplot` holds only part of the
+dump and the app services remain stopped. Do not rerun the block from the top. The
+rename would fail because `fermplot_failed` already exists. It holds the only good copy.
+Run `DROP DATABASE fermplot`, then only the `CREATE DATABASE` and `gzip -dc` steps,
+then `up -d`.
 
 [Data-volume snapshots and recovery](data-volume-recovery.md) covers scheduled snapshots,
 backup alarms, and recovery of uploads and retained inputs.
@@ -881,11 +912,12 @@ backup alarms, and recovery of uploads and retained inputs.
 
 ## (j) Audit partitions
 
-`audit_logs` is partitioned by `event_time`, with the monthly partitions the frozen
-baseline attaches (2026-05 through 2026-08) plus `audit_logs_default`. Nothing creates
-later months, so every row from 2026-09 onwards is stored in the default partition and
-read through the parent table as usual. There is no per-month task to run here; the
-shape and what changing it would take are in `docs/ops/audit-partitions.md`.
+PostgreSQL partitions `audit_logs` by `event_time`. The frozen baseline attaches the
+monthly partitions (2026-05 through 2026-08) and `audit_logs_default`. Nothing creates
+later monthly partitions. PostgreSQL therefore stores every row from 2026-09 onward in
+the default partition. Reads still use the parent table. There is no monthly task to run.
+
+See `docs/ops/audit-partitions.md` for the partition layout and what it takes to change it.
 
 ---
 
@@ -912,8 +944,8 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
 - **Host nginx runs, from systemd.** `sudo ss -tlnp | grep -v 127.0.0.1` shows only
   `:22`, `:80`, `:443`. Port 8080 is bound to `127.0.0.1` only.
 - **Instance type is `t4g.medium`.**
-- **The Elastic IP is attached.** AWS bills an unattached Elastic IP by the hour, and a
-  stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
+- **Check the Elastic IP's attachment.** AWS bills an unattached Elastic IP by the hour.
+  A stop/start without an EIP leaves one behind. On the Mac, `aws ec2 describe-addresses`
   must show an `InstanceId` for `<alpha-origin-ip>` (`--region us-west-1`).
 - **Only the publish workflow builds images.** `gh run list --workflow publish-images.yml`
   shows one run per release. The repository is public, so its runs on standard
@@ -921,9 +953,10 @@ Other unexpected containers (a second stack from an `up` in the wrong directory,
 - **Two EBS volumes**, 20 GB root and 40 GB data, and one S3 bucket under a 35-day
   lifecycle. Watch `df -h /srv/fermplot` and
   `aws s3 ls s3://fermplot-backups-<aws-account-id>/alpha/ --summarize --human-readable`. The
-  [company-history corpus](company-history-corpus.md) costs about 11 MB of database per run, so the full 1,000 is
-  10-11 GB of the data volume, and the nightly dump of it goes to S3 too. The
-  retained-storage floor and allowance ([empty-database-bootstrap.md](empty-database-bootstrap.md)) come out of the same volume.
+  [company-history corpus](company-history-corpus.md) uses about 11 MB of database per run.
+  The full 1,000 runs therefore use 10-11 GB of the data volume. The nightly dump of
+  that data goes to S3 too. The retained-storage floor and allowance also use that
+  volume ([empty-database-bootstrap.md](empty-database-bootstrap.md)).
 - **One CloudWatch log group**, `fermplot-alpha` in `us-east-1`, with 30 days of
   retention ([logs.md](logs.md)). Alpha wrote about 60 MB of log a month in December 2026,
   and the free tier covers 5 GB. Watch
@@ -941,15 +974,19 @@ Not scheduled; only after Sophie approves go-live.
 
 **No data migrates.** The legacy Dash app had its own store and carried no users.
 
-1. Point `app.fermplot.com` at this stack: either a proxied record to
-   `<alpha-origin-ip>` with its own server block carrying the same
-   `proxy_pass http://127.0.0.1:8080`, which needs an origin certificate covering the
-   hostname (f), or a Cloudflare redirect to `https://alpha.fermplot.com`.
-2. Decide the old personal-domain `app.` hostname at the same time; it should not outlive the rename.
-3. Retire the legacy operational surfaces afterwards: `fermPlot_server/`, and the
-   production regions of `fermPlot-infrastructure/ansible/playbook.yml`, which target
-   only `test.*` hosts and were never rewritten for this box. Filed follow-up, not part
-   of the cutover.
+1. Point `app.fermplot.com` at this stack with a proxied record or a Cloudflare redirect.
+2. Decide what to do with the old personal-domain `app.` hostname at the same time.
+3. Retire the legacy operations files afterward.
+
+For a proxied record, use `<alpha-origin-ip>` with its own server block carrying the
+same `proxy_pass http://127.0.0.1:8080`. This option needs an origin certificate that
+covers the hostname (f). For a Cloudflare redirect, use `https://alpha.fermplot.com`.
+
+The old personal-domain hostname should not outlive the rename. The legacy operations
+files are `fermPlot_server/` and the production regions of
+`fermPlot-infrastructure/ansible/playbook.yml`, which target only `test.*` hosts. No one
+rewrote those for this host. A separate follow-up tracks their retirement
+after the cutover.
 
 ---
 
@@ -957,47 +994,52 @@ Not scheduled; only after Sophie approves go-live.
 
 The public sign-up form (`/request-access`, `POST /api/auth/request-access`) writes an
 `access_requests` row and emails `ACCESS_REQUEST_NOTIFY_TO` (`sophie@fermplot.com`).
-Approval happens signed in, on `/admin/access-requests`
-(`POST /api/access-requests/{id}/approve`), never from a link in the mail: a link that
-approves on GET is one prefetcher or forwarded message away from approving by accident.
-Approval creates the account, a workspace it administers, optional viewer access to the
-shared example workspace and optional platform admin, then emails the requester a
-single-use invite link (`/invite/accept?token=...`) that sets their password and signs
-them in. Two settings shape what approval grants:
+Sign in to approve requests on `/admin/access-requests`
+(`POST /api/access-requests/{id}/approve`). Never approve from a link in the email.
+If the link approves on GET, prefetching or forwarding the email risks accidental
+approval.
+
+On approval, FermPlot creates the account and a workspace for that account to administer.
+FermPlot optionally grants viewer access to the shared example workspace and optionally
+grants platform admin. It then emails the requester a single-use invite link
+(`/invite/accept?token=...`). The link sets the requester's password and signs them in.
+Two settings affect what approval grants.
 
 - `DEMO_WORKSPACE_SLUG` (default `demo-lab`) names the example workspace. Approval admits
-  the new account to it as a `viewer`, so it can read the shared runs and change nothing;
-  when no workspace has that slug the option grants nothing.
+  the new account to that workspace as a `viewer`. The account can read the shared runs
+  and change nothing. If no workspace has that slug, the option grants nothing.
 - `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` (unset by default) gives the new workspace
   that retained-storage allowance with an audit row, once the capacity row exists
   (`docs/ops/retained-storage.md`). Unset, the workspace's response jobs fail
   `storage_refused` until an operator applies a plan for it.
 
-**Alpha sends mail through SES.** Since 2026-10-09 alpha runs `EMAIL_BACKEND=ses` in
-us-east-1, so the notification and every invite and reset message are sent. Sending is
-best effort: when a message does not arrive, forward `invite_url` from the approve
+**Alpha sends mail through SES.** Alpha has used `EMAIL_BACKEND=ses` in us-east-1 since
+2026-10-09. Alpha uses SES to send the notification and every invite and reset message.
+Sending is best effort. If a message does not arrive, forward `invite_url` from the approve
 response or the review page. With JSON logging, `EMAIL_BACKEND=console` sends nothing
-and logs only a notice, because invite links carry tokens.
+and logs only a notice because invite links carry tokens.
 
 ### Sending through SES
 
 See [SES recipient TLS](ses-delivery.md) for the delivery policy and rollout.
 
-`EMAIL_BACKEND=ses` sends through Amazon SES with the instance profile's credentials, no
-AWS keys on the box. The instance role carries a policy granting `ses:SendEmail` on the
-`fermplot.com` identity **and** on the configuration set below (Terraform, PR #866), and
-the sender (`EMAIL_FROM`) must be on that verified domain.
+`EMAIL_BACKEND=ses` sends through Amazon SES with the instance profile's credentials.
+The host has no AWS keys. The instance role's policy grants `ses:SendEmail` on both the
+`fermplot.com` identity and the configuration set below (Terraform, PR #866).
+The sender (`EMAIL_FROM`) must be on that verified domain.
 
-**Bounces and complaints are reported, not dropped.** Every send goes through the SES
-configuration set `fermplot-beta`: the `fermplot.com` identity has it as its default, and
-`EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod` names it explicitly so a
-future identity does not lose it. Its event destination publishes `BOUNCE`, `COMPLAINT`,
+**SES reports bounces and complaints.** Every send goes through the SES configuration
+set `fermplot-beta`. The `fermplot.com` identity uses it by default.
+`EMAIL_SES_CONFIGURATION_SET=fermplot-beta` in `.env.prod` keeps the configuration set
+in use if the identity changes. Its event destination publishes `BOUNCE`, `COMPLAINT`,
 `REJECT`, `RENDERING_FAILURE` and `DELIVERY_DELAY` events to the SNS topic
-`arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events`, which mails
-`sophie@fermplot.com` (an email subscription; live only once the "AWS Notification -
-Subscription Confirmation" mail has been confirmed). A hard bounce on an invite therefore
-reaches the administrator even though the API answered 202. AWS also reviews bounce
-handling first when deciding production access. Verify the wiring from the Mac:
+`arn:aws:sns:us-east-1:<aws-account-id>:fermplot-ses-events`.
+
+The topic sends email to `sophie@fermplot.com`. The subscription starts delivering only
+after the recipient confirms the "AWS Notification -
+Subscription Confirmation" email. The administrator receives notice of a hard bounce
+on an invite even though the API answered 202. AWS also reviews bounce handling first when
+deciding production access. Verify these settings from the Mac.
 
 ```bash
 aws sesv2 get-configuration-set-event-destinations --configuration-set-name fermplot-beta \
@@ -1008,35 +1050,37 @@ aws iam get-role-policy --role-name fermplot-alpha-backup --policy-name <ses pol
   --query PolicyDocument.Statement[0].Resource        # both ARNs: the identity and the configuration set
 ```
 
-The role policy must list the configuration-set ARN: SES authorises `SendEmail` against
-every resource the call names, and a send routed through a set the role may not use is
-refused with `AccessDeniedException`, which the mail module logs and swallows like any
-other delivery failure. Every send goes through the set, so the bounce topic can be
-exercised with `bounce@simulator.amazonses.com` as an approved
-request's address.
+The role policy must list the configuration set's ARN. SES authorizes `SendEmail`
+against every resource the call names. If the role may not use the configuration set
+for a send, SES refuses the send with `AccessDeniedException`. The mail module logs
+and suppresses this error like any other delivery failure. Every send goes through the
+set. You can test the bounce topic by using `bounce@simulator.amazonses.com` as an
+approved request's address.
 
-**SES production access is granted in us-east-1** (case 178746847800447, review status
-`GRANTED`, 50,000 messages a day), so invites and resets reach any address. `fermplot.com`
-is verified there with DKIM, and the configuration set above lives there.
+**SES has production access in us-east-1** (case 178746847800447, review status
+`GRANTED`, 50,000 messages a day). Invites and resets therefore reach any address.
+SES uses DKIM to verify `fermplot.com` there. The configuration set above also lives there.
 `aws sesv2 get-account --region us-east-1` reports `ProductionAccessEnabled` and
 `Details.ReviewDetails.Status`. us-west-1 is still in the sandbox and sends nothing:
 `AWS_REGION` stays `us-east-1` even though the box runs in us-west-1.
 
-To re-send an invite, or give any existing account a set-password link, call
-`POST /api/users/{user_id}/invite` as a platform admin; it returns the link and emails
-it. Self-service reset: `/forgot-password` (`POST /api/auth/forgot-password`, always 202)
-mails a one-hour, single-use link to `/reset-password?token=...`, which sets the
-password and signs them in. Both links are bound to the password hash at issue time, so
-issuing a new one does not retire an older unused one; setting the password does.
+To resend an invite or give any existing account a link to set its password, sign in
+as a platform admin. Call `POST /api/users/{user_id}/invite`. The endpoint returns the
+link and emails it. For self-service reset, `/forgot-password`
+(`POST /api/auth/forgot-password`, always 202) emails a one-hour, single-use link to
+`/reset-password?token=...`. The link sets the password and signs the requester in.
 
-A backup restore (i) discards every account created after the backup, and with it the
-user ID named by each outstanding invite and password-reset token, so those links stop
-working. After a restore, ask any tester whose account was lost to request access again
-and approve the new request. For an account that still exists, `/forgot-password` is the
-recovery path for an expired, used, or superseded invite.
+FermPlot ties each link to the password hash at the time it issues the link. Issuing a
+new link does not invalidate an older unused one. Setting the password invalidates it.
 
-Schema changes do not touch accounts: a revision is applied to the existing data by
-`alembic upgrade head` during a routine deploy (g), never by rebuilding the database.
+A backup restore (i) discards every account that someone created after the backup.
+This discards the user IDs named by outstanding invite and password-reset tokens for
+those accounts. Those links stop working. After the restore, ask any tester who lost
+their account to request access again. Approve the new request. For an account that still
+exists, use `/forgot-password` to recover from an expired, used, or replaced invite.
+
+Schema changes do not touch accounts. During a routine deploy (g), `alembic upgrade head`
+applies the revision to the existing data. This procedure never rebuilds the database.
 
 The deployment operator handles privacy requests through the
 [personal data runbook](personal-data-requests.md). The

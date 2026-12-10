@@ -64,9 +64,11 @@ TEST_DATABASE_URL='postgresql+psycopg://fermplot:fermplot@localhost:5532/fermplo
 
 Full CI splits the integration suite into eight `Backend integration (K)` jobs.
 Each job runs whole files with three workers. The split weighs each file by its
-seconds per case. A new file uses the mean. CI picks the latest successful merge train
-run with duration records. Each shard downloads and merges those records before
-pytest. If the records are unavailable, the shard uses the checked-in durations.
+seconds per case. A new file uses the mean.
+
+CI picks the latest successful merge train run with duration records. Each shard
+downloads and merges those records before pytest. If the records are unavailable, the
+shard uses the checked-in durations.
 `CI success` requires a record from every shard. The records must agree on the
 full test collection and the file assignment.
 
@@ -79,19 +81,20 @@ cd backend && uv run python -m tests.ci_shards merge <dir>/*/*.json
 ```
 
 `CI_UNIT_WORKERS` (default 4) and `CI_VITEST_WORKERS` (default 4) size the unit and Vitest
-lanes. Under the graph each lane runs with `CI_ENV_READY=1` after one `uv sync` of the
-union test/docs/lint groups and one `bun install`; run alone, a lane does that sync itself.
+lanes. In the graph, each lane runs with `CI_ENV_READY=1` after one `uv sync` for the
+combined test, docs, and lint groups and one `bun install`. A standalone lane does that
+sync itself.
 
-The integration fixture migrates one template per pytest process and replaces the worker
-database with a clone before every case, so application code may commit through
-independent sessions. `UPLOAD_STORAGE_DIR` points at a suite-owned temporary directory
-cleared around every case; `FERMPLOT_TEST_UPLOAD_STORAGE_DIR` substitutes an explicit
-directory that is cleared but not deleted.
+The integration fixture migrates one template per pytest process. Before each case it
+replaces the worker database with a clone, so application code may commit through
+independent sessions. `UPLOAD_STORAGE_DIR` points at a temporary directory that the
+suite owns. The suite clears it around every case. `FERMPLOT_TEST_UPLOAD_STORAGE_DIR`
+substitutes an explicit directory. The suite clears it without deleting it.
 
-`make ci-integration` starts from an empty database, so it replays the frozen baseline
-through every revision; `backend/tests/test_schema_baseline.py` asserts the structural rows
-survive and `alembic check` is clean at head. A database stamped with a revision the
-checkout does not know is refused.
+`make ci-integration` starts from an empty database. It therefore replays the frozen
+baseline through every revision. `backend/tests/test_schema_baseline.py` checks that the
+structural rows survive and `alembic check` is clean at head. Alembic refuses a database
+that records a revision unknown to the checkout.
 
 `make dev-db-rebuild` refuses to connect unless `ENV=development`, workspace enforcement,
 matching application/owner URLs, a known local host and a known development database
@@ -119,8 +122,8 @@ keeps only its newest run, which reports `CI success (draft)`.
 `CI success` is the required check.
 
 On a failed full CI run, open the `CI success` job summary for failed tests and commands
-to repeat them. A backend test that passes its serial rerun is marked `flaky`. The
-original failure still fails CI. Download the JSON report with
+to repeat them. The report marks a backend test `flaky` if it passes its serial rerun.
+The original failure still fails CI. Download the JSON report with
 `gh run download <run-id> -n ci-failures`.
 
 Ordinary pull requests run the bounded `make ci-pr` plan in two jobs.
@@ -128,49 +131,63 @@ Ordinary pull requests run the bounded `make ci-pr` plan in two jobs.
 runner with Postgres. `Pull-request gate (static, selected tests, core set)` runs the
 remaining lanes. Both jobs use the same pull-request event diff, and `CI success`
 requires both to pass. Local `make ci-pr` and `make test-changed` run their bounded
-lanes together. The hosted bounded gate installs the backend test and lint groups.
+lanes together.
+
+The hosted bounded gate installs the backend test and lint groups.
 Graphviz and the docs group are required for the ER diagram and Sphinx HTML build.
 The full backend job builds both on main and when a merge-train batch selects that job.
 
-The bounded plan runs static checks, the backend core set and import-selected tests,
-up to 30 backend and 25 frontend test files. When backend selection exceeds its cap
-or cannot classify the diff, `test-unit` runs the full
-backend unit suite with `CI_UNIT_FALLBACK_WORKERS` (default 3) and `test-integration`
-keeps core plus its selected and changed test files. Frontend fallback runs the full
-frontend unit suite (`ci-frontend-test`). Over the cap or not, every backend and frontend
-test file the diff adds or edits runs, and an `app` change that a
-mounted router imports also runs the pins of the contract-conformance modules that
-cover that router's OpenAPI tags (`conformance_tests` in `scripts/test_sets.py`), so a
-strict-xfail pin the change fixes fails before merge. When more than 6 modules cover
-the changed routes, it runs every module in `backend/tests/contract_conformance/`.
+The bounded plan runs static checks, the backend core set and tests it selects by import,
+up to 30 backend and 25 frontend test files. If backend selection exceeds its cap or
+cannot classify the diff, `test-unit` runs the full backend unit suite with
+`CI_UNIT_FALLBACK_WORKERS` (default 3). In this case, `test-integration` keeps core plus
+its selected and changed test files. Frontend fallback runs the full frontend
+unit suite (`ci-frontend-test`).
+
+The gate runs every backend and frontend test file the diff adds or edits, even if
+selection exceeds the cap. If a mounted router imports an `app` change, the gate also
+runs the pins in the contract-conformance modules for that router's OpenAPI tags.
+`conformance_tests` in `scripts/test_sets.py` identifies those tests. This makes a
+strict-xfail pin fail before merge if the change fixes it. When more than 6 modules cover
+the changed routes, the gate runs every module in `backend/tests/contract_conformance/`.
+
 Migration diffs (`SENSITIVE` in `scripts/ci_changed.py`) run their full lanes on the pull
 request. Changes to the gate definition (`GATE_DEFINITION`) run the bounded gate plus the
 gate's own test files outside the cap. The merge train runs every lane for those diffs.
-Other root scripts run the lane holding their tests,
-and paths no lane reads (agent configuration, prose outside `backend/docs/`, `infra/`,
-untested operations scripts) run none. When the diff can change a scientific result,
-full execution selects the backend lane, whose integration run executes the scientific
-profile and verifies it complete. `ci.yml` runs the backend dependency audit on pull requests
+Other root script changes run the lane with their tests. Changes to paths no lane reads
+run no lanes (agent configuration, prose outside `backend/docs/`, `infra/`,
+untested operations scripts).
+
+When the diff can change a scientific result, full execution selects the backend lane.
+That lane's integration run executes the scientific profile and checks that it is complete.
+
+`ci.yml` runs the backend dependency audit on pull requests
 that change `backend/pyproject.toml` or `backend/uv.lock`, and
 `.github/workflows/dependency-audit.yml` runs it weekly on main. Run that workflow on demand with
 `gh workflow run dependency-audit.yml --ref <branch>`. It also runs
 `bun audit --audit-level=high` in `frontend/`, which fails on a high or
 critical advisory in `frontend/bun.lock`. Dependabot's 7-day cooldown in
 `.github/dependabot.yml` holds each version update until the release is a week old.
+
 When a pull request changes the golden OpenAPI schema, its gate builds a valid
 Schemathesis case for each added or changed operation. It also builds an invalid case
 when the operation has a request input that Schemathesis can negate. The diff follows
-references to shared schemas. A case-generation error fails the gate. The cases are never sent.
-The generative contract-conformance sweep runs
-nightly and on manual dispatch, never on pull requests or main
-(`.github/workflows/contract-conformance.yml`): a failing night opens or
-comments on the one open `contract-conformance` issue, never `main-red`, and the next
-passing night closes it. Each CI job has a time budget in seconds in `.repo-gates.toml`
+references to shared schemas. A case-generation error fails the gate. The gate never
+sends the cases.
+
+The generative contract-conformance checks run nightly and on manual dispatch, never
+on pull requests or main (`.github/workflows/contract-conformance.yml`). When the nightly
+run fails, the workflow opens a `contract-conformance` issue or comments on the one
+that is already open. It never opens or comments on `main-red`. The next successful
+nightly run closes the issue.
+
+Each CI job has a time budget in seconds in `.repo-gates.toml`
 (`[ci_budget.jobs."ci.yml"]`). The daily audit (`.github/workflows/ci-audit.yml`)
 checks those medians over the last 60 completed pull-request runs and reports
 budget overruns in the `CI over budget` issue. The metrics report (`.github/workflows/metrics-report.yml`)
 checks progress against configured due dates on Mondays at 15:00 UTC and on manual
 dispatch. It reports metrics behind pace or overdue in the `Weekly metrics report` issue.
+
 The coverage workflow (`.github/workflows/coverage.yml`) runs `make coverage` and
 `make coverage-frontend` nightly, on manual dispatch and on pull requests that change it
 or `.github/codecov.yml`. Its upload job sends both reports to Codecov with GitHub's
@@ -186,28 +203,36 @@ The browser journey runs on main and on manual dispatch, including merge-train d
 `CI success` requires it on those runs. Use `make ci-browser-journey` locally with the
 Compose database already running.
 
-A pull request with the `queue` label lands through the merge train
+A pull request with the `queue` label merges through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
 pull requests whose `CI success` passed, at most five, into a `train/<main sha>` branch
 and dispatches CI on it. The batch's diff from its base selects the Backend and
 Frontend jobs and the checks within Backend. An empty or unresolved diff or an
-unclassified path selects every lane. That run's last job, `Advance the merge
+unclassified path selects every lane.
+
+That run's last job, `Advance the merge
 train`, starts the train workflow again, because GitHub starts no `workflow_run` for a
-run the train dispatched. A green run merges them into main in
-order, checks that main's tree is the tree the run tested, and puts a `merge train`
-commit status on main's new head; those merges start no main run. A red run with one
-pull request removes its label and comments with the run; with several it labels each
-`queue-suspect` and retests them one per train. A pull request that conflicts with main
-is removed with a comment. A run that was cancelled, or failed only in jobs no runner
-picked up, rebuilds the train, as does a push to main or to a member while it ran.
+run the train dispatched. After a successful run, the train merges the pull requests
+into main in order. It checks that main's tree matches the tree the run tested. It then
+puts a `merge train` commit status on main's new head. Those merges start no main run.
+
+After a failed run with one pull request, the train removes its label and comments
+with the run. If the failed run has several pull requests, the train labels each
+`queue-suspect` and retests each on its own train. The train removes any pull request
+that conflicts with main and leaves a comment.
+
+The train rebuilds after cancellation or when no runner picked up any of the failed
+jobs. A push to main or to a batch member during the run also triggers a rebuild.
+
 The `queue-priority` label queues a pull request like `queue` and puts it ahead of the
-others, lowest number first among priority pull requests; a suspect still rides alone
-before them. The train removes both labels when it lands or removes a pull request.
+others. Among priority pull requests, the lowest number goes first. A suspect pull
+request still runs alone before them. The train removes both labels when it merges or
+removes a pull request.
 
 `ci.yml` also takes a `test_files` input, a JSON array of test files, for the train's
-targeted search after a red run (repo-gates#49). A run with it is a probe: it runs only
-the named files that exist in its tree, through the pull-request gate's path-scoped lanes
-(`Merge train probe (named test files)`), and skips every other lane. The train sends it
+targeted search after a red run (repo-gates#49). This probe uses the pull-request gate's
+path-scoped lanes to run only the named files in its tree
+(`Merge train probe (named test files)`). It skips every other lane. The train sends the input
 (`targeted-input: test_files` in `merge-train.yml`).
 
 ### CI runner selection
@@ -221,17 +246,17 @@ Merge-train runs use the full-mode jobs. The backend jobs use `ubuntu-24.04`
 for compiler compatibility with `pygraphviz` 1.14.
 
 Maintainer approval applies to a new contributor's first workflow run. A fork pull
-request lands through a [carrier branch](ops/fork-pull-requests.md).
+request merges through a [carrier branch](ops/fork-pull-requests.md).
 
 ### CI recovery
 
-`.github/workflows/ci-recovery.yml` reruns the failed jobs of
-a pull-request run's first attempt once when the only failures are jobs no runner
-acquired, and of a failed main run's first attempt once whatever failed. The recovery
-job reads GitHub metadata and reruns the original workflow, which keeps the original PR
-event and commit. It skips train runs, runs canceled by hand, and runs whose pull request
-or branch has a newer head. When a main rerun fails too, it opens a `main-red` issue,
-which the `CI success` job of the next green main run closes.
+`.github/workflows/ci-recovery.yml` retries failed jobs from a pull-request run's first
+attempt once, only if no runner acquired any of the failed jobs. It retries failed jobs
+from a main run's first attempt once, regardless of the cause. The recovery job reads
+GitHub metadata and reruns the original workflow, which keeps the original PR event
+and commit. The job skips train runs, manual cancellations, and runs whose pull request
+or branch has a newer head. When a main rerun fails too, the job opens a `main-red` issue.
+The `CI success` job of the next green main run closes it.
 
 ## Concurrent test runs
 
