@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { renderAt } from '@/__tests__/memory-router';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
+import { ingestionJob, ingestionListItem } from '@/lib/api/endpoints/__tests__/ingestion-fixtures';
 import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { APIError } from '@/lib/api/errors';
 import DataLibraryView from '../data-library-view';
@@ -13,7 +13,7 @@ import DataLibraryView from '../data-library-view';
 vi.mock(
   '@/lib/api/endpoints/ingestions',
   () =>
-    ({ ingestionsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<
+    ({ ingestionsAPI: { list: vi.fn(), get: vi.fn() } }) satisfies ApiModuleMock<
       typeof import('@/lib/api/endpoints/ingestions')
     >
 );
@@ -101,6 +101,57 @@ describe('DataLibraryView', () => {
     );
     expect(screen.getByText('1,204 rows')).toBeInTheDocument();
     expect(screen.getByText('4.0 KiB')).toBeInTheDocument();
+  });
+
+  it('opens the ingestion named in the URL and links to its run', async () => {
+    listIngestions.mockResolvedValue(listing([]));
+    vi.mocked(ingestionsAPI.get).mockResolvedValue({
+      ...ingestionJob({ filename: 'fedbatch.csv' }),
+      step_details: {},
+      retry_allowed: false,
+      result: null,
+    });
+    const { router } = await renderView('ingestion=job-1');
+
+    const dialog = await screen.findByRole('dialog', { name: 'fedbatch.csv' });
+    expect(ingestionsAPI.get).toHaveBeenCalledWith('job-1', expect.anything());
+    expect(within(dialog).getByRole('link', { name: 'Open run' })).toHaveAttribute(
+      'href',
+      '/runs/run-1'
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(router.state.location.href).toBe('/data-library'));
+  });
+
+  it('loads and edits a filename filter from the URL, returning to the first page', async () => {
+    const filename = 'run_508066_pen810_gb01_r06.csv';
+    listIngestions.mockImplementation(async ({ search, offset } = {}) => {
+      if (search === 'pen810_gb01') return listing([job({ filename })]);
+      const start = offset ?? 0;
+      return listing(pageOfJobs(start + 1), { total: 75, offset: start });
+    });
+    const { router } = await renderView('page=3&search=old');
+    await screen.findByText('file-51.csv');
+    const filter = screen.getByRole('searchbox', { name: 'Filter by filename' });
+    expect(filter).toHaveValue('old');
+    expect(listIngestions).toHaveBeenCalledWith(
+      { limit: 25, offset: 50, search: 'old' },
+      expect.anything()
+    );
+
+    fireEvent.change(filter, { target: { value: 'pen810_gb01' } });
+
+    const ingestion = await screen.findByRole('link', { name: filename });
+    expect(router.state.location.href).toBe('/data-library?search=pen810_gb01');
+    expect(listIngestions).toHaveBeenLastCalledWith(
+      { limit: 25, offset: 0, search: 'pen810_gb01' },
+      expect.anything()
+    );
+    expect(ingestion).toHaveAttribute('href', '/data-library?search=pen810_gb01&ingestion=job-1');
+
+    await userEvent.clear(filter);
+    await waitFor(() => expect(router.state.location.href).toBe('/data-library'));
+    expect(await screen.findByText('file-1.csv')).toBeInTheDocument();
   });
 
   it('sends a completed job that landed nothing to its mappings', async () => {

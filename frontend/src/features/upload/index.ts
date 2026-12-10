@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 
+export { IngestionStatus } from './components/ingestion-status';
 export { CommandError } from './components/layout-review-approve';
 export { plainUploadRefusal, uploadRefusal } from './hooks/use-plain-upload';
 export { useProfileApproval } from './hooks/use-profile-approval';

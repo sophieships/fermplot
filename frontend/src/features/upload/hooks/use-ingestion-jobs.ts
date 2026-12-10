@@ -15,6 +15,8 @@ interface UseIngestionJobsOptions {
   limit?: number;
   offset?: number;
   refreshKey?: number;
+  search?: string;
+  enabled?: boolean;
 }
 
 /**
@@ -25,6 +27,8 @@ export function useIngestionJobs({
   limit = INGESTION_PAGE_SIZE,
   offset = 0,
   refreshKey = 0,
+  search,
+  enabled = true,
 }: UseIngestionJobsOptions = {}) {
   const { scopeKey } = useCurrentUser();
 
@@ -32,13 +36,19 @@ export function useIngestionJobs({
     () => ({ delay: 1000, successes: 0, failures: 0, paused: false }),
     // Every list identity owns its retry budget and cancellation boundary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopeKey, limit, offset, refreshKey]
+    [scopeKey, limit, offset, refreshKey, search]
   );
   const query = useQuery({
-    queryKey: ['data-library', scopeKey, 'ingestions', { limit, offset, refreshKey }],
+    queryKey: [
+      'data-library',
+      scopeKey,
+      'ingestions',
+      { limit, offset, refreshKey, search },
+    ] as const,
+    enabled,
     queryFn: async ({ signal }) => {
       try {
-        const data = await ingestionsAPI.list({ limit, offset }, { signal });
+        const data = await ingestionsAPI.list({ limit, offset, search }, { signal });
         if (!signal.aborted) {
           cadence.failures = 0;
           cadence.paused = false;
@@ -55,7 +65,9 @@ export function useIngestionJobs({
       }
     },
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === scopeKey ? previous : undefined,
+      previousQuery?.queryKey[1] === scopeKey && previousQuery.queryKey[3].search === search
+        ? previous
+        : undefined,
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
@@ -74,6 +86,7 @@ export function useIngestionJobs({
 
   const { refetch } = query;
   useEffect(() => {
+    if (!enabled) return;
     const refresh = () => {
       if (!cadence.paused && document.visibilityState !== 'hidden')
         void refetch({ cancelRefetch: false });
@@ -87,7 +100,7 @@ export function useIngestionJobs({
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [cadence, refetch]);
+  }, [cadence, enabled, refetch]);
 
   const retry = useCallback(() => {
     cadence.failures = 0;

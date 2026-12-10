@@ -1,6 +1,7 @@
 import { IconDatabase, IconRulerMeasure, IconUpload } from '@tabler/icons-react';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { Suspense, useCallback } from 'react';
+import { useDebounce } from 'use-debounce';
 import { EmptyState } from '@/components/empty-state';
 import { LoadError } from '@/components/load-error';
 import { PageContainer } from '@/components/page-container';
@@ -9,6 +10,7 @@ import { StatusUnavailable } from '@/components/status-unavailable';
 import { TablePagination } from '@/components/table-pagination';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -27,6 +29,7 @@ import type { IngestionJobListItem } from '@/lib/api/endpoints/ingestions';
 import { pluralize } from '@/lib/count-label';
 import { formatCount, formatFileSize } from '@/lib/format-number';
 import { formatTimestamp } from '@/lib/format-timestamp';
+import { IngestionDetailDialog } from './components/ingestion-detail-dialog';
 
 const dataLibraryRoute = getRouteApi('/_dashboard/data-library');
 
@@ -48,7 +51,15 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
           {jobs.map((job) => (
             <TableRow key={job.id}>
               <TableCell className="font-medium [overflow-wrap:anywhere]">
-                {job.filename || (
+                {job.filename ? (
+                  <Link
+                    to="/data-library"
+                    search={(previous) => ({ ...previous, ingestion: job.id })}
+                    className="text-primary underline underline-offset-4"
+                  >
+                    {job.filename}
+                  </Link>
+                ) : (
                   <span className="text-muted-foreground">
                     {job.current_step ? `Non-file source · ${job.current_step}` : 'Non-file source'}
                   </span>
@@ -86,10 +97,17 @@ function SourcesTable({ jobs }: { jobs: IngestionJobListItem[] }): React.ReactEl
 function DataLibraryContent(): React.ReactElement {
   const write = useQueryWriter();
 
-  const page = pageFromQuery(dataLibraryRoute.useSearch({ select: (search) => search.page }));
+  const { page: pageParam, search = '', ingestion } = dataLibraryRoute.useSearch();
+  const page = pageFromQuery(pageParam);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
+  const [debouncedSearch] = useDebounce(search, 300);
+  const isDebouncing = search !== debouncedSearch;
 
-  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({ offset });
+  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
+    offset,
+    search: debouncedSearch || undefined,
+    enabled: !isDebouncing,
+  });
   const jobs = data?.jobs ?? [];
   const total = data?.total ?? 0;
 
@@ -110,10 +128,10 @@ function DataLibraryContent(): React.ReactElement {
   const recoverToFirstPage = useCallback(() => writeOffset(0, 'replace'), [writeOffset]);
 
   let sources: React.ReactNode;
-  if (isError && !data) {
-    sources = <LoadError error={error} onRetry={retry} />;
-  } else if (isPending) {
+  if (isDebouncing || isPending) {
     sources = <Skeleton className="h-64 w-full" />;
+  } else if (isError && !data) {
+    sources = <LoadError error={error} onRetry={retry} />;
   } else if (jobs.length === 0 && total > 0) {
     // A stale `?page=` past the end: the workspace has ingestions, so the empty state below would be wrong.
     sources = (
@@ -127,6 +145,8 @@ function DataLibraryContent(): React.ReactElement {
         }
       />
     );
+  } else if (jobs.length === 0 && search) {
+    sources = <EmptyState icon={IconDatabase} title="No matching filenames" />;
   } else if (jobs.length === 0) {
     sources = (
       <EmptyState
@@ -182,19 +202,31 @@ function DataLibraryContent(): React.ReactElement {
       <Card>
         <CardHeader>
           <CardTitle>Data sources</CardTitle>
-          {total > 0 && (
+          {!isDebouncing && total > 0 && (
             <CardDescription>
               {`${formatCount(total)} ${pluralize(total, 'ingestion')}, newest first`}
             </CardDescription>
           )}
         </CardHeader>
         <CardContent className="space-y-3">
-          {isError && data && (
+          <Input
+            aria-label="Filter by filename"
+            className="max-w-sm"
+            maxLength={255}
+            onChange={(event) => write({ search: event.target.value || null, page: null })}
+            placeholder="Filter by filename"
+            type="search"
+            value={search}
+          />
+          {!isDebouncing && isError && data && (
             <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
           )}
           {sources}
         </CardContent>
       </Card>
+      {ingestion && (
+        <IngestionDetailDialog jobId={ingestion} onClose={() => write({ ingestion: null })} />
+      )}
     </PageContainer>
   );
 }

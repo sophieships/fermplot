@@ -16,7 +16,12 @@ export const TokenSearchSchema = z.object({ token: SearchValueSchema });
 
 export const LoginSearchSchema = z.object({ next: SearchValueSchema });
 
-export const PageSearchSchema = z.object({ page: SearchValueSchema });
+const PageSearchSchema = z.object({ page: SearchValueSchema });
+
+export const DataLibrarySearchSchema = PageSearchSchema.extend({
+  search: SearchValueSchema,
+  ingestion: SearchValueSchema,
+});
 
 export const MetricLibrarySearchSchema = z.object({
   metric: SearchValueSchema,

@@ -821,6 +821,12 @@ class UploadedFile(Base):
         ),
         UniqueConstraint("id", "workspace_id", name="uq_uploaded_files_id_workspace"),
         Index("idx_uploaded_files_workspace_created", "workspace_id", "created_at"),
+        Index(
+            "idx_uploaded_files_filename_trgm",
+            "filename",
+            postgresql_using="gin",
+            postgresql_ops={"filename": "gin_trgm_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1371,6 +1377,7 @@ class DataSource(Base):
         UniqueConstraint("id", "run_id", "workspace_id", name="uq_data_sources_id_run_workspace"),
         Index("idx_data_sources_workspace_created", "workspace_id", "created_at"),
         Index("idx_data_sources_run_id", "run_id"),
+        Index("idx_data_sources_uploaded_file_workspace", "uploaded_file_id", "workspace_id"),
         Index("idx_data_sources_source_profile_revision_id", "source_profile_revision_id"),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],

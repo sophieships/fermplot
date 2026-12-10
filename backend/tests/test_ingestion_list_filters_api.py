@@ -1,15 +1,16 @@
-"""Filtering the workspace ingestion list by origin and by who started each job."""
+"""Filtering the workspace ingestion list by filename, origin, and who started each job."""
 
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core.auth import DEV_PERSONA_HEADER
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, PERSONAS_BY_KEY
+from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID, PERSONAS_BY_KEY
 from app.main import app
-from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run, User
+from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run, UploadedFile, User
 
 pytestmark = pytest.mark.integration
 
@@ -107,3 +108,78 @@ def test_the_upload_page_finds_only_the_open_uploads_the_caller_started(developm
         }
         assert client.get("/api/ingestions?origin=import").status_code == 422
         assert client.get("/api/ingestions?started_by_me=maybe").status_code == 422
+
+
+def _add_file_job(db: Session, run: Run, filename: str, created_at: datetime) -> IngestionJob:
+    uploaded_file = UploadedFile(
+        id=uuid4(), workspace_id=run.workspace_id, filename=filename, file_size=0
+    )
+    db.add(uploaded_file)
+    db.flush()
+    source = DataSource(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        uploaded_file_id=uploaded_file.id,
+        source_type="csv_upload",
+    )
+    db.add(source)
+    db.flush()
+    job = IngestionJob(data_source_id=source.id, status="pending", created_at=created_at)
+    db.add(job)
+    db.flush()
+    return job
+
+
+@pytest.fixture
+def filename_jobs(development_db: Session) -> tuple[UUID, UUID, UUID]:
+    visible = Run(
+        id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID, name="Visible run", status="draft"
+    )
+    foreign = Run(id=uuid4(), workspace_id=COMPANY_HISTORY_ID, name="Foreign run", status="draft")
+    development_db.add_all([visible, foreign])
+    development_db.flush()
+    target = _add_file_job(development_db, visible, "run_508066_pen810_gb01_r06.csv", BASE)
+    literal = _add_file_job(
+        development_db, visible, r"literal%back\slash.csv", BASE + timedelta(seconds=1)
+    )
+    _add_file_job(
+        development_db, visible, "run_508066_pen810Xgb01_r06.csv", BASE + timedelta(seconds=2)
+    )
+    _add_file_job(
+        development_db, foreign, "run_508066_pen810_gb01_r06.csv", BASE + timedelta(seconds=3)
+    )
+    identities = target.id, literal.id, visible.id
+    development_db.commit()
+    return identities
+
+
+@pytest.mark.parametrize("limit", [1, 5])
+def test_filename_search_matches_before_paging_and_only_within_the_workspace(filename_jobs, limit):
+    target_id, literal_id, run_id = filename_jobs
+    with TestClient(app) as client:
+        headers = {"X-Workspace-ID": str(DEVELOPMENT_SANDBOX_ID)}
+        first = client.get("/api/ingestions", params={"limit": 1}, headers=headers)
+        later = client.get("/api/ingestions", params={"limit": 1, "offset": 2}, headers=headers)
+        assert first.status_code == later.status_code == 200
+        assert first.json()["jobs"][0]["id"] != str(target_id)
+        assert later.json()["jobs"][0]["id"] == str(target_id)
+
+        for search, expected_id in (
+            ("run_508066_pen810_gb01_r06.csv", target_id),
+            ("RUN_508066_PEN810_GB01_R06.CSV", target_id),
+            ("pen810_gb01", target_id),
+            ("PEN810_GB01", target_id),
+            ("%", literal_id),
+            ("\\", literal_id),
+        ):
+            response = client.get(
+                "/api/ingestions", params={"search": search, "limit": limit}, headers=headers
+            )
+            assert response.status_code == 200, response.text
+            page = response.json()
+            assert page["total"] == 1
+            assert not page["has_more"]
+            assert [(job["id"], job["run_id"]) for job in page["jobs"]] == [
+                (str(expected_id), str(run_id))
+            ]
