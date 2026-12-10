@@ -1,6 +1,5 @@
 # Files that do not pass the plain-language check yet. The check skips them.
 # Remove a file once it passes (`make doc-style-prune`); adding one needs `ratchet-loosen`.
-AGENTS.md
 docs/contracts/analysis-choices.md
 docs/contracts/analysis-plan.md
 docs/contracts/artifacts.md
