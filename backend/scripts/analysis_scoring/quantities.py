@@ -74,17 +74,23 @@ from scripts.analysis_scoring.corpus import (
     Readings,
     growth_truth,
     ledger_net_formed_g,
-    signature,
     truth_window,
 )
 from scripts.analysis_scoring.productivity import score_productivity
 from scripts.analysis_scoring.results import Measured, Quantity, Refused, RunScore, rate_coverage
 from scripts.analysis_scoring.specific_rates import score_cho_qp, score_specific_rate
 from scripts.synth_data.observations import observation_aliases
-from scripts.synth_data.organisms.balance import expected_closure
+from scripts.synth_data.organisms.balance import POOL_COLUMNS, expected_closure
 from scripts.synth_data.organisms.chemistry import biomass
+from scripts.synth_data.productivity import PRODUCT_ASSAYS
+from scripts.synth_data.studies.definitions import STUDIES
 
 _SERIES_BASIS = SpecOutput(unit_id=SERIES)
+_DEMO_YIELD_STUDIES = frozenset(
+    study.key
+    for study in STUDIES
+    if any(response.method == "yield:v1" for response in study.responses)
+)
 
 
 def growth_chosen_window(run: CorpusRun) -> RunScore:
@@ -151,25 +157,42 @@ def growth_interval_coverage(run: CorpusRun) -> RunScore:
     return rate_coverage(result, mu)
 
 
-def _yield_on_glucose(run: CorpusRun, formed: Readings | None) -> Measured | Refused:
+def _assayed_yield(
+    run: CorpusRun, formed: Readings | None, consumed: str, delivered: str | None
+) -> Measured | Refused:
     inputs = withdrawal_input(run)
     inputs["formed_concentration"] = run_input(formed)
-    inputs["consumed_concentration"] = run_input(run.channels.get(GLUCOSE))
-    if GLUCOSE_DELIVERED in run.channels:
-        inputs["consumed_delivered"] = run_input(run.channels[GLUCOSE_DELIVERED], GRAMS_PER_KG)
+    inputs["consumed_concentration"] = run_input(run.channels.get(consumed))
+    if delivered is not None and delivered in run.channels:
+        inputs["consumed_delivered"] = run_input(run.channels[delivered], GRAMS_PER_KG)
     result = evaluate_run_balance(run, "yield:v1", inputs, AllWindow(kind="all"))
     if result.outcome is not Outcome.VALUE or result.value is None:
         return Refused(str(result.reason))
     return Measured(result.value)
 
 
-def ethanol_yield(run: CorpusRun) -> RunScore:
-    """Ethanol on glucose over the run, against ``ethanol_yield_g_per_g``."""
-    truth = signature(run, "ethanol_yield_g_per_g")
-    if not isinstance(truth, (int, float)):
+def _product_yield(run: CorpusRun, formed: str, substrate: str) -> RunScore:
+    truth = run.truth.get("balance", {}).get("product_yield", {}).get("value_g_per_g")
+    if not isinstance(truth, (int, float)) or truth == 0:
         return None
-    result = _yield_on_glucose(run, run.channels.get(ETHANOL))
+    (consumed, *_), delivered = POOL_COLUMNS[substrate]
+    result = _assayed_yield(run, run.channels.get(formed), consumed, delivered)
     return result if isinstance(result, Refused) else Measured(result.value, float(truth))
+
+
+def ethanol_yield(run: CorpusRun) -> RunScore:
+    """Ethanol on glucose against the clean balance over the shared assay span."""
+    if run.model_key != "yeast_ethanol":
+        return None
+    return _product_yield(run, ETHANOL, "glucose")
+
+
+def demo_product_yield(run: CorpusRun) -> RunScore:
+    """Score product yield on runs in demo studies that declare ``yield:v1``."""
+    if _DEMO_YIELD_STUDIES.isdisjoint(run.truth.get("tags", ())):
+        return None
+    substrate = "methanol" if run.model_key == "pichia_methanol" else "glucose"
+    return _product_yield(run, PRODUCT_ASSAYS[run.model_key].column, substrate)
 
 
 def yield_ceiling_on_glucose(product: Formula) -> float:
@@ -182,7 +205,7 @@ def yield_ceiling_on_glucose(product: Formula) -> float:
 def _formed_on_glucose(run: CorpusRun, formed: str) -> RunScore:
     if formed not in run.channels or GLUCOSE not in run.channels:
         return None
-    return _yield_on_glucose(run, run.channels[formed])
+    return _assayed_yield(run, run.channels[formed], GLUCOSE, GLUCOSE_DELIVERED)
 
 
 def ethanol_yield_ceiling(run: CorpusRun) -> RunScore:
@@ -201,7 +224,7 @@ def biomass_yield(run: CorpusRun) -> RunScore:
     glucose = ledger_net_formed_g(run, "glucose")
     if formed is None or glucose is None or DRY_CELL_WEIGHT not in run.channels:
         return None
-    result = _yield_on_glucose(run, biomass_readings(run))
+    result = _assayed_yield(run, biomass_readings(run), GLUCOSE, GLUCOSE_DELIVERED)
     return result if isinstance(result, Refused) else Measured(result.value, formed / -glucose)
 
 
@@ -333,6 +356,7 @@ QUANTITIES: tuple[Quantity, ...] = (
     ),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
+    Quantity("demo_product_yield", demo_product_yield),
     Quantity("carbon_closure", carbon_closure),
     Quantity("electron_closure", electron_closure),
     Quantity(

@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from scripts.analysis_scoring.corpus import CorpusRun
@@ -30,6 +30,7 @@ P95 = Fraction(95, 100)
 _LIMIT_KEYS = frozenset({"median", "p95"})
 _BAND_KEYS = ("minimum", "maximum")
 MINIMUM_RUNS = "minimum_runs"
+MEAN_SPECIFIC_RATE = "mean_specific_rate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,10 +65,20 @@ class Tolerances:
     overrides: Mapping[tuple[str, str], Limits]
     minimum_runs: MinimumRuns
     bands: Mapping[str, Band]
+    preview_mean_median: float | None = None
 
-    def for_row(self, quantity: str, model: str) -> Limits:
-        """Return the override for this quantity and model, else the quantity's limits."""
-        return self.overrides.get((quantity, model), self.limits[quantity])
+    def for_row(self, quantity: str, model: str, *, preview: bool = False) -> Limits:
+        """Return the limits for this row and corpus."""
+        limit = self.overrides.get((quantity, model), self.limits[quantity])
+        median = self.preview_mean_median
+        if (
+            median is not None
+            and preview
+            and model == ALL_MODELS
+            and quantity == MEAN_SPECIFIC_RATE
+        ):
+            return replace(limit, median=median)
+        return limit
 
 
 def _object(value: object, allowed: Collection[str] | None, where: str) -> Mapping[str, object]:
@@ -79,16 +90,19 @@ def _object(value: object, allowed: Collection[str] | None, where: str) -> Mappi
     return value
 
 
+def _positive_limit(value: object, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{where} must be a number, not {value!r}")
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{where} must be positive and finite, not {value!r}")
+    return float(value)
+
+
 def _limits(entry: Mapping[str, object], where: str) -> Limits:
-    values = {}
-    for key in ("median", "p95"):
-        value = entry.get(key)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{where}: {key} must be a number, not {value!r}")
-        if not math.isfinite(value) or value <= 0:
-            raise ValueError(f"{where}: {key} must be positive and finite, not {value!r}")
-        values[key] = float(value)
-    return Limits(**values)
+    return Limits(
+        median=_positive_limit(entry.get("median"), f"{where}: median"),
+        p95=_positive_limit(entry.get("p95"), f"{where}: p95"),
+    )
 
 
 def _minimum_runs(value: object) -> MinimumRuns:
@@ -139,8 +153,16 @@ def parse_tolerances(document: object, quantities: Collection[Quantity]) -> Tole
         raise ValueError(f"tolerances: no limits for {', '.join(missing)}")
     bands = {key: _band(entries.pop(key), key) for key in coverage}
     limits, overrides = {}, {}
+    preview_mean_median = None
     for quantity, value in entries.items():
-        entry = _object(value, _LIMIT_KEYS | {"overrides", "reason"}, quantity)
+        keys = _LIMIT_KEYS | {"overrides", "reason"}
+        if quantity == MEAN_SPECIFIC_RATE:
+            keys |= {"preview_median"}
+        entry = _object(value, keys, quantity)
+        if "preview_median" in entry:
+            preview_mean_median = _positive_limit(
+                entry["preview_median"], f"{quantity}: preview_median"
+            )
         reason = entry.get("reason")
         if "reason" in entry and (not isinstance(reason, str) or not reason.strip()):
             raise ValueError(f"{quantity}: reason must be nonempty text")
@@ -153,7 +175,7 @@ def parse_tolerances(document: object, quantities: Collection[Quantity]) -> Tole
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(f"{where}: an override needs a reason")
             overrides[(quantity, model)] = _limits(override, where)
-    return Tolerances(limits, overrides, minimum_runs, bands)
+    return Tolerances(limits, overrides, minimum_runs, bands, preview_mean_median)
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,7 +364,11 @@ def _coverage_row(
 
 
 def score_rows(
-    results: Iterable[RunResult], quantities: Sequence[Quantity], tolerances: Tolerances
+    results: Iterable[RunResult],
+    quantities: Sequence[Quantity],
+    tolerances: Tolerances,
+    *,
+    preview: bool = False,
 ) -> list[Row]:
     """Return each quantity's rows: one per model with a run in it, in name order, then ``ALL``.
 
@@ -365,7 +391,7 @@ def score_rows(
                 band = tolerances.bands[quantity.key] if model == ALL_MODELS else None
                 rows.append(_coverage_row(quantity, model, band, tolerances.minimum_runs, row))
             elif quantity.ceiling is None:
-                limits = tolerances.for_row(quantity.key, model)
+                limits = tolerances.for_row(quantity.key, model, preview=preview)
                 rows.append(_error_row(quantity, model, limits, tolerances.minimum_runs, row))
             else:
                 rows.append(_bound_row(quantity, model, quantity.ceiling, row))
