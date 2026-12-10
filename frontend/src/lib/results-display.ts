@@ -244,7 +244,13 @@ export function balanceDisplay(
     return { outcome, text: 'Ambiguous', detail: `Multiple acquisitions${channel}${time}` };
   }
   const explanation =
-    result.message ?? (reason === null ? null : `${reasonLabel(reason)}${channel}${time}`);
+    result.message == null
+      ? reason === null
+        ? null
+        : `${reasonLabel(reason)}${channel}${time}`
+      : [result.message, role && role !== 'run.gas_source' && roleLabel(role)]
+          .filter(Boolean)
+          .join(' · ');
   if (outcome === 'bounded' && bounds !== null) {
     const [lower, upper] = formatMeasurementBounds(bounds.lower, bounds.upper);
     const text =
