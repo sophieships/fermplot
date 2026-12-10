@@ -4,7 +4,7 @@ from collections.abc import Iterable, Mapping
 from uuid import UUID
 
 from sqlalchemy import String, and_, case, cast, func, literal, null, select
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 
@@ -241,11 +241,9 @@ def retained_profile_revisions(
                 mapping_id.in_(mapping_ids),
                 revision_id.is_not(None),
             )
-            .distinct(mapping_id)
+            .ext(distinct_on(mapping_id))
             .order_by(mapping_id, MeasurementNormalized.id)
-        )
-        .tuples()
-        .all()
+        ).all()
     )
 
 

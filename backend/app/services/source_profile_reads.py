@@ -5,6 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.core.listing import keyset_page
@@ -68,7 +69,7 @@ def read_profiles(
             .order_by(
                 SourceProfileRevision.profile_id, SourceProfileRevision.revision_number.desc()
             )
-            .distinct(SourceProfileRevision.profile_id)
+            .ext(distinct_on(SourceProfileRevision.profile_id))
         ).all()
     }
     return SourceProfilePage(
@@ -87,9 +88,7 @@ def _source_counts(
             select(column, func.count())
             .where(DataSource.workspace_id == workspace_id, column.in_(revision_ids))
             .group_by(column)
-        )
-        .tuples()
-        .all()
+        ).all()
     )
 
 

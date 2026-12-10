@@ -4,8 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.listing import OffsetPage
 from app.core.measurement_category import MeasurementCategoryType

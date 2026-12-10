@@ -4,6 +4,7 @@ from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import Select, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.models.domain import ExperimentResponseDefinition, ExperimentResponseSpecVersion
@@ -22,11 +23,11 @@ def latest_spec_version(db: Session, response_id: UUID) -> ExperimentResponseSpe
 
 def latest_spec_versions(
     response_ids: Collection[UUID] | None = None,
-) -> Select[tuple[ExperimentResponseSpecVersion]]:
+) -> Select[ExperimentResponseSpecVersion]:
     """Select the active (highest) spec version of each named response, one row apiece."""
     statement = (
         select(ExperimentResponseSpecVersion)
-        .distinct(ExperimentResponseSpecVersion.response_id)
+        .ext(distinct_on(ExperimentResponseSpecVersion.response_id))
         .order_by(
             ExperimentResponseSpecVersion.response_id,
             ExperimentResponseSpecVersion.version.desc(),

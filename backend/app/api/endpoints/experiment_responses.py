@@ -196,9 +196,7 @@ def get_responses(
                     ]
                 )
             )
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     return ResponseListResponse(
         responses=[

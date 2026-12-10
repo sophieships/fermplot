@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.layout_profile import (
@@ -95,7 +96,7 @@ def reviewed_revisions(db: Session, workspace_id: UUID, kind: str) -> tuple[list
             SourceProfileRevision.state == SourceProfileRevisionState.APPROVED,
         )
         .order_by(SourceProfileRevision.profile_id, SourceProfileRevision.revision_number.desc())
-        .distinct(SourceProfileRevision.profile_id)
+        .ext(distinct_on(SourceProfileRevision.profile_id))
     )
     rows = db.execute(
         select(SourceProfile, SourceProfileRevision, SourceProfileRevision.layout_fingerprint)

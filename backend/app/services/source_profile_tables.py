@@ -41,7 +41,7 @@ def queue_approved_tables(db: Session, context: CommandContext, revision_id: UUI
     )
 
 
-def eligible_files(workspace_id: UUID, layout: LayoutProfile) -> Select[tuple[StagedSourceFile]]:
+def eligible_files(workspace_id: UUID, layout: LayoutProfile) -> Select[StagedSourceFile]:
     """Select unexpired workspace files within the layout's preview byte limit."""
     return select(StagedSourceFile).where(
         StagedSourceFile.workspace_id == workspace_id,
@@ -52,7 +52,7 @@ def eligible_files(workspace_id: UUID, layout: LayoutProfile) -> Select[tuple[St
 
 def read_candidate(
     db: Session,
-    eligible: Select[tuple[StagedSourceFile]],
+    eligible: Select[StagedSourceFile],
     file_id: UUID,
     root: Path,
     layout: LayoutProfile,

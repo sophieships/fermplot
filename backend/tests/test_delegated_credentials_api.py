@@ -374,6 +374,7 @@ def test_only_the_digest_and_fingerprint_of_a_secret_are_ever_stored(delegated):
     assert (
         credential.fingerprint == hashlib.sha256(credential.secret_hash.encode()).hexdigest()[:16]
     )
+    assert isinstance(stored, str)
     assert secret not in stored
     assert secret[3:] not in stored
     assert credential.secret_hash not in stored.replace(credential.secret_hash, "", 1)

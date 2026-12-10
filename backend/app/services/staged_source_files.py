@@ -20,6 +20,7 @@ from sqlalchemy import (
     func,
     select,
 )
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
@@ -221,7 +222,7 @@ def count_staged_files(db: Session, workspace_id: UUID, revision_id: UUID) -> in
     ).scalar_one()
 
 
-def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[tuple[DataSource]]:
+def _matching_sources(workspace_id: UUID, checksums: set[str]) -> Select[DataSource]:
     return select(DataSource).where(
         DataSource.workspace_id == workspace_id, DataSource.checksum.in_(checksums)
     )
@@ -258,7 +259,7 @@ def staged_duplicates(
                 StagedSourceFile.sha256.in_(digests),
                 StagedSourceFile.expires_at > statement_time(),
             )
-            .distinct(StagedSourceFile.sha256)
+            .ext(distinct_on(StagedSourceFile.sha256))
             .order_by(StagedSourceFile.sha256, StagedSourceFile.created_at, StagedSourceFile.id)
         )
     }

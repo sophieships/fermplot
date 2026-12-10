@@ -103,9 +103,7 @@ def test_yield_replays_two_assay_sets_and_censored_residual_after_current_rows_c
                     ScientificManifestAcquisition.input_key,
                     ScientificManifestAcquisition.acquisition_id,
                 ).where(ScientificManifestAcquisition.manifest_id == prepared.manifest_id)
-            )
-            .tuples()
-            .all()
+            ).all()
         )
         product, substrate = (lab.metrics[code][0] for code in ("lactate_conc", "glucose"))
         expected = dict(
@@ -113,9 +111,7 @@ def test_yield_replays_two_assay_sets_and_censored_residual_after_current_rows_c
                 select(AssayResult.measurement_type_id, AssayResult.acquisition_id)
                 .where(AssayResult.run_id == lab.run)
                 .distinct()
-            )
-            .tuples()
-            .all()
+            ).all()
         )
         assert pins == {
             "formed_concentration": expected[product],

@@ -4,6 +4,7 @@ from collections import Counter
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED
@@ -88,7 +89,7 @@ def batch_outcome(db: Session, workspace_id: UUID, batch_id: UUID) -> SourceFile
         for job in db.scalars(
             select(IngestionJob)
             .where(IngestionJob.data_source_id.in_(source_ids))
-            .distinct(IngestionJob.data_source_id)
+            .ext(distinct_on(IngestionJob.data_source_id))
             .order_by(IngestionJob.data_source_id, IngestionJob.created_at.desc())
         )
     }

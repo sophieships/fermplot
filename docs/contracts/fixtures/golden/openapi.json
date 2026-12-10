@@ -1321,7 +1321,7 @@
             "title": "Correction Evidence"
           },
           "document": {
-            "$ref": "#/components/schemas/AnalysisPlanV1-Input"
+            "$ref": "#/components/schemas/AnalysisPlanV1"
           },
           "reason": {
             "anyOf": [
@@ -1404,7 +1404,7 @@
             "type": "string"
           },
           "document": {
-            "$ref": "#/components/schemas/AnalysisPlanV1-Output"
+            "$ref": "#/components/schemas/AnalysisPlanV1"
           },
           "document_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -1486,77 +1486,7 @@
         "title": "AnalysisPlanRevisionRead",
         "type": "object"
       },
-      "AnalysisPlanV1-Input": {
-        "additionalProperties": false,
-        "description": "Experiment-wide analysis declarations in their canonical document form.",
-        "properties": {
-          "constrain_candidates": {
-            "default": false,
-            "title": "Constrain Candidates",
-            "type": "boolean"
-          },
-          "effects_model": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EffectsModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "equivalence_targets": {
-            "items": {
-              "$ref": "#/components/schemas/AnalysisPlanEquivalenceTarget"
-            },
-            "title": "Equivalence Targets",
-            "type": "array"
-          },
-          "factor_codings": {
-            "items": {
-              "$ref": "#/components/schemas/AnalysisPlanFactorCoding"
-            },
-            "title": "Factor Codings",
-            "type": "array"
-          },
-          "factor_strata": {
-            "items": {
-              "$ref": "#/components/schemas/AnalysisPlanFactorStratum"
-            },
-            "title": "Factor Strata",
-            "type": "array"
-          },
-          "primary_question": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PrimaryQuestion"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "response_limits": {
-            "items": {
-              "$ref": "#/components/schemas/AnalysisPlanResponseLimit"
-            },
-            "title": "Response Limits",
-            "type": "array"
-          },
-          "schema_version": {
-            "maximum": 1.0,
-            "minimum": 1.0,
-            "title": "Schema Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "schema_version"
-        ],
-        "title": "AnalysisPlanV1",
-        "type": "object"
-      },
-      "AnalysisPlanV1-Output": {
+      "AnalysisPlanV1": {
         "additionalProperties": false,
         "description": "Experiment-wide analysis declarations in their canonical document form.",
         "properties": {
@@ -5338,9 +5268,9 @@
             "discriminator": {
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Input",
-                "event_span": "#/components/schemas/EventSpanWindow-Input",
+                "event_span": "#/components/schemas/EventSpanWindow",
                 "interval": "#/components/schemas/IntervalWindow",
-                "phase": "#/components/schemas/PhaseWindow-Input"
+                "phase": "#/components/schemas/PhaseWindow"
               },
               "propertyName": "kind"
             },
@@ -5352,10 +5282,10 @@
                 "$ref": "#/components/schemas/IntervalWindow"
               },
               {
-                "$ref": "#/components/schemas/PhaseWindow-Input"
+                "$ref": "#/components/schemas/PhaseWindow"
               },
               {
-                "$ref": "#/components/schemas/EventSpanWindow-Input"
+                "$ref": "#/components/schemas/EventSpanWindow"
               }
             ],
             "title": "Window"
@@ -5392,9 +5322,9 @@
             "discriminator": {
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Output",
-                "event_span": "#/components/schemas/EventSpanWindow-Output",
+                "event_span": "#/components/schemas/EventSpanWindow",
                 "interval": "#/components/schemas/IntervalWindow",
-                "phase": "#/components/schemas/PhaseWindow-Output"
+                "phase": "#/components/schemas/PhaseWindow"
               },
               "propertyName": "kind"
             },
@@ -5406,10 +5336,10 @@
                 "$ref": "#/components/schemas/IntervalWindow"
               },
               {
-                "$ref": "#/components/schemas/PhaseWindow-Output"
+                "$ref": "#/components/schemas/PhaseWindow"
               },
               {
-                "$ref": "#/components/schemas/EventSpanWindow-Output"
+                "$ref": "#/components/schemas/EventSpanWindow"
               }
             ],
             "title": "Window"
@@ -8164,37 +8094,7 @@
         "title": "CommandResultRead",
         "type": "object"
       },
-      "CompareCapture-Input": {
-        "additionalProperties": false,
-        "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
-        "properties": {
-          "catalog_fingerprint": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Catalog Fingerprint",
-            "type": "string"
-          },
-          "event_alignment": {
-            "$ref": "#/components/schemas/EventAlignment"
-          },
-          "input_revisions": {
-            "items": {
-              "$ref": "#/components/schemas/QueryRevision"
-            },
-            "maxItems": 12,
-            "minItems": 1,
-            "title": "Input Revisions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "input_revisions",
-          "catalog_fingerprint",
-          "event_alignment"
-        ],
-        "title": "CompareCapture",
-        "type": "object"
-      },
-      "CompareCapture-Output": {
+      "CompareCapture": {
         "additionalProperties": false,
         "description": "The scientific inputs and applied event alignment displayed when Compare was saved.",
         "properties": {
@@ -11169,7 +11069,16 @@
                   "type": "string"
                 },
                 {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "anyOf": [
+                    {
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                      "type": "string"
+                    }
+                  ],
                   "type": "string"
                 }
               ]
@@ -11624,7 +11533,16 @@
                   "type": "string"
                 },
                 {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "anyOf": [
+                    {
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                      "type": "string"
+                    }
+                  ],
                   "type": "string"
                 }
               ]
@@ -12808,7 +12726,16 @@
                   "type": "string"
                 },
                 {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "anyOf": [
+                    {
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                      "type": "string"
+                    }
+                  ],
                   "type": "string"
                 }
               ]
@@ -12940,12 +12867,30 @@
         "description": "Center and half-range in the planned levels' natural units.",
         "properties": {
           "center": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "anyOf": [
+              {
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                "type": "string"
+              }
+            ],
             "title": "Center",
             "type": "string"
           },
           "half_range": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "anyOf": [
+              {
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                "type": "string"
+              }
+            ],
             "title": "Half Range",
             "type": "string"
           },
@@ -13709,7 +13654,16 @@
             "type": "boolean"
           },
           "natural": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "anyOf": [
+              {
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                "type": "string"
+              }
+            ],
             "title": "Natural",
             "type": "string"
           }
@@ -14317,61 +14271,7 @@
         "title": "EventKindRuleOrigin",
         "type": "object"
       },
-      "EventSpanWindow-Input": {
-        "additionalProperties": false,
-        "description": "The inclusive interval between the two selected events on a run.",
-        "properties": {
-          "end": {
-            "discriminator": {
-              "mapping": {
-                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
-              },
-              "propertyName": "policy"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventKind"
-              },
-              {
-                "$ref": "#/components/schemas/ExplicitEvents"
-              }
-            ],
-            "title": "End"
-          },
-          "kind": {
-            "const": "event_span",
-            "title": "Kind",
-            "type": "string"
-          },
-          "start": {
-            "discriminator": {
-              "mapping": {
-                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
-              },
-              "propertyName": "policy"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventKind"
-              },
-              {
-                "$ref": "#/components/schemas/ExplicitEvents"
-              }
-            ],
-            "title": "Start"
-          }
-        },
-        "required": [
-          "kind",
-          "start",
-          "end"
-        ],
-        "title": "EventSpanWindow",
-        "type": "object"
-      },
-      "EventSpanWindow-Output": {
+      "EventSpanWindow": {
         "additionalProperties": false,
         "description": "The inclusive interval between the two selected events on a run.",
         "properties": {
@@ -14507,42 +14407,7 @@
         "title": "EventValueParameters",
         "type": "object"
       },
-      "EventWindow-Input": {
-        "additionalProperties": false,
-        "description": "The event instant an ``event_value`` is matched against, resolved per run.",
-        "properties": {
-          "event": {
-            "discriminator": {
-              "mapping": {
-                "explicit_per_run:v1": "#/components/schemas/ExplicitEvents",
-                "unique_event_kind:v1": "#/components/schemas/UniqueEventKind"
-              },
-              "propertyName": "policy"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniqueEventKind"
-              },
-              {
-                "$ref": "#/components/schemas/ExplicitEvents"
-              }
-            ],
-            "title": "Event"
-          },
-          "kind": {
-            "const": "event",
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "event"
-        ],
-        "title": "EventWindow",
-        "type": "object"
-      },
-      "EventWindow-Output": {
+      "EventWindow": {
         "additionalProperties": false,
         "description": "The event instant an ``event_value`` is matched against, resolved per run.",
         "properties": {
@@ -17077,6 +16942,8 @@
         "type": "object"
       },
       "Formula": {
+        "additionalProperties": false,
+        "description": "A composition read from a formula: moles of each element per mole, charge and ash.\n\nFor an empirical formula a mole is a carbon mole. The ash fraction is the share of dry\nmass the formula does not describe.",
         "properties": {
           "ash_fraction": {
             "default": 0.0,
@@ -17097,7 +16964,9 @@
           }
         },
         "required": [
-          "elements"
+          "elements",
+          "charge",
+          "ash_fraction"
         ],
         "title": "Formula",
         "type": "object"
@@ -17506,7 +17375,7 @@
             "type": "string"
           },
           "window": {
-            "$ref": "#/components/schemas/EventWindow-Output"
+            "$ref": "#/components/schemas/EventWindow"
           }
         },
         "required": [
@@ -22520,12 +22389,30 @@
             "type": "string"
           },
           "lower_ph": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "anyOf": [
+              {
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                "type": "string"
+              }
+            ],
             "title": "Lower Ph",
             "type": "string"
           },
           "upper_ph": {
-            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "anyOf": [
+              {
+                "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                "type": "string"
+              }
+            ],
             "title": "Upper Ph",
             "type": "string"
           }
@@ -22548,10 +22435,10 @@
                   "type": "number"
                 },
                 {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,25}0*$)\\d{0,12}\\.\\d{0,12}0*$)",
                   "type": "string"
                 }
-              ]
+              ],
+              "description": "A finite decimal number or decimal string. Exponent notation is accepted. At most 12 whole-number digits and 12 decimal places are allowed. Leading whole-number zeros and trailing fractional zeros do not count."
             },
             "minItems": 2,
             "title": "Buffers",
@@ -22572,7 +22459,16 @@
             "anyOf": [
               {
                 "items": {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                  "anyOf": [
+                    {
+                      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "pattern": "^-?(?:0|[1-9](?:\\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                      "type": "string"
+                    }
+                  ],
                   "type": "string"
                 },
                 "type": "array"
@@ -22778,42 +22674,7 @@
         "title": "PasswordResetRequest",
         "type": "object"
       },
-      "PhaseWindow-Input": {
-        "additionalProperties": false,
-        "description": "Observations inside one closed process phase, resolved per run.",
-        "properties": {
-          "kind": {
-            "const": "phase",
-            "title": "Kind",
-            "type": "string"
-          },
-          "phase": {
-            "discriminator": {
-              "mapping": {
-                "explicit_per_run:v1": "#/components/schemas/ExplicitPhases",
-                "unique_phase_type:v1": "#/components/schemas/UniquePhaseType"
-              },
-              "propertyName": "policy"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/UniquePhaseType"
-              },
-              {
-                "$ref": "#/components/schemas/ExplicitPhases"
-              }
-            ],
-            "title": "Phase"
-          }
-        },
-        "required": [
-          "kind",
-          "phase"
-        ],
-        "title": "PhaseWindow",
-        "type": "object"
-      },
-      "PhaseWindow-Output": {
+      "PhaseWindow": {
         "additionalProperties": false,
         "description": "Observations inside one closed process phase, resolved per run.",
         "properties": {
@@ -29995,8 +29856,7 @@
             "type": "string"
           },
           "objective": {
-            "$ref": "#/components/schemas/ResponseObjective",
-            "title": "Objective"
+            "$ref": "#/components/schemas/ResponseObjective"
           },
           "position": {
             "maximum": 2147483647.0,
@@ -36669,108 +36529,7 @@
         "title": "RunSolutionAdditionRead",
         "type": "object"
       },
-      "RunSolutionDeclare-Input": {
-        "additionalProperties": false,
-        "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
-        "properties": {
-          "bottle": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BottleScale"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "channel_metric_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channel Metric Id"
-          },
-          "density": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DensityFromConstant"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "lines": {
-            "items": {
-              "discriminator": {
-                "mapping": {
-                  "solution": "#/components/schemas/StockLineDeclaration",
-                  "species": "#/components/schemas/SpeciesLineDeclaration"
-                },
-                "propertyName": "kind"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/SpeciesLineDeclaration"
-                },
-                {
-                  "$ref": "#/components/schemas/StockLineDeclaration"
-                }
-              ]
-            },
-            "maxItems": 100,
-            "title": "Lines",
-            "type": "array"
-          },
-          "lot": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lot"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "rate_basis": {
-            "anyOf": [
-              {
-                "enum": [
-                  "vessel",
-                  "current_volume",
-                  "initial_volume"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Basis"
-          }
-        },
-        "required": [
-          "name",
-          "lines"
-        ],
-        "title": "RunSolutionDeclare",
-        "type": "object"
-      },
-      "RunSolutionDeclare-Output": {
+      "RunSolutionDeclare": {
         "additionalProperties": false,
         "description": "A named recipe with optional delivery channel, density, lot and bottle scale.",
         "properties": {
@@ -36896,7 +36655,7 @@
             ]
           },
           "declaration": {
-            "$ref": "#/components/schemas/RunSolutionDeclare-Output"
+            "$ref": "#/components/schemas/RunSolutionDeclare"
           },
           "declared_at": {
             "format": "date-time",
@@ -43247,6 +43006,8 @@
         "type": "object"
       },
       "SourceTolerance": {
+        "additionalProperties": false,
+        "description": "Default event match hours for one observation source and its per-metric exceptions.",
         "properties": {
           "default_hours": {
             "title": "Default Hours",
@@ -43464,10 +43225,10 @@
             "discriminator": {
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Input",
-                "event": "#/components/schemas/EventWindow-Input",
-                "event_span": "#/components/schemas/EventSpanWindow-Input",
+                "event": "#/components/schemas/EventWindow",
+                "event_span": "#/components/schemas/EventSpanWindow",
                 "interval": "#/components/schemas/IntervalWindow",
-                "phase": "#/components/schemas/PhaseWindow-Input"
+                "phase": "#/components/schemas/PhaseWindow"
               },
               "propertyName": "kind"
             },
@@ -43479,13 +43240,13 @@
                 "$ref": "#/components/schemas/IntervalWindow"
               },
               {
-                "$ref": "#/components/schemas/PhaseWindow-Input"
+                "$ref": "#/components/schemas/PhaseWindow"
               },
               {
-                "$ref": "#/components/schemas/EventWindow-Input"
+                "$ref": "#/components/schemas/EventWindow"
               },
               {
-                "$ref": "#/components/schemas/EventSpanWindow-Input"
+                "$ref": "#/components/schemas/EventSpanWindow"
               }
             ],
             "title": "Window"
@@ -43522,10 +43283,10 @@
             "discriminator": {
               "mapping": {
                 "all": "#/components/schemas/AllWindow-Output",
-                "event": "#/components/schemas/EventWindow-Output",
-                "event_span": "#/components/schemas/EventSpanWindow-Output",
+                "event": "#/components/schemas/EventWindow",
+                "event_span": "#/components/schemas/EventSpanWindow",
                 "interval": "#/components/schemas/IntervalWindow",
-                "phase": "#/components/schemas/PhaseWindow-Output"
+                "phase": "#/components/schemas/PhaseWindow"
               },
               "propertyName": "kind"
             },
@@ -43537,13 +43298,13 @@
                 "$ref": "#/components/schemas/IntervalWindow"
               },
               {
-                "$ref": "#/components/schemas/PhaseWindow-Output"
+                "$ref": "#/components/schemas/PhaseWindow"
               },
               {
-                "$ref": "#/components/schemas/EventWindow-Output"
+                "$ref": "#/components/schemas/EventWindow"
               },
               {
-                "$ref": "#/components/schemas/EventSpanWindow-Output"
+                "$ref": "#/components/schemas/EventSpanWindow"
               }
             ],
             "title": "Window"
@@ -47158,7 +46919,7 @@
           "compare_capture": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CompareCapture-Input"
+                "$ref": "#/components/schemas/CompareCapture"
               },
               {
                 "type": "null"
@@ -47201,7 +46962,7 @@
           "compare_capture": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CompareCapture-Output"
+                "$ref": "#/components/schemas/CompareCapture"
               },
               {
                 "type": "null"
@@ -85728,7 +85489,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunSolutionDeclare-Input"
+                "$ref": "#/components/schemas/RunSolutionDeclare"
               }
             }
           },
@@ -86215,7 +85976,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RunSolutionDeclare-Input"
+                "$ref": "#/components/schemas/RunSolutionDeclare"
               }
             }
           },

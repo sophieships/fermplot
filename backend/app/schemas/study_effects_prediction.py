@@ -1,10 +1,9 @@
 """Prediction at a setting named for one Effects response."""
 
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from app.schemas.common import ClosedStrict, Digest, FiniteFloat
+from app.schemas.common import ClosedStrict, DecimalRead, Digest, FiniteFloat
 from app.schemas.study_effects import EffectsRefusalReason, WithheldReason
 from app.schemas.study_effects_candidates import Bounds, EffectsBlockSpread, EffectsPointPrediction
 
@@ -19,7 +18,7 @@ class EffectsNamedPrediction(EffectsPointPrediction):
     """The requested coordinates and prediction at the selected block or block average."""
 
     coded: dict[str, str | FiniteFloat]
-    natural: dict[str, str | Decimal]
+    natural: dict[str, str | DecimalRead]
     block: str
 
 

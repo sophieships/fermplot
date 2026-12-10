@@ -42,14 +42,11 @@ def _released_request(series_study, *, cancel: bool, code: str | None = None):
                 AuditLog.actor == "job-worker",
             )
         ).all()
-        return (
-            state,
-            db.get_one(Job, request_id).error_code,
-            [
-                (before["state"], after["state"], after["attempt_outcome"])
-                for _, before, after in moves
-            ],
-        )
+        transitions = []
+        for _, before, after in moves:
+            assert before is not None and after is not None
+            transitions.append((before["state"], after["state"], after["attempt_outcome"]))
+        return state, db.get_one(Job, request_id).error_code, transitions
 
 
 def test_a_body_stopped_by_the_runtime_requeues_its_request(series_study):

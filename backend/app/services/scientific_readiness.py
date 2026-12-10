@@ -6,7 +6,7 @@ import math
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from time import monotonic
-from typing import cast
+from typing import Unpack, cast
 from uuid import UUID
 
 import numpy as np
@@ -324,7 +324,7 @@ class ReadinessInventory:
                     )
                     yield from self._points(lineage, revision, positions)
 
-    def assay_query(self) -> Select[_ReadinessAssayColumns]:
+    def assay_query(self) -> Select[Unpack[_ReadinessAssayColumns]]:
         """Include every assay in the selected workspace, including projection aliases."""
         query = (
             select(
@@ -341,7 +341,7 @@ class ReadinessInventory:
             .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
             .where(Run.workspace_id == self.workspace_id)
         )
-        return cast(Select[_ReadinessAssayColumns], query)
+        return cast(Select[Unpack[_ReadinessAssayColumns]], query)
 
     def records(
         self,

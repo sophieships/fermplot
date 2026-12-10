@@ -35,7 +35,7 @@ OPENING_AMOUNT_SPECIES_UNKNOWN = "opening_amount_species_unknown"
 OPENING_AMOUNT_RUN_ARCHIVED = "opening_amount_run_archived"
 
 
-def _declarations(workspace_id: UUID, run_ids: Sequence[UUID]) -> Select[tuple[RunOpeningAmount]]:
+def _declarations(workspace_id: UUID, run_ids: Sequence[UUID]) -> Select[RunOpeningAmount]:
     return select(RunOpeningAmount).where(
         RunOpeningAmount.workspace_id == workspace_id, RunOpeningAmount.run_id.in_(run_ids)
     )

@@ -14,7 +14,6 @@ from sqlalchemy import (
     ColumnElement,
     Float,
     Numeric,
-    Row,
     Select,
     SQLColumnExpression,
     String,
@@ -31,12 +30,14 @@ from sqlalchemy import (
     type_coerce,
 )
 from sqlalchemy.dialects.postgresql import JSON, JSONB, JSONPATH
-from sqlalchemy.orm import Query, Session
+from sqlalchemy.orm import Session
+from sqlalchemy.orm.query import RowReturningQuery
 from sqlalchemy.sql.elements import Case, TypeCoerce, UnaryExpression
 from sqlalchemy.types import TypeEngine
 
 from app.core.elapsed import InvalidRunFilter, parse_day_bound
 from app.core.listing import escape_like
+from app.core.record_producers import OriginKind
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.models.domain import Experiment, Organism, Run
 from app.schemas.runs import MAX_SEED, MIN_SEED, RunSortField, RunSortOrder
@@ -164,7 +165,7 @@ def _metadata_value(
 ) -> TypeCoerce[JsonValue]:
     # Read as JSON so the key renders as `->`: the runs metadata indexes are built on the
     # arrow form, and the planner does not match the JSONB subscript form to them.
-    return type_coerce(type_coerce(metadata, JSON)[field], JSONB)
+    return type_coerce(type_coerce(metadata, JSON[JsonValue]())[field], JSONB[JsonValue]())
 
 
 def _metadata_text_expression(
@@ -315,7 +316,7 @@ def apply_run_discovery_filters[Statement: _Filterable](
 
 # `program`, `site` and `scale_l` sort by the same JSONB extraction the filters and summary
 # columns use.
-_RUN_SORT_EXPRESSIONS = {
+_RUN_SORT_EXPRESSIONS: dict[RunSortField, SQLColumnExpression[object]] = {
     "name": Run.name,
     "status": Run.status,
     "start_time": Run.run_start_ts_utc,
@@ -343,7 +344,19 @@ def run_sort_criteria(
     return [nullslast(directed), Run.id.desc()]
 
 
-def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
+def run_summary_query(
+    db: Session,
+) -> RowReturningQuery[
+    UUID,
+    str,
+    str,
+    int,
+    str | None,
+    datetime | None,
+    OriginKind | None,
+    datetime | None,
+    *tuple[object, ...],
+]:
     """Run-list rows with validated JSONB metadata fields and the experiment's name."""
     return (
         db.query(
@@ -372,14 +385,12 @@ def run_summary_query(db: Session) -> Query[Row[tuple[object, ...]]]:
     )
 
 
-type _FacetStatement = (
-    Select[tuple[str, str, int, bool]] | Select[tuple[str, str | None, int, bool]]
-)
+type _FacetStatement = Select[str, str, int, bool] | Select[str, str | None, int, bool]
 
 
 def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
     """One grouped count and one missing count per facet field over the filtered runs."""
-    statements = []
+    statements: list[_FacetStatement] = []
     metadata = filtered_runs.c.metadata
     for field in DISCOVERY_FACET_FIELDS[:-1]:
         if field == "scale_l":
@@ -390,7 +401,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
             grouped_value = filtered_runs.c[field]
         else:
             grouped_value = _metadata_text_expression(metadata, field)
-        value = cast(grouped_value, String)
+        value = cast(grouped_value, String())
         statements.extend(
             (
                 select(
@@ -404,7 +415,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
                 .group_by(grouped_value),
                 select(
                     literal(field).label("field"),
-                    cast(literal(None), String).label("value"),
+                    cast(literal(None), String()).label("value"),
                     func.count().label("count"),
                     literal(True).label("missing"),
                 )
@@ -423,7 +434,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
         (
             select(
                 literal("tags").label("field"),
-                tag_values.c.value.label("value"),
+                type_coerce(tag_values.c.value, String()).label("value"),
                 func.count(func.distinct(filtered_runs.c.id)).label("count"),
                 literal(False).label("missing"),
             )
@@ -431,7 +442,7 @@ def facet_statements(filtered_runs: CTE) -> list[_FacetStatement]:
             .group_by(tag_values.c.value),
             select(
                 literal("tags").label("field"),
-                cast(literal(None), String).label("value"),
+                cast(literal(None), String()).label("value"),
                 func.count().label("count"),
                 literal(True).label("missing"),
             )

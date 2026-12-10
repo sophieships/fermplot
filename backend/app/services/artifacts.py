@@ -640,7 +640,7 @@ def read_artifacts(
 def _matching_freshness(
     db: Session,
     workspace_id: UUID,
-    statement: Select[tuple[Artifact]],
+    statement: Select[Artifact],
     *,
     limit: int,
     data_state: str,

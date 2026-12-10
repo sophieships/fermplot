@@ -120,7 +120,7 @@ def read_manifest_pins(
             manifest.selection["run_condition_keys"],
             manifest.selection["catalogue_units"],
         ).where(manifest.id.in_(ids), manifest.workspace_id == workspace_id)
-    ).tuples()
+    )
     uncomputed, conditions, units = {}, {}, {}
     for manifest_id, kind, cells, keys, unit_ids in rows:
         if cells:
@@ -151,15 +151,11 @@ def effects_revisions(
         .limit(1)
         .scalar_subquery()
     )
-    latest = (
-        db.execute(
-            select(Experiment.id, revision).where(
-                Experiment.workspace_id == workspace_id, Experiment.id.in_(experiment_ids)
-            )
+    latest = db.execute(
+        select(Experiment.id, revision).where(
+            Experiment.workspace_id == workspace_id, Experiment.id.in_(experiment_ids)
         )
-        .tuples()
-        .all()
-    )
+    ).all()
     capture_ids = {edge.capture_id for edge in edges if edge.capture_id is not None}
     capture = ExperimentEffectsCapture
     pinned = (
@@ -167,9 +163,7 @@ def effects_revisions(
             select(capture.id, plan.revision)
             .join(plan, capture.plan_revision_id == plan.id)
             .where(capture.workspace_id == workspace_id, capture.id.in_(capture_ids))
-        )
-        .tuples()
-        .all()
+        ).all()
         if capture_ids
         else ()
     )

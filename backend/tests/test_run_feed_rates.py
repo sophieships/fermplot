@@ -51,9 +51,7 @@ def feed_run(client, requires_postgres, monkeypatch):
                         )
                     )
                 )
-            )
-            .tuples()
-            .all()
+            ).all()
         )
         db.commit()
     headers = {"Authorization": auth}

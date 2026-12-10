@@ -124,7 +124,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
                 """
             ),
             {"table_names": sorted(DIRECT_OWNER_TABLES)},
-        ).tuples()
+        )
     )
     expected_columns = {table_name: "NO" for table_name in DIRECT_OWNER_TABLES}
     if owner_columns != expected_columns:
@@ -143,7 +143,7 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
                   AND column_name = 'workspace_id'
                 """
             )
-        ).tuples()
+        )
     )
     if audit_columns != {"workspace_id": "YES"}:
         raise WorkspaceReadinessError("Application database has incomplete workspace audit columns")

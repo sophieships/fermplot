@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
+    MISSING,
     BaseModel,
     ConfigDict,
     Discriminator,
@@ -18,7 +19,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.experimental.missing_sentinel import MISSING
 from pydantic_core import PydanticCustomError
 
 from app.core.listing import OffsetPage

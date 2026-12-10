@@ -1,6 +1,7 @@
 """Bounded immutable response history with exact science and separate runtime changes."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -102,7 +103,19 @@ def _query(
     experiment_id: UUID,
     response_id: UUID,
     run_id: UUID,
-) -> Select[tuple[object, ...]]:
+) -> Select[
+    UUID,
+    UUID,
+    UUID | None,
+    UUID | None,
+    UUID,
+    str,
+    str,
+    str,
+    UUID | None,
+    datetime,
+    *tuple[object, ...],
+]:
     job, execution, result = ResponseJob, AnalysisRun, AnalysisResult
     change = ExperimentResponseValueChange
     manifest, version = ScientificInputManifest, ExperimentResponseSpecVersion
@@ -232,10 +245,10 @@ def _query(
     )
 
 
-def _bounded_rows[Columns: tuple[object, ...]](
+def _bounded_rows[*Columns](
     db: Session,
-    statement: Select[Columns],
-) -> Sequence[Row[Columns]]:
+    statement: Select[*Columns],
+) -> Sequence[Row[*Columns]]:
     selected = statement.subquery()
     size = db.execute(
         select(
@@ -256,8 +269,8 @@ def _bounded_response[Model: BaseModel](value: Model) -> Model:
     return value
 
 
-def _entry(
-    row: Row[tuple[object, ...]],
+def _entry[*Columns](
+    row: Row[*Columns],
     *,
     workspace_id: UUID,
     run_id: UUID,

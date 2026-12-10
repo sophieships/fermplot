@@ -128,19 +128,14 @@ def _reported_bound(
 
 
 def _sample_values(
-    row: tuple[
-        UUID,
-        str,
-        list[int],
-        list[float],
-        list[float | None],
-        list[float | None] | None,
-        list[int] | None,
-        bool,
-        str | None,
-    ],
+    row_indices: list[int],
+    times: list[float],
+    values: list[float | None],
+    source_values: list[float | None] | None,
+    value_conditions: list[int] | None,
+    units_differ: bool,
+    unit: str | None,
 ) -> list[MetricMappingSampleValue]:
-    _, _, row_indices, times, values, source_values, value_conditions, units_differ, unit = row
     reported: Sequence[float | None]
     if source_values is not None:
         reported = source_values
@@ -205,7 +200,7 @@ def _load_raw_source_contexts(
 
     window = slice(1, _SAMPLE_POINTS)
     samples = {
-        (row.data_source_id, row.column_name): _sample_values(row._t)
+        (row[0], row[1]): _sample_values(row[2], row[3], row[4], row[5], row[6], row[7], row[8])
         for row in db.execute(
             select(
                 MeasurementChannel.data_source_id,
@@ -257,7 +252,7 @@ def _rule_sources(
             select(DataSource.id, DataSource.channel_rules_revision_id).where(
                 DataSource.id.in_({mapping.data_source_id for mapping in profiled})
             )
-        ).tuples()
+        )
         if revision_id is not None
     }
     revisions = {

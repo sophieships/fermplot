@@ -65,7 +65,7 @@ _CHILD_FIELDS = {"factor_codings", "factor_strata", "equivalence_targets", "resp
 
 def _analysis_plan_rows(
     workspace_id: UUID, experiment_id: UUID
-) -> Select[tuple[ExperimentAnalysisPlanRevision]]:
+) -> Select[ExperimentAnalysisPlanRevision]:
     return select(ExperimentAnalysisPlanRevision).where(
         ExperimentAnalysisPlanRevision.workspace_id == workspace_id,
         ExperimentAnalysisPlanRevision.experiment_id == experiment_id,

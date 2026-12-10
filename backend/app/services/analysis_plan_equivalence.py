@@ -28,7 +28,7 @@ from app.services.effects.fit import StudyUnit, effects_coding_defaults
 
 def planned_conditions(
     workspace_id: UUID, experiment_id: UUID
-) -> Select[tuple[ConditionAssignment, ExperimentDesignUnit]]:
+) -> Select[ConditionAssignment, ExperimentDesignUnit]:
     """Select current planned assignments of active, non-validation units."""
     item, unit = ConditionAssignment, ExperimentDesignUnit
     return (
@@ -83,7 +83,7 @@ def planned_study_units(
                 label=row.label,
                 position=row.position,
                 sample_role=row.sample_role,
-                design_role=row.design_role,
+                design_role=DesignRole(row.design_role).value,
                 block_label=row.block_label,
                 whole_plot_label=row.whole_plot_label,
                 replicate_group=row.replicate_group,

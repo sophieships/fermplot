@@ -151,7 +151,7 @@ def test_the_metrics_command_seeds_every_species_row_and_part_into_an_empty_cata
         parts = set(
             db.execute(
                 select(SpeciesPart.species_code, SpeciesPart.gives_species, SpeciesPart.gives_moles)
-            ).tuples()
+            )
         )
         audited = db.scalar(
             select(func.count()).select_from(AuditLog).where(AuditLog.target_type == "species")
@@ -198,14 +198,14 @@ def test_the_metrics_command_adds_only_the_published_compositions_to_the_previou
     with SessionLocal() as db:
         db.execute(delete(Species).where(Species.code.in_(added)))
         db.commit()
-        before = dict(db.execute(timestamps).tuples().all())
+        before = dict(db.execute(timestamps).all())
         epoch = read_catalog_epoch(db)
 
     result = CliRunner().invoke(cli, ["metrics"])
 
     assert result.exit_code == 0, result.output
     with SessionLocal() as db:
-        after = dict(db.execute(timestamps).tuples().all())
+        after = dict(db.execute(timestamps).all())
         subtilis = db.get(Species, "biomass_bsubtilis_rb50_nitrogen_limited")
         assert read_catalog_epoch(db) > epoch
     assert after.keys() - before.keys() == added
@@ -284,5 +284,5 @@ def test_a_seed_row_meets_the_seed_rows_accepted_before_it(
                 select(SpeciesPart.gives_species, SpeciesPart.gives_moles).where(
                     SpeciesPart.species_code == "probe_salt"
                 )
-            ).tuples()
+            )
         ) == {("probe_ion", 1.0), ("sodium", 1.0)}

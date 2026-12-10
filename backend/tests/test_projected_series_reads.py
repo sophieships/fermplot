@@ -45,7 +45,11 @@ def _curated_instants(run_id: UUID) -> list[str]:
             .order_by(Measurement.time_hours)
         ).all()
     assert [source for _, source in rows] == ["projected"] * len(HOURS)
-    return [instant.isoformat() for instant, _ in rows]
+    instants = []
+    for instant, _ in rows:
+        assert instant is not None
+        instants.append(instant.isoformat())
+    return instants
 
 
 def _compare(ingest_auth, client, run_id: UUID, **selection) -> dict:

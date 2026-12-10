@@ -150,7 +150,9 @@ def _count_and_sum(
 ) -> tuple[int, int]:
     scope = [] if workspace_id is None else [model.workspace_id == workspace_id]
     row = db.execute(select(func.count(), func.coalesce(func.sum(column), 0)).where(*scope)).one()
-    return row[0], int(row[1])
+    count, size = row
+    assert size is not None
+    return count, int(size)
 
 
 def _count(

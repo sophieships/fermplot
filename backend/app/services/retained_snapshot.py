@@ -84,7 +84,7 @@ class RetainedInputView:
 
 
 type InputView = ScientificSpecV1 | RetainedInputView
-type _RunRow = Row[tuple[UUID, int, datetime | None, OriginKind | None, str | None]]
+type _RunRow = Row[UUID, int, datetime | None, OriginKind | None, str | None]
 
 
 def bounded_json(
@@ -193,7 +193,7 @@ def resolve_window(
     )
     if reason is not None:
         return RetainedWindow(kind="unresolved", reason=reason)
-    row = type_cast(Row[tuple[object, ...]], row)
+    row = type_cast(Row[*tuple[object, ...]], row)
     if (
         label == "event"
         and run.operation_mode == "continuous"

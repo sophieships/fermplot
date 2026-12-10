@@ -238,6 +238,7 @@ def _provenance(
                 if length > MAX_CHUNK_BYTES:
                     raise RetainedStorageError("retained_record_limit")
                 if writer is not None:
+                    assert isinstance(facts, dict)
                     writer.append(
                         RetainedProvenance(category=category, identity=identity, facts=facts)
                     )

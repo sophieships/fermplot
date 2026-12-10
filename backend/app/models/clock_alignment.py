@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
@@ -49,7 +50,7 @@ class SourceClockAlignment(Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[Literal["run_zero"]] = mapped_column(String(32), nullable=False)
     principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
     declared_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

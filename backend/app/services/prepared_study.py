@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 from sqlalchemy import Result, RowMapping, Select, Text, and_, cast, func, select
-from sqlalchemy.dialects.postgresql import JSONPATH
+from sqlalchemy.dialects.postgresql import JSONPATH, distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
@@ -79,10 +79,10 @@ def _budget(payload: BaseModel) -> int:
     return size
 
 
-def _bounded_rows[Columns: tuple[object, ...]](
+def _bounded_rows[*Columns](
     db: Session,
-    statement: Select[Columns],
-) -> Result[Columns]:
+    statement: Select[*Columns],
+) -> Result[*Columns]:
     projected = statement.subquery()
     size = db.execute(
         select(
@@ -157,9 +157,9 @@ def _responses(
     return total, responses, by_response
 
 
-def _totals[Columns: tuple[object, ...]](
+def _totals[*Columns](
     db: Session,
-    query: Select[Columns],
+    query: Select[*Columns],
     workspace_id: UUID,
     experiment_id: UUID,
     response_total: int,
@@ -348,7 +348,7 @@ def _jobs(
             job.run_id.in_(run_ids),
             job.response_id.in_(response_ids),
         )
-        .distinct(job.run_id, job.response_id)
+        .ext(distinct_on(job.run_id, job.response_id))
         .order_by(job.run_id, job.response_id, Job.enqueue_order.desc(), job.id.desc())
     )
     return {
@@ -382,7 +382,7 @@ def _latest_value_changes(
             change.run_id.in_(run_ids),
             change.response_id.in_(response_ids),
         )
-        .distinct(change.response_id, change.run_id)
+        .ext(distinct_on(change.response_id, change.run_id))
         .order_by(change.response_id, change.run_id, change.id.desc())
     )
     return {

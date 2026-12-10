@@ -142,7 +142,7 @@ def get_table_summary(
             for table_name in inspector.get_table_names():
                 quoted_table_name = identifier_preparer.quote(table_name)
                 result = conn.execute(text(f"SELECT COUNT(*) FROM {quoted_table_name}"))
-                row_count = result.scalar()
+                row_count = result.scalar_one()
 
                 tables.append(
                     {

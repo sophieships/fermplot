@@ -195,7 +195,7 @@ def test_one_check_admits_editable_and_completed_experiments_across_workspaces(
                 select(ResponseJob.workspace_id, ResponseJob.experiment_id)
                 .join(Job, Job.id == ResponseJob.id)
                 .where(Job.credential_kind == "system", Job.state == "queued")
-            ).tuples()
+            )
         )
     assert admissions == {
         (DEVELOPMENT_SANDBOX_ID, study.experiment_id),
@@ -322,9 +322,7 @@ def test_system_leaves_work_pending_when_people_hold_450_queue_places(retained_s
                 select(Job.credential_kind, func.count())
                 .where(Job.state == "queued", Job.kind == "response")
                 .group_by(Job.credential_kind)
-            )
-            .tuples()
-            .all()
+            ).all()
         )
     assert queued == {"development": 450, "system": 50}
     assert _status(study.client)["pending_cells"] == 51

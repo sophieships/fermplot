@@ -1,13 +1,12 @@
 """Confirmation comparisons and observed response limits."""
 
-from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import FiniteFloat
 
 from app.schemas.choice_coverage import NotAChoice, choice_bearing
-from app.schemas.common import ClosedStrict
+from app.schemas.common import ClosedStrict, DecimalRead
 from app.schemas.study_effects_candidates import Bounds, EffectsPredictionSupport
 
 ConfirmationReason = Literal[
@@ -54,7 +53,7 @@ class EffectsConfirmationPrediction(ClosedStrict):
 class EffectsConfirmation(ClosedStrict):
     """Confirmation observations and their comparison at one setting."""
 
-    natural: Annotated[dict[str, str | Decimal], NotAChoice("Reports the planned setting.")]
+    natural: Annotated[dict[str, str | DecimalRead], NotAChoice("Reports the planned setting.")]
     coded: Annotated[dict[str, str | FiniteFloat], NotAChoice("Reports the coded setting.")]
     block: Annotated[str | None, NotAChoice("Identifies the fitted block used if applicable.")]
     prediction: EffectsConfirmationPrediction | None

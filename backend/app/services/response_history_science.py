@@ -35,7 +35,7 @@ def _consumed_units(context: RetainedManifestContext) -> list[RetainedUnit]:
     return [units[identity] for identity in sorted(consumed)]
 
 
-def _input_evidence(row: Row[tuple[object, ...]]) -> ResponseInputEvidence:
+def _input_evidence[*Columns](row: Row[*Columns]) -> ResponseInputEvidence:
     chunks = row.input_chunks or []
     return ResponseInputEvidence(
         digest=canonical_digest(
@@ -50,8 +50,8 @@ def _input_evidence(row: Row[tuple[object, ...]]) -> ResponseInputEvidence:
     )
 
 
-def history_science(
-    row: Row[tuple[object, ...]], workspace_id: UUID, run_id: UUID
+def history_science[*Columns](
+    row: Row[*Columns], workspace_id: UUID, run_id: UUID
 ) -> tuple[
     RetainedManifestContext | BalanceManifestContext,
     ResponseHistoryScience | ResponseHistoryBalanceScience,

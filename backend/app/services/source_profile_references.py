@@ -32,9 +32,7 @@ def profiled_revisions(
             select(SourceProfile, SourceProfileRevision)
             .join(SourceProfile, SourceProfile.id == SourceProfileRevision.profile_id)
             .where(SourceProfileRevision.id.in_(revision_ids))
-        )
-        .tuples()
-        .all()
+        ).all()
     )
 
 

@@ -53,7 +53,11 @@ def _stored_kg(run_id: str, code: str) -> Series:
             .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
             .order_by(Measurement.time_hours)
         ).all()
-    return Series([time for time, _ in rows], [kilograms for _, kilograms in rows])
+    points = []
+    for time, kilograms in rows:
+        assert kilograms is not None
+        points.append((time, kilograms))
+    return Series.from_points(points)
 
 
 def _delivered_by(code: str, concentration: str = "ammonia_conc") -> dict[str, str]:

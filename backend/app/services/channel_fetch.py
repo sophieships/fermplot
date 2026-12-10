@@ -212,24 +212,17 @@ def stored_channel_statement(
     start_hours: float | None = None,
     end_hours: float | None = None,
 ) -> Select[
-    tuple[
-        MeasurementChannel,
-        Acquisition,
-        datetime | None,
-        str,
-        int,
-        str,
-        str | None,
-        str | None,
-        str | None,
-        bytes,
-        bytes,
-        bytes,
-        bytes | None,
-        bytes | None,
-        bytes | None,
-        bytes | None,
-    ]
+    MeasurementChannel,
+    Acquisition,
+    datetime | None,
+    str,
+    int,
+    str,
+    str | None,
+    str | None,
+    str,
+    bytes,
+    *tuple[object, ...],
 ]:
     """Build the one statement that fetches the channel rows of a selection.
 
@@ -264,7 +257,7 @@ def stored_channel_statement(
             MeasurementType.basis,
             CHANNEL_UNIT_SYMBOL,
             *(
-                func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary)
+                func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary())
                 for name in _ARRAYS
             ),
         )
@@ -330,26 +323,44 @@ def fetch_stored_channels(
         db, workspace_id, {(row[0].data_source_id, row[0].column_name) for row in rows}
     )
     stored = []
-    for channel, acquisition, origin, code, rank, name, method, basis, unit, *arrays in rows:
-        times = _decoded(arrays[0], _ARRAYS["time_hours"], np.float64, np.nan)
-        values = _decoded(arrays[1], _ARRAYS["value"], np.float64, np.nan)
-        row_index = _decoded(arrays[2], _ARRAYS["row_index"], np.int64, 0)
+    for (
+        channel,
+        acquisition,
+        origin,
+        code,
+        rank,
+        name,
+        method,
+        basis,
+        unit,
+        times_wire,
+        *arrays,
+    ) in rows:
+        values_wire, rows_wire, instants_wire, quality_wire, conditions_wire, source_wire = arrays
+        assert isinstance(values_wire, bytes) and isinstance(rows_wire, bytes)
+        times = _decoded(times_wire, _ARRAYS["time_hours"], np.float64, np.nan)
+        values = _decoded(values_wire, _ARRAYS["value"], np.float64, np.nan)
+        row_index = _decoded(rows_wire, _ARRAYS["row_index"], np.int64, 0)
         count = times.size
-        if arrays[3] is not None:
-            instants = _decoded(arrays[3], _ARRAYS["ts_utc"], np.int64, NO_INSTANT)
+        if instants_wire is not None:
+            assert isinstance(instants_wire, bytes)
+            instants = _decoded(instants_wire, _ARRAYS["ts_utc"], np.int64, NO_INSTANT)
         elif channel.time_source == "projected" and origin is not None:
             instants = _projected_instants(times, origin)
         else:
             instants = np.full(count, NO_INSTANT, dtype=np.int64)
+        assert quality_wire is None or isinstance(quality_wire, bytes)
+        assert conditions_wire is None or isinstance(conditions_wire, bytes)
+        assert source_wire is None or isinstance(source_wire, bytes)
         quality = (
             np.zeros(count, dtype=np.int16)
-            if arrays[4] is None
-            else _decoded(arrays[4], _ARRAYS["quality"], np.int16, 0)
+            if quality_wire is None
+            else _decoded(quality_wire, _ARRAYS["quality"], np.int16, 0)
         )
         unavailable = (
             np.zeros(count, dtype=np.bool_)
-            if arrays[5] is None
-            else _decoded(arrays[5], _ARRAYS["value_condition"], np.int16, _FINITE) != _FINITE
+            if conditions_wire is None
+            else _decoded(conditions_wire, _ARRAYS["value_condition"], np.int16, _FINITE) != _FINITE
         )
         column_overrides = overrides.get((channel.data_source_id, channel.column_name), [])
         stored_values = values.copy() if column_overrides else values
@@ -368,8 +379,8 @@ def fetch_stored_channels(
                 value=values,
                 stored_value=stored_values,
                 source_value=None
-                if arrays[6] is None
-                else _decoded(arrays[6], _ARRAYS["source_value"], np.float64, np.nan),
+                if source_wire is None
+                else _decoded(source_wire, _ARRAYS["source_value"], np.float64, np.nan),
                 row_index=row_index,
                 instants=instants,
                 quality=quality,

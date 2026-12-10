@@ -293,7 +293,9 @@ def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
         )
         .where(Measurement.ingestion_job_id == job_id)
     ).all():
-        row = point.observation_origin["row_index"]
+        origin = point.observation_origin
+        assert origin is not None
+        row = origin["row_index"]
         key = (
             point.acquisition_source_segment_id,
             chunk_of.get((point.acquisition_source_segment_id, row)),

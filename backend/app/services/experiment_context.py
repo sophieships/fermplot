@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import Select, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.orm import Session
 
@@ -32,7 +33,7 @@ from app.services.scientific_catalog import read_catalog_epoch
 PAGE_SIZE = 200
 
 type ContextRow = dict[str, Any]
-type ContextSelect = Select[tuple[Any, ...]]
+type ContextSelect = Select[*tuple[Any, ...]]
 type ContextReader = Callable[[ContextSelect], list[ContextRow]]
 
 
@@ -152,7 +153,7 @@ def study_context(
             FactorDefinition.workspace_id == experiment.workspace_id,
             FactorDefinition.retired_at.is_(None),
         )
-        .distinct(FactorDefinitionVersion.factor_id)
+        .ext(distinct_on(FactorDefinitionVersion.factor_id))
         .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
     )
     pinned = conditions.with_only_columns(ConditionAssignment.factor_version_id).order_by(None)
