@@ -16,8 +16,8 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.auth import active_workspace, workspace_not_found
 from app.core.artifact_vocabulary import DataState, DataStateReason, RenderState
-from app.core.authorization import active_workspace, workspace_not_found
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, CanonicalizationError, canonical_bytes, dedup_key
 from app.core.listing import after_cursor, encode_cursor, keyset_page, search_keyset

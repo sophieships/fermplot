@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     parse_id_or_not_found,
     require_workspace_viewer,
     scope_workspace_query,

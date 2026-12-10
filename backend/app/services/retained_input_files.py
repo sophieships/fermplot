@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, select
 
-from app.core.authorization import active_workspace, assert_live_response_authority
+from app.auth import active_workspace, assert_live_response_authority
 from app.core.digests import Sha256Stream, sha256_hex
 from app.models.domain import ScientificBlob
 from app.schemas.auth import Principal

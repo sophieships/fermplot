@@ -382,8 +382,8 @@ def _returning(value):
 @pytest.fixture
 def api_client():
     """Build test clients whose dependency overrides are removed on teardown."""
+    from app.auth import get_authorization_context
     from app.core.auth import require_auth
-    from app.core.authorization import get_authorization_context
     from app.db.database import get_db, get_scientific_db
     from app.main import app
 

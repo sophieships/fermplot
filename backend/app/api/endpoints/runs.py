@@ -25,10 +25,11 @@ from app.api.refusals import (
     validation_responses,
 )
 from app.api.run_discovery import run_discovery_filters
-from app.auth import optional_idempotency_key, require_idempotency_key
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
+    optional_idempotency_key,
     parse_id_or_not_found,
+    require_idempotency_key,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_technician,

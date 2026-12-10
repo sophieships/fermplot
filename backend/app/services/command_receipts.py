@@ -11,11 +11,11 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.auth import require_capability_enabled
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_admitted_workspace_role,
     assert_live_system_authority,
+    require_capability_enabled,
     system_scope_refused,
     workspace_not_found,
 )

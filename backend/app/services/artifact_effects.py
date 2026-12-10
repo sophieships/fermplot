@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.digests import payload_digest
 from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE

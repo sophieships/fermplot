@@ -7,7 +7,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.authorization import assert_live_workspace_authority
+from app.auth import assert_live_workspace_authority
 from app.core.system_identity import system_principal
 from app.models.domain import Job
 from app.schemas.auth import Principal, WorkspaceAccess

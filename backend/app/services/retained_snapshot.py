@@ -27,8 +27,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.functions import Function
 
+from app.auth import workspace_not_found
 from app.core.assay_rows import Censoring
-from app.core.authorization import workspace_not_found
 from app.core.elapsed import elapsed_hours
 from app.core.quantity_kinds import PAIRED_TITER_SOURCE_UNITS, TITER_MASS_CONCENTRATION_UNIT
 from app.core.record_producers import OriginKind

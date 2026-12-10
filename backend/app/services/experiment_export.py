@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.study_limits import MANIFEST_BYTES
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (

@@ -10,11 +10,9 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_command, run_scoped_command, versioned_command_response
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import (
+    active_workspace,
     optional_idempotency_key,
     require_idempotency_key,
-)
-from app.core.authorization import (
-    active_workspace,
     require_workspace_scientist,
     require_workspace_viewer,
 )

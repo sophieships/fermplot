@@ -17,8 +17,8 @@ from app.api.endpoints.metric_reads import (
     get_metric_or_404,
 )
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
+from app.auth import require_platform_admin
 from app.core.auth import require_auth
-from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.quantity_kinds import GAS_FLOW_KINDS, SPECIES_KINDS
 from app.core.rate_limit import WRITE_LIMIT, limiter

@@ -24,11 +24,12 @@ from app.api.upload_files import (
     validate_zip_upload,
 )
 from app.auth import (
+    active_workspace,
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
+    require_workspace_technician,
 )
-from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.clock import transaction_time
 from app.core.layout_profile import (
     DELIMITED_EXTENSIONS,

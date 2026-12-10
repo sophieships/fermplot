@@ -10,7 +10,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.authorization import require_platform_admin
+from app.auth import require_platform_admin
 from app.core.identity_reads import AuthServiceBusy, auth_service_unavailable
 from app.schemas.auth import Principal
 from app.services.command_transactions import CommandBusyError, execute_bounded_command

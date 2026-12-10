@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.clock import transaction_now
 from app.core.elapsed import elapsed_hours
 from app.core.opening_amount_rules import OPENING_ASSAY_MAX_HOURS

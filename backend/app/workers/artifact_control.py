@@ -24,8 +24,8 @@ from sqlalchemy import Connection, Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.auth import assert_live_workspace_authority
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import assert_live_workspace_authority
 from app.core.job_status import JobRefusal, JobState
 from app.db.database import DATABASE_URL, ScientificReadUnavailable, scientific_read_session
 from app.db.transaction_budget import transaction_budget

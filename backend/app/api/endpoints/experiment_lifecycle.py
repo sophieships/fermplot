@@ -14,10 +14,10 @@ from app.api.experiment_commands import (
     experiment_receipt_response,
 )
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
-from app.auth import optional_idempotency_key
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     get_authorization_context,
+    optional_idempotency_key,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_viewer,

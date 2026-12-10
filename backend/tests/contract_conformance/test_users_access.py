@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership

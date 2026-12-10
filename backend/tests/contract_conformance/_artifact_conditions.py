@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.models.domain import (
     Artifact,
     ArtifactMaterialization,

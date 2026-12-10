@@ -11,7 +11,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, get_authorization_context
+from app.auth import active_workspace, get_authorization_context
 from app.db.database import engine
 from app.kernel.wire import NO_STORE
 from app.schemas.auth import Principal

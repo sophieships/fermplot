@@ -8,7 +8,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.quality import DEFAULT_QUALITY_FILTER, normalize_quality_filter
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.db.database import (

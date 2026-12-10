@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.invites import InviteEmail, invite_email, invite_response
 from app.api.refusals import UNKNOWN_ROLE, coded_refusal, refusal_responses, validation_responses
-from app.core.authorization import require_platform_admin
+from app.auth import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db

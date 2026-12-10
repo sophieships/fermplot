@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import Engine, select
 
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_live_workspace_authority,
     workspace_not_found,

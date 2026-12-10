@@ -9,8 +9,8 @@ from fastapi import HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.auth import workspace_not_found
 from app.core.auth import session_is_live
-from app.core.authorization import workspace_not_found
 from app.core.clock import transaction_now
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,

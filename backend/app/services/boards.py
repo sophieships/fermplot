@@ -20,7 +20,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, workspace_not_found
+from app.auth import active_workspace, workspace_not_found
 from app.core.board_limits import BoardItemOrigin
 from app.core.clock import utc_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes

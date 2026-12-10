@@ -19,10 +19,10 @@ from sqlalchemy.orm import Session
 
 from app.api import refusals
 from app.api.refusals import INTEGER, TEXT
+from app.auth import active_workspace, require_workspace_technician
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
-from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile import (

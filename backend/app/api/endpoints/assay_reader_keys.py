@@ -9,7 +9,7 @@ from app.api import upload_options
 from app.api.command_routes import no_store_route
 from app.api.endpoints.source_file_preview import PAST_BOUND
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
-from app.core.authorization import active_workspace, require_workspace_technician
+from app.auth import active_workspace, require_workspace_technician
 from app.core.cedex_bio_ht import (
     BIO_HT_FIELD_COUNT,
     BIO_HT_TITLE_INVALID,

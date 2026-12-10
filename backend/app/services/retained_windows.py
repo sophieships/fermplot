@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import Row, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.models.domain import ProcessPhase, RunEvent
 from app.schemas.scientific_specs import (
     EventSelector,

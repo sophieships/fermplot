@@ -18,8 +18,8 @@ from app.api.refusals import (
     refusal_responses,
     validation_responses,
 )
+from app.auth import require_platform_admin
 from app.core.auth import require_auth
-from app.core.authorization import require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind

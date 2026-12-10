@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.kernel.wire import versioned_etag
 from app.models.domain import Job, ResponseJob, TargetType
 

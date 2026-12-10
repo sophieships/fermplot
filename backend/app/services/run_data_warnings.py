@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
-from app.core.authorization import scope_workspace_query
+from app.auth import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal

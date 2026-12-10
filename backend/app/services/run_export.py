@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement, DateTime, String, and_, cast, false, func,
 from sqlalchemy.orm import InstrumentedAttribute, Query, Session, aliased
 from sqlalchemy.orm.query import RowReturningQuery
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.clock import utc_now
 from app.core.digests import Sha256Stream
 from app.core.ph_calibration import outside_calibrated_span, ph_span

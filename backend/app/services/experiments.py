@@ -10,7 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.clock import transaction_now
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.experiment_status import ExperimentStatus

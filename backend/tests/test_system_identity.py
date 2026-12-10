@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.core.authorization import assert_live_workspace_authority, require_workspace_role
+from app.auth import assert_live_workspace_authority, require_workspace_role
 from app.core.system_identity import system_principal
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.kernel.system_identity import SYSTEM_PRINCIPAL_ID

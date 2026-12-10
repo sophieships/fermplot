@@ -13,12 +13,10 @@ from app.api.command_routes import BodyLimit, command_receipt, no_store_route, r
 from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
 from app.auth import (
+    active_workspace,
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
-)
-from app.core.authorization import (
-    active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
 )

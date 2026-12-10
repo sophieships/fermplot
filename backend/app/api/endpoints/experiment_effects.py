@@ -14,7 +14,7 @@ from app.api.refusals import (
     refusal_responses,
     validation_responses,
 )
-from app.core.authorization import active_workspace, require_workspace_viewer
+from app.auth import active_workspace, require_workspace_viewer
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind

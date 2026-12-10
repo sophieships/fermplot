@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.gas_references import ADMITTED_MOLAR_FLOW_SYMBOLS, MOLAR_FLOW_ROOT
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.models.domain import MeasurementType, RunVolumeSource, Unit

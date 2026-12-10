@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.kernel.refusals import NotVisible
 from app.models.domain import ArtifactEdgeKind, ArtifactManifestKind, ArtifactMaterialization

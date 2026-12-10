@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
-from app.core.authorization import require_workspace_viewer, scope_workspace_query
+from app.auth import require_workspace_viewer, scope_workspace_query
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db

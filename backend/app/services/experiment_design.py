@@ -9,7 +9,7 @@ from pydantic import JsonValue
 from sqlalchemy import func, null
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.clock import utc_now
 from app.core.study_limits import PLANNING_LIMITS
 from app.kernel.refusals import BatchRefusal, Refusal, RefusalKind

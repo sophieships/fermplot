@@ -7,11 +7,11 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import PREVIEW_POLICY
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_live_workspace_authority,
 )
+from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.clock import database_now
 from app.core.job_status import JobRefusal, JobState
 from app.core.response_job_status import PREVIEW_JOB_KIND

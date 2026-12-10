@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     require_platform_admin,
     require_workspace_admin,

@@ -10,7 +10,7 @@ from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.authorization import parse_id_or_not_found, workspace_not_found
+from app.auth import parse_id_or_not_found, workspace_not_found
 from app.core.clock import utc_now
 from app.core.ingestion_status import INGESTION_FAILED
 from app.core.run_status import RunStatus

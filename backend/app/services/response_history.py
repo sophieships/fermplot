@@ -10,7 +10,7 @@ from sqlalchemy import Row, Select, Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.kernel.wire import NO_STORE
 from app.models.domain import (

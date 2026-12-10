@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, and_, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import assert_live_response_authority
+from app.auth import assert_live_response_authority
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.job_status import JobState

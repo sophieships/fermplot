@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints import runs as runs_endpoint
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.db import database as database_module
 from app.db import transaction_budget as budget_module
 from app.db.database import ScientificReadUnavailable, scientific_read_session

@@ -8,8 +8,8 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import workspace_not_found
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.job_status import JOB_TERMINAL, JobState
 from app.core.response_job_status import RESPONSE_JOB_KIND, system_retryable_response_failure

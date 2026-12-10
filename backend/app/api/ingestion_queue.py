@@ -9,8 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.auth import apply_receipt_headers
-from app.core.authorization import scope_workspace_query, workspace_not_found
+from app.auth import apply_receipt_headers, scope_workspace_query, workspace_not_found
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal

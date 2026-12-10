@@ -13,18 +13,16 @@ from app.api.metric_mapping_views import (
     list_mappings_for_data_sources,
 )
 from app.auth import (
+    active_workspace,
     apply_receipt_headers,
     optional_idempotency_key,
     require_idempotency_key,
-)
-from app.core.auth import require_auth
-from app.core.authorization import (
-    active_workspace,
     require_workspace_technician,
     require_workspace_viewer,
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.auth import require_auth
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db

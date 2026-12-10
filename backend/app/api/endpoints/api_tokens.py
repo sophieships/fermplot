@@ -9,12 +9,10 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command
 from app.auth import (
+    active_workspace,
     apply_receipt_headers,
     require_capability_enabled,
     require_idempotency_key,
-)
-from app.core.authorization import (
-    active_workspace,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_viewer,

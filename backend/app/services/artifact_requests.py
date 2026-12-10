@@ -16,8 +16,8 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth import active_workspace, workspace_not_found
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import active_workspace, workspace_not_found
 from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE, versioned_etag

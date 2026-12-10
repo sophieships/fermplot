@@ -13,7 +13,7 @@ from pydantic_core import to_jsonable_python
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.analysis_conventions import AnalysisConventionVersion
 from app.models.domain import Run
