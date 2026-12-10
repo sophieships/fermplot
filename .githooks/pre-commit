@@ -25,7 +25,7 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
     fi
     if [ -x "$ROOT/backend/.venv/bin/ruff" ]; then
         if git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z -- \
-            'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' \
+            'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' 'backend/alembic/*.py' \
             | LC_ALL=C tr '\0' '\n' | grep -q .; then
             ruff_snapshot=$(mktemp -d) || exit 1
             trap 'rm -rf "${ruff_snapshot:?}"; exit 130' INT TERM
@@ -36,7 +36,7 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
                 && git checkout-index --ignore-skip-worktree-bits --prefix="$ruff_snapshot/" -- \
                     backend/pyproject.toml backend/ruff-clock.toml backend/ruff-engines.toml \
                 && git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -z -- \
-                    'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' \
+                    'backend/app/*.py' 'backend/tests/*.py' 'backend/scripts/*.py' 'backend/alembic/*.py' \
                     | xargs -0 git checkout-index --ignore-skip-worktree-bits --prefix="$ruff_snapshot/" --
             rc=$?
             if [ "$rc" -eq 0 ]; then
@@ -45,8 +45,8 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
                     lint_rc=0
                     git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
                         --diff-filter=ACMR --relative -z -- \
-                        'app/*.py' 'tests/*.py' 'scripts/*.py' \
-                        | xargs -0 "$ruff_bin" check -q --config pyproject.toml \
+                        'app/*.py' 'tests/*.py' 'scripts/*.py' 'alembic/*.py' \
+                        | xargs -0 "$ruff_bin" check -q --force-exclude --config pyproject.toml \
                             --config 'lint.isort.known-first-party=["app","tests","scripts"]' -- \
                         || lint_rc=1
                     if git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
@@ -54,13 +54,13 @@ if git -c core.quotePath=false diff --cached --name-only --no-renames \
                         | LC_ALL=C tr '\0' '\n' | grep -q .; then
                         git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
                             --diff-filter=ACMR --relative -z -- 'app/*.py' \
-                            | xargs -0 "$ruff_bin" check -q --config ruff-clock.toml -- \
+                            | xargs -0 "$ruff_bin" check -q --force-exclude --config ruff-clock.toml -- \
                             || lint_rc=1
                     fi
                     git -C "$ROOT/backend" -c core.quotePath=false diff --cached --name-only \
                         --diff-filter=ACMR --relative -z -- \
-                        'app/*.py' 'tests/*.py' 'scripts/*.py' \
-                        | xargs -0 "$ruff_bin" check -q --config ruff-engines.toml -- \
+                        'app/*.py' 'tests/*.py' 'scripts/*.py' 'alembic/*.py' \
+                        | xargs -0 "$ruff_bin" check -q --force-exclude --config ruff-engines.toml -- \
                         || lint_rc=1
                     exit "$lint_rc"
                 ) || rc=1
