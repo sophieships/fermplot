@@ -455,13 +455,11 @@ def test_projected_relative_duplicates_keep_the_source_policy():
         ]
     ]
     db = MagicMock()
-    db.query.return_value.filter.return_value.all.side_effect = [
-        rows,
-        [metric],
-        [
-            SimpleNamespace(id=row.raw_measurement_id, row_index=index, column_name="OD 600")
-            for index, row in enumerate(rows)
-        ],
+    query = db.query.return_value.filter.return_value
+    query.all.side_effect = [rows, [metric]]
+    query.with_entities.return_value.all.return_value = [
+        SimpleNamespace(id=row.raw_measurement_id, row_index=index, column_name="OD 600")
+        for index, row in enumerate(rows)
     ]
 
     IngestionPipeline(db)._step_validate(job)
