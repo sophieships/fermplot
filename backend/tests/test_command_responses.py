@@ -73,6 +73,17 @@ def test_a_refusal_message_is_in_the_body_and_names_the_exception():
     assert str(Refusal(RefusalKind.INVALID, "invalid_cursor")) == "invalid_cursor"
 
 
+@pytest.mark.core
+def test_a_refusal_detail_starts_with_its_own_code_over_a_context_code():
+    refusal = Refusal(
+        RefusalKind.CONFLICT,
+        "species_name_taken",
+        detail_fields={"name": "Dextrose", "code": "context_code"},
+    )
+    assert isinstance(refusal.detail, dict)
+    assert list(refusal.detail.items()) == [("code", "species_name_taken"), ("name", "Dextrose")]
+
+
 def _receipt():
     return CommandReceipt(
         id=uuid4(),

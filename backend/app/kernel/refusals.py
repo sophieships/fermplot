@@ -76,11 +76,12 @@ class Refusal(Exception):
         **fields: object,
     ) -> None:
         if detail_fields is not None:
-            fields = {**detail_fields, **fields}
+            context = {key: value for key, value in detail_fields.items() if key != "code"}
+            fields = {**context, **fields}
         said = text if text is not None else fields.get("message", code)
         super().__init__(said)
         self.kind = kind
-        self.detail: object = text if code is None else {**fields, "code": code}
+        self.detail: object = text if code is None else {"code": code, **fields}
         self.headers = dict(headers or {})
 
     @property
