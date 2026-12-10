@@ -26,6 +26,10 @@ export function pollingFailureDelay(failures: number): number {
   return Math.round(ceiling * (0.8 + Math.random() * 0.2));
 }
 
+export function pollingSuccessDelay(successes: number): number {
+  return Math.min(1000 * 2 ** Math.max(0, successes - 1), 5000);
+}
+
 export const MAX_FAILED_STATUS_READS = 10;
 
 /** Query retry options that give up on a status read after ten failures in a row. */

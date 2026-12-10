@@ -72009,6 +72009,26 @@
             }
           },
           {
+            "description": "Case-insensitive literal filename substring.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive literal filename substring.",
+              "title": "Search"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,

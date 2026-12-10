@@ -167,7 +167,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
         groups.push({
           id,
           title,
-          items: hits.map((hit) => ({ ...hit, id: `${id}:${hit.id}`, icon })),
+          items: hits.map((hit) => ({ ...hit, id: `${id}:${hit.id}`, icon: hit.icon ?? icon })),
         });
       }
     });

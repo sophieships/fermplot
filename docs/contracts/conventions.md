@@ -10,6 +10,16 @@ List endpoints use one of two forms from `backend/app/core/listing.py`:
 - **Offset pagination:** for planning lists and tables showing total counts (`OffsetPage` carrying `total`, `limit`, and `offset`).
 - **Search escaping:** all user-supplied `ILIKE` patterns pass through `escape_like` with `escape="\\"` so `\`, `%`, and `_` match literally.
 
+### Ingestion filename search
+
+`GET /api/ingestions?search=<text>` matches a literal, case-insensitive substring of the uploaded
+filename. The server applies the workspace and list filters before counting and paging. Jobs
+without an uploaded filename are excluded when this filter is active. Results are newest first.
+
+The Data library keeps the filter in `?search=` and returns to the first page when it changes.
+Global search uses the same API and order for its Ingestions group, with up to five matching jobs.
+Each result opens that job in the Data library and offers a separate link to its run when available.
+
 ## Service refusals and error envelopes
 
 Services, workers, and parsers raise `Refusal` (or a subclass) from `backend/app/kernel/refusals.py`, carrying status kind, snake_case `code`, context fields, and optional headers (such as `Retry-After`). `NotVisible` renders as generic `404 {"code": "not_found"}`. One handler in `backend/app/main.py` renders all `Refusal` exceptions; routes add `Cache-Control: private, no-store` via `private_refusals()`. Parser input errors subclass `CodedError`.
