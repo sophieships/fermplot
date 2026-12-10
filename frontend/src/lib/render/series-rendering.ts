@@ -37,6 +37,7 @@ const MISSING_SERIES_REASONS: Record<RunComparisonMissingReason, string> = {
   no_numeric_measurements: 'no numeric observation passed the selection',
   missing_anchor: 'the run has no anchor event for this alignment',
   missing_absolute_timestamps: 'the observations carry no absolute timestamps',
+  missing_relative_time: 'the observations cannot be placed on the run’s elapsed clock',
   ineligible_observations: 'its observations are not eligible for a scientific read',
 };
 

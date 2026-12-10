@@ -488,6 +488,9 @@ class TestRunEndpointsWithMocks:
         monkeypatch.setattr(
             "app.api.endpoints.runs.read_cohort_events", lambda db, run_ids, project: {}
         )
+        monkeypatch.setattr(
+            "app.api.endpoints.runs.with_comparison_assays", lambda db, prepared: (prepared, ())
+        )
         for module in ("app.api.endpoints.runs", "app.services.series_queries"):
             monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
             monkeypatch.setattr(f"{module}.read_catalog_epoch", lambda db: 0)

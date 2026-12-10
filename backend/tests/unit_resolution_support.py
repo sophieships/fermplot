@@ -189,6 +189,26 @@ def create_run(name: str) -> str:
         return str(run.id)
 
 
+def manual_sample(client, headers, run_id, **fields) -> str:
+    """Create a manual sample and return its recorded ID."""
+    response = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-manual", **(fields or {"sample_time_hours": 12})},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
+def manual_result(client, headers, sample_id, **value) -> str:
+    """Create a manual assay result and return its recorded ID."""
+    response = client.post(
+        f"/api/samples/{sample_id}/assay-results", json=value, headers=keyed(headers)
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
 def upload(client, auth, filename, csv_content, run_id, *, file_kind=None):
     data = {"timezone": "UTC", "run_id": run_id}
     if file_kind is not None:

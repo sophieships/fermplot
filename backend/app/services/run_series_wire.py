@@ -1,6 +1,8 @@
 """Pack retained points for the live run readers."""
 
 from app.core.quality import validate_quality_value
+from app.schemas.run_series import RunComparisonAssaySeries
+from app.services.comparison_assays import PreparedAssaySeries
 from app.services.run_companions import RunAssayPlotRecord
 from app.services.series_queries import PreparedSeries
 
@@ -73,6 +75,36 @@ def pack_comparison_series(item: PreparedSeries) -> dict[str, object]:
         gap_after=item.gap_after,
         frame=item.frame,
         anchor_event_type=item.anchor_event_type,
+    )
+
+
+def pack_comparison_assay_series(item: PreparedAssaySeries) -> RunComparisonAssaySeries:
+    """Pack retained assay points with their sample identities and alignment columns."""
+    descriptor = item.descriptor
+    points = item.points
+    return RunComparisonAssaySeries.model_validate(
+        dict(
+            descriptor=descriptor,
+            run_id=item.run_id,
+            variable_name=item.variable_name,
+            variable_display_name=item.variable_display_name,
+            unit=descriptor.unit_symbol,
+            sample_ids=[point.sample_id for point in points],
+            sample_codes=[point.sample_code for point in points],
+            sample_names=[point.sample_name for point in points],
+            observation_origins=[point.origin for point in points],
+            times=[point.time for point in points],
+            source_time_hours=[point.source_hours for point in points],
+            timestamps=[point.timestamp for point in points],
+            values=[point.value for point in points],
+            qualities=[point.quality for point in points],
+            summary=item.summary,
+            median_interval_hours=item.median_interval_hours,
+            original_point_count=item.original_point_count,
+            downsampled=item.original_point_count > len(points),
+            frame=descriptor.view.frame,
+            anchor_event_type=descriptor.view.anchor_event_type,
+        )
     )
 
 

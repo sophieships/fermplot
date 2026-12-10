@@ -257,7 +257,7 @@ def seed_comparison_cohort(
         engine.dispose()
 
 
-def compare_cohort(client: TestClient, run_ids: list[str], **overrides):
+def compare_cohort(client: TestClient, run_ids: list[str], *, headers=None, **overrides):
     """Request a comparison with the fixture metric and anchor as defaults."""
     body = {
         "series_representation": "acquisition-v2",
@@ -266,7 +266,7 @@ def compare_cohort(client: TestClient, run_ids: list[str], **overrides):
         "event_anchor_kind": ANCHOR,
         **overrides,
     }
-    return client.post("/api/runs/compare", json=body)
+    return client.post("/api/runs/compare", json=body, headers=headers)
 
 
 def seed_comparison_event_run(

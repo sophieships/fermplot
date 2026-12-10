@@ -33,7 +33,14 @@ from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.unit_resolution import load_unit_resolver
 from tests.retained_execution_fixtures import assay_source, prepare
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
-from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
+from tests.unit_resolution_support import (
+    create_run,
+    ingest,
+    keyed,
+    manual_result,
+    manual_sample,
+    prepare_ingest_env,
+)
 from tests.value_fidelity_oracle import decode_assay_groups
 
 pytestmark = pytest.mark.integration
@@ -52,30 +59,10 @@ def _censor(result_id, censoring: str, *, session=SessionLocal) -> None:
         db.commit()
 
 
-def _manual_result(client, headers, sample_id, **value) -> str:
-    written = client.post(
-        f"/api/samples/{sample_id}/assay-results",
-        json=value,
-        headers=keyed(headers),
-    )
-    assert written.status_code == 201, written.text
-    return written.json()["result"]["id"]
-
-
-def _manual_sample(client, headers, run_id) -> str:
-    sample = client.post(
-        f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-manual", "sample_time_hours": 12},
-        headers=keyed(headers),
-    )
-    assert sample.status_code == 201, sample.text
-    return sample.json()["result"]["id"]
-
-
 def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest_env, client):
     headers = {"Authorization": ingest_env}
-    sample_id = _manual_sample(client, headers, create_run("censoring-check"))
-    numeric = _manual_result(
+    sample_id = manual_sample(client, headers, create_run("censoring-check"))
+    numeric = manual_result(
         client,
         headers,
         sample_id,
@@ -83,7 +70,7 @@ def test_censoring_is_stored_only_as_left_or_right_beside_a_numeric_value(ingest
         unit_symbol="g/L",
         value_numeric=10.04,
     )
-    text = _manual_result(
+    text = manual_result(
         client,
         headers,
         sample_id,
@@ -112,10 +99,10 @@ def test_at_time_preserves_channel_identity_outside_the_plot_filter(ingest_env, 
         client, ingest_env, "readings.csv", "Time (h),Glucose (g/L)\n0,1\n1,2\n", run_id
     )
     assert ingestion["status"] == "completed", ingestion
-    _manual_result(
+    manual_result(
         client,
         headers,
-        _manual_sample(client, headers, run_id),
+        manual_sample(client, headers, run_id),
         measurement_type_code="glucose",
         unit_symbol="g/L",
         value_numeric=9,
@@ -180,7 +167,7 @@ def test_at_time_uses_sample_hours_and_assay_tolerance_without_a_metric_category
         headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    _manual_result(
+    manual_result(
         client,
         headers,
         sample.json()["result"]["id"],
@@ -225,10 +212,10 @@ def test_run_reads_return_a_censored_result_apart_and_withhold_it_as_result_cens
         file_kind="assay",
     )
     assert ingestion["status"] == "completed", ingestion
-    unitless = _manual_result(
+    unitless = manual_result(
         client,
         headers,
-        _manual_sample(client, headers, run_id),
+        manual_sample(client, headers, run_id),
         measurement_type_code="od_600",
         unit_symbol="1",
         value_numeric=0.264,

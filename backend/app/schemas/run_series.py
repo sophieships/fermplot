@@ -1,7 +1,7 @@
 """Wire types for the live run-data and comparison series."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
@@ -102,7 +102,27 @@ class RunDataVariable(DescribedSeries):
         return self
 
 
-class RunComparisonSeries(DescribedSeries):
+class FramedSeries(DescribedSeries):
+    """Validate the coordinate frame shared by channel and assay comparisons."""
+
+    if TYPE_CHECKING:
+        # The subclasses declare these fields to preserve channel wire order.
+        frame: RunComparisonSeriesFrame
+        anchor_event_type: str | None
+
+    @model_validator(mode="after")
+    def _validate_frame(self) -> Self:
+        if (
+            self.descriptor.view.frame != self.frame
+            or self.descriptor.view.anchor_event_type != self.anchor_event_type
+        ):
+            raise ValueError("Series frame fields must agree with its view descriptor")
+        if (self.frame == "anchor_relative") != (self.anchor_event_type is not None):
+            raise ValueError("anchor_event_type is set when and only when frame is anchor_relative")
+        return self
+
+
+class RunComparisonSeries(FramedSeries):
     """Sparse measurements for one run and one metric, in a single coordinate frame."""
 
     run_id: str
@@ -124,20 +144,60 @@ class RunComparisonSeries(DescribedSeries):
     anchor_event_type: str | None = None
 
     @model_validator(mode="after")
-    def _validate_frame(self) -> "RunComparisonSeries":
-        if (
-            self.descriptor.view.frame != self.frame
-            or self.descriptor.view.anchor_event_type != self.anchor_event_type
-        ):
-            raise ValueError("Series frame fields must agree with its view descriptor")
-        if (self.frame == "anchor_relative") != (self.anchor_event_type is not None):
-            raise ValueError("anchor_event_type is set when and only when frame is anchor_relative")
-        return self
-
-    @model_validator(mode="after")
     def _validate_columns(self) -> "RunComparisonSeries":
         _validate_series_columns(self)
         for name in ("timestamps", "source_time_hours", "gap_after"):
             if len(getattr(self, name)) != len(self.times):
                 raise ValueError(f"times and {name} must have the same length")
+        return self
+
+
+class RunComparisonAssaySeries(FramedSeries):
+    """Canonical assay values and their sample coordinates in one comparison frame."""
+
+    run_id: str
+    variable_name: str
+    variable_display_name: str
+    unit: str | None = None
+    sample_ids: list[UUID]
+    sample_codes: list[str]
+    sample_names: list[str | None]
+    observation_origins: list[ObservationOrigin]
+    times: list[FiniteFloat | None]
+    source_time_hours: list[FiniteFloat | None]
+    timestamps: list[datetime | None]
+    values: list[FiniteFloat]
+    qualities: list[MeasurementQuality]
+    summary: SeriesSummary | None
+    median_interval_hours: FiniteFloat | None
+    original_point_count: int
+    downsampled: bool = False
+    frame: RunComparisonSeriesFrame
+    anchor_event_type: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_columns(self) -> Self:
+        length = len(self.times)
+        for name in (
+            "sample_ids",
+            "sample_codes",
+            "sample_names",
+            "observation_origins",
+            "source_time_hours",
+            "timestamps",
+            "values",
+            "qualities",
+        ):
+            if len(getattr(self, name)) != length:
+                raise ValueError(f"times and {name} must have the same length")
+        if self.frame == "anchor_relative" and None in self.timestamps:
+            raise ValueError("anchor_relative assay points require timestamps")
+        x = self.timestamps if self.frame == "absolute" else self.times
+        placed = [value for value in x if value is not None]
+        if len(placed) != length or placed != sorted(placed):
+            raise ValueError("Assay coordinates must be present and sorted in their frame")
+        if self.original_point_count < length or self.downsampled != (
+            self.original_point_count > length
+        ):
+            raise ValueError("Assay point counts must agree with downsampled and times")
         return self
