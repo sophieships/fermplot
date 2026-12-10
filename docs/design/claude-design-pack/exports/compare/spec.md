@@ -1,30 +1,22 @@
 <!-- Converted from 'Compare workspace - spec.html' (Claude Design export, project B v2, 2026-08-25). The HTML is canonical; this file exists so the spec can be attached as text. -->
 
-fermPlot — Compare workspace · build spec
-
--
-
--
-
--
-
--
-
 # Compare workspace — Direction C · build spec
 
-Every value is a token or a token multiple, and every value shared with Run detail is unchanged. Sizes are CSS px at 1× (Next 15 / React 19 / Tailwind v4 with shadcn token names, Radix primitives, ECharts, TanStack Table on a semantic <table>, Tabler icons). Screens: Compare — 1440 light Grid · 1440 dark Overlay · 1440 Add runs sheet · loading · one run failed · empty · Add runs at the cap · 375 light · 375 cohort sheet.
+Every value is a token or a token multiple. Compare keeps every value it shares with Run detail. Sizes use CSS px at 1×. The app uses Next 15, React 19, Tailwind v4 with shadcn token names and Radix primitives. It uses ECharts, TanStack Table on a semantic <table> and Tabler icons.
+
+The Compare screens show light Grid, dark Overlay and the Add runs sheet at 1440. They show loading, one failed run, an empty cohort and Add runs at the cap. At 375 they show the light theme and the cohort sheet.
 
 ## What changed from Run detail, and why
 
-- Colour means the run, not the metric. A run takes a palette slot (--chart-1…8) when it enters the cohort and keeps it in its chip, in every panel, in the hover card and in the summary table. Metric chips therefore carry no swatch — they are name + unit + remove only.
+- Color identifies the run. A run takes a palette slot (--chart-1…8) when it enters the cohort. Its chip, every panel, the hover card and the summary table use that slot. Metric chips show only the name, unit and remove control.
 
-- The cohort strip is the legend. It replaces the July reference’s fixed right-hand run rail, so the panel grid keeps the full content width at every breakpoint, and it is always visible above the charts.
+- The cohort strip is the legend. It replaces the July reference’s fixed right-hand run rail. The grid keeps the full content width at every breakpoint. The strip is always visible above the charts.
 
-- Two panel columns, not three. Six overlaid series need horizontal room: panel 568 / plot 508 × 150 at 1440. Panel chrome, plot height, axis band, gutter, stroke weights and footnote type are identical to Run detail.
+- Compare uses two panel columns in place of three. Six overlaid series need horizontal space. At 1440 the panel is 568 wide and the plot is 508 × 150. Panel controls, plot height, axis band, gutter, stroke weights and footnote type match Run detail.
 
-- Event rules become one cohort band per event. Six runs induced at different times would be six orange rules per panel; instead each event is a band spanning the cohort’s min–max for that event (--event 6% fill, 1px leading edge, one rotated label). Phase bands are dropped in Compare — phase boundaries differ per run.
+- With individual event lines, six runs each with a different induction time would show six orange lines per panel. Compare uses one cohort band per event. The band spans the cohort’s earliest to latest times for that event. It uses --event at 6% fill, a 1px leading edge and one rotated label. Compare omits phase bands because phase boundaries differ by run.
 
-- Downsampling stays a footnote (“showing 800 of 5,214 points per run · extrema preserved”). Only conditions that span panels are banners: a run that failed to load, never a rendering fact.
+- Downsampling stays in a footnote (“showing 800 of 5,214 points per run · extrema preserved”). Use banners only for conditions that span panels, such as a run that failed to load. Keep rendering facts out of banners.
 
 ## Type — the same four sizes; nothing here invents a fifth
 
@@ -37,7 +29,9 @@ Every value is a token or a token multiple, and every value shared with Run deta
 | Mono run | --text-mono | 13 / 400, tabular | Durations, hover-card values, table numbers, cursor t |
 | Mono caption | --text-caption | 12 / 400, tabular | Units in panel titles, chips and table headers; axis ticks; counts inside sentences |
 
-Units live in the panel title and in the table header — never per cell, never on the axis. A metric column header is metric · mono unit · aggregation, the same naming the add-column picker and the filter chips use (“Titer g/L · last”, “VCD 10⁶ cells/mL · max”, “Viability % · min”). pH and RQ carry no unit and show none. Sentence case everywhere.
+Show units in panel titles and table headers. Omit units from individual cells and axes. A metric column header gives the metric, mono unit and aggregation in that order. The add-column picker and filter chips use the same names. Examples are “Titer g/L · last”, “VCD 10⁶ cells/mL · max” and “Viability % · min”.
+
+pH and RQ have no units. Show none for either metric. Use sentence case everywhere.
 
 ## Spacing — 4px base grid
 
@@ -66,7 +60,7 @@ Units live in the panel title and in the table header — never per cell, never 
 | 375 | Off-canvas sheet | 343 | 1 | 343 | 283 × 150 | 240 |
 | 1440 · Overlay | Sidebar 240 | 1152 | 1 | 1152 | 1058 × 250 | 340 |
 
-A grid row equalises to 258 where a footnote runs to two lines (the VCD panel names the run excluded by strict units). Skeleton panels use the identical geometry, so nothing reflows when data arrives.
+All panels in a grid row take height 258 when a footnote takes two lines. The VCD panel gives an example by naming the run that strict units exclude. Skeleton panels use the same geometry, so nothing reflows when data arrives.
 
 | Panel part | px |
 |---|---|
@@ -94,7 +88,7 @@ A grid row equalises to 258 where a footnote runs to two lines (the VCD panel na
 | Table header / row / cell padding | 30 / 33 / 6 × 10 |
 | Add column (dashed) | h 24 · pad 0 7 · r 4 |
 
-## Colour — the run’s slot
+## Color — the run’s slot
 
 | Slot | Run | Experiment · site | Duration |
 |---|---|---|---|
@@ -105,7 +99,9 @@ A grid row equalises to 258 where a footnote runs to two lines (the VCD panel na
 | --chart-5 | fp-mab-402_utrecht_1001 | FP-MAB-402 · Utrecht PD · aborted | 9 d 0 h |
 | --chart-6 | fp-mab-415_utrecht_1000 | FP-MAB-415 · Utrecht PD | 13 d 0 h |
 
-Slots are assigned on entry, never by identity across cohorts, and are freed when a run is removed — a re-added run takes the next free slot. --chart-4 is 3.2:1 on white, which is why a legend (the cohort strip) is mandatory and never optional. Runs 7–12 continue --chart-7, --chart-8, then the same eight at 1.5px dashed 6 3, with the dash stated in the chip.
+Compare assigns a slot when a run enters the cohort. Run identity across cohorts plays no part. Removing a run frees its slot. A run takes the next free slot when it rejoins. The --chart-4 slot has 3.2:1 contrast on white, so the cohort strip is mandatory as a legend.
+
+Runs 7–12 continue with --chart-7 and --chart-8, then reuse the same eight at 1.5px with a 6 3 dash pattern. The chip identifies the dash pattern.
 
 ## Tokens by element
 
@@ -121,12 +117,12 @@ Slots are assigned on entry, never by identity across cohorts, and are freed whe
 | Add runs / Add metric / Add column (dashed = add) | border dashed --border → --primary on hover; label --primary; hover bg --accent |
 | Segmented + alignment select | --card on --border; selected --accent/--accent-foreground; select border --input |
 | Panel card | --card, 1px --border, --radius-lg (8) |
-| Grid / axis rule / tick labels | --chart-grid / --border / --chart-axis (both Overlay axes use --chart-axis — an axis is never coloured, because colour is the run) |
-| Series | --chart-1…8 by cohort slot; Overlay second metric = same colour, dashed 3 2.5 |
+| Grid / axis rule / tick labels | --chart-grid / --border / --chart-axis (both Overlay axes use --chart-axis — an axis is never colored, because color is the run) |
+| Series | --chart-1…8 by cohort slot; Overlay second metric = same color, dashed 3 2.5 |
 | Event band + label | --event 6% fill, 1px --event leading edge, label 12px sans rotated 90° |
 | Linked cursor + t chip | --primary line and chip, --primary-foreground text, one dot per run ringed --card |
 | Hover card | --popover/--popover-foreground, --border, shadow --foreground 12%, --radius-md |
-| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad (mono 700, glyph + label, never colour alone) |
+| Quality glyphs | ✓ --quality-good · ! --quality-suspect · ✕ --quality-bad (mono 700, glyph + label, never color alone) |
 | Summary table | card --card/--border; header 12px --muted-foreground; sticky first column --card + 1px --border right edge; row hover --accent; numbers tabular right-aligned |
 | Sheet (Add runs, Cohort) | --card on --border, scrim flat navy rgba(15,23,32,.35), shadow --foreground 18% |
 | Cap line | --warning on --warning-bg, border --warning 40% — a limit, not an error, and never orange |
@@ -134,9 +130,9 @@ Slots are assigned on entry, never by identity across cohorts, and are freed whe
 | Skeleton blocks | --muted, r 4 (plot block --muted 62%) — static, no pulse |
 | Empty state | --card, dashed --border, icon + sentence --muted-foreground, action --primary |
 | Focus (all interactive) | 2px --ring outline, offset 2 (fields: 2px --ring 25% ring shadow) |
-| Motion | 120ms ease on background / border / colour only |
+| Motion | 120ms ease on background / border / color only |
 
-Orange budget on this screen: event bands and their labels. Nothing else — the header carries no orange, and the reserved --cta stays unspent, because Compare has no campaign action.
+Use orange only for event bands and their labels. Keep orange out of the header. Compare has no campaign action, so it leaves the reserved --cta unused.
 
 ## Parts — what an engineer builds each thing from
 
@@ -158,36 +154,42 @@ Orange budget on this screen: event bands and their labels. Nothing else — the
 | Loading / empty | DS SkeletonPanel in the real grid · DS EmptyState + a recent-cohorts Card |
 | Icons | @tabler/icons-react, inline SVG, stroke 1.75–2 |
 
-## Behaviour the screens assert
+## Behavior the screens assert
 
-- Cohort — 6 runs across two sites, cap 12. Each run holds its slot colour in the chip, every panel, the hover card and the table. Removing a run frees the slot; the cap is stated in the strip (“6 of 12 runs · colour is the run”) and in the sheet, and is never a hard stop: at 12 of 12 the result list stays live and adding asks which run to drop.
+- The cohort shows 6 runs across two sites. Each run keeps its slot color in its chip, every panel, the hover card and the table. Removing a run frees its slot.
 
-- Default view — Growth preset (viable cell density, viability, titer, IVCD), Grid layout, Align to inoculation, strict units. “Show all 23 metrics” is opt-in on Run detail and stays opt-in here.
+  The cap is 12. The strip (`“6 of 12 runs · colour is the run”`) and the sheet state the cap. At 12 of 12, the result list stays active. If the user adds a run at the cap, Compare asks which run to drop.
 
-- Shared x — elapsed hours from inoculation, one domain 0–336 h on every panel (the cohort’s longest run); each run’s line simply stops at its own duration. “Clock time” is a label swap, never a second axis; “Align to induction” re-zeroes each run at its own induction and collapses the induction band to a single rule at t = 0.
+- The default view uses the Growth preset (viable cell density, viability, titer, IVCD), Grid, Align to inoculation and strict units. The “Show all 23 metrics” option stays opt-in, as on Run detail.
 
-- Shared y per metric — one domain per metric across the cohort, so panels are comparable run to run; the domain is the union of the plotted runs, rounded to the tick step.
+- Every panel uses the same x-axis domain in elapsed hours from inoculation. The domain runs from 0–336 h (the cohort’s longest run). Each run’s line stops at its own duration. The “Clock time” option changes only the labels on that axis. The “Align to induction” option sets each run’s zero to its own induction. It reduces the induction band to one line at t = 0.
 
-- Linked cursor — one t for all panels, a mono t chip on each x-axis, one hover card on the panel under the pointer listing every run at that t with unit and quality glyph.
+- Each metric uses one y-axis domain across the cohort for run-to-run comparison. Take the union of the plotted runs and round the domain to the tick step.
 
-- Unit reconciliation — strict plots only runs whose stored unit matches the panel and names the excluded run in that panel’s footnote and in its table cell (“cells/mL”, never a bare dash); warn converts where a conversion exists and marks the converted series. Stored values never change.
+- The linked cursor uses one t for all panels. Each x-axis shows a mono t chip. One hover card on the panel under the pointer lists every run at that t with its unit and quality glyph.
 
-- Downsampling is a footnote — “showing 800 of 5,214 points per run · extrema preserved”; assay panels say “offline, no downsampling”. Never a banner.
+- Strict units plots only runs whose stored unit matches the panel. It names the excluded run in that panel’s footnote and in its table cell (“cells/mL”, never a bare dash). Warn converts units where a conversion exists and marks the converted series. Neither mode changes stored values.
 
-- Overlay — one chart, one axis group, two y-axes maximum: colour stays the run, line style separates the metric, and the footnote names the metrics that stay behind in Grid view.
+- Use only a footnote for downsampling (“showing 800 of 5,214 points per run · extrema preserved”). Assay panels say “offline, no downsampling”.
 
-- Loading — the skeleton is the real grid: same columns, gaps and panel heights, static, no pulse.
+- Overlay uses one chart, one axis group and at most two y-axes. Color identifies the run. Line style distinguishes metrics. The footnote names the metrics that stay in Grid view.
 
-- One run failed — a banner above the grid names the run and counts what rendered (“5 of 6 runs are plotted”) with Retry run; its chip goes dashed with an error glyph; its table cells read “not loaded”; every other run keeps rendering.
+- During loading, the skeleton matches the grid’s columns, gaps and panel heights. Keep it static without a pulse.
 
-- Empty — “Pick 2–12 runs to compare”, one sentence, one action, then recent cohorts, which restore runs, metrics and alignment together.
+- When one run fails, a banner above the grid names the run and counts the runs that rendered (`“5 of 6 runs are plotted”`). The banner offers Retry run. The failed run’s chip has a dashed border and an error glyph. Its table cells read “not loaded”. Every other run keeps rendering.
 
-- 375 — the cohort strip becomes a Sheet behind a trigger that still shows the six slot colours; Add stays visible in the header (no fixed overlay); panels stack one per row at the same 150px plot height; chip and preset rows scroll inside their own containers; the summary table scrolls in its container with the run column pinned. No horizontal page scroll at any width.
+- The empty state shows “Pick 2–12 runs to compare”, one sentence and one action. Recent cohorts follow and restore runs, metrics and alignment together.
 
-- Accessibility — every status and quality is glyph + label; each panel exposes a text summary and “View as table”; the cursor is keyboard-driven (← → steps t, ⇧ jumps to the next event band); 2px --ring focus on every control; 200% zoom drops to one panel column; reduced motion is already satisfied — nothing animates but colour.
+- At 375, the cohort strip becomes a Sheet. Its trigger still shows the six slot colors. Add stays visible in the header without a fixed overlay. Panels stack one per row and keep the 150px plot height. Chip and preset rows scroll inside their own containers. The summary table scrolls in its own container and keeps the run column pinned.
+
+  The page never scrolls horizontally at any width.
+
+- Show a glyph and label for every status and quality. Each panel exposes a text summary and “View as table”. Use ← → to step the cursor through t and ⇧ to jump to the next event band. Every control has a 2px --ring focus indicator. At 200% zoom, the grid uses one panel column. Only color animates, which meets the reduced motion requirement.
 
 ## A cohort strip, not a right rail
 
-The July reference kept runs in a fixed 300px right rail. At 1440 that rail costs the grid a whole panel column, and at 1024 it costs the grid entirely — for a control that is used in bursts (build the cohort, then read the charts for minutes) but priced continuously. The strip inverts that: the run list becomes the legend, one 26px row of chips that already has to be on screen for colour to be readable, and the act of adding runs — search, filters, statuses, the cap — moves into a Sheet that opens over the grid and closes again. Removing a run stays one click, where it was in the rail.
+The July reference kept runs in a fixed 300px right rail. The rail uses space the whole time. At 1440 it removes a panel column, and at 1024 it leaves no room for the grid. Users build a cohort in bursts and then read the charts for minutes.
 
-Two things follow. The panel grid keeps the full 1152 content width at 1440 and stays two columns at 1024, so a cohort of six is legible at both widths. And the cap becomes explainable in place: the strip states 6 of 12, the sheet states the consequence in words, and “Add runs” is the same primary action in the header, in the strip, in the empty state and at 375.
+The strip makes the run list the legend in one 26px row of chips. That row has to be visible for readers to interpret the colors. The Sheet holds the controls for adding runs, including search, filters, statuses and the cap. It opens over the grid and closes again. Removing a run still takes one click in the run list, as in the rail.
+
+The panel grid keeps the full 1152 content width at 1440. It keeps two columns at 1024. A cohort of six is legible at both widths. The strip states 6 of 12, and the sheet explains what happens at the cap. The primary action is “Add runs” in the header, the strip, the empty state and at 375.

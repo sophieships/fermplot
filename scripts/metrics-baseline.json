@@ -26,7 +26,7 @@
   "importlinter_ignores": 31,
   "session_commit_allowlist": 42,
   "review_rules_allowlist": 3,
-  "doc_style_exempt": 70,
+  "doc_style_exempt": 53,
   "depcruise_ignores": 8,
   "cross_feature_import_edges": 154
  }
