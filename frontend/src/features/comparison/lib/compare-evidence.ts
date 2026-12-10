@@ -142,7 +142,10 @@ export function compareEvidenceDraft(selection: CompareSelection): EvidenceHando
       );
     }
   }
-  if (!byTreatment && comparison.series.some((series) => series.downsampled)) {
+  const hasDownsampledSeries = comparison.series.some((series) =>
+    byTreatment ? series.original_point_count > SERIES_DEFAULT_POINT_BUDGET : series.downsampled
+  );
+  if (hasDownsampledSeries) {
     refusals.push(
       'Some series on screen are downsampled for display. The artifact records the point budget it is saved with, and the scientific values are computed before any reduction.'
     );
