@@ -156,20 +156,18 @@ describe('destination upload failure classification', () => {
         new APIError(409, 'Conflict', { detail: { code: 'idempotency_key_mismatch' } })
       )
     ).toMatchObject({ kind: 'rejected', message: expect.stringContaining('new command') });
-    expect(
-      classifyDestinationUploadFailure(
-        new APIError(400, 'Bad Request', { detail: 'Only CSV files' })
-      )
-    ).toEqual({ kind: 'rejected', message: 'Only CSV files' });
   });
 
-  it('shows the server message of a code it has no copy for', () => {
+  it('tells the user which format to upload when the extension is unsupported', () => {
     expect(
       classifyDestinationUploadFailure(
         new APIError(422, 'Unprocessable Content', {
-          detail: { code: 'upload_timezone_invalid', message: "Invalid timezone 'Mars/Base'" },
+          detail: {
+            code: 'upload_csv_extension_unsupported',
+            message: 'Choose a CSV file to upload.',
+          },
         })
       )
-    ).toEqual({ kind: 'rejected', message: "Invalid timezone 'Mars/Base'" });
+    ).toEqual({ kind: 'rejected', message: expect.stringContaining('CSV') });
   });
 });

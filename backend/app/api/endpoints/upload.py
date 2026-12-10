@@ -84,7 +84,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
@@ -258,6 +258,7 @@ def _upload_source(
                 LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED, message=TEXT, extension=TEXT
             ),
             refusals.coded_refusal(LAYOUT_WORKBOOK_PROFILE_REQUIRED, message=TEXT),
+            refusals.coded_refusal("upload_csv_extension_unsupported", message=TEXT),
             *ASSAY_READER_REFUSALS,
             *STATION_REFUSALS,
         ),
@@ -339,7 +340,12 @@ def upload_file(
                 )
             )
         if not file.filename.lower().endswith(STATION_EXTENSIONS):
-            raise HTTPException(400, "Only ZIP files are supported for an ambr250 station")
+            raise coded_refusal(
+                AmbrRefusal(
+                    "ambr_zip_extension_unsupported",
+                    "Only ZIP files are supported for an ambr250 station",
+                )
+            )
     elif ambr_options is not None:
         raise coded_refusal(
             AmbrRefusal(
@@ -349,11 +355,16 @@ def upload_file(
         )
     elif reader is not None:
         if not file.filename.lower().endswith(reader.extensions):
-            raise HTTPException(
-                400, f"Only {' and '.join(reader.extensions)} files are read with this reader"
+            raise coded_refusal(
+                CodedError(
+                    f"Only {' and '.join(reader.extensions)} files are read with this reader",
+                    code="assay_reader_extension_unsupported",
+                )
             )
     elif profile is None and not file.filename.lower().endswith(".csv"):
-        raise HTTPException(400, "Only CSV files are supported")
+        raise coded_refusal(
+            CodedError("Only CSV files are supported", code="upload_csv_extension_unsupported")
+        )
 
     if file.size is not None and file.size > upload_storage.MAX_FILE_SIZE:
         raise HTTPException(413, detail={"code": "upload_too_large"})
