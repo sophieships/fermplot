@@ -21,7 +21,7 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { NO_VALUE } from '@/lib/format-measurement';
-import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { formatTimestamp, formatTimestampIn, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { cn } from '@/lib/utils';
 
@@ -91,6 +91,12 @@ export function OverviewTab({ run }: { run: RunDetail }) {
   const detailLabelClassName = 'min-w-0 max-w-full break-words text-muted-foreground';
   const detailValueClassName =
     'mt-0.5 min-w-0 max-w-full break-words [overflow-wrap:anywhere] font-medium';
+  const showViewerTime =
+    run.timezone && run.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const runTimes = [
+    ['Start time', run.run_start_ts_utc],
+    ['End time', run.run_end_ts_utc],
+  ] as const;
 
   return (
     <div className="space-y-6">
@@ -139,18 +145,27 @@ export function OverviewTab({ run }: { run: RunDetail }) {
                 {modeLabel ?? run.operation_mode ?? 'Not declared'}
               </dd>
             </div>
-            <div className={detailItemClassName}>
-              <dt className={detailLabelClassName}>Start time</dt>
-              <dd className={detailValueClassName} title={timestampTitle(run.run_start_ts_utc)}>
-                {formatTimestamp(run.run_start_ts_utc)}
-              </dd>
-            </div>
-            <div className={detailItemClassName}>
-              <dt className={detailLabelClassName}>End time</dt>
-              <dd className={detailValueClassName} title={timestampTitle(run.run_end_ts_utc)}>
-                {formatTimestamp(run.run_end_ts_utc)}
-              </dd>
-            </div>
+            {runTimes.map(([label, timestamp]) => (
+              <div key={label} className={detailItemClassName}>
+                <dt className={detailLabelClassName}>{label}</dt>
+                <dd
+                  className={detailValueClassName}
+                  title={run.timezone ? undefined : timestampTitle(timestamp)}
+                >
+                  {run.timezone
+                    ? formatTimestampIn(timestamp, run.timezone)
+                    : formatTimestamp(timestamp)}
+                  {showViewerTime && timestamp && (
+                    <span
+                      className="block font-normal text-muted-foreground"
+                      title={timestampTitle(timestamp)}
+                    >
+                      {formatTimestamp(timestamp)} (your time)
+                    </span>
+                  )}
+                </dd>
+              </div>
+            ))}
             <div className={detailItemClassName}>
               <dt className={detailLabelClassName}>Created</dt>
               <dd className={detailValueClassName} title={timestampTitle(run.created_at)}>
