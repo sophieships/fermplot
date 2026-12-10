@@ -47,10 +47,14 @@ DecimalRead = Annotated[
             "type": "string",
             "anyOf": [
                 {
+                    "type": "string",
                     "pattern": r"^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$",
-                    "allOf": [{"pattern": r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"}],
+                    "allOf": [{"type": "string", "pattern": r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"}],
                 },
-                {"pattern": r"^-?(?:0|[1-9](?:\.[0-9]+)?)E[+-][1-9][0-9]*$"},
+                {
+                    "type": "string",
+                    "pattern": r"^-?(?:0|[1-9](?:\.[0-9]+)?)E[+-][1-9][0-9]*$",
+                },
             ],
         },
         mode="serialization",
