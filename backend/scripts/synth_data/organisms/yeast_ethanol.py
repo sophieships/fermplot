@@ -721,7 +721,7 @@ def _signatures(
         "diauxic_shift_h": diauxic_shift_h,
         "final_viability_percent": round(final["Viability (%)"], 2),
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 2),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 2.0), 2),
+        "min_do_percent": result.minimum_do_percent(),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "sample_count": len(result.sample_times_h),
     }

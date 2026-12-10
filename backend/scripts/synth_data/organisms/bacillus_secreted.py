@@ -577,16 +577,12 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
     feed_rq = [v for t, v in rq if feed_start <= t < nitrogen_limitation_h]
     production_rq = [v for t, v in rq if t >= nitrogen_limitation_h]
     feed_rows = [r for r in rows if r["Time (h)"] >= feed_start]
-    delivered_feed_kg = (
-        feed_rows[-1]["Glucose Delivered (kg)"] - feed_rows[0]["Glucose Delivered (kg)"]
-    )
-    feed_hours = max(feed_rows[-1]["Time (h)"] - feed_rows[0]["Time (h)"], 1e-9)
-    mean_feed_g_l_h = (
-        delivered_feed_kg
-        * 1000.0
-        / feed_hours
-        / max(window_mean(feed_rows, "Vessel Volume (L)", feed_start, recipe.duration_h), 1e-9)
-    )
+    mean_feed_g_l_h = 0.0
+    if len(feed_rows) > 1:
+        delivered = feed_rows[-1]["Glucose Delivered (kg)"] - feed_rows[0]["Glucose Delivered (kg)"]
+        feed_hours = max(feed_rows[-1]["Time (h)"] - feed_rows[0]["Time (h)"], 1e-9)
+        mean_volume = window_mean(feed_rows, "Vessel Volume (L)", feed_start, recipe.duration_h)
+        mean_feed_g_l_h = delivered * 1000.0 / feed_hours / max(mean_volume, 1e-9)
     recorded = {
         **result.recorded,
         "feed_rate_g_l_h": round(mean_feed_g_l_h, 3),
@@ -614,7 +610,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "rq_mean_feed": round(float(np.mean(feed_rq)), 3) if feed_rq else None,
         "rq_mean_production": round(float(np.mean(production_rq)), 3) if production_rq else None,
         "peak_our_mmol_per_l_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 2),
-        "min_do_percent": round(min(r["DO (%)"] for r in rows if r["Time (h)"] > 2.0), 2),
+        "min_do_percent": result.minimum_do_percent(),
         "max_co2_offgas_percent": round(max(r["CO2 (%)"] for r in rows), 3),
         "max_dcw_g_per_L": round(max(r["Dry Cell Weight (g/L)"] for r in rows), 3),
         "sample_count": len(result.sample_times_h),
