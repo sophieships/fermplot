@@ -123,6 +123,7 @@ export default function CompareView() {
     comparison,
     loading,
     error,
+    limitError,
     fallbackNotice,
     reload,
     runsById,
@@ -130,7 +131,7 @@ export default function CompareView() {
     failedRunIds,
     cohort,
     treatments,
-    homeExperiments,
+    experimentId,
     panels,
     xDomain,
     eventBands,
@@ -162,6 +163,7 @@ export default function CompareView() {
       (!loading &&
         !metricsLoading &&
         !error &&
+        !limitError &&
         !metricsError &&
         columns.some((column) => !plottedCodes.includes(column.metricCode))));
 
@@ -266,6 +268,7 @@ export default function CompareView() {
       onExportLongCsv={exportLongCsv}
       onShare={share}
       exportDisabled={panels.length === 0}
+      csvDisabled={group === 'treatment'}
       saveEvidence={
         <SaveEvidenceDialog
           variant="default"
@@ -307,7 +310,7 @@ export default function CompareView() {
       cohort={cohort}
       cap={comparisonRunLimit(group)}
       group={group}
-      experimentId={homeExperiments.length === 1 ? homeExperiments[0] : undefined}
+      experimentId={experimentId}
       treatments={treatments}
       onApply={params.setRuns}
     />
@@ -387,7 +390,7 @@ export default function CompareView() {
           viewMode={viewMode}
           onViewModeChange={params.setViewMode}
           group={group}
-          multipleHomeExperiments={homeExperiments.length > 1}
+          runCount={selectedRunIds.length}
           onGroupChange={params.setGroup}
         />
       </div>
@@ -440,7 +443,11 @@ export default function CompareView() {
             />
           </div>
         )}
-        {(metricsError || error) && !comparison ? (
+        {limitError ? (
+          <Alert variant="error">
+            <AlertDescription>{limitError}</AlertDescription>
+          </Alert>
+        ) : (metricsError || error) && !comparison ? (
           <LoadError
             error={metricsError ?? (error ? withRunNames(error, runNames) : null)}
             onRetry={retryFailed}
@@ -472,6 +479,7 @@ export default function CompareView() {
           <CompareOverlay
             panels={panels}
             cohortRunCount={treatments.length || selectedRunIds.length}
+            group={group}
             xDomain={xDomain}
             xMode={axisMode}
             clockOriginMs={axisMode === 'clock' ? 0 : null}
@@ -483,6 +491,7 @@ export default function CompareView() {
           <CohortPanelGrid
             panels={panels}
             cohortRunCount={treatments.length || selectedRunIds.length}
+            group={group}
             groupId="compare-cohort"
             xDomain={xDomain}
             xMode={axisMode}
@@ -492,7 +501,7 @@ export default function CompareView() {
             slotColor={slotColor}
             highlightRunId={highlight.runId}
             onExportPanel={exportPanel}
-            onExportCsv={exportCsv}
+            onExportCsv={group === 'run' ? exportCsv : undefined}
             onViewAsTable={setTableCode}
           />
         )}
@@ -547,6 +556,7 @@ export default function CompareView() {
         <CohortTableSheet
           panel={panels.find((panel) => panel.code === tableCode) ?? null}
           xMode={axisMode}
+          csvAvailable={group === 'run'}
           clockOriginMs={axisMode === 'clock' ? 0 : null}
           onOpenChange={(open) => !open && setTableCode(null)}
         />

@@ -31,6 +31,7 @@ interface CohortTableSheetProps {
   panel: CohortPanel | null;
   xMode: RunTimeAxisMode;
   clockOriginMs: number | null;
+  csvAvailable?: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -54,6 +55,7 @@ export function CohortTableSheet({
   panel,
   xMode,
   clockOriginMs,
+  csvAvailable = true,
   onOpenChange,
 }: CohortTableSheetProps) {
   const all = useMemo(() => (panel ? cohortTableRows(panel) : []), [panel]);
@@ -106,7 +108,7 @@ export function CohortTableSheet({
       }
       description={
         all.length > rows.length
-          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series. Export the panel as CSV for all of them.`
+          ? `First ${formatCount(rows.length)} of ${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series.${csvAvailable ? ' Export the panel as CSV for all of them.' : ''}`
           : `${formatCount(all.length)} observations, across ${panel?.series.length ?? 0} independent series, as plotted.`
       }
       columns={columns}

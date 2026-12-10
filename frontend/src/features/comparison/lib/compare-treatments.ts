@@ -22,6 +22,11 @@ export interface CohortTreatment extends RunStyle {
 type TreatmentGrid = NonNullable<RunComparisonResponse['treatment_grids']>[number];
 type TreatmentLine = NonNullable<RunComparisonResponse['treatment_series']>[number];
 
+export function treatmentExperimentId(comparison: RunComparisonResponse): string | undefined {
+  const homeRun = comparison.treatments?.find(({ kind }) => kind !== 'reference_run')?.run_ids[0];
+  return comparison.runs.find(({ id }) => id === homeRun)?.experiment_id ?? undefined;
+}
+
 export function cohortTreatments(comparison: RunComparisonResponse): CohortTreatment[] {
   const treatments = comparison.treatments ?? [];
   const ids = treatments.map(({ id }) => id);
@@ -130,6 +135,15 @@ export function treatmentPanels(
       const series = byPanel
         .get(grid.panel_id)!
         .map((line) => meanSeries(line, grid, byTreatment.get(line.treatment_id)!, tolerance));
+      const excluded = matching
+        .filter((other) => plottedUnit(other) !== plottedUnit(grid))
+        .flatMap((other) =>
+          byPanel.get(other.panel_id)!.map(({ treatment_id }) => ({
+            runId: treatment_id,
+            runName: byTreatment.get(treatment_id)!.name,
+            unit: other.panel.unit_symbol,
+          }))
+        );
       return {
         code: index === 0 ? metricCode : grid.panel_id,
         metricCode,
@@ -141,7 +155,7 @@ export function treatmentPanels(
         alignmentOrigin: frame === 'anchor_relative' ? 0 : undefined,
         canUseRunAnnotations: frame === 'anchor_relative',
         series,
-        excluded: [],
+        excluded,
         converted: [],
         yDomain: numericExtent(
           series.flatMap(({ samples }) =>

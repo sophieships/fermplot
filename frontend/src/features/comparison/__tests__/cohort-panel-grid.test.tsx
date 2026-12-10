@@ -171,6 +171,23 @@ const PANEL: CohortPanel = {
   offline: false,
 };
 
+it('reports table truncation without offering an unavailable CSV export', () => {
+  const [series] = PANEL.series;
+  const samples = Array.from({ length: 501 }, (_, hours) => ({ ...series.samples[0], hours }));
+  render(
+    <CohortTableSheet
+      panel={{ ...PANEL, series: [{ ...series, samples }] }}
+      xMode="relative"
+      clockOriginMs={null}
+      csvAvailable={false}
+      onOpenChange={vi.fn()}
+    />
+  );
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+    'First 500 of 501 observations, across 1 independent series.'
+  );
+});
+
 function renderGrid(
   panels: CohortPanel[],
   clock: { xMode: 'relative' | 'clock'; clockOriginMs: number | null } = {

@@ -8,7 +8,8 @@ import { assignRunStyles } from '@/lib/run-styles';
 import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
 import {
   type ComparisonGroup,
-  MAX_TREATMENT_RUNS,
+  comparisonRunLimit,
+  RUN_COMPARISON_LIMIT_MESSAGE,
   TREATMENT_COMPARISON_LIMIT_MESSAGE,
 } from '@/lib/validation/runs.schema';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';
@@ -16,7 +17,12 @@ import { comparisonPlotSeries } from '../lib/compare-assay-series';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
 import { bandsInDomain, bandsNarrowerThanHalf, cohortEventBands } from '../lib/compare-events';
 import type { CompareColumn } from '../lib/compare-summary';
-import { type CohortTreatment, cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
+import {
+  type CohortTreatment,
+  cohortTreatments,
+  treatmentExperimentId,
+  treatmentPanels,
+} from '../lib/compare-treatments';
 import { type ComparisonEmptyState, comparisonEmptyState } from '../lib/comparison-empty-state';
 import {
   type ComparisonExclusionGroup,
@@ -56,6 +62,7 @@ export interface CohortPanelsResult {
   comparison: RunComparisonResponse | null;
   loading: boolean;
   error: string | null;
+  limitError: string | null;
   fallbackNotice: string | null;
   reload: () => void;
   runsById: ReadonlyMap<string, RunSummary>;
@@ -63,7 +70,7 @@ export interface CohortPanelsResult {
   failedRunIds: ReadonlySet<string>;
   cohort: CohortRun[];
   treatments: CohortTreatment[];
-  homeExperiments: string[];
+  experimentId?: string;
   panels: CohortPanel[];
   xDomain: [number, number] | null;
   eventBands: MetricPanelEventBand[];
@@ -81,11 +88,13 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
   const { runIds, selectedMetrics, preset, showAll, alignment, units, runSlots, runCache } = input;
   const group = input.group ?? 'run';
   const limitError =
-    group === 'treatment' && runIds.length > MAX_TREATMENT_RUNS
-      ? TREATMENT_COMPARISON_LIMIT_MESSAGE
+    runIds.length > comparisonRunLimit(group)
+      ? group === 'treatment'
+        ? TREATMENT_COMPARISON_LIMIT_MESSAGE
+        : RUN_COMPARISON_LIMIT_MESSAGE
       : null;
   const axisMode = alignmentAxisMode(alignment);
-  const metricCatalog = useCohortMetrics(runIds, group, limitError === null);
+  const metricCatalog = useCohortMetrics(runIds, limitError === null);
 
   const metrics = metricCatalog.metrics;
   const availableCodes = useMemo(() => metrics.map((metric) => metric.code), [metrics]);
@@ -134,15 +143,6 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     for (const run of comparison?.runs ?? []) map.set(String(run.id), run);
     return map;
   }, [runCache, metricCatalog.runs, comparison]);
-
-  const homeExperiments = [
-    ...new Set(
-      runIds.flatMap((id) => {
-        const home = runsById.get(id)?.experiment_id;
-        return home ? [home] : [];
-      })
-    ),
-  ];
 
   const runNames = useMemo(() => {
     const names = new Map<string, string>();
@@ -268,7 +268,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     cappedOut,
     comparison,
     loading,
-    error: limitError ?? error,
+    error,
+    limitError,
     fallbackNotice,
     reload,
     runsById,
@@ -276,7 +277,8 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     failedRunIds,
     cohort,
     treatments,
-    homeExperiments,
+    experimentId:
+      group === 'treatment' && comparison ? treatmentExperimentId(comparison) : undefined,
     panels,
     xDomain,
     eventBands,

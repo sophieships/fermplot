@@ -176,7 +176,7 @@ export function useComparisonParams(): ComparisonParamsApi {
     setAlignment: (alignment, occurrence) =>
       write({
         [ALIGN_PARAM]: alignment === DEFAULT_COMPARE_ALIGNMENT ? null : alignment,
-        ...(alignment === 'clock' ? { [GROUP_PARAM]: null } : {}),
+        ...(alignment === 'clock' || params.group === 'run' ? { [GROUP_PARAM]: null } : {}),
         [OCCURRENCE_PARAM]: occurrence === undefined ? null : String(occurrence),
       }),
     setViewMode: (mode) => write({ [VIEW_PARAM]: mode === 'grid' ? null : mode }),

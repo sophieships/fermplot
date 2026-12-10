@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { comparisonResponseFixture } from '@/__tests__/fixtures/run';
-import { cohortHoverRows } from '../lib/compare-cohort';
+import { cohortHoverRows, cohortUnitNote } from '../lib/compare-cohort';
 import { cohortTreatments, treatmentPanels } from '../lib/compare-treatments';
 
 it('plots treatment means and gaps on the assay grid with a count at each point', () => {
@@ -65,4 +65,52 @@ it('plots treatment means and gaps on the assay grid with a count at each point'
   expect(rowAt(-1.1).nearby).toBe(false);
   expect(rowAt(2).value).toBeNull();
   expect(rowAt(4).pointNote).toBe('5.00 · mean of 1 run');
+});
+
+it('names the treatment excluded from the majority unit panel', () => {
+  const treatments = [
+    { id: 'low', label: 'pH 6', run_ids: ['a', 'b'] },
+    { id: 'high', label: 'pH 7', run_ids: ['c'] },
+  ];
+  const comparison = comparisonResponseFixture({
+    treatments: treatments.map((treatment) => ({
+      ...treatment,
+      kind: 'planned',
+      factor_values: [],
+    })),
+    treatment_grids: treatments.map(({ id }, index) => ({
+      panel_id: id,
+      panel: {
+        metric_code: 'titer',
+        metric_id: 'titer',
+        metric_version: 1,
+        unit_id: null,
+        unit_symbol: index === 0 ? 'g/L' : 'mg/L',
+        method: null,
+        basis: null,
+        source_kind: 'timeseries',
+        frame: 'run_relative',
+      },
+      times: [0],
+    })),
+    treatment_series: treatments.map(({ id, run_ids }) => ({
+      panel_id: id,
+      treatment_id: id,
+      run_ids,
+      excluded_runs: [],
+      n: [run_ids.length],
+      mean: [4.1],
+      sd: [null],
+      min: [null],
+      max: [null],
+    })),
+  });
+  const [panel] = treatmentPanels(
+    { comparison, metricCodes: ['titer'], runIds: ['a', 'b', 'c'], units: 'strict' },
+    cohortTreatments(comparison)
+  );
+  expect(panel.series.map(({ seriesName }) => seriesName)).toEqual(['pH 6']);
+  expect(cohortUnitNote(panel, 'strict')).toBe(
+    '1 series excluded from this axis: pH 7 reports mg/L'
+  );
 });

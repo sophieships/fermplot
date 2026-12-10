@@ -10,7 +10,8 @@ import { chooseOption } from '@/__tests__/select-option';
 import { buildMetricPanelOption } from '@/components/charts/metric-panel-option';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { decodeComparison } from '@/lib/api/endpoints/run-series';
-import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
+import { runsAPI } from '@/lib/api/endpoints/runs';
+import { APIError } from '@/lib/api/errors';
 import CompareView from '../compare-view';
 import { cohortHoverRows, cohortPanels } from '../lib/compare-cohort';
 import { assaySeries } from './compare-assay-fixtures';
@@ -19,6 +20,7 @@ import {
   comparison,
   fakeTimerUser,
   mockCompareRuns,
+  mockTreatments,
   RUN_A,
   RUN_B,
   renderView,
@@ -139,92 +141,7 @@ describe('Compare derived gas series', () => {
 });
 
 describe('Compare treatment mean lines', () => {
-  type Grid = NonNullable<RunComparisonResponse['treatment_grids']>[number];
-  const grid: Grid = {
-    panel_id: 'titer',
-    panel: {
-      metric_id: RUN_A,
-      metric_code: 'product_concentration',
-      metric_version: 1,
-      unit_id: null,
-      unit_symbol: 'g/L',
-      method: null,
-      basis: null,
-      frame: 'run_relative',
-      source_kind: 'timeseries',
-    },
-    times: [0, 12],
-  };
-
-  function mockTreatments(sizes: readonly number[], withAssay = false) {
-    let nextId = 0;
-    const treatments = sizes.map((size, index) => ({
-      id: `setpoint-${index + 1}`,
-      label: `Setpoint ${index + 1}`,
-      kind: 'planned' as const,
-      factor_values: [],
-      run_ids: Array.from(
-        { length: size },
-        () => `00000000-0000-4000-8000-${String(++nextId).padStart(12, '0')}`
-      ),
-    }));
-    const ids = treatments.flatMap(({ run_ids }) => run_ids);
-    const raw = comparison([], ids);
-    const grids: Grid[] = withAssay
-      ? [
-          grid,
-          {
-            ...grid,
-            panel_id: 'glucose',
-            panel: {
-              ...grid.panel,
-              metric_id: RUN_B,
-              metric_code: 'glucose',
-              source_kind: 'assay',
-            },
-          },
-        ]
-      : [grid];
-    const metrics = withAssay
-      ? [
-          ...raw.metrics,
-          { ...raw.metrics[0], variable_name: 'glucose', variable_display_name: 'Glucose' },
-        ]
-      : raw.metrics;
-    const grouped: RunComparisonResponse = {
-      ...raw,
-      metrics,
-      request: { ...raw.request, group_by: 'treatment' },
-      alignment: { ...raw.alignment, interpolation: 'linear_bracketed' },
-      treatments,
-      treatment_grids: grids,
-      treatment_series: grids.flatMap(({ panel_id }) =>
-        treatments.map(({ id, run_ids }, index) => {
-          const members = panel_id === 'glucose' ? run_ids.slice(0, -1) : run_ids;
-          return {
-            panel_id,
-            treatment_id: id,
-            run_ids: members,
-            excluded_runs: run_ids
-              .slice(members.length)
-              .map((run_id) => ({ run_id, reason: 'no_readings' })),
-            n: [members.length, members.length],
-            mean: [4.1 + index, 5 + index],
-            sd: [null, null],
-            min: [null, null],
-            max: [null, null],
-          };
-        })
-      ),
-    };
-    mockCompareRuns.runsAPI.compare.mockImplementation(async (request) =>
-      request.group_by === 'treatment' ? grouped : { ...raw, metrics }
-    );
-    return {
-      grouped,
-      search: `runs=${ids.join(',')}&align=elapsed&group=treatment&metrics=${metrics.map(({ variable_name }) => variable_name).join(',')}`,
-    };
-  }
+  afterEach(() => vi.unstubAllGlobals());
 
   it('draws four mean lines for FP-510, each with three runs', async () => {
     const { search } = mockTreatments([3, 3, 3, 3]);
@@ -261,6 +178,14 @@ describe('Compare treatment mean lines', () => {
     ).toEqual([12, 12, 4]);
     expect(requests.at(-1)).toMatchObject({ group_by: 'treatment' });
     expect(requests.at(-1)?.run_ids).toHaveLength(28);
+    const perRun = screen.getByRole('radio', { name: 'Per run' });
+    expect(perRun).toBeDisabled();
+    expect(perRun).toHaveAccessibleDescription('Per run and Clock time accept up to 12 runs.');
+    await userEvent.click(screen.getByRole('combobox', { name: 'Time alignment' }));
+    expect(screen.getByRole('option', { name: 'Clock time' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
   });
 
   it('disables By treatment under clock alignment and gives the reason', async () => {
@@ -282,8 +207,80 @@ describe('Compare treatment mean lines', () => {
     expect(within(await screen.findByTestId('treatment-strip')).getByText('n = 1')).toBeVisible();
   });
 
+  it('disables cohort CSV and leaves only the PNG export on a treatment panel', async () => {
+    const { search } = mockTreatments([3]);
+    await renderView(<CompareView />, search);
+    await screen.findByTestId('cohort-panel-grid');
+    expect(screen.getByRole('button', { name: /^Export$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Product Concentration panel menu' }));
+    const menu = within(await screen.findByRole('menu'));
+    expect(menu.getByRole('menuitem', { name: 'Export PNG' })).toBeEnabled();
+    expect(menu.queryByRole('menuitem', { name: /Export CSV/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['grid', 'Glucose', /independent series in 1 treatment/],
+    ['overlay', 'Overlay — one axis group', /metrics for 1 treatment/],
+  ])('names treatments in the %s panel count and plot label', async (view, heading, label) => {
+    const { search } = mockTreatments([3, 1], { withAssay: true });
+    await renderView(
+      <CompareView />,
+      `${search.split('&metrics=')[0]}&metrics=glucose&view=${view}`
+    );
+    const panel = await screen.findByRole('region', { name: heading });
+    expect(panel).toHaveTextContent('1 of 2 treatments');
+    expect(within(panel).getByRole('img', { name: label })).toBeInTheDocument();
+  });
+
+  it('compares a cross-experiment reference and uses the confirmed home in Add runs', async () => {
+    const { grouped, search } = mockTreatments([1, 2], { withReference: true });
+    const fetchMock = vi.fn<typeof fetch>(async (url) =>
+      String(url).endsWith('/treatments?limit=200&offset=0')
+        ? jsonResponse({ treatments: grouped.treatments, total: 2, limit: 200, offset: 0 })
+        : jsonResponse({ experiments: [], total: 0, limit: 200, offset: 0 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await renderView(<CompareView />, search.replace('&group=treatment', ''));
+    await waitFor(() =>
+      expect(mockCompareRuns.runsAPI.compare).toHaveBeenCalledWith(
+        expect.objectContaining({ group_by: 'run' }),
+        expect.anything()
+      )
+    );
+    const toggle = screen.getByRole('radio', { name: 'By treatment' });
+    expect(toggle).toBeEnabled();
+    await userEvent.click(toggle);
+    const strip = within(await screen.findByTestId('treatment-strip'));
+    expect(strip.getByText('n = 1')).toBeVisible();
+    await userEvent.click(strip.getByRole('button', { name: 'Add runs' }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/experiments/00000000-0000-4000-8000-0000000000cd/treatments'),
+        expect.anything()
+      )
+    );
+  });
+
+  it('shows the server reason for an unrelated treatment cohort', async () => {
+    const { search } = mockTreatments([1, 2], { withReference: true });
+    const message = 'Each run must be a home or current reference run of one experiment.';
+    const compare = mockCompareRuns.runsAPI.compare;
+    const respond = compare.getMockImplementation()!;
+    compare.mockImplementation(async (request, options) => {
+      if (request.group_by === 'treatment') {
+        throw new APIError(422, 'Unprocessable Content', {
+          detail: { code: 'comparison_treatment_experiments', message },
+        });
+      }
+      return respond(request, options);
+    });
+    await renderView(<CompareView />, search);
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
   it('shows two contributors for the missing assay and three for the channel in overlay', async () => {
-    const { search } = mockTreatments([3], true);
+    const { search } = mockTreatments([3, 1], { withAssay: true });
     await renderView(<CompareView />, `${search}&view=overlay`);
     const overlay = await screen.findByTestId('compare-overlay');
     vi.spyOn(overlay, 'getBoundingClientRect').mockReturnValue(

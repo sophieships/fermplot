@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { metricNameWithoutUnit } from '@/lib/units';
-import { type ComparisonGroup, MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 // Only the metric list is needed, so the request asks for the smallest series the endpoint
@@ -28,24 +28,18 @@ function metricOption(metric: RunComparisonResponse['metrics'][number]): Plottab
   };
 }
 
-export function useCohortMetrics(
-  runIds: readonly string[],
-  group: ComparisonGroup,
-  enabled: boolean
-): CohortMetrics {
+export function useCohortMetrics(runIds: readonly string[], enabled: boolean): CohortMetrics {
   const { scopeKey } = useCurrentUser();
-  const batchSize =
-    group === 'treatment' ? Math.min(runIds.length, MAX_COMPARISON_RUNS) : runIds.length;
   const query = useQuery({
-    queryKey: ['cohort-metrics', scopeKey, runIds, batchSize],
+    queryKey: ['cohort-metrics', scopeKey, runIds],
     queryFn: ({ signal }) => {
       // Small per-run reads discover metrics without aggregating unselected treatment readings.
       const requests = [];
-      for (let offset = 0; offset < runIds.length; offset += batchSize) {
+      for (let offset = 0; offset < runIds.length; offset += MAX_COMPARISON_RUNS) {
         requests.push(
           runsAPI.compare(
             {
-              run_ids: runIds.slice(offset, offset + batchSize),
+              run_ids: runIds.slice(offset, offset + MAX_COMPARISON_RUNS),
               max_points_per_series: CATALOG_POINTS_PER_SERIES,
               event_anchor_kind: null,
             },

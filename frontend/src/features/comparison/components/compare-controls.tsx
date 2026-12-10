@@ -26,7 +26,11 @@ import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
 import type { MetricPresetId } from '@/lib/metric-presets';
 import { humanizeCode } from '@/lib/status';
-import type { ComparisonGroup } from '@/lib/validation/runs.schema';
+import {
+  type ComparisonGroup,
+  MAX_COMPARISON_RUNS,
+  RUN_COMPARISON_LIMIT_MESSAGE,
+} from '@/lib/validation/runs.schema';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 
 interface CompareControlsProps {
@@ -45,7 +49,7 @@ interface CompareControlsProps {
   viewMode: ComparisonViewMode;
   onViewModeChange: (mode: ComparisonViewMode) => void;
   group: ComparisonGroup;
-  multipleHomeExperiments: boolean;
+  runCount: number;
   onGroupChange: (group: ComparisonGroup) => void;
 }
 
@@ -65,16 +69,14 @@ export function CompareControls({
   viewMode,
   onViewModeChange,
   group,
-  multipleHomeExperiments,
+  runCount,
   onGroupChange,
 }: CompareControlsProps) {
   const groupReasonId = useId();
+  const limitReasonId = useId();
+  const perRunDisabled = runCount > MAX_COMPARISON_RUNS;
   const groupReason =
-    alignment === 'clock'
-      ? 'By treatment requires elapsed time or event alignment.'
-      : multipleHomeExperiments
-        ? 'By treatment requires runs from one experiment.'
-        : null;
+    alignment === 'clock' ? 'By treatment requires elapsed time or event alignment.' : null;
   const activeKind =
     alignment === 'auto' ? appliedKind : compareAlignmentOption(alignment).eventAnchor;
   const { data: kinds = [] } = useRunFactCatalog('eventKinds', Object.keys(events).length > 0);
@@ -95,13 +97,22 @@ export function CompareControls({
         value={alignment}
         onValueChange={(value) => onAlignmentChange(parseCompareAlignment(value))}
       >
-        <SelectTrigger size="compact" aria-label="Time alignment" data-testid="alignment-select">
+        <SelectTrigger
+          size="compact"
+          aria-label="Time alignment"
+          aria-describedby={perRunDisabled ? limitReasonId : undefined}
+          data-testid="alignment-select"
+        >
           <IconClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
           <SelectValue>{compareAlignmentOption(alignment, currentLabel).label}</SelectValue>
         </SelectTrigger>
         <SelectContent>
           {compareAlignmentChoices(alignment, events, kinds).map((option) => (
-            <SelectItem key={option.id} value={option.id}>
+            <SelectItem
+              key={option.id}
+              value={option.id}
+              disabled={option.id === 'clock' && perRunDisabled}
+            >
               {option.label}
             </SelectItem>
           ))}
@@ -128,7 +139,7 @@ export function CompareControls({
         </Select>
       )}
 
-      <span className="flex shrink-0 items-center gap-1.5 max-sm:order-first">
+      <span className="flex shrink-0 items-center gap-1.5 max-sm:order-first max-sm:max-w-72 max-sm:flex-wrap">
         <span className="text-xs text-muted-foreground">Lines</span>
         <ToggleGroup
           type="single"
@@ -138,14 +149,25 @@ export function CompareControls({
           aria-label="Lines"
           aria-describedby={groupReason ? groupReasonId : undefined}
         >
-          <ToggleGroupItem value="run">Per run</ToggleGroupItem>
+          <ToggleGroupItem
+            value="run"
+            disabled={perRunDisabled}
+            aria-describedby={perRunDisabled ? limitReasonId : undefined}
+          >
+            Per run
+          </ToggleGroupItem>
           <ToggleGroupItem value="treatment" disabled={groupReason !== null}>
             By treatment
           </ToggleGroupItem>
         </ToggleGroup>
         {groupReason && (
-          <span id={groupReasonId} className="text-xs text-muted-foreground">
+          <span id={groupReasonId} className="text-xs text-muted-foreground max-sm:basis-full">
             {groupReason}
+          </span>
+        )}
+        {perRunDisabled && (
+          <span id={limitReasonId} className="text-xs text-muted-foreground max-sm:basis-full">
+            {RUN_COMPARISON_LIMIT_MESSAGE}
           </span>
         )}
       </span>

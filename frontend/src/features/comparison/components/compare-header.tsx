@@ -21,6 +21,7 @@ interface CompareHeaderProps {
   onExportLongCsv: () => void;
   onShare: () => void;
   exportDisabled: boolean;
+  csvDisabled: boolean;
   saveEvidence?: React.ReactNode;
 }
 
@@ -34,6 +35,7 @@ export function CompareHeader({
   onExportLongCsv,
   onShare,
   exportDisabled,
+  csvDisabled,
   saveEvidence,
 }: CompareHeaderProps) {
   return (
@@ -49,17 +51,17 @@ export function CompareHeader({
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="secondary" disabled={exportDisabled}>
+                <Button variant="secondary" disabled={exportDisabled || csvDisabled}>
                   <IconDownload aria-hidden="true" />
                   Export
                   <IconChevronDown aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={onExportBundle}>
+                <DropdownMenuItem disabled={csvDisabled} onSelect={onExportBundle}>
                   CSV, one column per run and metric
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={onExportLongCsv}>
+                <DropdownMenuItem disabled={csvDisabled} onSelect={onExportLongCsv}>
                   CSV, one row per reading
                 </DropdownMenuItem>
               </DropdownMenuContent>
