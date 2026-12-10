@@ -598,7 +598,7 @@ requires-dist = [
     { name = "pandas", specifier = "==3.1.2" },
     { name = "passlib", extras = ["argon2"], specifier = "==1.9.5" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
-    { name = "pydantic", specifier = ">=2.12" },
+    { name = "pydantic", specifier = ">=2.14" },
     { name = "pyjwt", specifier = "==2.15.1" },
     { name = "python-calamine", specifier = "==0.10.0" },
     { name = "python-dotenv", specifier = "==1.2.4" },

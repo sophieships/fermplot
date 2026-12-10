@@ -4,8 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.quality import ASSAY_QUALITY_BEFORE_RULES, MeasurementQuality
 from app.core.withdrawal_kinds import WithdrawalKind

@@ -4,7 +4,7 @@ from datetime import UTC
 from typing import Any
 from uuid import UUID
 
-from pydantic.experimental.missing_sentinel import MISSING
+from pydantic import MISSING
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
