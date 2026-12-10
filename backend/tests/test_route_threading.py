@@ -13,8 +13,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
-from app.auth import get_authorization_context
-from app.core import auth
+from app.auth import authentication, get_authorization_context
 from app.db.database import get_db, get_scientific_db
 from app.main import app
 
@@ -110,7 +109,7 @@ def test_slow_summary_route_does_not_block_health(
 def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPatch):
     auth_started = threading.Event()
     health_received = threading.Event()
-    resolve_disabled_principal = auth._resolve_disabled_principal
+    resolve_disabled_principal = authentication._resolve_disabled_principal
 
     def slow_resolve_disabled_principal(db, request):
         auth_started.set()
@@ -126,7 +125,9 @@ def test_slow_auth_dependency_does_not_block_health(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setattr(auth, "_resolve_disabled_principal", slow_resolve_disabled_principal)
+    monkeypatch.setattr(
+        authentication, "_resolve_disabled_principal", slow_resolve_disabled_principal
+    )
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_scientific_db] = override_get_db
 

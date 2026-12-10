@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.main import app
 from app.models.domain import Artifact, Board
 from app.services import starter_templates

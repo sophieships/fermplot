@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.refusals import coded_refusal, refusal_responses
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import NotVisible

@@ -11,7 +11,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     COMPANY_SCIENTIST_USER_ID,

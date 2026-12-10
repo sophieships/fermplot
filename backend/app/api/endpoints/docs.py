@@ -6,8 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
 
-from app.auth import require_platform_admin
-from app.core.auth import require_auth
+from app.auth import require_auth, require_platform_admin
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import engine
 from app.schemas.auth import Principal

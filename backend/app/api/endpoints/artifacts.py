@@ -17,12 +17,12 @@ from app.auth import (
     active_workspace,
     assert_record_revision,
     optional_idempotency_key,
+    require_auth,
     require_idempotency_key,
     require_workspace_technician,
     require_workspace_viewer,
 )
 from app.core.artifact_vocabulary import ArtifactKindName, DataState
-from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.wire import versioned_etag

@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import func, select, update
 
-from app.core.auth import ROTATION_GRACE
+from app.auth import ROTATION_GRACE
 from app.core.digests import short_fingerprint
 from app.core.passwords import verify_password
 from app.core.tokens import (

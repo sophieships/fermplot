@@ -23,8 +23,7 @@ from app.api.session_cookies import (
     require_session_mode,
     signed_in,
 )
-from app.auth import get_authorization_context
-from app.core.auth import InactiveUserError
+from app.auth import InactiveUserError, get_authorization_context
 from app.core.auth_config import AuthMode, get_auth_mode, privacy_notice_url
 from app.core.demo_access import (
     DemoAccountUnsafeError,

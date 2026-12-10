@@ -1,5 +1,21 @@
 """Public interface for request authentication and authorization."""
 
+from app.auth.authentication import (
+    DEV_PERSONA_HEADER,
+    INVALID_SESSION_TOKEN_DETAIL,
+    JWT_ACCESS_COOKIE,
+    JWT_CHALLENGE,
+    MISSING_SESSION_TOKEN_DETAIL,
+    PRINCIPAL_DEACTIVATED_DETAIL,
+    ROTATION_GRACE,
+    InactiveUserError,
+    _resolve_disabled_principal,
+    _resolve_user_principal,
+    require_auth,
+    resolve_workspace_context,
+    session_is_live,
+    session_live,
+)
 from app.auth.authorization import (
     active_workspace,
     assert_admitted_workspace_role,
@@ -38,7 +54,17 @@ from app.auth.delegated_policy import (
 )
 
 __all__ = [
+    "DEV_PERSONA_HEADER",
+    "INVALID_SESSION_TOKEN_DETAIL",
+    "InactiveUserError",
+    "JWT_ACCESS_COOKIE",
+    "JWT_CHALLENGE",
+    "MISSING_SESSION_TOKEN_DETAIL",
     "PLANNING_LIMITS",
+    "PRINCIPAL_DEACTIVATED_DETAIL",
+    "ROTATION_GRACE",
+    "_resolve_disabled_principal",
+    "_resolve_user_principal",
     "active_workspace",
     "apply_receipt_headers",
     "assert_admitted_workspace_role",
@@ -52,6 +78,7 @@ __all__ = [
     "optional_idempotency_key",
     "parse_id_or_not_found",
     "presented_delegated_secret",
+    "require_auth",
     "require_capability_enabled",
     "require_idempotency_key",
     "require_platform_admin",
@@ -61,9 +88,12 @@ __all__ = [
     "require_workspace_technician",
     "require_workspace_viewer",
     "resolve_delegated_request",
+    "resolve_workspace_context",
     "scope_workspace_query",
     "selects_delegated_authentication",
     "session_capabilities",
+    "session_is_live",
+    "session_live",
     "system_scope_refused",
     "workspace_not_found",
 ]

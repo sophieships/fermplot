@@ -9,11 +9,11 @@ from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
 from app.auth import (
     active_workspace,
+    require_auth,
     require_idempotency_key,
     require_workspace_scientist,
     require_workspace_viewer,
 )
-from app.core.auth import require_auth
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal

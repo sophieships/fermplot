@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from starlette.routing import Match
 from starlette.types import Scope
 
-from app.core.auth import (
+from app.auth.authentication import (
     _parse_workspace_id,
     _resolve_user_principal,
     charge_to_principal,

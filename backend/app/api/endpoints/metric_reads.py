@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.refusals import coded_refusal, refusal_responses
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.core.listing import Offset, Page, escape_like
 from app.core.quantity_kinds import QuantityKind
 from app.core.rate_limit import DATA_LIMIT, limiter

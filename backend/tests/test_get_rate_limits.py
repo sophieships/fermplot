@@ -11,8 +11,7 @@ from sqlalchemy import Column, Integer, MetaData, Table, create_engine
 from sqlalchemy.pool import StaticPool
 
 from app.api.endpoints import docs
-from app.auth import get_authorization_context
-from app.core.auth import require_auth
+from app.auth import get_authorization_context, require_auth
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.main import app

@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import text
 
-from app.core.auth import ROTATION_GRACE, session_is_live
+from app.auth import ROTATION_GRACE, session_is_live
 from app.core.tokens import TokenType, decode_token, refresh_ttl, session_ttl
 from app.db.database import SessionLocal
 from app.models.domain import SessionRevocationReason

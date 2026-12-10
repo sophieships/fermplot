@@ -13,13 +13,13 @@ from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.auth import (
+    require_auth,
     require_platform_admin,
     require_workspace_admin,
     require_workspace_scientist,
     require_workspace_technician,
     require_workspace_viewer,
 )
-from app.core.auth import require_auth
 from app.main import app
 from app.schemas.auth import Principal, WorkspaceAccess
 

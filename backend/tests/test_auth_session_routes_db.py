@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
-from app.core.auth import JWT_ACCESS_COOKIE
+from app.auth import JWT_ACCESS_COOKIE
 from app.core.rate_limit import LOGIN_LIMIT, limiter
 from app.core.tokens import (
     TokenType,

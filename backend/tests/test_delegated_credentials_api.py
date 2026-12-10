@@ -19,10 +19,10 @@ from sqlalchemy.orm import Session
 
 from app.auth import (
     assert_live_workspace_authority,
+    require_auth,
     resolve_delegated_request,
     selects_delegated_authentication,
 )
-from app.core.auth import require_auth
 from app.core.delegated_credentials import LOCK_TIMEOUT_MS
 from app.core.delegated_inventory import ALLOWED_OPERATIONS
 from app.core.digests import sha256_hex, short_fingerprint

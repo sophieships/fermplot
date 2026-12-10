@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, func, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import auth, auth_recovery
-from app.core.auth import ROTATION_GRACE
+from app.auth import ROTATION_GRACE
 from app.core.passwords import verify_password
 from app.models.domain import SessionRevocationReason, User, UserSession
 from app.schemas.access_requests import AcceptInviteRequest

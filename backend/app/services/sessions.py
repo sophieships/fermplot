@@ -16,7 +16,7 @@ from sqlalchemy import ColumnElement, and_, delete, false, not_, or_, select, up
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
-from app.core.auth import ROTATION_GRACE, session_live
+from app.auth import ROTATION_GRACE, session_live
 from app.core.clock import statement_time
 from app.core.demo_access import (
     DemoAccountUnsafeError,

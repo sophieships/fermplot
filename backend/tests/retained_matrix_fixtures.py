@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_auth
+from app.auth import require_auth
 from app.db.database import scientific_read_session
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.core.auth import DEV_PERSONA_HEADER
+from app.auth import DEV_PERSONA_HEADER
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID, PERSONAS_BY_KEY
 from app.main import app
 from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run, UploadedFile, User

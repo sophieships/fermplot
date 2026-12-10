@@ -11,7 +11,7 @@
   "frontend.set_state_in_effect_suppressions": 25,
   "frontend.no_restyle_suppressions": 0,
   "frontend.helper_text_suppressions": 30,
-  "repo.over_cap_files": 101,
+  "repo.over_cap_files": 100,
   "backend.type_errors": 0.0,
   "frontend.cross_feature_imports": 75,
   "backend.test_type_errors": 1831.0,
@@ -23,7 +23,7 @@
  "ignore_lists": {
   "vulture_whitelist": 41,
   "knip_ignores": 1,
-  "importlinter_ignores": 24,
+  "importlinter_ignores": 21,
   "session_commit_allowlist": 40,
   "http_exception_allowlist": 198,
   "review_rules_allowlist": 3,

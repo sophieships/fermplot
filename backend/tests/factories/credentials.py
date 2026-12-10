@@ -15,7 +15,7 @@ from passlib.hash import argon2
 from sqlalchemy import create_engine, event, select, text
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
-from app.core.auth import JWT_ACCESS_COOKIE
+from app.auth import JWT_ACCESS_COOKIE
 from app.db.database import SessionLocal, engine
 from app.db.ensure_demo_user import ensure_demo_user
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
