@@ -1,13 +1,9 @@
 """Read the curated inputs and controller channels of a run's gas series."""
 
-from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
-from dataclasses import dataclass
-from itertools import pairwise
 from math import isfinite
 from uuid import UUID
 
-import numpy as np
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -28,7 +24,7 @@ from app.schemas.scientific_specs import SpecInput
 from app.services.balance.evaluator import resolve_composition, unused_gas_inputs
 from app.services.balance.kernel import CompositionRate, Series, composition_rates
 from app.services.balance.kernel import Refusal as ReactorRefusal
-from app.services.channel_decimation import GAP_FACTOR, median_positive_interval
+from app.services.bracketed_linear import BracketedLinear
 from app.services.channel_series import ChannelSeries, read_channel_series
 from app.services.off_gas_rates import (
     ValueAt,
@@ -60,44 +56,6 @@ _REPORTED = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class _Trace:
-    times: list[float]
-    values: list[float | None]
-    breaks: frozenset[float]
-
-    @classmethod
-    def build(cls, times: list[float], values: list[float | None]) -> "_Trace":
-        median = median_positive_interval(np.asarray(times))
-        breaks = frozenset(
-            right
-            for left, right in pairwise(times)
-            if median is not None and right - left > GAP_FACTOR * median
-        )
-        return cls(times, values, breaks)
-
-    def at(self, time: float) -> float | None:
-        right = bisect_left(self.times, time)
-        if right < len(self.times) and self.times[right] == time:
-            return self.values[right]
-        if right == 0 or right == len(self.times) or self.times[right] in self.breaks:
-            return None
-        start, end = self.values[right - 1], self.values[right]
-        if start is None or end is None:
-            return None
-        left_time, right_time = self.times[right - 1], self.times[right]
-        return start + (end - start) * ((time - left_time) / (right_time - left_time))
-
-    def interval(self, start: float, end: float) -> tuple[float, float] | None:
-        start_value, end_value = self.at(start), self.at(end)
-        if start_value is None or end_value is None:
-            return None
-        left, right = bisect_right(self.times, start), bisect_right(self.times, end)
-        if any(self.values[i] is None or self.times[i] in self.breaks for i in range(left, right)):
-            return None
-        return end_value, (end_value - start_value) / (end - start)
-
-
 def _raw_values(series: ChannelSeries) -> list[float | None]:
     return [
         float(value) if plottable else None
@@ -105,7 +63,9 @@ def _raw_values(series: ChannelSeries) -> list[float | None]:
     ]
 
 
-def _trace(db: Session, channels: Sequence[ChannelSeries], target_symbol: str) -> _Trace | None:
+def _trace(
+    db: Session, channels: Sequence[ChannelSeries], target_symbol: str
+) -> BracketedLinear | None:
     if len({item.identity.acquisition.id for item in channels}) != 1:
         return None
     target = db.scalar(select(Unit).where(Unit.symbol == target_symbol))
@@ -130,7 +90,7 @@ def _trace(db: Session, channels: Sequence[ChannelSeries], target_symbol: str) -
     times = [time for time, _ in points]
     if len(times) != len(set(times)):
         return None
-    return _Trace.build(times, [value for _, value in points])
+    return BracketedLinear.build(times, [value for _, value in points])
 
 
 def channel_reader(
@@ -193,7 +153,7 @@ def working_volume_reader(
     return liters_at
 
 
-def _reported(series: ChannelSeries, derived_rq: _Trace) -> GasSeries:
+def _reported(series: ChannelSeries, derived_rq: BracketedLinear) -> GasSeries:
     identity = series.identity
     points = []
     for time, value in zip(series.points.time_hours.tolist(), _raw_values(series), strict=True):
@@ -228,7 +188,7 @@ def _composition_rates(
     gas: CompositionGas,
     channels: Sequence[ChannelSeries],
     metrics: dict[UUID, MeasurementType],
-) -> tuple[_Trace, list[CompositionRate | ReactorRefusal | None], list[float | None]]:
+) -> tuple[BracketedLinear, list[CompositionRate | ReactorRefusal | None], list[float | None]]:
     given = gas_inputs(gas)
     identities = gas_identities(
         db,
@@ -241,7 +201,7 @@ def _composition_rates(
     )
     unused = unused_gas_inputs(gas)
 
-    def read(field: str, given: SpecInput) -> _Trace | None:
+    def read(field: str, given: SpecInput) -> BracketedLinear | None:
         acquisition = acquisition_for(given, field, run_id)
         matches = [
             channel
@@ -293,7 +253,7 @@ def _composition_rates(
     return outlet, rates, _dry_oxygen(outlet, water)
 
 
-def _dry_oxygen(outlet: _Trace, water: _Trace | None) -> list[float | None]:
+def _dry_oxygen(outlet: BracketedLinear, water: BracketedLinear | None) -> list[float | None]:
     dry = []
     for time, oxygen in zip(outlet.times, outlet.values, strict=True):
         wet_water = None if water is None else water.at(time)
@@ -359,7 +319,7 @@ def read_gas_series(db: Session, actor: Principal, run_id: UUID) -> RunGasSeries
         outlet.breaks,
     )
     quotient = next(item for item in derived if item.metric == "rq")
-    rq = _Trace.build(outlet.times, [point.value for point in quotient.points])
+    rq = BracketedLinear.build(outlet.times, [point.value for point in quotient.points])
     our = next((item.points for item in derived if item.metric == "our"), None)
     do = _trace(
         db,

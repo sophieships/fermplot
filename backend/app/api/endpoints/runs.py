@@ -106,6 +106,8 @@ from app.services.audit_snapshots import (
 from app.services.command_receipts import command_body
 from app.services.comparison_assays import with_comparison_assays
 from app.services.comparison_at_time import ComparisonAtTimes
+from app.services.comparison_collectors import ComparisonCollectors
+from app.services.comparison_treatments import compare_treatments
 from app.services.event_anchors import comparison_anchor_origins
 from app.services.run_commands import (
     INVALID_PROCESS_PHASE,
@@ -506,6 +508,13 @@ def compare_runs(
         "catalog_fingerprint": catalog_fingerprint,
     }
     at_times = ComparisonAtTimes(comparison.at_times) if comparison.at_times else None
+    treatments = (
+        compare_treatments(db, comparison, scope.runs, active_workspace(actor).id)
+        if comparison.group_by == "treatment"
+        else None
+    )
+    if treatments is not None:
+        identity["experiment_design"] = treatments.design
     metric_codes = tuple(comparison.metrics) if comparison.metrics is not None else None
 
     with performance_phase("db_fetch") as phase:
@@ -534,11 +543,13 @@ def compare_runs(
                 requested_unit=comparison.requested_unit,
             ),
             include_summary=True,
-            at_times=at_times,
+            collector=ComparisonCollectors(at_times, treatments)
+            if at_times or treatments
+            else None,
             growth_metric_codes=growth_metric_codes,
         )
         source_names = comparison_source_names(db, actor, prepared.series)
-        prepared, assay_series = with_comparison_assays(db, prepared)
+        prepared, assay_series = with_comparison_assays(db, prepared, treatments)
         phase.annotate(measurement_row_count=prepared.hydrated_measurement_count)
 
     transformation = performance_phase("python_transform")
@@ -600,6 +611,7 @@ def compare_runs(
             alignment=RunComparisonAlignment(
                 mode=comparison.alignment,
                 x_field=("timestamps" if comparison.alignment == "absolute" else "times"),
+                interpolation="linear_bracketed" if treatments else "none",
             ),
             runs=runs,
             metrics=[
@@ -613,7 +625,9 @@ def compare_runs(
                 for metric in prepared.metrics
             ],
             series=[RunComparisonSeries.model_validate(item) for item in series],
-            assay_series=[pack_comparison_assay_series(item) for item in assay_series],
+            assay_series=[]
+            if treatments
+            else [pack_comparison_assay_series(item) for item in assay_series],
             missing_series=[
                 RunComparisonMissingSeries(
                     run_id=item.run_id,
@@ -628,6 +642,7 @@ def compare_runs(
             quality_exclusions=list(prepared.quality_exclusions),
             eligibility_exclusions=list(prepared.eligibility_exclusions),
             at_time_results=at_times.results(comparison.run_ids) if at_times else [],
+            **(treatments.results(comparison.max_points_per_series) if treatments else {}),
         )
         phase.annotate(warning_count=len(response.warnings))
         return response

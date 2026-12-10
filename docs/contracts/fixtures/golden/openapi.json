@@ -32925,8 +32925,11 @@
         "description": "Describes how comparison series should be positioned on the x-axis.",
         "properties": {
           "interpolation": {
-            "const": "none",
             "default": "none",
+            "enum": [
+              "none",
+              "linear_bracketed"
+            ],
             "title": "Interpolation",
             "type": "string"
           },
@@ -33371,6 +33374,15 @@
             ],
             "title": "Expected Revisions"
           },
+          "group_by": {
+            "default": "run",
+            "enum": [
+              "run",
+              "treatment"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
           "max_points_per_series": {
             "default": 1000,
             "maximum": 10000.0,
@@ -33466,7 +33478,7 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 12,
+            "maxItems": 48,
             "minItems": 1,
             "title": "Run Ids",
             "type": "array"
@@ -33552,6 +33564,15 @@
             ],
             "title": "Expected Revisions"
           },
+          "group_by": {
+            "default": "run",
+            "enum": [
+              "run",
+              "treatment"
+            ],
+            "title": "Group By",
+            "type": "string"
+          },
           "max_points_per_series": {
             "default": 1000,
             "maximum": 10000.0,
@@ -33647,7 +33668,7 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 12,
+            "maxItems": 48,
             "minItems": 1,
             "title": "Run Ids",
             "type": "array"
@@ -33818,6 +33839,34 @@
             "const": "acquisition-v2",
             "title": "Series Representation",
             "type": "string"
+          },
+          "t_quantiles": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "T Quantiles",
+            "type": "object"
+          },
+          "treatment_grids": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentGrid"
+            },
+            "title": "Treatment Grids",
+            "type": "array"
+          },
+          "treatment_series": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentSeries"
+            },
+            "title": "Treatment Series",
+            "type": "array"
+          },
+          "treatments": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentRead"
+            },
+            "title": "Treatments",
+            "type": "array"
           },
           "warnings": {
             "items": {
@@ -47109,6 +47158,33 @@
         "title": "TotalsGas",
         "type": "object"
       },
+      "TreatmentExclusion": {
+        "description": "One treatment member that cannot contribute to a panel.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/TreatmentExclusionReason"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "reason"
+        ],
+        "title": "TreatmentExclusion",
+        "type": "object"
+      },
+      "TreatmentExclusionReason": {
+        "enum": [
+          "multiple_series",
+          "no_anchor",
+          "no_readings"
+        ],
+        "type": "string"
+      },
       "TreatmentFactorValue": {
         "description": "A current planned value and the immutable factor definition it uses.",
         "properties": {
@@ -47189,6 +47265,32 @@
         "title": "TreatmentFactorValue",
         "type": "object"
       },
+      "TreatmentGrid": {
+        "description": "One time grid in hours shared by the treatment lines of a panel.",
+        "properties": {
+          "panel": {
+            "$ref": "#/components/schemas/TreatmentPanel"
+          },
+          "panel_id": {
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "panel_id",
+          "panel",
+          "times"
+        ],
+        "title": "TreatmentGrid",
+        "type": "object"
+      },
       "TreatmentListResponse": {
         "description": "One page of an experiment's comparison groups.",
         "properties": {
@@ -47219,6 +47321,105 @@
           "offset"
         ],
         "title": "TreatmentListResponse",
+        "type": "object"
+      },
+      "TreatmentPanel": {
+        "description": "Scientific identity shared by the native series in one panel.",
+        "properties": {
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "frame": {
+            "enum": [
+              "run_relative",
+              "anchor_relative"
+            ],
+            "title": "Frame",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "metric_code": {
+            "title": "Metric Code",
+            "type": "string"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "metric_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Version"
+          },
+          "source_kind": {
+            "enum": [
+              "timeseries",
+              "assay"
+            ],
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          }
+        },
+        "required": [
+          "metric_code",
+          "metric_id",
+          "metric_version",
+          "unit_id",
+          "unit_symbol",
+          "method",
+          "basis",
+          "source_kind",
+          "frame"
+        ],
+        "title": "TreatmentPanel",
         "type": "object"
       },
       "TreatmentRead": {
@@ -47267,6 +47468,110 @@
           "run_ids"
         ],
         "title": "TreatmentRead",
+        "type": "object"
+      },
+      "TreatmentSeries": {
+        "description": "Parallel statistical columns indexed by the panel's grid.",
+        "properties": {
+          "excluded_runs": {
+            "items": {
+              "$ref": "#/components/schemas/TreatmentExclusion"
+            },
+            "title": "Excluded Runs",
+            "type": "array"
+          },
+          "max": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Max",
+            "type": "array"
+          },
+          "mean": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Mean",
+            "type": "array"
+          },
+          "min": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Min",
+            "type": "array"
+          },
+          "n": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "N",
+            "type": "array"
+          },
+          "panel_id": {
+            "title": "Panel Id",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "sd": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Sd",
+            "type": "array"
+          },
+          "treatment_id": {
+            "title": "Treatment Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "panel_id",
+          "treatment_id",
+          "run_ids",
+          "excluded_runs",
+          "n",
+          "mean",
+          "sd",
+          "min",
+          "max"
+        ],
+        "title": "TreatmentSeries",
         "type": "object"
       },
       "UniqueEligibleAcquisition-Input": {

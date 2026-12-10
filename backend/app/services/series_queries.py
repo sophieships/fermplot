@@ -40,7 +40,7 @@ from app.services.channel_series import (
     read_channel_series,
 )
 from app.services.channel_summaries import summarize_channel_points
-from app.services.comparison_at_time import ComparisonAtTimes
+from app.services.comparison_collectors import ComparisonCollectors
 from app.services.event_anchors import (
     resolve_event_anchor_alignment_inputs,
     resolve_event_kind_alignment,
@@ -430,7 +430,7 @@ def prepare_series(
     selection: SeriesSelection,
     *,
     include_summary: bool = False,
-    at_times: ComparisonAtTimes | None = None,
+    collector: ComparisonCollectors | None = None,
     growth_metric_codes: frozenset[str] = frozenset(),
 ) -> PreparedSeriesRead:
     """Prepare every discovered native series of one snapshot in one coordinate frame.
@@ -456,9 +456,10 @@ def prepare_series(
         )
     _phase_diagnostics(db, selection, diagnostics)
     metric_codes = selection.metric_codes
-    if at_times is not None and metric_codes is not None:
-        metric_codes = tuple(sorted(set(metric_codes) | at_times.metric_codes))
+    if collector is not None and metric_codes is not None:
+        metric_codes = tuple(sorted(set(metric_codes) | collector.metric_codes))
 
+    treatment_mode = collector is not None and collector.treatments is not None
     result = read_channel_series(
         db,
         actor,
@@ -471,6 +472,7 @@ def prepare_series(
         start_hours=selection.start_hours,
         end_hours=selection.end_hours,
         phase_type=selection.phase_filter,
+        quality_breaks=treatment_mode,
     )
     growth_anchor_metrics = tuple(
         sorted(
@@ -491,8 +493,8 @@ def prepare_series(
         event_alignment.anchors if event_alignment else (), diagnostics
     )
     anchored = event_alignment is not None and selection.alignment != "absolute"
-    if at_times is not None:
-        at_times.read_channels(
+    if collector is not None:
+        collector.read_channels(
             result,
             {
                 run_id: anchor.event_ts_utc
@@ -555,8 +557,8 @@ def prepare_series(
         discovered[exclusion.identity.key] = exclusion.identity
         ineligible_keys.discard(exclusion.identity.key)
 
-    if at_times is not None:
-        at_times.read_assays(
+    if collector is not None:
+        collector.read_assays(
             db,
             {
                 run_id: view
@@ -619,6 +621,8 @@ def prepare_series(
                     acquisition_id=str(identity.acquisition.id),
                 )
             )
+            continue
+        if treatment_mode:
             continue
         summary = summarize_channel_points(points) if include_summary else None
         decimated = decimate_series(
