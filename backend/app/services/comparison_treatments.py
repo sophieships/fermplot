@@ -3,15 +3,24 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
-from operator import itemgetter
 from uuid import UUID
 
-from sqlalchemy import select
+import numpy as np
+from numpy.typing import NDArray
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import Experiment, ExperimentReferenceRun, Run
+from app.models.domain import (
+    Acquisition,
+    AssayResult,
+    Experiment,
+    ExperimentReferenceRun,
+    MeasurementChannel,
+    MeasurementType,
+    Run,
+)
 from app.schemas.experiment_design import TreatmentRead
 from app.schemas.run_comparison_treatments import (
     MAX_TREATMENTS,
@@ -24,11 +33,53 @@ from app.schemas.run_comparison_treatments import (
 )
 from app.schemas.runs import RunComparisonRequest
 from app.schemas.series import SeriesDescriptor
-from app.services.bracketed_linear import BracketedLinear
-from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT
+from app.services.assay_reads import AssayReadings, assay_projection
+from app.services.bracketed_linear import BracketedArray
+from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, stored_channel_statement
 from app.services.channel_series import ChannelSeriesIdentity, ChannelSeriesRead
 from app.services.experiment_treatments import resolve_treatments
 from app.services.treatment_statistics import t_quantile, treatment_grid, treatment_series
+
+MAX_TREATMENT_READINGS = 345_336
+
+
+def _check_reading_limit(db: Session, request: RunComparisonRequest, workspace_id: UUID) -> None:
+    at_metrics = {column.metric_code for column in request.at_times}
+    metrics = (
+        None
+        if request.metrics is None
+        else {code for code in request.metrics if "\x00" not in code}
+    )
+    channel_metrics = None if metrics is None else sorted(metrics | at_metrics)
+    channels = (
+        stored_channel_statement(
+            workspace_id, run_ids=request.run_ids, metric_codes=channel_metrics
+        )
+        .with_only_columns(func.coalesce(func.sum(MeasurementChannel.point_count), 0))
+        .order_by(None)
+        .scalar_subquery()
+    )
+    assays = (
+        select(func.count())
+        .select_from(AssayResult)
+        .join(MeasurementType, MeasurementType.id == AssayResult.measurement_type_id)
+        .outerjoin(Acquisition, Acquisition.id == AssayResult.acquisition_id)
+        .where(AssayResult.run_id.in_(request.run_ids), ~assay_projection())
+    )
+    main = assays if metrics is None else assays.where(MeasurementType.code.in_(metrics))
+    at_time = (
+        assays.where(MeasurementType.code.in_(at_metrics)).scalar_subquery() if at_metrics else 0
+    )
+    if (
+        db.execute(select(channels + main.scalar_subquery() + at_time)).scalar_one()
+        > MAX_TREATMENT_READINGS
+    ):
+        raise Refusal(
+            RefusalKind.INVALID,
+            "comparison_treatment_readings",
+            message=f"Treatment comparisons can read up to {MAX_TREATMENT_READINGS:,} readings.",
+            max_readings=MAX_TREATMENT_READINGS,
+        )
 
 
 def compare_treatments(
@@ -69,6 +120,7 @@ def compare_treatments(
     )
     if len(treatments) > MAX_TREATMENTS:
         raise treatment_cap_refusal()
+    _check_reading_limit(db, request, workspace_id)
     revision = db.execute(
         select(Experiment.context_revision).where(
             Experiment.workspace_id == workspace_id, Experiment.id == experiment_id
@@ -77,7 +129,7 @@ def compare_treatments(
     return ComparisonTreatments(treatments, (str(experiment_id), revision), request.metrics)
 
 
-type _Readings = list[tuple[float, float | None]]
+type _Readings = tuple[NDArray[np.float64], NDArray[np.float64]] | AssayReadings
 
 
 class ComparisonTreatments:
@@ -91,10 +143,10 @@ class ComparisonTreatments:
         self._metrics = None if metrics is None else set(metrics)
         self._anchors: frozenset[str] | None = None
         self._panels: dict[TreatmentPanel, dict[UUID, dict[UUID, _Readings]]] = defaultdict(
-            lambda: defaultdict(lambda: defaultdict(list))
+            lambda: defaultdict(dict)
         )
 
-    def _channel(self, identity: ChannelSeriesIdentity, anchored: bool) -> _Readings:
+    def _channel(self, identity: ChannelSeriesIdentity, anchored: bool) -> dict[UUID, _Readings]:
         panel = TreatmentPanel(
             metric_code=identity.variable_name,
             metric_id=identity.measurement_type_id,
@@ -106,7 +158,7 @@ class ComparisonTreatments:
             source_kind="timeseries",
             frame="anchor_relative" if anchored else "run_relative",
         )
-        return self._panels[panel][UUID(identity.run_id)][identity.acquisition.id]
+        return self._panels[panel][UUID(identity.run_id)]
 
     def read_channels(
         self, result: ChannelSeriesRead, anchors: dict[str, datetime], *, anchored: bool
@@ -129,18 +181,9 @@ class ComparisonTreatments:
                 values, usable = points.value[placed], points.plottable[placed]
             else:
                 hours, values, usable = points.time_hours, points.value, points.plottable
-            readings.extend(
-                zip(
-                    hours.tolist(),
-                    [
-                        v if ok else None
-                        for v, ok in zip(values.tolist(), usable.tolist(), strict=True)
-                    ],
-                    strict=True,
-                )
-            )
+            readings[identity.acquisition.id] = hours, np.where(usable, values, np.nan)
 
-    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> _Readings:
+    def assay_readings(self, code: str, descriptor: SeriesDescriptor) -> AssayReadings:
         """Register one native assay series and return its full-resolution readings."""
         acquisition = descriptor.acquisition
         panel = TreatmentPanel(
@@ -154,21 +197,20 @@ class ComparisonTreatments:
             source_kind="assay",
             frame="anchor_relative" if self._anchors is not None else "run_relative",
         )
-        return self._panels[panel][acquisition.run_id][acquisition.id]
+        readings = AssayReadings()
+        self._panels[panel][acquisition.run_id][acquisition.id] = readings
+        return readings
 
     def _trace(
         self, run_id: UUID, series: dict[UUID, _Readings], *, assay: bool
-    ) -> BracketedLinear | TreatmentExclusionReason:
+    ) -> BracketedArray | TreatmentExclusionReason:
         if self._anchors is not None and str(run_id) not in self._anchors:
             return "no_anchor"
         usable = None
         for readings in series.values():
-            if not readings:
-                continue
-            readings.sort(key=itemgetter(0))
-            times, values = map(list, zip(*readings, strict=True))
-            trace = BracketedLinear.build(times, values, capped=not assay)
-            if all(value is None for value in trace.values):
+            times, values = readings.columns() if isinstance(readings, AssayReadings) else readings
+            trace = BracketedArray.build(times, values, capped=not assay)
+            if np.isnan(trace.values).all():
                 continue
             if usable is not None:
                 return "multiple_series"
@@ -184,10 +226,11 @@ class ComparisonTreatments:
                 run_id: self._trace(run_id, series, assay=assay) for run_id, series in runs.items()
             }
             times = treatment_grid(
-                [trace for trace in traces.values() if isinstance(trace, BracketedLinear)],
+                [trace for trace in traces.values() if isinstance(trace, BracketedArray)],
                 budget,
                 assay=assay,
             )
+            grid = np.asarray(times, dtype=np.float64)
             panel_id = canonical_digest(panel.model_dump(mode="json"), ASCII_COMPACT)
             grids.append(TreatmentGrid(panel_id=panel_id, panel=panel, times=times))
             for treatment in self.treatments:
@@ -196,11 +239,11 @@ class ComparisonTreatments:
                     trace = traces.get(run_id)
                     if trace is None:
                         trace = self._trace(run_id, {}, assay=assay)
-                    if isinstance(trace, BracketedLinear):
+                    if isinstance(trace, BracketedArray):
                         members[run_id] = trace
                     else:
                         excluded.append(TreatmentExclusion(run_id=run_id, reason=trace))
-                lines.append(treatment_series(panel_id, treatment.id, times, members, excluded))
+                lines.append(treatment_series(panel_id, treatment.id, grid, members, excluded))
         counts = {n for line in lines for n in line.n if n > 1}
         return TreatmentLines(
             treatments=self.treatments,

@@ -1,7 +1,10 @@
 """Shared projections of stored samples and assay results into their read schemas."""
 
+from array import array
 from typing import Any, cast
 
+import numpy as np
+from numpy.typing import NDArray
 from sqlalchemy import ColumnElement, and_, false, func, or_
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query, Session, aliased
@@ -10,6 +13,25 @@ from app.core.quality import validate_quality_value
 from app.models.domain import Acquisition, AssayResult, MeasurementType, Sample, Unit
 from app.schemas.samples import AssayResultRead, CanonicalStatus, SampleRead
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
+
+
+class AssayReadings:
+    """Accumulate placed assay values in double-precision columns."""
+
+    def __init__(self) -> None:
+        self.hours = array("d")
+        self.values = array("d")
+
+    def append(self, hours: float, value: float | None) -> None:
+        """Record one sample, using NaN for an unavailable reading."""
+        self.hours.append(hours)
+        self.values.append(float("nan") if value is None else value)
+
+    def columns(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """View the accumulated columns after the last observation is added."""
+        return np.frombuffer(self.hours, dtype=np.float64), np.frombuffer(
+            self.values, dtype=np.float64
+        )
 
 
 def assay_projection() -> ColumnElement[bool]:

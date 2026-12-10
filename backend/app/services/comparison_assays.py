@@ -14,6 +14,7 @@ from app.core.elapsed import elapsed_hours
 from app.core.quality import DEFAULT_QUALITY_FILTER, MeasurementQuality, validate_quality_value
 from app.models.domain import Acquisition, AssayResult, Sample, Unit
 from app.schemas.series import SeriesDescriptor, SeriesSummary
+from app.services.assay_reads import AssayReadings
 from app.services.audit_snapshots import AnalysisWarningCode
 from app.services.channel_decimation import decimate_series
 from app.services.channel_summaries import summarize_readings
@@ -77,7 +78,8 @@ class _AssayGroup:
     points: list[AssayPoint] = field(default_factory=list)
     non_numeric_count: int = 0
     missing_point_count: int = 0
-    treatment_readings: list[tuple[float, float | None]] | None = None
+    treatment_readings: AssayReadings | None = None
+    placed_count: int = 0
 
     def add(self, result: AssayResult, sample: Sample, *, available: bool) -> None:
         value = result.canonical_value_numeric if available else None
@@ -101,8 +103,11 @@ class _AssayGroup:
             else hours
         )
         if self.treatment_readings is not None and time is not None and isfinite(time):
-            self.treatment_readings.append((time, value if numeric else None))
+            self.treatment_readings.append(time, value if numeric else None)
         if not numeric or value is None:
+            return
+        self.placed_count += 1
+        if self.treatment_readings is not None:
             return
         origin = result.observation_origin
         assert origin is not None
@@ -152,7 +157,7 @@ class _AssayGroup:
         self,
         prepared: PreparedSeriesRead,
         diagnostics: list[SeriesDiagnostic],
-    ) -> PreparedAssaySeries | PreparedMissingSeries:
+    ) -> PreparedAssaySeries | PreparedMissingSeries | None:
         detail = dict(
             run_id=self.run_id,
             variable_name=self.code,
@@ -168,7 +173,7 @@ class _AssayGroup:
                     **detail,
                 )
             )
-        if not self.points and not self.missing_point_count:
+        if not self.placed_count and not self.missing_point_count:
             return PreparedMissingSeries(
                 self.run_id, self.code, self.descriptor, "no_numeric_measurements"
             )
@@ -196,6 +201,8 @@ class _AssayGroup:
                 )
             )
             return PreparedMissingSeries(self.run_id, self.code, self.descriptor, code.value)
+        if self.treatment_readings is not None:
+            return None
         series = self._reduce(prepared.selection.point_budget)
         if len(series.points) < series.original_point_count:
             diagnostics.append(
@@ -300,7 +307,7 @@ def with_comparison_assays(
         groups.values(),
         key=lambda item: (run_index[item.run_id], item.code, item.descriptor.acquisition.id),
     ):
-        if group.points or group.missing_point_count:
+        if group.placed_count or group.missing_point_count:
             metric_names.setdefault(group.code, group.name)
             metric_runs.setdefault(group.code, set()).add(group.run_id)
             if group.descriptor.unit_symbol is not None:
@@ -309,10 +316,11 @@ def with_comparison_assays(
         item = group.prepare(prepared, diagnostics)
         if isinstance(item, PreparedMissingSeries):
             missing.append(item)
-        else:
+        elif item is not None:
             assay_series.append(item)
     missing.extend(missing_by_quality.values())
-    discovered = {(item.run_id, item.variable_name) for item in [*missing, *assay_series]}
+    discovered = {(group.run_id, group.code) for group in groups.values()}
+    discovered.update((item.run_id, item.variable_name) for item in missing)
     ineligible = {(str(row.run_id), row.variable_name) for row in eligibility_rows}
     for item in prepared.missing_series:
         pair = item.run_id, item.variable_name

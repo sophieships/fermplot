@@ -319,3 +319,20 @@ def compare_env(monkeypatch: pytest.MonkeyPatch):
     """Use the seeded development workspace for comparison requests."""
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
+
+
+def compare_treatment_cohort(client, run_ids, **changes):
+    return compare_cohort(
+        client,
+        run_ids,
+        **{
+            "group_by": "treatment",
+            "event_anchor_kind": None,
+            **changes,
+        },
+    )
+
+
+def comparison_body(response):
+    assert response.status_code == 200, response.text
+    return response.json()

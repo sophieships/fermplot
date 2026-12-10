@@ -2,25 +2,27 @@
 
 from bisect import bisect_left
 from functools import cache
-from math import ceil, floor, fsum, hypot, sqrt
+from math import ceil, floor, fsum, hypot, isnan, sqrt
 from uuid import UUID
 
+import numpy as np
+from numpy.typing import NDArray
 from scipy.stats import t
 
 from app.schemas.run_comparison_treatments import TreatmentExclusion, TreatmentSeries
-from app.services.bracketed_linear import BracketedLinear
+from app.services.bracketed_linear import BracketedArray
 
 _STEPS_MINUTES = (1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720, 1440)
 
 
-def treatment_grid(traces: list[BracketedLinear], budget: int, *, assay: bool) -> list[float]:
+def treatment_grid(traces: list[BracketedArray], budget: int, *, assay: bool) -> list[float]:
     """Use sample times for sparse assays and a cadence-bounded grid otherwise."""
     if not traces:
         return []
     if assay:
-        samples = {time for trace in traces for time in trace.times}
+        samples = np.unique(np.concatenate([trace.times for trace in traces]))
         if len(samples) <= budget:
-            return sorted(samples)
+            return samples.tolist()
 
     start = min(0.0, *(trace.times[0] for trace in traces))
     end = max(0.0, *(trace.times[-1] for trace in traces))
@@ -37,8 +39,8 @@ def treatment_grid(traces: list[BracketedLinear], budget: int, *, assay: bool) -
 def treatment_series(
     panel_id: str,
     treatment_id: str,
-    grid: list[float],
-    members: dict[UUID, BracketedLinear],
+    grid: NDArray[np.float64],
+    members: dict[UUID, BracketedArray],
     excluded: list[TreatmentExclusion],
 ) -> TreatmentSeries:
     """Reduce the available member values at each grid time to five columns."""
@@ -53,8 +55,9 @@ def treatment_series(
         min=[],
         max=[],
     )
-    for time in grid:
-        values = [value for trace in members.values() if (value := trace.at(time)) is not None]
+    sampled = [trace.at(grid) for trace in members.values()]
+    for column in zip(*sampled, strict=True) if sampled else (() for _ in grid):
+        values = [float(value) for value in column if not isnan(value)]
         n = len(values)
         mean = fsum(value / n for value in values) if n else None
         line.n.append(n)
