@@ -19,6 +19,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# Tests copy os.environ for child processes, and a failing test prints that copy.
+for _credential in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+    os.environ.pop(_credential, None)
+
 # The app selects its middleware at import time, before test fixtures run.
 os.environ["ENV"] = "production"
 

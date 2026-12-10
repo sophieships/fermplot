@@ -106,10 +106,17 @@ def _await_marker(path):
     return path.read_text()
 
 
+class _Environment(dict):
+    """A child-process environment that pytest prints without its values."""
+
+    def __repr__(self) -> str:
+        return f"<environment of {len(self)} variables>"
+
+
 @pytest.fixture
 def process_tree(tmp_path):
     running = []
-    environment = dict(os.environ, PROCESS_MARKERS=str(tmp_path))
+    environment = _Environment(os.environ, PROCESS_MARKERS=str(tmp_path))
     environment.pop("FERMPLOT_TEST_DATABASE_OWNER", None)
     environment["PATH"] = f"{tmp_path}{os.pathsep}{environment.get('PATH', '')}"
 
