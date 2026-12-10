@@ -2,8 +2,7 @@
 
 ## Problem
 
-To commit is to make a change permanent in the database. Most routes that changed data
-wrote their rows and audit entry, then committed by themselves.
+Most routes that changed data previously wrote rows and audit entries and committed independently.
 
 On alpha, the test deployment of the team, these routes had written 2,200 audit entries
 and no receipt. Without a receipt, a retry could apply a change twice. The corpus
@@ -14,8 +13,7 @@ cite").
 
 ## Decision
 
-- Workspace commands share one runner. The writer inventory lists the request paths
-  with separate transactions.
+- Workspace commands share one runner (`run_scoped_command`). Platform catalog and credential writes use one global runner (`run_global_command`) in a single bounded transaction without workspace receipts.
 - The request's admission check supplies the workspace and role, including the ceiling
   for a delegated credential. A change to the caller's access takes effect on the next
   request. Workspaces are teams within one organization (ADR-0011), so an admitted
@@ -42,8 +40,7 @@ cite").
   application code outside the runners. An allowlist records exceptions such as
   response preview admission.
 
-Rule: `docs/contracts/workspace-writer-inventory.md`, "Workspace commands" and "Commits
-outside the runners".
+Rule: `docs/agents/write-path.md` and `backend/session-commit-allowlist.txt`.
 
 See also the idempotency key rule in `docs/contracts/conventions.md`.
 

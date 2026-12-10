@@ -72,7 +72,7 @@ withholds the observation with `reported_unit_missing` unless the active plan ap
 the metric with `absent_unit: adopt_canonical`. It admits an observation with an adopted
 unit only when the mapping is exact or someone confirms it. An unconfirmed fuzzy mapping
 stays `mapping_unconfirmed`
-([contract](../contracts/scientific-unit-evidence.md)).
+([metric identity contract](../contracts/metric-identity.md#scientific-admission-gates)).
 
 Give pH and OD600 their canonical units first. This plan applies when the catalog lists
 unit `1` for `ph` and `od_600`. The plan

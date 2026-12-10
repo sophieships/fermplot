@@ -25,7 +25,7 @@ command runner. The corpus loader, the script that loads synthetic runs, wrote
   from a request or ingestion add an entry to the audit trail.
 - The corpus loader changes the status in the same way as an upload (ADR-0007).
 
-Rule: `docs/contracts/state-machine-inventory.md`, "Run status".
+Rule: `backend/app/core/run_status.py`.
 
 ## Rejected options
 

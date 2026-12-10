@@ -35,7 +35,7 @@ channels. No plot, export or calculation selects readings by their value.
 - [Assay results](../../GLOSSARY.md#what-is-measured) stay one row each. A run export
   can read them with their samples.
 
-Rule: `docs/contracts/measurement-rw.md`, "Channel rows".
+Rule: `docs/contracts/measurement-rw.md`, "Stored layers and channel rows".
 
 ## Rejected options
 

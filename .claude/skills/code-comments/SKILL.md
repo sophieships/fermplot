@@ -29,7 +29,7 @@ constant and prop.
 
 Keep a comment only when the code does something a competent reader would otherwise
 "fix", and the comment says what breaks. Examples include Postgres planner behavior,
-a Next.js or ECharts quirk, or a bug that an issue number identifies. A production incident,
+a Vite or ECharts quirk, or a bug that an issue number identifies. A production incident,
 a contract in `docs/contracts/`, or a CI constraint also qualifies.
 
 Form: one to three lines, literal language, present tense, the reason first.
@@ -39,8 +39,8 @@ Form: one to three lines, literal language, present tense, the reason first.
 ```
 
 ```ts
-// prefetch={false}: there is no loading.tsx above /runs/[id], so Next would fetch the
-// whole RSC payload for every visible row and the origin sheds them with 503s.
+// Keep queryKey keyed by run data_revision: TanStack Query otherwise serves stale
+// series points across an ingestion commit (#546).
 ```
 
 ## Delete

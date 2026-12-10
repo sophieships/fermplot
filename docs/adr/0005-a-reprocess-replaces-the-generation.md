@@ -37,8 +37,7 @@ which programs can change a stored generation
 - Ingestion deletes replaced generation rows. A run archive keeps the run and changes
   its status (ADR-0006).
 
-Rule: `docs/contracts/ingestion-worker.md`, "Replay and visibility", and
-`docs/contracts/workspace-writer-inventory.md`, "Measurement writers".
+Rule: `docs/contracts/measurement-rw.md`, "Atomic generation replacement and replay".
 
 ## Rejected options
 

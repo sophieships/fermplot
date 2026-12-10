@@ -226,7 +226,7 @@ spreadsheet would evaluate as a formula.
 
 ### Experiments
 
-The API supports experiment commands. The [experiment planning contract](../../docs/contracts/study-planning.md)
+The API supports experiment commands. The [experiment planning and analysis plan contract](../../docs/contracts/analysis-plan.md)
 defines the design, binding, lifecycle and history rules. All reads are viewer-scoped and
 private/no-store. Lists use `limit` 1–200, `offset`, `status` and literal `search`;
 `run_count` excludes archived runs just as `GET /api/runs?experiment_id=` does.
@@ -346,8 +346,8 @@ remaps update the mapping and reprocess the data source. Rules: `docs/contracts/
 
 ### Analysis
 
-`GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-choices.md).
-`GET /api/balance-methods` lists the [inputs for authoring balance responses](../../docs/contracts/scientific-specifications.md#balance-quantities-on-several-inputs-2026-11-16).
+`GET /api/analysis-choices` lists the [global register](../../docs/contracts/analysis-plan.md#analysis-choices-register).
+`GET /api/balance-methods` lists the [inputs for authoring balance responses](../../docs/contracts/scientific-specifications.md#multi-input-balance-specification-scientificspecv2).
 `GET /api/analysis-runs` (filter by `run_id`) and `GET /api/analysis-runs/{id}` read
 retained response executions. Each execution keeps its method version, spec, input
 manifest, quality filter, warnings and scalar result. Run and result warnings carry
@@ -463,7 +463,7 @@ pins. Completing an experiment does not enqueue computation or publish a report.
 | `POST /api/scientific-queries` | Viewer; typed `series`, `responses` or `table` result; private/no-store |
 | `POST /api/scientific-queries/estimate` | Viewer; discovery, limits and refusal estimate without extracting observations; private/no-store |
 
-[Scientific queries](../../docs/contracts/scientific-queries.md) owns the closed
+[Run data and scientific queries](../../docs/contracts/run-data.md#interactive-query-budgets-and-admission) owns the closed
 schemas, shared preparation budgets and selection semantics. Hidden identities return
 404; budget refusals return 422 `scientific_query_refused` (413 for request/payload
 bytes), admission exhaustion 429, and snapshot exhaustion 503
@@ -492,7 +492,7 @@ available without it.
 
 ### Editable boards
 
-[Boards](../../docs/contracts/boards.md) owns arrangement, current/pinned bindings,
+[Artifacts and boards](../../docs/contracts/artifacts.md#editable-boards-and-narrative-citations) owns arrangement, current/pinned bindings,
 whole-document replacement and citation rules. Responses are private/no-store;
 hidden objects return generic 404 and invalid cursors 422.
 
@@ -507,7 +507,7 @@ a board item does not delete its retained evidence.
 
 ### Starter templates
 
-[Boards](../../docs/contracts/boards.md) defines the code-owned templates, typed
+[Artifacts and templates](../../docs/contracts/artifacts.md#code-owned-starter-templates) defines the code-owned templates, typed
 bindings, atomic instantiation and shared aggregate budget.
 
 | Routes | Role and protocol |
@@ -522,7 +522,7 @@ exhaustion 503 `template_deadline_exceeded`. A receipt replay returns the origin
 
 ### Report editions
 
-The [report edition contract](../../docs/contracts/report-publication.md) defines the
+The [report edition specification](../../docs/contracts/artifacts.md#immutable-report-editions) defines the
 frozen manifest, reviewed pins, relationship to the live board, and how the edition
 shows source status.
 

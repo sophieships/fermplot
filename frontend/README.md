@@ -62,12 +62,9 @@ Its routes and navigation require the `reports` capability, which defaults to of
 Configuration files: `vite.config.ts`, `index.html`, `tsconfig.json`, `vitest.config.ts`,
 `eslint.config.mjs`, `biome.json`, `components.json` (shadcn), `postcss.config.mjs`.
 
-Under [ADR-0008](../docs/adr/0008-the-browser-fetches-all-data.md),
-TanStack Query loads data in the browser. See `../AGENTS.md` for code rules.
+TanStack Query loads all workspace data in the browser (`../docs/architecture.md`). See `../AGENTS.md` for code rules.
 
 ## Routes and serving
-
-[ADR-0012](../docs/adr/0012-the-frontend-is-a-static-single-page-app.md) gives the reasons.
 
 - Each page is one route in `src/router.tsx`. A new page is a new route there.
 - The frontend image is nginx with `dist/` (`docker/frontend/nginx.conf`). A path that is

@@ -40,7 +40,7 @@ A database check refuses a wrong move. It cannot make a missing move happen.
 - The frontend keeps a copy of each list of statuses that it reads. A test fails
   when a copy differs from the API schema.
 
-Rule: `docs/contracts/state-machine-inventory.md`, "Declared".
+Rule: `backend/app/core/run_status.py` and `backend/app/core/job_status.py`.
 
 ## Rejected options
 

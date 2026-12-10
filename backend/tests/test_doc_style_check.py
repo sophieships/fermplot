@@ -1,4 +1,4 @@
-"""Contract tests for the plain-language check (scripts/check_doc_style.py)."""
+"""Contract tests for the technical writing check (scripts/check_doc_style.py)."""
 
 import importlib.util
 import subprocess
@@ -55,8 +55,8 @@ def _check(tmp_path: Path, name: str, text: str) -> subprocess.CompletedProcess[
     )
 
 
-PASSIVE = "The sample is weighed at noon.\n"
-ACTIVE = "A scientist weighs the sample at noon.\n"
+SLOP = "The system will leverage a robust pipeline.\n"
+CLEAN = "The system processes each batch on arrival.\n"
 EXEMPT = "scripts/doc-style-exempt.txt"
 
 
@@ -78,11 +78,24 @@ def _run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
+def test_a_document_in_clear_technical_prose_passes(tmp_path: Path) -> None:
     result = _check(tmp_path, "0042-one-vessel.md", ADR)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout == ""
+
+
+def test_scientific_passive_and_standard_terms_pass(tmp_path: Path) -> None:
+    text = (
+        "Net formation is defined as inventory change plus outflow minus inflow.\n"
+        "Censored observations are excluded from the arithmetic mean.\n"
+        "Biological replicates, data points, and leverage are checked before report publication.\n"
+    )
+    _repository(tmp_path, {"docs/contracts/balance.md": text})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
@@ -90,17 +103,23 @@ def test_a_document_in_plain_sentences_passes(tmp_path: Path) -> None:
     [
         (
             (
-                "A scientist records the pH, the dissolved oxygen, the temperature, the feed rate, "
-                "the stirrer speed, the gas flow, the pressure, the foam level and the weight of each vessel."
+                "A scientist records the pH, dissolved oxygen, temperature, feed rate, "
+                "stirrer speed, gas flow, head pressure, foam level, broth mass, liquid "
+                "density, optical density, offline glucose, offline acetate, and final "
+                "titer of each bioreactor vessel during every fed-batch campaign run."
             ),
-            "docs/adr/0042-one-vessel.md:5: 30 words in one sentence",
+            "docs/adr/0042-one-vessel.md:5: 40 words in one sentence",
         ),
-        ("The reading is deleted after one day.", 'passive, name the actor: "is deleted"'),
-        ("The vessel is fed continuously.", 'passive, name the actor: "is fed"'),
-        ("The file is read by the worker.", 'passive, name the actor: "is read"'),
-        ("The audit ledger holds each change.", 'working word: "ledger"'),
-        ("One organisation owns the run.", 'replaced term or spelling: "organisation"'),
+        ("The pipeline leverages robust streaming.", 'slop phrase: "leverages"'),
+        ("One organisation owns the tenant.", 'replaced term or spelling: "organisation"'),
+        ("The audit ledger holds each change.", 'replaced term or spelling: "audit ledger"'),
         ("fermPlot will delete the reading.", 'future tense: "will"'),
+        ("This supersedes D09 for all runs.", 'history or defensive filler: "supersedes D09"'),
+        (
+            "This is not a claim that values match.",
+            'history or defensive filler: "This is not a claim that"',
+        ),
+        ("The value is stored in terms of grams.", 'vague phrase: "in terms of"'),
     ],
 )
 def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, fault: str) -> None:
@@ -110,6 +129,17 @@ def test_each_kind_of_fault_fails_with_its_line(tmp_path: Path, sentence: str, f
 
     assert result.returncode == 1
     assert fault in result.stdout
+
+
+def test_status_stamps_fail(tmp_path: Path) -> None:
+    _repository(
+        tmp_path, {"docs/contracts/rules.md": "# Rules\n\n**Status:** Locked on 2026-09-05\n"}
+    )
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 1
+    assert "docs/contracts/rules.md:3: dated status or lock stamp" in result.stdout
 
 
 @pytest.mark.parametrize("name", ["SECURITY.md", "docs/contracts/nested/rules.md"])
@@ -189,17 +219,11 @@ def test_modal_in_first_paragraph_after_front_matter_keeps_its_line(tmp_path: Pa
     [
         (
             (
-                "1. Record the final pressure in the worksheet for each sample from the vessel\n"
-                "   after the last reading of the long trial.\n"
+                "1. Record the final head pressure, dissolved oxygen, and temperature in the "
+                "worksheet for each sample withdrawn from the bioreactor vessel after the "
+                "final reading of the run.\n"
             ),
-            "21 words, limit 20",
-        ),
-        (
-            (
-                "1. Record the final pressure in the worksheet for each sample from the vessel.\n\n"
-                "   Use the last reading of the long trial.\n"
-            ),
-            "21 words, limit 20",
+            "27 words, limit 25",
         ),
         ("1. The sample stays cool.\n", 'start with a command verb, not "The"'),
         ("1. On alpha, you open the run.\n", 'start with a command verb, not "you"'),
@@ -215,6 +239,20 @@ def test_numbered_steps_report_length_or_form(tmp_path: Path, step: str, fault: 
 
     assert result.returncode == 1
     assert f"guide.md:3: procedure step: {fault}" in result.stdout
+
+
+def test_numbered_clause_enumerations_are_not_procedure_steps(tmp_path: Path) -> None:
+    text = (
+        "The model includes these terms in order:\n\n"
+        "1. the block term, when the experiment has more than one block;\n"
+        "2. each main effect, coded linearly or categorically;\n"
+        "3. each two-factor interaction.\n"
+    )
+    _repository(tmp_path, {"docs/contracts/effects.md": text})
+
+    result = _run(tmp_path)
+
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
@@ -323,28 +361,10 @@ def test_blank_lines_separate_short_paragraphs(tmp_path: Path) -> None:
 def test_a_code_name_and_an_avoid_line_are_not_prose(tmp_path: Path) -> None:
     text = ADR.replace(
         "Two vessels shared one run.",
-        "The column `audit_ledger_is_stamped` holds it.\n_Avoid_: ledger",
+        "The column `audit_ledger_is_robust` holds it.\n_Avoid_: tenant",
     )
 
     assert _check(tmp_path, "0042-one-vessel.md", text).returncode == 0
-
-
-def test_a_color_description_is_not_passive_voice(tmp_path: Path) -> None:
-    text = ADR.replace("Two vessels shared one run.", "The pressure alarm is red.")
-
-    result = _check(tmp_path, "0042-one-vessel.md", text)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-@pytest.mark.parametrize(
-    "sentence",
-    ["The endpoint is read-only.", "The timer is built-in.", "The file is read‑only."],
-)
-def test_hyphenated_adjectives_are_not_passive_voice(tmp_path: Path, sentence: str) -> None:
-    result = _check(tmp_path, "guide.md", sentence)
-
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
@@ -356,26 +376,20 @@ def test_an_adr_without_a_required_section_fails(tmp_path: Path) -> None:
     assert "docs/adr/0042-one-vessel.md:1: sections are" in result.stdout
 
 
-def test_a_contract_pointer_in_the_cost_section_fails(tmp_path: Path) -> None:
-    pointer = 'Rule: `docs/contracts/run-data.md`, "Vessels".'
-    text = ADR.replace(f"{pointer}\n\n", "") + f"\n{pointer}\n"
+def test_adr_rule_pointer_accepts_contract_or_code_path(tmp_path: Path) -> None:
+    text = ADR.replace(
+        'Rule: `docs/contracts/run-data.md`, "Vessels".',
+        "Rule: `backend/app/core/run_status.py`.",
+    )
 
     result = _check(tmp_path, "0042-one-vessel.md", text)
 
-    assert result.returncode == 1
-    assert "docs/adr/0042-one-vessel.md:1: no 'Rule:" in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.parametrize(
-    "pointer",
-    [
-        "Rule: `docs/contracts/run-data.md`",
-        'Rule: `run-data.txt`, "Vessels".',
-        "Rule: `docs/contracts/run-data.md`, Vessels.",
-    ],
-)
-def test_a_malformed_contract_pointer_fails(tmp_path: Path, pointer: str) -> None:
-    text = ADR.replace('Rule: `docs/contracts/run-data.md`, "Vessels".', pointer)
+def test_a_contract_pointer_in_the_cost_section_fails(tmp_path: Path) -> None:
+    pointer = 'Rule: `docs/contracts/run-data.md`, "Vessels".'
+    text = ADR.replace(f"{pointer}\n\n", "") + f"\n{pointer}\n"
 
     result = _check(tmp_path, "0042-one-vessel.md", text)
 
@@ -409,7 +423,7 @@ def test_a_dated_heading_fails(tmp_path: Path) -> None:
 def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guide: str
 ) -> None:
-    _repository(tmp_path, {guide: PASSIVE})
+    _repository(tmp_path, {guide: SLOP})
 
     def run_doc_lane(command, *, cwd, env):
         if "ci-doc-style" not in command:
@@ -428,31 +442,34 @@ def test_a_docs_only_change_with_a_style_fault_fails_the_gate(
     monkeypatch.setattr(test_changed, "run", run_doc_lane)
 
     assert test_changed.gate([guide], dry_run=False) == 1
-    assert f'{guide}:1: passive, name the actor: "is weighed"' in capsys.readouterr().out
+    assert f'{guide}:1: slop phrase: "robust"' in capsys.readouterr().out
 
 
-def test_every_markdown_file_is_checked_except_adopted_text_and_records(tmp_path: Path) -> None:
+def test_every_markdown_file_is_checked_except_excluded_categories(tmp_path: Path) -> None:
     _repository(
         tmp_path,
         {
-            "docs/ops/new-runbook.md": PASSIVE,
-            "CODE_OF_CONDUCT.md": PASSIVE,
-            "docs/evidence/2026-01-01-load.md": PASSIVE,
+            "docs/ops/new-runbook.md": SLOP,
+            "CODE_OF_CONDUCT.md": SLOP,
+            "docs/evidence/2026-01-01-load.md": SLOP,
+            "docs/contracts/mcp/agent-guide.md": SLOP,
+            "docs/contracts/fixtures/value-fidelity/README.md": SLOP,
         },
     )
 
     result = _run(tmp_path)
 
     assert result.returncode == 1
-    assert result.stdout.splitlines()[:-1] == [
-        'docs/ops/new-runbook.md:1: passive, name the actor: "is weighed"'
-    ]
+    assert any(line.startswith("docs/ops/new-runbook.md:1:") for line in result.stdout.splitlines())
+    assert "CODE_OF_CONDUCT.md" not in result.stdout
+    assert "docs/evidence/" not in result.stdout
+    assert "docs/contracts/mcp/" not in result.stdout
 
 
 def test_an_exempt_file_is_skipped_until_it_passes(tmp_path: Path) -> None:
-    _repository(tmp_path, {"docs/old.md": PASSIVE, EXEMPT: "docs/old.md\n"})
+    _repository(tmp_path, {"docs/old.md": SLOP, EXEMPT: "docs/old.md\n"})
     skipped = _run(tmp_path)
-    (tmp_path / "docs/old.md").write_text(ACTIVE)
+    (tmp_path / "docs/old.md").write_text(CLEAN)
 
     passing = _run(tmp_path)
 
@@ -465,8 +482,8 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
     _repository(
         tmp_path,
         {
-            "docs/old.md": PASSIVE,
-            "docs/fixed.md": ACTIVE,
+            "docs/old.md": SLOP,
+            "docs/fixed.md": CLEAN,
             EXEMPT: "# Header.\ndocs/fixed.md\ndocs/gone.md\ndocs/old.md\n",
         },
     )
@@ -481,22 +498,22 @@ def test_prune_removes_only_the_listed_files_that_pass_or_are_gone(tmp_path: Pat
 
 def test_the_staged_check_reads_the_staged_text(tmp_path: Path) -> None:
     runbook = "docs/ops/runbook.md"
-    _repository(tmp_path, {runbook: PASSIVE})
+    _repository(tmp_path, {runbook: SLOP})
     subprocess.run(["git", "-C", str(tmp_path), "add", runbook], check=True)
-    (tmp_path / runbook).write_text(ACTIVE)
+    (tmp_path / runbook).write_text(CLEAN)
 
     result = _run(tmp_path, "--staged")
 
     assert result.returncode == 1
-    assert f'{runbook}:1: passive, name the actor: "is weighed"' in result.stdout
+    assert f'{runbook}:1: slop phrase: "robust"' in result.stdout
 
 
 def test_a_named_file_outside_the_root_is_checked(tmp_path: Path) -> None:
     notes = tmp_path / "notes.md"
-    notes.write_text(PASSIVE)
+    notes.write_text(SLOP)
     root = _repository(tmp_path / "repo", {})
 
     result = _run(root, str(notes))
 
     assert result.returncode == 1
-    assert f"{notes.resolve()}:1: passive" in result.stdout
+    assert f"{notes.resolve()}:1: slop phrase" in result.stdout

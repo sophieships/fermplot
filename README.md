@@ -103,7 +103,7 @@ sample withdrawals.
 
 - **Plan an experiment.** Declare the factors, their levels and the replicates, attach runs, and
   calculate one result per run for each response
-  ([`docs/contracts/study-planning.md`](docs/contracts/study-planning.md)).
+  ([`docs/contracts/analysis-plan.md`](docs/contracts/analysis-plan.md)).
 - **Estimate effects.** The Effects view of an experiment's Results tab fits one model to one
   response. The model estimates the effect of each factor against its reference level.
   When the design cannot support an answer, the view gives a named refusal and no number.
@@ -114,10 +114,10 @@ sample withdrawals.
   ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
 - **Arrange a board.** A board holds saved results and written notes. Each note pins the
   exact versions of the results its author used when writing it
-  ([`docs/contracts/boards.md`](docs/contracts/boards.md)).
+  ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
 - **Publish a report.** Publishing a board makes a frozen report edition. Each
   figure in the edition has a pin to its exact data. Each written note cites the results
-  it relies on. Only a person can publish ([`docs/contracts/report-publication.md`](docs/contracts/report-publication.md)).
+  it relies on. Only a person can publish ([`docs/contracts/artifacts.md`](docs/contracts/artifacts.md)).
 
 ## AI assistants through MCP
 
