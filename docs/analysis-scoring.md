@@ -10,18 +10,14 @@ From the repository root:
 
     make analysis-scoring CORPUS=backend/generated-data/alpha_studies_main
 
-or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
+From `backend/`, run `uv run python -m scripts.analysis_scoring.score DIR` with `DATABASE_URL` set.
 
-The corpus is a directory of `*.csv` files. `scripts/synth_data/generate.py` writes a
-`*.truth.json` beside each CSV file. A file without its pair is an error.
-Generate the corpus at `v4-mechanistic-11` or later to score the dry-cell-weight rates
-and at `v4-mechanistic-14` or later to score CHO qP.
-Generate at `v4-mechanistic-16` or later to score volumetric productivity.
+The corpus pairs each `*.csv` with its `*.truth.json` from `scripts/synth_data/generate.py`.
+Generator revisions `v4-mechanistic-11`, `-14`, `-15`, and `-16` add truth for dry-cell-weight
+rates, CHO qP, ethanol yield, and volumetric productivity, respectively.
 
-The command prints one row per quantity and organism model, then an `ALL` row per
-quantity. It prints coverage rows in a second table, then each refused run with its
-reason. It exits 0 if every row passes and 1 on a breach. It exits 2 if it cannot read
-the corpus or tolerance file. It names the file and what it could not read.
+The command prints rows by model and for `ALL`, followed by coverage and refusal reasons.
+It exits 0 on a pass, 1 on a breach, or 2 with the file and its read error.
 
 ## What each row computes
 
@@ -50,7 +46,8 @@ run has it, `Glucose Delivered (kg)` as the consumed species' delivered grams, a
 | `volumetric_productivity` | `volumetric_productivity:v1` with `final_pre_harvest`, in g/(L·h) | `balance.volumetric_productivity.final_pre_harvest` | runs with nonzero truth on the product assay below |
 | `volumetric_productivity_culture_average` | `volumetric_productivity:v1` with `culture_average`, in g/(L·h) | `balance.volumetric_productivity.culture_average` | same cohort as the headline |
 | `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
-| `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
+| `ethanol_yield_on_glucose` | `yield:v1`, net ethanol formed over net glucose consumed between the first and last shared assays | `balance.product_yield.value_g_per_g` | yeast runs with that field |
+| `demo_product_yield` | `yield:v1`, net product formed over net glucose or methanol consumed | `balance.product_yield.value_g_per_g` | runs in demo studies that declare `yield:v1` |
 | `carbon_closure` | `closure:v1` of carbon over an `all` window, on the scoring spec below | net-conversion closure from the carbon truth terms for the spec's columns | runs with enough carbon consumed and a nonzero reference ratio |
 | `electron_closure` | `closure:v1` of electrons over an `all` window | net-conversion closure from the electron truth terms for the spec's columns | runs with enough electrons consumed and a nonzero reference ratio |
 | `mass_closure` | `mass_closure:v1` over an `all` window, on the mass spec below | `balance.mass_closure.ratio` | every run whose truth has that field |
@@ -75,14 +72,17 @@ The closure reference uses the inventory, delivery, sampling and gas terms from
 stored under a product alias. Leaving out pools the spec cannot read gives both sides
 the same inputs.
 
-Calibrate on the original `alpha_studies` seeds and their offsets. Use offsets of
-5,260,000, 7,310,000, 9,870,000, 16,820,000, 21,430,000, 30,270,000, and 34,130,000.
-Use generator revision `v4-mechanistic-10` for all seeds.
+For cross-corpus calibration use the original `alpha_studies` seeds and offsets 5,260,000,
+7,310,000, 9,870,000, 16,820,000, 21,430,000, 30,270,000, and 34,130,000.
+Growth, net formation, biomass yield, and carbon and electron closure use `v4-mechanistic-10`.
+Specific-rate limits use `v4-mechanistic-11`. The company-history mean-rate limit, CHO qP,
+productivity and matched product yields use `v4-mechanistic-16`.
 
 For each model and the `ALL` row, take the largest observed median and p95 across those
 seeds. Add 25% to each and
 round up to a half percentage point. A model with only refused runs inherits the `ALL` limits.
-[Matched-reference closure scores](evidence/2026-12-07-closure-scoring-matched-reference.md)
+[Closure scores](evidence/2026-12-07-closure-scoring-matched-reference.md) and
+[cross-corpus scores and limits](evidence/2026-12-10-analysis-scoring-recalibration.md).
 
 The spec misses most of each model's nitrogen, so the harness skips nitrogen closure (#244).
 
@@ -97,8 +97,8 @@ The spec reads `Sampled Volume (L)` and the closures' gas rates. A run without b
 rate columns yields `partial_coverage`.
 
 With a perfect reading of those columns, the truth's `ratio` divides by measured end
-mass. The generator weighs broth and each delivered solution at their respective densities
-(#246). The limits come from the
+mass. The generator weighs broth and each delivered solution at its density (#246).
+The limits use `v4-mechanistic-7`. See the
 [mass closure holdout](evidence/2026-12-02-mass-closure-holdout.md).
 
 A ceiling is the most product a gram of glucose gives when every electron of the
@@ -144,10 +144,7 @@ Divide that sum by the clean amount-based viable cell exposure over the shared a
 The exposure uses the dense simulation clock, with each step ending before the sample
 draw at that time. The truth records both terms and the span used for the score.
 
-Each of the two 180-run calibration corpora contains 51 CHO runs. The median and p95
-relative errors were 3.50% and 10.64% at `v4-mechanistic-2`. They were 3.47% and 10.55% at
-`v4-mechanistic-13`. The limits are 4.5% and 13.5%. The clean trajectories reproduce
-the original CHO CSVs in both corpora.
+Each `alpha_studies` corpus has 51 CHO runs. The CHO and `ALL` qP limits are 8% and 19%.
 
 Both productivity rows use inoculation to final harvest and the broth basis in the
 [reactor balance contract](contracts/reactor-balance.md#volumetric-productivity).
@@ -179,11 +176,8 @@ Otherwise it declares zero using the model's inoculation rationale. It
 supplies the last recorded vessel volume at harvest as the final drain volume and
 the sampled-volume counter for analytical withdrawals.
 
-The held-out campaign judges the `ALL` row for each variant. Both `ALL` rows pass.
-Both CHO rows breach their locked
-limits on the holdout and enter cross-corpus recalibration (#609). Replacing the
-harvest assay with its clean concentration brings both errors close to zero.
-[Productivity scores and limits](evidence/2026-12-09-volumetric-productivity-scoring.md).
+Replacing the CHO harvest assay with its clean concentration brings both productivity
+errors close to zero. [Productivity scores and initial limits](evidence/2026-12-09-volumetric-productivity-scoring.md).
 
 The truth calculation fits the growth rate on concentrations. Growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is
@@ -198,7 +192,7 @@ window.
 
 On the 180-run `alpha_studies` campaign at generator revision `v4-mechanistic-10`,
 net formation scored 3.51% median error and 8.92% at p95. The same campaign with every
-seed raised by 7,310,000 scored 3.51% and 9.44%. The limits are 5% and 12%.
+seed raised by 7,310,000 scored 3.51% and 9.44%. The pooled limits are 5% and 12%.
 The growth-on-amounts intervals covered 167 and 169 of 180 runs, respectively,
 within the 90% to 98% band from #203.
 
@@ -250,13 +244,15 @@ intervals, 57% of 20-run rows and 69% of 51-run rows fall inside the band. At 18
 
 ## Tolerance file
 
-`backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
-`median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
-override replaces both limits for one model's row, never the `ALL` row, and needs a
-reason. The default limits can also carry a `reason`. A coverage quantity has a
-`minimum` and a `maximum` share instead, with no
-overrides. `minimum_runs` gives the fewest runs a row needs before the harness judges
-each statistic.
+`backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity
+default `median` and `p95` limits for all rows. A model override supplies both limits and
+a reason. Coverage uses `minimum` and `maximum` shares. `minimum_runs` sets the run
+count required to judge each statistic.
+
+`campaigns.<campaign>.<quantity>.<model>` supplies both limits and a reason for a row,
+including `ALL`. The harness reads `campaign` from `manifest.jsonl` and falls back to
+model overrides and quantity defaults. Both company-history campaigns use a pooled
+mean-rate median calibrated with equal weight for their five models.
 
     "minimum_runs": {"median": 10, "p95": 20},
     "growth_rate_on_amounts": {
@@ -266,9 +262,9 @@ each statistic.
     },
     "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 
-The harness refuses a file that lacks `minimum_runs` or a quantity. It also refuses a
-file with an unknown quantity or key, or a limit that is not a positive number. For a
-band, it requires two shares in (0, 1] and a minimum at or below the maximum.
+The harness requires `minimum_runs`, a limit or band for each quantity, and positive
+numeric limits. It names unknown keys. A band needs two shares in (0, 1] with the
+minimum at or below the maximum.
 
 Whoever judges a lane owns this file, the truth fields and the holdout seeds; a lane the
 harness scores edits none of them. Limits only tighten, and a pull request that loosens

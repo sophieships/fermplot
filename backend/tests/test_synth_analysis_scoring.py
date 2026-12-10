@@ -26,7 +26,7 @@ pytestmark = pytest.mark.synth
 HOLDOUT_SEED_OFFSET = 9_120_000
 
 
-def test_productivity_scores_both_variants_on_the_checked_in_preview():
+def test_the_checked_in_preview_passes_analysis_scoring():
     rows, results = score_corpus(PREVIEW_DIR)
     keys = {"volumetric_productivity", "volumetric_productivity_culture_average"}
     pooled = {row.quantity: row for row in rows if row.model == ALL_MODELS and row.quantity in keys}
@@ -34,7 +34,26 @@ def test_productivity_scores_both_variants_on_the_checked_in_preview():
     for row in pooled.values():
         assert row.n == 12 and row.refused == 0
         assert row.judged == {"median"}
-    assert exit_status(list(pooled.values())) == 0, render(rows, results)
+    assert exit_status(rows) == 0, render(rows, results)
+
+
+def test_preview_ethanol_yield_uses_the_clean_shared_assay_balance():
+    truth = {
+        run.name: run.truth["balance"]["product_yield"]["value_g_per_g"]
+        for run in read_corpus(PREVIEW_DIR)
+        if run.model_key == "yeast_ethanol"
+    }
+    _, results = score_corpus(PREVIEW_DIR)
+    yielded = {
+        result.run: result.outcome
+        for result in results
+        if result.quantity == "ethanol_yield_on_glucose"
+    }
+
+    assert yielded.keys() == truth.keys()
+    for run, outcome in yielded.items():
+        assert isinstance(outcome, Measured)
+        assert outcome.truth == pytest.approx(truth[run])
 
 
 def test_preview_productivity_truth_records_the_clean_harvest_accounting(tmp_path):

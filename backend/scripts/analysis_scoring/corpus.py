@@ -95,6 +95,35 @@ def _channels(path: Path, series_groups: list[Mapping[str, Any]]) -> dict[str, R
     return channels
 
 
+def read_campaign(directory: Path) -> str | None:
+    """Return the campaign shared by the manifest entries, if declared."""
+    path = directory / "manifest.jsonl"
+    campaigns: set[str | None] = set()
+    try:
+        with path.open() as handle:
+            for number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                where = f"{path.name} line {number}"
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"{where}: {error}") from None
+                if not isinstance(entry, dict):
+                    raise ValueError(f"{where}: expected a manifest entry object")
+                campaign = entry.get("campaign")
+                if campaign is not None and (not isinstance(campaign, str) or not campaign.strip()):
+                    raise ValueError(f"{where}: invalid campaign {campaign!r}")
+                campaigns.add(campaign)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise ValueError(f"{path.name}: {error}") from None
+    if len(campaigns) > 1:
+        raise ValueError(f"{path.name}: entries disagree on campaign")
+    return next(iter(campaigns), None)
+
+
 def read_corpus(directory: Path) -> list[CorpusRun]:
     """Return every run in ``directory``, ordered by file name.
 

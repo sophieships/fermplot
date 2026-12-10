@@ -188,7 +188,7 @@ test-synth:
 analysis-scoring:
 	@test -n "$(CORPUS)" || { echo "analysis-scoring requires CORPUS" >&2; exit 1; }
 	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -m scripts.analysis_scoring.score "$(abspath $(CORPUS))"
+	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" UV_NO_SYNC=1 uv run python -m scripts.analysis_scoring.score "$(abspath $(CORPUS))"
 
 intake-public-set:
 	$(BACKEND_SYNC)

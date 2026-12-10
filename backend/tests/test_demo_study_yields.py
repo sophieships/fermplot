@@ -211,7 +211,7 @@ def test_preview_corpus_publishes_demo_balances_within_scoring_limits(
     assert not truth_by_run
     tolerances = json.loads(TOLERANCES_PATH.read_text())
     for quantity, errors in (
-        ("ethanol_yield_on_glucose", yield_errors),
+        ("demo_product_yield", yield_errors),
         ("volumetric_productivity", productivity_errors),
     ):
         limits = tolerances[quantity]

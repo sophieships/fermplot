@@ -6,6 +6,7 @@ import tempfile
 from contextlib import ExitStack
 from datetime import timedelta
 from functools import cache
+from importlib import import_module
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -22,9 +23,6 @@ if str(PROJECT_ROOT) not in sys.path:
 # Tests copy os.environ for child processes, and a failing test prints that copy.
 for _credential in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
     os.environ.pop(_credential, None)
-
-# The app selects its middleware at import time, before test fixtures run.
-os.environ["ENV"] = "production"
 
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
@@ -72,6 +70,11 @@ else:
 # before any application module can observe them.
 os.environ["UPLOAD_STORAGE_DIR"] = str(_UPLOAD_PATH)
 os.environ.setdefault("JWT_SECRET", "test-default-signing-secret-of-enough-length")
+
+# Freeze middleware in production mode before fixtures change ENV. Fixture imports
+# keep test selection scoped to the tests that use the app.
+os.environ["ENV"] = "production"
+import_module("app.main")
 
 
 @pytest.hookimpl(tryfirst=True)

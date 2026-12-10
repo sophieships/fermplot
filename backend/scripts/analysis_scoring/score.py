@@ -13,7 +13,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from scripts.analysis_scoring.corpus import read_corpus
+from scripts.analysis_scoring.corpus import read_campaign, read_corpus
 from scripts.analysis_scoring.quantities import QUANTITIES
 from scripts.analysis_scoring.scoring import (
     Row,
@@ -39,8 +39,9 @@ def score_corpus(directory: Path) -> tuple[list[Row], list[RunResult]]:
     except json.JSONDecodeError as error:
         raise ValueError(f"{TOLERANCES_PATH.name}: {error}") from None
     tolerances = parse_tolerances(document, QUANTITIES)
+    campaign = read_campaign(directory)
     results = score_runs(read_corpus(directory), QUANTITIES)
-    return score_rows(results, QUANTITIES, tolerances), results
+    return score_rows(results, QUANTITIES, tolerances, campaign=campaign), results
 
 
 def main(argv: Sequence[str] | None = None) -> int:

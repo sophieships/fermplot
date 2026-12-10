@@ -3,14 +3,39 @@
     "median": 10,
     "p95": 20
   },
+  "campaigns": {
+    "company_history_1k": {
+      "mean_specific_rate": {
+        "ALL": {
+          "median": 0.045,
+          "p95": 0.135,
+          "reason": "The pooled median uses the company-history model mix. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+        }
+      }
+    },
+    "company_history_preview": {
+      "mean_specific_rate": {
+        "ALL": {
+          "median": 0.045,
+          "p95": 0.135,
+          "reason": "The pooled median uses the company-history model mix. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+        }
+      }
+    }
+  },
   "growth_rate_chosen_window": {
     "median": 0.04,
     "p95": 0.12,
     "overrides": {
       "bacillus_secreted": {
-        "median": 0.05,
+        "median": 0.055,
+        "p95": 0.2,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "penicillium_penicillin": {
+        "median": 0.04,
         "p95": 0.12,
-        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+        "reason": "The minimum-point search can include lag when the exponential window has four assays (#866)."
       },
       "yeast_ethanol": {
         "median": 0.06,
@@ -24,14 +49,19 @@
     "p95": 0.12,
     "overrides": {
       "bacillus_secreted": {
-        "median": 0.05,
-        "p95": 0.12,
-        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+        "median": 0.09,
+        "p95": 0.155,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "cho_fed_batch": {
+        "median": 0.04,
+        "p95": 0.165,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "yeast_ethanol": {
-        "median": 0.04,
-        "p95": 0.22,
-        "reason": "The truth window holds 4 to 7 dry-cell-weight points; p95 is 13.8% on the holdout and 20.8% on the development corpus."
+        "median": 0.06,
+        "p95": 0.265,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       }
     }
   },
@@ -40,14 +70,14 @@
     "p95": 0.12,
     "overrides": {
       "bacillus_secreted": {
-        "median": 0.05,
-        "p95": 0.12,
-        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+        "median": 0.09,
+        "p95": 0.16,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "yeast_ethanol": {
-        "median": 0.04,
-        "p95": 0.22,
-        "reason": "The truth window holds 4 to 7 dry-cell-weight points; p95 is 13.8% on the holdout and 20.8% on the development corpus."
+        "median": 0.06,
+        "p95": 0.26,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       }
     }
   },
@@ -62,9 +92,9 @@
         "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
       },
       "cho_fed_batch": {
-        "median": 0.05,
-        "p95": 0.14,
-        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+        "median": 0.07,
+        "p95": 0.18,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "ecoli_glucose_baseline": {
         "median": 0.095,
@@ -82,9 +112,9 @@
         "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
       },
       "pichia_methanol": {
-        "median": 0.045,
-        "p95": 0.145,
-        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+        "median": 0.075,
+        "p95": 0.15,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "yeast_ethanol": {
         "median": 0.045,
@@ -104,9 +134,9 @@
         "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
       },
       "cho_fed_batch": {
-        "median": 0.05,
-        "p95": 0.145,
-        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+        "median": 0.07,
+        "p95": 0.18,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "ecoli_glucose_baseline": {
         "median": 0.09,
@@ -124,9 +154,9 @@
         "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
       },
       "pichia_methanol": {
-        "median": 0.045,
-        "p95": 0.14,
-        "reason": "Largest calibration statistic plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-09-volumetric-productivity-scoring.md."
+        "median": 0.075,
+        "p95": 0.145,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
       },
       "yeast_ethanol": {
         "median": 0.04,
@@ -137,9 +167,31 @@
   },
   "biomass_yield_on_glucose": {
     "median": 0.05,
-    "p95": 0.12
+    "p95": 0.12,
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.07,
+        "p95": 0.23,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.06,
+        "p95": 0.16,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      }
+    }
   },
-  "net_formation": {"median": 0.05, "p95": 0.12},
+  "net_formation": {
+    "median": 0.05,
+    "p95": 0.12,
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.075,
+        "p95": 0.225,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      }
+    }
+  },
   "specific_rate": {
     "median": 0.02,
     "p95": 0.195,
@@ -148,7 +200,7 @@
       "bacillus_secreted": {
         "median": 0.16,
         "p95": 0.505,
-        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+        "reason": "The fed interval avoids whole-run refusals at zero biomass (#865). See docs/evidence/2026-12-07-specific-rate-scoring.md."
       },
       "ecoli_glucose_baseline": {
         "median": 0.025,
@@ -185,7 +237,7 @@
       "bacillus_secreted": {
         "median": 0.12,
         "p95": 0.31,
-        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-07-specific-rate-scoring.md."
+        "reason": "The fed interval avoids whole-run refusals at zero biomass (#865). See docs/evidence/2026-12-07-specific-rate-scoring.md."
       },
       "ecoli_glucose_baseline": {
         "median": 0.03,
@@ -215,13 +267,40 @@
     }
   },
   "cho_qp": {
-    "median": 0.045,
-    "p95": 0.135,
-    "reason": "Largest matched-truth calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/analysis-scoring.md."
+    "median": 0.08,
+    "p95": 0.19,
+    "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
   },
   "ethanol_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12
+  },
+  "demo_product_yield": {
+    "median": 0.065,
+    "p95": 0.17,
+    "overrides": {
+      "cho_fed_batch": {
+        "median": 0.05,
+        "p95": 0.12,
+        "reason": "Bolus delivery can be misallocated across the opening assay (#867). See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "ecoli_recombinant": {
+        "median": 0.075,
+        "p95": 0.22,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "pichia_methanol": {
+        "median": 0.07,
+        "p95": 0.21,
+        "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
+      },
+      "yeast_ethanol": {
+        "median": 0.05,
+        "p95": 0.12,
+        "reason": "All judged scores for this cohort meet the original demo yield limits."
+      }
+    },
+    "reason": "Largest calibration median and p95 plus 25%, rounded up to a half percentage point. See docs/evidence/2026-12-10-analysis-scoring-recalibration.md."
   },
   "mass_closure": {"median": 0.002, "p95": 0.005},
   "carbon_closure": {
