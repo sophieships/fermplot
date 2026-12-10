@@ -1,20 +1,20 @@
 # Audit Partitioning
 
-`public.audit_logs` is partitioned by `event_time`. The frozen baseline
+PostgreSQL partitions `public.audit_logs` by `event_time`. The frozen baseline
 (`backend/alembic/baseline/schema.sql`) attaches monthly partitions for 2026-05 through
 2026-08 and a DEFAULT partition, `public.audit_logs_default`. Nothing adds later months:
-no migration creates a partition, and no scheduled task does either. Every row from
-2026-09 onwards lands in `audit_logs_default`.
+no migration creates a partition, and no scheduled task does either. PostgreSQL stores
+every row from 2026-09 onward in `audit_logs_default`.
 
-That is the working arrangement, not a fault. The default partition accepts any
-`event_time`, and queries against the parent table read it like any other partition, so
-verification and export see every row. What the default partition does not give is
-bounded per-month scans; the table grows as one relation.
+This is normal operation. The default partition accepts any `event_time`. Queries
+against the parent table read it like any other partition, so verification and export
+see every row. The default partition grows as one relation and has no scan bounds
+by month.
 
-Resuming monthly partitions would mean a new Alembic revision that creates each month
-and moves the matching rows out of the default partition, which requires a lock on the
-default partition. Until such a revision exists, treat rows in `audit_logs_default` as
-correctly stored.
+Resuming monthly partitions requires a new Alembic revision. The revision creates
+each monthly partition and moves the matching rows out of the default partition.
+This requires a lock on the default partition. Until such a revision
+exists, treat rows in `audit_logs_default` as correctly stored.
 
 ## Inspect the current shape
 

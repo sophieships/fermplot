@@ -1,15 +1,14 @@
-# Landing a pull request from a fork
+# Merging a pull request from a fork
 
-The merge train lands only branches in this repository. repo-gates' train refuses a
-pull request whose head repository is not this one ("its branch is in another
-repository"), and the pull request waits in the queue without boarding. A maintainer
-therefore carries the fork's commits, unchanged, on a branch here and lands that branch
-through the train.
+The merge train merges only branches in this repository. The repo-gates train refuses a
+pull request from another head repository ("its branch is in another
+repository"). The pull request stays in the queue without joining a batch. A maintainer
+carries the fork's commits unchanged on a branch in this repository. The maintainer
+merges that branch through the train.
 
 Do not merge a fork pull request by hand: `main` would run its lanes after the merge,
-not before. The train does not take fork pull requests directly because its batch run
-has the workflow's write token and secrets, and a `queue` label does not show that
-anyone read the code.
+not before. The train skips fork pull requests because its batch run has the workflow's
+write token and secrets. A `queue` label does not show that anyone read the code.
 
 ## What keeps fork code away from tokens and runners
 
@@ -19,9 +18,9 @@ anyone read the code.
   `REPO_GATES_PRIVATE_TERMS`.
 - Every `actions/checkout` sets `persist-credentials: false`, so code from the checkout
   cannot read the job's token from the repository's git configuration.
-- A label starts the `Merge train` workflow through `pull_request`, and its job skips a
-  pull request whose head is in another repository, so a `queue` label on a fork pull
-  request runs no train. The train runs only on this repository's events, with the
+- A label starts the `Merge train` workflow through `pull_request`. The job skips a
+  pull request whose head is in another repository. A `queue` label on a fork pull
+  request therefore runs no train. The train runs only on this repository's events, with the
   workflow from `main` or from a branch here.
 - Each workflow run from an outside contributor waits for a maintainer's approval.
 
@@ -51,75 +50,96 @@ head commit, `<login>` the contributor's GitHub login and `<version>` the `versi
    gh pr view <n> --json number,title,author,isCrossRepository,headRefName,headRefOid,commits
    ```
 
-   `isCrossRepository` is `true`. `headRefOid` is `<sha>`.
-2. Fetch the head without checking it out:
+2. Check that `isCrossRepository` is `true`.
+3. Take `<sha>` from `headRefOid`.
+4. Fetch the base branch:
 
    ```bash
    git fetch origin main
    ```
 
+5. Fetch the fork head without checking it out:
+
    ```bash
    git fetch origin pull/<n>/head
    ```
+
+6. Read the commit ID of the fetched head:
 
    ```bash
    git rev-parse FETCH_HEAD
    ```
 
-   The output equals `<sha>`. If it differs, the contributor pushed again: start over.
-3. Confirm that `CI success` passed on `<sha>`:
+7. If the output differs from `<sha>`, start over because the contributor pushed again.
+
+A skipped run does not count as a pass.
+
+8. Confirm that the newest `CI success` run on `<sha>` has conclusion `success`:
 
    ```bash
    gh api "repos/{owner}/{repo}/commits/<sha>/check-runs?check_name=CI%20success" --jq '.check_runs[] | [.conclusion, .html_url] | @tsv'
    ```
 
-   The newest run is `success`. A skipped run is not a pass.
-4. List the commits and their authors:
+9. List the commits and their authors:
 
    ```bash
    git log --format='%H %an %s' origin/main..<sha>
    ```
 
-   Each subject is a conventional commit (`type(scope): subject`). If one is not, ask the
-   contributor to reword it in the fork. Do not rewrite it yourself: a rewrite changes
-   every hash, and the fork's run no longer covers the commits you push.
-5. Read the whole diff:
+10. Check that each subject uses the conventional commit form (`type(scope): subject`).
+11. If a subject uses another form, ask the contributor to reword it in the fork.
+
+Do not rewrite the commits yourself. A rewrite changes every hash. The fork's run then
+no longer covers the commits you push.
+
+### Review the changed code
+
+1. Read the whole diff:
 
    ```bash
    git diff origin/main...<sha>
    ```
 
-6. List the changed files that run in CI and read each change line by line:
+2. List the changed files that run in CI:
 
    ```bash
    git diff --name-only origin/main...<sha> -- .github Makefile make scripts .githooks docker docker-compose.base.yml docker-compose.dev.yml backend/pyproject.toml backend/uv.lock frontend/package.json frontend/bun.lock '*conftest.py' '*.config.ts' '*.config.js' '*.config.cjs'
    ```
 
-   Stop if the pull request changes a workflow, the Makefile, `make/`, `.githooks/` or a
-   lane script and you cannot say what each changed line does on the runner. A test file
-   also runs code: read every new or changed test.
-7. Check the commits against the private terms. The fork's `Public text` run checked the
-   patterns only:
+3. Read each change in these files line by line.
+
+If the pull request changes a workflow, the Makefile, `make/`, `.githooks/` or a lane
+script, check each changed line. Stop if you cannot say what each line does on the
+runner. A test file also runs code.
+
+4. Read every new or changed test.
+
+### Check the private terms and size gate
+
+The fork's `Public text` run checked the patterns only.
+
+1. Check the commits against the private terms:
 
    ```bash
    uvx --from "git+https://github.com/sophieships/repo-gates@<version>" repo-gates public-text --require-terms --range origin/main..<sha>
    ```
 
-   A finding goes back to the contributor, who fixes it in the fork.
-8. If the fork's size gate reported more than 1,200 new production lines, the pull
-   request needs `size-ok`, which only Sophie applies, or a split.
+2. Send any finding to the contributor for a fix in the fork.
+
+If the fork's size gate reported more than 1,200 new production lines, the pull request
+needs `size-ok` or a split. Only Sophie applies the label.
 
 ## Push and open the carrier pull request
 
-1. Push the head commit, unchanged, to a new branch. Never use a `train/` name, and do
-   not merge `main` into the branch: the train merges it.
+Never use a `train/` name. Do not merge `main` into the branch. The train merges it.
+
+1. Push the head commit unchanged to a new branch:
 
    ```bash
    git push origin <sha>:refs/heads/contrib/<n>
    ```
 
-2. Write the body to `body.md`, check it, then open the pull request. Drop the `Closes`
-   line when the fork pull request closes no issue.
+2. Write the body to `body.md`:
 
    ```markdown
    Carries #<n> by @<login>. The commits are unchanged.
@@ -127,21 +147,26 @@ head commit, `<login>` the contributor's GitHub login and `<version>` the `versi
    Closes #<issue>
    ```
 
+3. If the fork pull request closes no issue, drop the `Closes` line.
+4. Check the body:
+
    ```bash
    uvx --from "git+https://github.com/sophieships/repo-gates@<version>" repo-gates public-text --file body.md
    ```
+
+5. Open the carrier pull request:
 
    ```bash
    gh pr create --base main --head contrib/<n> --title "<title of #n>" --body-file body.md
    ```
 
-3. When `CI success` passes on the carrier `<m>`, queue it:
+6. When `CI success` passes on the carrier `<m>`, queue it:
 
    ```bash
    gh pr edit <m> --add-label queue
    ```
 
-4. Close the fork pull request:
+7. Close the fork pull request:
 
    ```bash
    gh pr close <n> --comment "Thank you. Your commits are in #<m> without changes, and you stay their author. They land on main through the merge train."
@@ -149,11 +174,11 @@ head commit, `<login>` the contributor's GitHub login and `<version>` the `versi
 
 ## After the carry
 
-- The contributor pushes again before the carrier lands: remove `queue` from the
-  carrier, repeat the checks on the new head, push it to the same branch with
-  `git push --force origin <new-sha>:refs/heads/contrib/<n>`, then add `queue` again.
+- If the contributor pushes again before the carrier merges, remove `queue` from the
+  carrier. Repeat the checks on the new head. Push it to the same branch with
+  `git push --force origin <new-sha>:refs/heads/contrib/<n>`. Add `queue` again.
 - A fix of your own goes on top as a new commit with you as its author. Never amend a
   contributor's commit.
 - The train removes `queue` and comments when the carrier fails or conflicts with
-  `main`. A conflict goes back to the contributor as a new fork pull request on the
-  current `main`, or you resolve it in a merge commit of your own on the carrier branch.
+  `main`. For a conflict, ask the contributor for a new fork pull request on current
+  `main` or make your own merge commit. Make that merge commit on the carrier branch.
