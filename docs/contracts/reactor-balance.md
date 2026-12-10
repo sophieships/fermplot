@@ -123,14 +123,16 @@ summing over listed withdrawals (`v_k < V_before,k`, returning `non_positive_vol
 
 ### Specific rates and viable-cell integrals
 
-Over the overlap of usable species and biomass observations in the window, cumulative biomass exposure `E(t)` integrates in-vessel biomass amount `X(t) = c_X(t) · V(t)` over merged biomass and volume times. Exposure has units of `g·h` on a mass basis or `cells·h` on a viable-cell count basis. The integration uses the trapezoid rule described by [Metiner et al. (2026)](https://doi.org/10.1007/s00449-026-03370-2).
+Over the overlap of usable species and biomass observations in the window, cumulative biomass exposure `E(t)` integrates in-vessel biomass amount `X(t) = c_X(t) · V(t)` by the trapezoid rule over merged biomass and volume times. Exposure has units of `g·h` on a mass basis or `cells·h` on a viable-cell count basis.
 
 A zero biomass amount at a knot contributes a finite trapezoid to `E(t)`. Both specific-rate methods return `non_positive_amount` for a negative amount at any knot or a nonpositive total exposure over the window.
 
 - **`specific_rate:v1`:** equal-weight ordinary least-squares slope of cumulative net species formation (or consumption, with sign reversed) against `E(t)` at species observation times (minimum 3 observations), following [MacDonald et al. (2022)](https://doi.org/10.1080/19420862.2022.2083465).
-- **`mean_specific_rate:v1`:** total net species change divided by total exposure `E(t₁)`.
+- **`mean_specific_rate:v1`:** total net species change divided by total exposure `E(t₁)`, following [Metiner et al. (2026)](https://doi.org/10.1007/s00449-026-03370-2).
 - **Units:** `g/(g·h)` on a mass basis; `pg/(cell·day)` (mass product) or `pmol/(cell·day)` (molar product) on a count basis.
 - **`viable_cell_integrals:v1`:** reports IVCC (`cells·day`, in-vessel volume-weighted exposure) as scalar and IVCD (`cells·day/L`, concentration integral without volume weighting), alongside imported cumulative IVCD delta where bracketed.
+
+If `E(t)` is zero at every species observation used in the fit and total exposure is positive, `specific_rate:v1` returns `incompatible` with `degenerate_rate_time` and `mean_specific_rate:v1` returns a value.
 
 *Discretization reference.* Over one exact exponential doubling (`5 × 10⁸` to `1 × 10⁹` cells over `24 h`), the trapezoid rule gives `1.8000 × 10¹⁰ cells·h` versus the exact exponential integral `(X₂ − X₁)Δt / ln(X₂ / X₁) = 1.7312 × 10¹⁰ cells·h` (+4.0%).
 

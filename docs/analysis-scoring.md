@@ -124,9 +124,10 @@ net formation.
 CHO exports viable cell density, so it has no mass-based rate score.
 Relative error requires nonzero truth.
 
-The window is `all` except for Bacillus. Its earliest dry-cell-weight assays can
-round to zero, which the product refuses for exposure. The Bacillus interval runs
-from the first assay at or after the recorded `feed_start` to the last assay.
+The window is `all` except for Bacillus, which the scorer evaluates from the first
+assay at or after the recorded `feed_start` to the last assay. The earliest Bacillus
+dry-cell-weight assays can round to zero. The specific-rate methods accept zero at
+a knot when total exposure is positive.
 
 `balance.specific_rates.<species>` gives parallel `times_h`, `net_formation_g` and
 `biomass_exposure_g_h` arrays. The assay times for the species and biomass include both

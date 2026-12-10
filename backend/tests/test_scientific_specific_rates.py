@@ -141,6 +141,25 @@ def test_specific_rates_refuse_zero_exposure_and_negative_biomass(method, biomas
     assert (result.outcome, result.reason, result.value) == ("missing", "non_positive_amount", None)
 
 
+def test_specific_rate_fit_is_degenerate_when_exposure_rises_after_the_fitted_assays():
+    inputs = {
+        "volume": [(0, 2), (1, 2), (2, 2), (3, 2)],
+        "biomass": [(0, 0), (1, 0), (2, 0), (2.5, 2)],
+        "species": [(0, 0), (1, 1), (2, 2), (3, 3)],
+    }
+    fitted = _evaluate("specific_rate:v1", inputs, direction="formation")
+    mean = _evaluate("mean_specific_rate:v1", inputs, direction="formation")
+
+    assert (fitted.outcome, fitted.reason, fitted.value) == (
+        "incompatible",
+        "degenerate_rate_time",
+        None,
+    )
+    total_exposure = 0.5 * (0 + 4) / 2
+    net_formation = 2.5 * 2
+    assert _value(mean) == pytest.approx(net_formation / total_exposure)
+
+
 def test_specific_rate_exposure_follows_the_lower_volume_after_a_sample():
     points: dict[BalanceRole, list[tuple[float, float]]] = {
         "volume": [(0, 1.0), (1, 1.0), (2, 0.5), (4, 0.5)],
