@@ -9,7 +9,7 @@ import { type Theme, ThemeProvider } from '@/components/theme-provider';
 import { unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { RunStatus } from '@/lib/run-status';
-import { type RunView } from '../types';
+import { type RunView } from '@/lib/run-types';
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

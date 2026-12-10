@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runListItemFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
+import { failFirstRead, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { DeclaredSolution } from '@/lib/api/endpoints/run-solutions';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
-import { failFirstRead, renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

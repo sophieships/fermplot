@@ -1,6 +1,6 @@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { type MetricPresetId, offeredPresets, resolvePreset } from '../lib/metric-presets';
+import { type MetricPresetId, offeredPresets, resolvePreset } from '@/lib/metric-presets';
 
 const UNAVAILABLE_REASON = 'No metrics from this preset are available.';
 

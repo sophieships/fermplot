@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { curationActionFixture } from '@/lib/api/endpoints/__tests__/curation-fixtures';
 import {
   ingestionJob,

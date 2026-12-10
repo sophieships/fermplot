@@ -1,8 +1,13 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  dataRows,
+  generateTestRun,
+  generateTestRuns,
+  renderWithProviders,
+} from '@/__tests__/test-utils';
 import { RunStatus } from '@/lib/run-status';
 import { RunsTable } from '../components/runs-table';
-import { dataRows, generateTestRun, generateTestRuns, renderWithProviders } from './test-utils';
 
 describe('RunsTable pages', () => {
   it('renders the supplied page with plain headers when sorting is unavailable', async () => {

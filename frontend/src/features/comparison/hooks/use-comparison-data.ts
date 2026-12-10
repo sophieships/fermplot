@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatComparisonError } from '@/features/comparison/lib/comparison-errors';
 import type { ComparisonSnapshot } from '@/features/comparison/lib/comparison-provenance';
-import {
-  isNewerDataRevision,
-  parseRunDataRevisionMessage,
-  RUN_DATA_REVISION_CHANNEL,
-} from '@/features/runs/lib/run-data-revision-sync';
 import { type RunComparisonResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { logError } from '@/lib/error-utils';
 import { DEFAULT_QUALITY_FILTER, DIAGNOSTIC_QUALITY_FILTER } from '@/lib/quality';
+import {
+  isNewerDataRevision,
+  parseRunDataRevisionMessage,
+  RUN_DATA_REVISION_CHANNEL,
+} from '@/lib/run-data-revision-sync';
 import { RunStatus } from '@/lib/run-status';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunComparisonRequest } from '@/lib/validation/runs.schema';

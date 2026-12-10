@@ -1,6 +1,12 @@
 import { createColumnHelper, type Row } from '@tanstack/react-table';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, NO_VALUE } from '@/lib/format-measurement';
+import {
+  AGGREGATION_LABEL,
+  decimalsForColumn,
+  type MetricColumn,
+  metricColumnKey,
+} from '@/lib/metric-columns';
 import { RunStatus } from '@/lib/run-status';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
@@ -9,12 +15,6 @@ import { RunSparkline } from '../components/run-sparkline';
 import type { runsTableFeatures } from '../components/runs-table';
 import type { GroupedRow } from './grouping';
 import { metricColumnWidth } from './metric-column-width';
-import {
-  AGGREGATION_LABEL,
-  decimalsForColumn,
-  type MetricColumn,
-  metricColumnKey,
-} from './metric-columns';
 import { summaryUnavailableLabel } from './summary-availability';
 
 const helper = createColumnHelper<typeof runsTableFeatures, GroupedRow>();

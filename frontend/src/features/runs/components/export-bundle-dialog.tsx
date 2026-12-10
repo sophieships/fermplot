@@ -17,7 +17,7 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { downloadFile } from '@/lib/download';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { roleLevel, WORKSPACE_ROLE_LEVEL } from '../lib/workspace-role';
+import { roleLevel, WORKSPACE_ROLE_LEVEL } from '@/lib/workspace-role';
 
 // An id the server does not list is a 422.
 const BUNDLE_COMPONENTS = [

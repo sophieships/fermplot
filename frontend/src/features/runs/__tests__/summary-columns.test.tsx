@@ -1,13 +1,13 @@
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { dataRows, renderWithProviders } from '@/__tests__/test-utils';
 import type { RunSummaryEntry, RunSummaryResponse } from '@/lib/api/endpoints/runs';
 import { RunStatus } from '@/lib/run-status';
+import { type RunView } from '@/lib/run-types';
 import { RunsTable } from '../components/runs-table';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { buildSummaryColumns } from '../lib/summary-columns';
-import { type RunView } from '../types';
-import { dataRows, renderWithProviders } from './test-utils';
 
 function run(index: number, overrides: Partial<RunView> = {}): RunView {
   return {

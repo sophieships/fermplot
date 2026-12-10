@@ -1,6 +1,6 @@
+import { MetricPanelSkeleton } from '@/components/charts/metric-panel-skeleton';
 import { PANEL_GRID_CLASS } from '@/features/runs/components/metric-panel-grid';
-import { MetricPanelSkeleton } from '@/features/runs/components/metric-panel-skeleton';
-import { DEFAULT_FALLBACK_PANELS } from '@/features/runs/lib/metric-presets';
+import { DEFAULT_FALLBACK_PANELS } from '@/lib/metric-presets';
 
 function Block({ className, style }: { className?: string; style?: React.CSSProperties }) {
   return <span className={`block rounded bg-muted ${className ?? ''}`} style={style} />;

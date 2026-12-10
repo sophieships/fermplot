@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { unitsAPI } from '@/lib/api/endpoints/units';
-import { unitsKey } from '../lib/query-keys';
+import { unitsKey } from '@/lib/run-query-keys';
 
 const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 

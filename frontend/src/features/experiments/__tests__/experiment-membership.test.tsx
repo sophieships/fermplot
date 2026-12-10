@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import type { PlannedUnit } from '@/lib/api/endpoints/experiment-design';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
 import { experimentMembershipAPI } from '@/lib/api/endpoints/experiment-membership';

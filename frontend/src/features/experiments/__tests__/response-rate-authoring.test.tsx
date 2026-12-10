@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { responseAuthoring, selectedMetricFixture } from '@/__tests__/fixtures/response';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';

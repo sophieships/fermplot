@@ -1,10 +1,10 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { metricMapping as mapping, renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { APIError } from '@/lib/api/errors';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
-import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 

@@ -7,10 +7,10 @@ import {
   type RunReceipt,
   runsAPI,
 } from '@/lib/api/endpoints/runs';
+import { runKeys } from '@/lib/run-query-keys';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunUpdate } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { invalidateRunListings } from '../lib/run-listings';
 import { commandRefusal, runArchiveSignature } from '../lib/run-write';
 

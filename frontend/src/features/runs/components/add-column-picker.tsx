@@ -4,14 +4,14 @@ import { MetricSearchList } from '@/components/metric-picker';
 import { PickerList } from '@/components/picker-list';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { MetricListItem } from '@/lib/api/endpoints/metrics';
+import { AGGREGATION_LABEL, type MetricColumn, metricColumnKey } from '@/lib/metric-columns';
+import { groupMetricsByCategory, type PlottableMetric } from '@/lib/plottable-metrics';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import {
   type RunSummaryAggregation,
   RunSummaryAggregationSchema,
 } from '@/lib/validation/run-summaries.schema';
 import { MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
-import { AGGREGATION_LABEL, type MetricColumn, metricColumnKey } from '../lib/metric-columns';
-import { groupMetricsByCategory, type PlottableMetric } from '../lib/plottable-metrics';
 
 function typeIcon(metric: PlottableMetric) {
   if (metric.category === 'offline_assay') return IconFlask;

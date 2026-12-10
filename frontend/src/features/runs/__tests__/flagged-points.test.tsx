@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
-import { renderPage } from '@/__tests__/run-detail-page';
+import { renderPage } from '@/features/runs/__tests__/run-detail-page';
 import type { curationAPI } from '@/lib/api/endpoints/curation';
 import type { runsAPI } from '@/lib/api/endpoints/runs';
 

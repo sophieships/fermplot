@@ -3,8 +3,8 @@ import { useEffect, useRef } from 'react';
 import { ingestionsAPI, type RunIngestionHistoryResponse } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import { boundedStatusRetry, OPEN_JOB_STATUSES } from '@/lib/ingestion-polling';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 
 const POLL_MS = 2000;
 

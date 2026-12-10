@@ -1,5 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
+import {
+  type HoverCardAnchor,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/components/charts/metric-hover-card';
 import { MetricPanel } from '@/components/charts/metric-panel';
+import {
+  MetricPanelBoundary,
+  PanelFailureBanner,
+  usePanelFailures,
+} from '@/components/charts/metric-panel-boundary';
 import {
   type MetricPanelEventBand,
   metricPanelLogOmissions,
@@ -18,16 +28,6 @@ import {
   cohortPanelXAxisName,
   cohortUnitNote,
 } from '@/features/comparison/lib/compare-cohort';
-import {
-  type HoverCardAnchor,
-  MetricHoverCard,
-  type MetricHoverRow,
-} from '@/features/runs/components/metric-hover-card';
-import {
-  MetricPanelBoundary,
-  PanelFailureBanner,
-  usePanelFailures,
-} from '@/features/runs/components/metric-panel-boundary';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { formatUnitSymbol } from '@/lib/units';

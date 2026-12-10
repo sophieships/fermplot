@@ -4,13 +4,13 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { experimentFixture } from '@/__tests__/fixtures/experiment';
 import { emptyRunFacets, runListItemFixture } from '@/__tests__/fixtures/run';
-import { preloadRunsTable } from '@/__tests__/runs-table-preload';
+import { renderWithProviders } from '@/__tests__/test-utils';
+import { preloadRunsTable } from '@/features/runs/__tests__/runs-table-preload';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import RunsView from '../runs-view';
-import { renderWithProviders } from './test-utils';
 
 vi.mock(
   '@/lib/api/endpoints/runs',

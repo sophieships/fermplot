@@ -15,16 +15,16 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { UnitPicker } from '@/components/unit-picker';
 import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import type { MetricMapping } from '@/lib/api/endpoints/metric-mappings';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useMappingCommand } from '../hooks/use-mapping-command';
 import { MAPPING_REVIEW_DENIED } from '../lib/metric-mapping-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
-import { UnitPicker } from './unit-picker';
 
 interface MappingReviewPanelProps {
   runId: string;

@@ -8,9 +8,9 @@ import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import { ExportBundleDialog } from '@/features/runs/components/export-bundle-dialog';
 import { RunActionsMenu } from '@/features/runs/components/run-actions-menu';
 import { corpusValue } from '@/features/runs/lib/run-corpus';
-import { DAYS_FROM_HOURS, formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { DAYS_FROM_HOURS, formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
 
 interface RunHeaderProps {

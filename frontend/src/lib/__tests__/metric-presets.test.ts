@@ -8,9 +8,9 @@ import {
   parseMetricPreset,
   presetForSelection,
   resolvePreset,
-} from '../lib/metric-presets';
+} from '../metric-presets';
 
-const seedDirectory = path.resolve(__dirname, '../../../../../backend/app/db/seeds');
+const seedDirectory = path.resolve(__dirname, '../../../../backend/app/db/seeds');
 const REFERENCE_CODES: ReadonlySet<string> = new Set(
   [
     ...readFileSync(path.join(seedDirectory, 'metrics.py'), 'utf8').matchAll(

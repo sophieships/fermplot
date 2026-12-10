@@ -14,8 +14,8 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type DeclaredCalibration, runCalibrationsAPI } from '@/lib/api/endpoints/run-calibrations';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { CALIBRATIONS_DENIED, commandRefusal } from '../lib/run-write';
 import { CalibrationForm } from './calibration-form';
 

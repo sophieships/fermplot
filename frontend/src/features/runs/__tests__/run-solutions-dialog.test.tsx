@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
+import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { type DeclaredSolution, runSolutionsAPI } from '@/lib/api/endpoints/run-solutions';
 import { APIError } from '@/lib/api/errors';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunSolutionsDialog } from '../components/run-solutions-dialog';
-import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { type AnalysisRunsListParams, analysisAPI } from '@/lib/api/endpoints/analysis';
 import { isAPIError } from '@/lib/api/errors';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 
 // Query keys embed scopeKey so a workspace switch does not serve the previous workspace's rows.
 

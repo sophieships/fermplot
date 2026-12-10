@@ -17,14 +17,14 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { DEFAULT_RUNS_SORT, type RunsSort } from '@/lib/run-sort';
+import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
+import { formatDuration } from '@/lib/run-utils';
 import { cn } from '@/lib/utils';
 import type { RunSortField } from '@/lib/validation/runs.schema';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { type GroupedRow, groupData, toggleGroupExpansion } from '../lib/grouping';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
-import { DEFAULT_RUNS_SORT, type RunsSort } from '../lib/run-sort';
-import { formatDuration } from '../lib/run-utils';
-import type { GroupingOption, RunsDensity, RunView } from '../types';
 import { GroupRow } from './group-row';
 
 export type { RunsSort };

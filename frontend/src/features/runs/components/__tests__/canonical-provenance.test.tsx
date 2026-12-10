@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { MetricHoverCard, type MetricHoverRow } from '@/components/charts/metric-hover-card';
 import { fixtureDescriptor, fixtureOrigin } from '@/lib/validation/__tests__/series-fixtures';
-import { MetricHoverCard, type MetricHoverRow } from '../metric-hover-card';
 import type { MetricPanelSpec } from '../metric-panel-grid';
 import { MetricTableSheet } from '../metric-table-sheet';
 

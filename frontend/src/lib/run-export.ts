@@ -1,6 +1,6 @@
 import { formulaSafe } from '@/lib/csv-safety';
 import { downloadFile } from '@/lib/download';
-import type { ExportOptions, RunView } from '../types';
+import type { ExportOptions, RunView } from './run-types';
 
 // Adds `csv.writer`'s QUOTE_MINIMAL on top of the formula prefix, so a cell needing both gets both.
 export function sanitizeCsvCell(cell: string): string {

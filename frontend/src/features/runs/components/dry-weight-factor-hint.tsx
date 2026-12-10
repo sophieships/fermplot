@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { type DryWeightFactor, organismsAPI } from '@/lib/api/endpoints/organisms';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
-import { dryWeightFactorsKey } from '../lib/query-keys';
+import { dryWeightFactorsKey } from '@/lib/run-query-keys';
 
 const factorNumber = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,

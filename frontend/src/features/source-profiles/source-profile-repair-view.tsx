@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { permitsWorkspaceWrite } from '@/features/runs';
 import {
   CommandError,
   fileIdentity,
@@ -26,6 +25,7 @@ import {
 } from '@/lib/api/endpoints/source-profiles';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useSourceProfile, useSourceProfileRevision } from './hooks/use-source-profiles';
 

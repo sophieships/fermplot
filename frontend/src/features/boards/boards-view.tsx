@@ -25,8 +25,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { BoardRead, BoardState } from '@/lib/api/endpoints/boards';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useBoardPages, useTemplateTitle } from './hooks/use-boards';

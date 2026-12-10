@@ -2,6 +2,7 @@ import { IconChartLine, IconLoader2, IconRefresh } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { runEventMarkers } from '@/components/charts/run-event-markers';
 import { EmptyState } from '@/components/empty-state';
@@ -13,7 +14,6 @@ import { StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTabControls } from '@/features/runs/components/data-tab-controls';
 import { DataTabSkeleton } from '@/features/runs/components/data-tab-skeleton';
-import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import {
   MetricPanelGrid,
   type MetricPanelSpec,
@@ -30,16 +30,6 @@ import { useActiveRunIngestion } from '@/features/runs/hooks/use-active-run-inge
 import { overlayIsIncomplete, useRunData } from '@/features/runs/hooks/use-run-data';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import {
-  defaultSelection,
-  MAX_PLOTTED_METRICS,
-  presetForSelection,
-} from '@/features/runs/lib/metric-presets';
-import {
-  DEFAULT_RUN_DATA_MAX_POINTS,
-  DIAGNOSTIC_QUALITY_PARAM,
-  type RunDataSelection,
-} from '@/features/runs/lib/run-data-query';
-import {
   buildRunMetricPanels,
   formatHourRange,
   plottableMetrics,
@@ -53,6 +43,12 @@ import { pluralize } from '@/lib/count-label';
 import { dynamic } from '@/lib/dynamic';
 import { isChunkLoadError, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { defaultSelection, MAX_PLOTTED_METRICS, presetForSelection } from '@/lib/metric-presets';
+import {
+  DEFAULT_RUN_DATA_MAX_POINTS,
+  DIAGNOSTIC_QUALITY_PARAM,
+  type RunDataSelection,
+} from '@/lib/run-data-query';
 import {
   seriesCanUseRunAnnotations,
   seriesClockOriginMs,

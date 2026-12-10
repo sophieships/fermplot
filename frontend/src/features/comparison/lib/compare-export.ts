@@ -1,5 +1,5 @@
-import { sanitizeCsvCell } from '@/features/runs/lib/export';
 import { downloadFile } from '@/lib/download';
+import { sanitizeCsvCell } from '@/lib/run-export';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import { formatUnitSymbol } from '@/lib/units';
 import { type CompareAlignment, compareAlignmentOption } from './compare-alignment';

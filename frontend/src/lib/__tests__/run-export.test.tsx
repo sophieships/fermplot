@@ -1,8 +1,8 @@
 import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
+import { generateTestRun } from '@/__tests__/test-utils';
 import { downloadFile } from '@/lib/download';
 import { processStatusMeta, runStatusMeta } from '@/lib/status';
-import { exportRuns } from '../lib/export';
-import { generateTestRun } from './test-utils';
+import { exportRuns } from '../run-export';
 
 vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 beforeEach(() => {

@@ -2,9 +2,9 @@ import { screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { jsonResponse } from '@/__tests__/json-response';
 import { requestUrl } from '@/__tests__/request-url';
+import { metricMapping as mapping, renderWithProviders } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
-import { metricMapping as mapping, renderWithProviders } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 vi.mock('@/providers/auth-provider', () => ({

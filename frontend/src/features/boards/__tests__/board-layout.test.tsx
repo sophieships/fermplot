@@ -16,7 +16,7 @@ import {
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
 import { effectsPayload } from '@/__tests__/fixtures/study-effects-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { KpiPayloadSchema } from '@/lib/validation/artifacts.schema';

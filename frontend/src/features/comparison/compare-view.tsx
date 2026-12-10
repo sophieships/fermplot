@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
+import { MetricChipBar } from '@/components/charts/metric-chip-bar';
 import { QualityExclusionNotice } from '@/components/charts/quality-exclusion-notice';
 import { LoadError } from '@/components/load-error';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -13,12 +14,11 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SaveEvidenceDialog } from '@/features/boards/components/save-evidence-dialog';
-import { GAS_METRICS } from '@/features/runs';
-import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
-import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
 import { dynamic } from '@/lib/dynamic';
 import { logError } from '@/lib/error-utils';
+import { parseMetricPreset, presetForSelection } from '@/lib/metric-presets';
+import { GAS_METRICS } from '@/lib/run-gas';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddRunsSheet } from './components/add-runs-sheet';

@@ -12,7 +12,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { runKeys } from '@/features/runs';
 import { uploadRefusal } from '@/features/upload';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
@@ -21,6 +20,7 @@ import type { IngestionAcceptedResponse } from '@/lib/api/endpoints/ingestions';
 import { type PinnedSource, sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
 import { RATE_LIMIT_RETRY } from '@/lib/api/rate-limit-retry';
 import { retryUnlessRefused } from '@/lib/query-client';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 const PAGE_SIZE = 100;

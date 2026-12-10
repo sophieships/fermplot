@@ -18,7 +18,6 @@ import {
   useExperimentResponses,
 } from '@/features/artifacts/components/artifact-pickers';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useMatchingPreview } from '@/hooks/use-matching-preview';
 import type {
   TemplatePreviewRead,
@@ -36,6 +35,7 @@ import { renderStoredPayload } from '@/lib/render/render-artifact';
 import { textareaClass } from '@/lib/textarea-class';
 import type { TemplateBindings } from '@/lib/validation/artifact-templates.schema';
 import { RENDERER_PROFILE } from '@/lib/validation/artifacts.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useBoardCommand } from './hooks/use-board-command';
 import { useTemplates } from './hooks/use-boards';

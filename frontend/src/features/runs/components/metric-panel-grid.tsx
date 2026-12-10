@@ -1,7 +1,17 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import type { RunEventMarker } from '@/components/charts/event-label-placement';
+import {
+  type HoverCardAnchor,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/components/charts/metric-hover-card';
 import { MetricPanel } from '@/components/charts/metric-panel';
+import {
+  MetricPanelBoundary,
+  PanelFailureBanner,
+  usePanelFailures,
+} from '@/components/charts/metric-panel-boundary';
 import type {
   MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
@@ -10,16 +20,6 @@ import type {
   YAxisScale,
 } from '@/components/charts/metric-panel-option';
 import { eventLabelsAt } from '@/components/charts/run-event-markers';
-import {
-  type HoverCardAnchor,
-  MetricHoverCard,
-  type MetricHoverRow,
-} from '@/features/runs/components/metric-hover-card';
-import {
-  MetricPanelBoundary,
-  PanelFailureBanner,
-  usePanelFailures,
-} from '@/features/runs/components/metric-panel-boundary';
 import type { ChartGapSpan } from '@/lib/chart-rules';
 import type { SeriesDescriptor } from '@/lib/series-identity';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';

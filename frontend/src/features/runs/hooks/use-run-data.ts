@@ -2,11 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 import { z } from 'zod';
 import {
-  DEFAULT_RUN_DATA_MAX_POINTS,
-  type RunDataSelection,
-  runDataQueryKey,
-} from '@/features/runs/lib/run-data-query';
-import {
   type RunAssayResult,
   type RunDataResponse,
   type RunDataVariable,
@@ -16,6 +11,11 @@ import {
 import type { SampleRead } from '@/lib/api/endpoints/samples';
 import { isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
+import {
+  DEFAULT_RUN_DATA_MAX_POINTS,
+  type RunDataSelection,
+  runDataQueryKey,
+} from '@/lib/run-data-query';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 

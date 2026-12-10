@@ -2,8 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { DataSourcesPanel } from '../components/data-sources-panel';
-import { renderWithProviders as render } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 

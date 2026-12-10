@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import type { AppRouter } from '@/__tests__/memory-router';
-import { renderPage } from '@/__tests__/run-detail-page';
+import { renderPage } from '@/features/runs/__tests__/run-detail-page';
 import type { RunDetail, RunEventsResponse, runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 

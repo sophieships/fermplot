@@ -9,7 +9,7 @@ import {
   materializationRead,
   versionedDetail,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import ArtifactDetailView from '../artifact-detail-view';
 

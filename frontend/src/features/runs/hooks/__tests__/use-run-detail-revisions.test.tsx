@@ -9,8 +9,8 @@ import type { ConditionalGetResult } from '@/lib/api/client';
 import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
-import { runKeys } from '../../lib/query-keys';
-import { RUN_DATA_REVISION_CHANNEL } from '../../lib/run-data-revision-sync';
+import { RUN_DATA_REVISION_CHANNEL } from '@/lib/run-data-revision-sync';
+import { runKeys } from '@/lib/run-query-keys';
 import { useRunDetail } from '../use-run-detail';
 
 vi.mock('@/providers/auth-provider', () => ({

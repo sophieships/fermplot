@@ -1,8 +1,8 @@
+import type { MetricHoverRow } from '@/components/charts/metric-hover-card';
 import type {
   MetricPanelAssayPoint,
   MetricPanelFlaggedPoint,
 } from '@/components/charts/metric-panel-option';
-import type { MetricHoverRow } from '@/features/runs/components/metric-hover-card';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/api/endpoints/runs';
 import { type ChartGapSpan, gapAwareSeries } from '@/lib/chart-rules';
 import { formatCount } from '@/lib/format-number';

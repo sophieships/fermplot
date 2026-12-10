@@ -549,7 +549,7 @@ The owners of a response field are the inputs that can change its value.
 - Free-form metadata inside samples, assay results and phases belongs to those records,
   never to the run.
 
-The frontend (`frontend/src/features/runs/lib/run-data-query.ts`, `runDataQueryKey`):
+The frontend (`frontend/src/lib/run-data-query.ts`, `runDataQueryKey`):
 
 - The cache key holds the workspace scope, the run, `rev`, `catalog` and `release`.
   It also holds the series representation, metric codes, quality, hour bounds and point

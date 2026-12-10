@@ -35,7 +35,7 @@ export interface RunsFilterState {
   modelKey: string;
   tag: string;
   // The property name doubles as the `/runs?<name>=` param the command palette builds
-  // links with (see initialFilters in ../hooks/use-runs-filters.ts).
+  // links with (see initialFilters in features/runs/hooks/use-runs-filters.ts).
   organism?: string;
   product?: string;
   campaign?: string;

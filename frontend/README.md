@@ -85,7 +85,7 @@ TanStack Query loads data in the browser. See `../AGENTS.md` for code rules.
 - A new read is a TanStack Query whose `queryFn` calls an endpoint module.
 - A query key that holds a data revision comes from the key factory of its resource, so
   one function places the revision in the key (`runKeys` in
-  `src/features/runs/lib/query-keys.ts`). ESLint refuses a literal `queryKey` array in
+  `src/lib/run-query-keys.ts`). ESLint refuses a literal `queryKey` array in
   `src/features/runs` and `src/features/reports`; elsewhere a key without a revision may
   be a literal array.
 - Receipt-returning writes can use `useReceiptCommand` (`src/hooks/use-receipt-command.ts`),

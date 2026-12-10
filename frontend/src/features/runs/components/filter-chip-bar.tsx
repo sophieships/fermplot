@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
 import type { RunFacets } from '@/lib/api/endpoints/runs';
+import type { RunsFilterState } from '@/lib/run-types';
+import { experimentIdLabel } from '@/lib/run-utils';
 import { runStatusMeta } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { RunStatusSchema } from '@/lib/validation/runs.schema';
-import { useWorkspaceExperiments } from '../hooks/use-workspace-experiments';
 import {
   FILTER_ATTRIBUTES,
   type FilterAttribute,
@@ -18,8 +20,6 @@ import {
   filterChips,
   STATUS_OPTIONS,
 } from '../lib/run-filters';
-import { experimentIdLabel } from '../lib/run-utils';
-import type { RunsFilterState } from '../types';
 
 interface FilterChipBarProps {
   filters: RunsFilterState;

@@ -13,7 +13,7 @@
   "frontend.helper_text_suppressions": 30,
   "repo.over_cap_files": 116,
   "backend.type_errors": 0.0,
-  "frontend.cross_feature_imports": 154,
+  "frontend.cross_feature_imports": 76,
   "backend.test_type_errors": 2623.0,
   "frontend.route_js_budget_bytes": 8895202
  },
@@ -28,6 +28,6 @@
   "review_rules_allowlist": 3,
   "doc_style_exempt": 43,
   "depcruise_ignores": 8,
-  "cross_feature_import_edges": 154
+  "cross_feature_import_edges": 76
  }
 }

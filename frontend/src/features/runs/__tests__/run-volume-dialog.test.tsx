@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { metricFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import { makeQueryClient } from '@/lib/query-client';
 import { RunVolumeDialog } from '../components/run-volume-dialog';
-import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

@@ -54,7 +54,7 @@ vi.mock('@/components/charts/metric-panel', () => ({
   },
 }));
 
-import { MetricHoverCard } from '../metric-hover-card';
+import { MetricHoverCard } from '@/components/charts/metric-hover-card';
 import { MetricPanelGrid, type MetricPanelSpec } from '../metric-panel-grid';
 import { MetricTableSheet } from '../metric-table-sheet';
 

@@ -16,8 +16,8 @@ import type { SavedArtifact } from '@/features/artifacts/hooks/use-artifact-save
 import { isOpenRequest, useArtifactRequests } from '@/features/artifacts/hooks/use-artifacts';
 import type { EvidenceHandoff } from '@/features/artifacts/lib/save-evidence';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { cn } from '@/lib/utils';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 function preparationLine(

@@ -12,7 +12,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { countLabel, pluralize } from '@/lib/count-label';
-import type { RunView } from '../types';
+import type { RunView } from '@/lib/run-types';
 
 export const ARCHIVE_NAMES_SHOWN = 10;
 

@@ -7,7 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { UnitPicker } from '@/features/runs/components/unit-picker';
+import { UnitPicker } from '@/components/unit-picker';
 import type { ChannelCandidates, PreviewSeries } from '@/lib/api/endpoints/source-files';
 import { type IgnoreReason, IgnoreReasonSchema } from '@/lib/validation/source-profiles.schema';
 import type { RulePreview } from '../hooks/use-rule-preview';

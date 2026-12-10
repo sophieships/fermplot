@@ -14,6 +14,7 @@ import { type GapAwareSeries, gapAwareSeries } from '@/lib/chart-rules';
 import { pluralize } from '@/lib/count-label';
 import { formatCount } from '@/lib/format-number';
 import { numericExtent } from '@/lib/numeric-extent';
+import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { MS_PER_HOUR } from '@/lib/sample-elapsed-hours';
 import {
   acquisitionNameSuffixes,
@@ -25,7 +26,6 @@ import {
 import { temporalToleranceHours } from '@/lib/temporal-nearest';
 import { formatUnitSymbol, metricNameWithoutUnit } from '@/lib/units';
 import type { MetricPanelSpec } from '../components/metric-panel-grid';
-import type { PlottableMetric } from './plottable-metrics';
 
 export interface MetricCategoryEntry {
   code: string;

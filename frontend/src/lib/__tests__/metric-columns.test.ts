@@ -4,7 +4,7 @@ import {
   metricColumnKey,
   parseMetricColumns,
   serialiseMetricColumns,
-} from '../lib/metric-columns';
+} from '../metric-columns';
 
 describe('parseMetricColumns', () => {
   it('reads code and aggregation pairs', () => {

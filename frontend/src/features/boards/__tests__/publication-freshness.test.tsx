@@ -9,7 +9,7 @@ import {
   chartMaterialization,
   versionedBoard,
 } from '@/__tests__/fixtures/board-test-fixtures';
-import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
 import { PublicationDialog } from '../components/publication-dialog';
 import { usePublicationReview } from '../hooks/use-publication-review';

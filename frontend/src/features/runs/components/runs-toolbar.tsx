@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import type { GroupingOption, RunsDensity } from '../types';
+import type { GroupingOption, RunsDensity } from '@/lib/run-types';
 
 const GROUPINGS: readonly { id: GroupingOption; label: string }[] = [
   { id: 'experiment', label: 'Grouped by experiment' },

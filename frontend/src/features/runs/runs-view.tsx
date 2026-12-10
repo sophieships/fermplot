@@ -7,6 +7,7 @@ import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
 import { useCommandReplay } from '@/hooks/use-command-replay';
+import { useUnitSymbols } from '@/hooks/use-unit-symbols';
 import {
   type RunFacets,
   type RunSummary,
@@ -18,8 +19,13 @@ import { switchableDemoWorkspace } from '@/lib/demo-workspace';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage, getErrorMessage, logError } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
+import { type MetricColumn, metricColumnKey } from '@/lib/metric-columns';
+import { exportRuns } from '@/lib/run-export';
+import { DEFAULT_RUNS_SORT } from '@/lib/run-sort';
+import type { GroupingOption, RunsDensity, RunView } from '@/lib/run-types';
 import { readStored, writeStored } from '@/lib/storage';
 import { MAX_COMPARISON_RUNS, MAX_SUMMARY_COLUMNS } from '@/lib/validation/runs.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { AddColumnPicker } from './components/add-column-picker';
 import { ARCHIVE_NAMES_SHOWN, ArchiveRunsDialog } from './components/archive-runs-dialog';
@@ -36,11 +42,7 @@ import { useFontGeneration } from './hooks/use-font-generation';
 import { useRunsFilters } from './hooks/use-runs-filters';
 import { useRunsSelection } from './hooks/use-runs-selection';
 import { useRunsSummary } from './hooks/use-runs-summary';
-import { useUnitSymbols } from './hooks/use-unit-symbols';
-import { exportRuns } from './lib/export';
-import { type MetricColumn, metricColumnKey } from './lib/metric-columns';
 import { FOOTER_CONTROLS_WIDTH } from './lib/narrow-container';
-import { DEFAULT_RUNS_SORT } from './lib/run-sort';
 import {
   ARCHIVE_DENIED,
   commandRefusal,
@@ -48,8 +50,6 @@ import {
   runWriteErrorMessage,
 } from './lib/run-write';
 import { buildSummaryColumns } from './lib/summary-columns';
-import { permitsWorkspaceWrite } from './lib/workspace-role';
-import type { GroupingOption, RunsDensity, RunView } from './types';
 
 const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.RunsTable), {
   loading: () => <RunsTableSkeleton />,

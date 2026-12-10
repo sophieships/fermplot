@@ -1,4 +1,5 @@
 import { IconChartLine, IconClock, IconLayoutGrid } from '@tabler/icons-react';
+import { MetricPresetControl } from '@/components/charts/metric-preset-control';
 import {
   Select,
   SelectContent,
@@ -20,9 +21,9 @@ import {
   parseCompareAlignment,
   parseEventOccurrence,
 } from '@/features/comparison/lib/compare-alignment';
-import { MetricPresetControl, useRunFactCatalog } from '@/features/runs';
-import type { MetricPresetId } from '@/features/runs/lib/metric-presets';
+import { useRunFactCatalog } from '@/hooks/use-run-fact-catalog';
 import type { RunComparisonResponse } from '@/lib/api/endpoints/runs';
+import type { MetricPresetId } from '@/lib/metric-presets';
 import { humanizeCode } from '@/lib/status';
 import type { EventOccurrence } from '@/lib/validation/series.schema';
 

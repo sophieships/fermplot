@@ -34,6 +34,7 @@ import type { RunDetail } from '@/lib/api/endpoints/runs';
 import { dynamic } from '@/lib/dynamic';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { RunStatus } from '@/lib/run-status';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useRunCommand } from '../hooks/use-run-command';
 import {
   ARCHIVE_DENIED,
@@ -44,7 +45,6 @@ import {
   SOLUTIONS_DENIED,
   VOLUME_DENIED,
 } from '../lib/run-write';
-import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunCalibrationsDialog } from './run-calibrations-dialog';
 import { RunFactDialog } from './run-fact-dialog';
 import { RunOpeningAmountsDialog } from './run-opening-amounts-dialog';

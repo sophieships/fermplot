@@ -1,11 +1,16 @@
 import { act, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import {
+  dataRows,
+  generateTestRuns,
+  renderWithProviders,
+  runCheckbox,
+} from '@/__tests__/test-utils';
+import type { RunView } from '@/lib/run-types';
 import { mergeVisibleSelection, RunsTable } from '../components/runs-table';
 import { SelectionToolbar } from '../components/selection-toolbar';
 import { useRunsSelection } from '../hooks/use-runs-selection';
-import type { RunView } from '../types';
-import { dataRows, generateTestRuns, renderWithProviders, runCheckbox } from './test-utils';
 
 describe('Selection Functionality', () => {
   let mockRuns: RunView[];

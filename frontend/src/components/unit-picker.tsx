@@ -5,10 +5,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useCompatibleUnits } from '@/hooks/use-compatible-units';
+import { useUnitList } from '@/hooks/use-unit-symbols';
 import type { UnitSummary } from '@/lib/api/endpoints/units';
 import { formatUnitSymbol } from '@/lib/units';
-import { useCompatibleUnits } from '../hooks/use-compatible-units';
-import { useUnitList } from '../hooks/use-unit-symbols';
 
 function unitLabel(unit: UnitSummary): string {
   const symbol = formatUnitSymbol(unit.symbol) ?? unit.symbol;

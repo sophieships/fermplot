@@ -3,12 +3,12 @@ import { useMemo } from 'react';
 import { LoadError } from '@/components/load-error';
 import type { RunDataVariable } from '@/lib/api/endpoints/runs';
 import { numericExtent } from '@/lib/numeric-extent';
+import { GAS_METRICS, gasCurve, gasSeriesQuery } from '@/lib/run-gas';
 import { acquisitionNameSuffixes, seriesColorSlots, withSuffix } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { metricNameWithoutUnit } from '@/lib/units';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { GAS_METRICS, gasCurve, gasSeriesQuery } from '../lib/run-gas';
 import { MetricPanelGrid } from './metric-panel-grid';
 
 export function RunGasPanels({

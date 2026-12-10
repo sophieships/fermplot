@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runDetailFixture } from '@/__tests__/fixtures/run';
 import { jsonResponse } from '@/__tests__/json-response';
+import { renderWithProviders as render } from '@/__tests__/test-utils';
 import { RunActionsMenu } from '../components/run-actions-menu';
 import { RunOpeningAmountsDialog } from '../components/run-opening-amounts-dialog';
-import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

@@ -2,8 +2,8 @@ import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import type { DataSourceReceipt } from '@/lib/api/endpoints/data-sources';
 import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
+import { runKeys } from '@/lib/run-query-keys';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { runKeys } from '../lib/query-keys';
 import { ALIGNMENT_DENIED, commandRefusal } from '../lib/run-write';
 
 /** Declares or withdraws one source's clock alignment at a time; the run's sources refetch. */

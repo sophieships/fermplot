@@ -26,12 +26,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { SourceProfile } from '@/lib/api/endpoints/source-profiles';
 import { batchLink } from '@/lib/batch-link';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { profileRepairLink } from '@/lib/profile-repair-link';
 import { humanizeCode } from '@/lib/status';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useRetireProfile, useSourceProfile } from './hooks/use-source-profiles';
 

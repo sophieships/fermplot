@@ -1,13 +1,9 @@
 import { useMemo } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import type { CohortRun } from '@/features/comparison/components/cohort-strip';
-import {
-  defaultSelection,
-  MAX_PLOTTED_METRICS,
-  type MetricPresetId,
-} from '@/features/runs/lib/metric-presets';
-import type { PlottableMetric } from '@/features/runs/lib/plottable-metrics';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
+import { defaultSelection, MAX_PLOTTED_METRICS, type MetricPresetId } from '@/lib/metric-presets';
+import type { PlottableMetric } from '@/lib/plottable-metrics';
 import { assignRunStyles } from '@/lib/run-styles';
 import { type SeriesDescriptor, seriesClockOriginMs } from '@/lib/series-identity';
 import { alignmentAxisMode, type CompareAlignment } from '../lib/compare-alignment';

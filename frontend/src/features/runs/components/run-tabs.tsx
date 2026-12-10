@@ -11,9 +11,9 @@ import { OverviewTab } from '@/features/runs/components/overview-tab';
 import { useRunPlotParams } from '@/features/runs/hooks/use-run-plot-params';
 import { useRunTabCounts } from '@/features/runs/hooks/use-run-tab-counts';
 import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import type { KindedRunEventSummary, RunDetail } from '@/lib/api/endpoints/runs';
 import type { DataRevision } from '@/lib/validation/common.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 
 interface RunTabsProps {
   run: RunDetail;

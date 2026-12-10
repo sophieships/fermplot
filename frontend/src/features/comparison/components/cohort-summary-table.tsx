@@ -27,11 +27,11 @@ import {
   columnHeaderText,
   columnKey,
 } from '@/features/comparison/lib/compare-summary';
-import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
-import { formatDuration } from '@/features/runs/lib/run-utils';
 import type { RunComparisonResponse, RunSummary } from '@/lib/api/endpoints/runs';
 import { formatColumnValue, formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
+import { decimalsForColumn } from '@/lib/metric-columns';
+import { formatDuration } from '@/lib/run-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import { AddColumnPopover } from './add-column-popover';
 import type { CohortRun } from './cohort-strip';

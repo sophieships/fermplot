@@ -5,12 +5,12 @@ import { runDataWireFixture, runDetailFixture } from '@/__tests__/fixtures/run';
 import { dryAirGasSource, GAS_SOURCE_MISSING } from '@/__tests__/fixtures/run-gas';
 import { jsonResponse } from '@/__tests__/json-response';
 import { chooseOption } from '@/__tests__/select-option';
+import { renderWithProviders } from '@/__tests__/test-utils';
 import { metricFixture, unitFixture } from '@/lib/api/endpoints/__tests__/catalogue-fixtures';
 import type { GasSourceDeclaration } from '@/lib/api/endpoints/run-gas';
 import type { components } from '@/lib/api/generated/openapi';
 import { fixtureDescriptor } from '@/lib/validation/__tests__/series-fixtures';
 import { RunActionsMenu } from '../components/run-actions-menu';
-import { renderWithProviders } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),

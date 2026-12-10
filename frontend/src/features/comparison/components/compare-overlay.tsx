@@ -12,6 +12,11 @@ import type { EChartsInstance } from 'echarts-for-react';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { showChartCursor } from '@/components/charts/chart-cursor';
 import { EChart } from '@/components/charts/echart';
+import {
+  type HoverCardAnchor,
+  MetricHoverCard,
+  type MetricHoverRow,
+} from '@/components/charts/metric-hover-card';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { eventHoursNear, eventLabelsAt } from '@/components/charts/run-event-markers';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -32,11 +37,6 @@ import {
   overlayPickerNote,
   overlayPlotSpanPx,
 } from '@/features/comparison/lib/compare-overlay-option';
-import {
-  type HoverCardAnchor,
-  MetricHoverCard,
-  type MetricHoverRow,
-} from '@/features/runs/components/metric-hover-card';
 import { useChartTheme } from '@/lib/chart-theme';
 import { countLabel, pluralize } from '@/lib/count-label';
 import { formatUnitSymbol } from '@/lib/units';

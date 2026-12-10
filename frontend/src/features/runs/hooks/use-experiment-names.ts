@@ -1,10 +1,10 @@
 import { useQueries } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { EXPERIMENT_PAGE_SIZE, useWorkspaceExperiments } from '@/hooks/use-workspace-experiments';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { experimentKeys } from '@/lib/experiment-query-keys';
 import { retryUnlessRefused } from '@/lib/query-client';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { EXPERIMENT_PAGE_SIZE, useWorkspaceExperiments } from './use-workspace-experiments';
 
 export function useExperimentNames(
   enabled: boolean,

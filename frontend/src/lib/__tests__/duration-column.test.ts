@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration } from '@/features/runs/lib/run-utils';
 import { formatDate, formatTimestamp, NO_TIMESTAMP, timestampTitle } from '@/lib/format-timestamp';
+import { formatDuration } from '@/lib/run-utils';
 
 describe('formatDuration', () => {
   it('says nothing when the server could not derive one', () => {

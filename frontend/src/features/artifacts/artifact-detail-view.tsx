@@ -9,7 +9,6 @@ import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { useAnalysisChoices } from '@/hooks/use-analysis-choices';
 import type { ArtifactMaterializationRead } from '@/lib/api/endpoints/artifacts';
 import { isAPIError } from '@/lib/api/errors';
@@ -28,6 +27,7 @@ import {
   ArtifactSpecSchema,
   RENDERER_PROFILE,
 } from '@/lib/validation/artifacts.schema';
+import { permitsWorkspaceWrite } from '@/lib/workspace-role';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ArtifactEvidence } from './components/artifact-evidence';
 import { ArtifactHistory } from './components/artifact-history';
