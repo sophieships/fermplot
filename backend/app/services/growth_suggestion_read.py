@@ -234,7 +234,11 @@ def read_growth_suggestion(
         return chosen(outcome="no_window")
     return chosen(
         outcome="suggested",
-        window=SuggestionWindow(start_hours=window.start_hours, end_hours=window.end_hours),
+        window=SuggestionWindow(
+            start_hours=window.start_hours,
+            end_hours=window.end_hours,
+            starts_at_first_reading=suggestion.starts_at_first_reading,
+        ),
         rate=_rate(rate, suggestion.doubling_time_hours),
         accounting=SuggestionAccounting(**asdict(rate.accounting)),
     )

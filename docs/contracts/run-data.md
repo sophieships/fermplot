@@ -143,6 +143,20 @@ Typed scientific queries (`series`, `responses`, `table`) enforce whole-operatio
 - **Run declarations:** runs can store workspace-scoped declarations for working volume, off-gas source, DO calibration, solutions, optical-density calibrations, and opening-zero species amounts; each change increments `runs.data_revision` and writes an audit row.
 - **Off-gas reads:** run detail (`GET /api/runs/{run_id}`) and export `run.json` include `has_gas_source`. It is true whenever the run has a stored off-gas source declaration. A gas-series read (`GET /api/runs/{run_id}/gas-series`) for a run without a declaration returns `422 gas_source_missing`.
 
+### Growth rate window
+
+The search uses finite, positive readings of the selected qualities. With fewer than
+three such readings it returns no window. For each start time, it takes the shortest
+window with at least `min(5, n)` points, where `n` is the number of readings the search
+uses, and whose log-linear fit doubles over the window. Readings at the same time
+enter or leave together. [Hall et al. (2014)](https://doi.org/10.1093/molbev/mst187)
+use at least five points to estimate growth rates.
+
+The candidate qualifies if its R² is at least 0.95. The steepest qualifying window
+wins, with slopes within a relative `1e-9` of the steepest resolved to the earliest start.
+The suggested window sets `starts_at_first_reading` when it starts at or before the
+first positive reading the search used, indicating possible lag in the window.
+
 ## Off-gas source
 
 Declare the rig's composition, flow channels, and bases on the run with `PUT /api/runs/{run_id}/gas-source`. The gas-series endpoint and closures using [`from_run_declaration`](scientific-specifications.md#gas-form) read that same declaration. Correcting it increments the run's data revision and marks retained closure results from the earlier revision stale.

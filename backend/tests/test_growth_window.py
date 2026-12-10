@@ -60,10 +60,18 @@ def test_growth_window_is_the_shortest_span_in_which_the_fit_doubles():
     assert window.nonpositive_excluded == 0
 
 
+def test_four_exponential_readings_after_hour_zero_flag_the_first_reading():
+    window = growth_window([-1, 0, 1, 2, 3, 4], [0, 1.5, 2, 4, 8, 16])
+
+    assert (window.start_hours, window.end_hours) == (0.0, 4.0)
+    assert window.starts_at_first_reading
+
+
 def test_each_start_searches_for_its_own_shortest_doubling_window():
     window = growth_window(list(range(7)), [2.0**power for power in (8, 0, 1, 2, 3, 4, 7)])
 
     assert (window.start_hours, window.end_hours) == (1.0, 5.0)
+    assert not window.starts_at_first_reading
 
 
 @pytest.mark.parametrize("hour_zero", [(1.0, 4.0), (4.0, 1.0)])

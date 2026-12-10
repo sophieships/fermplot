@@ -94,7 +94,7 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
   const rateLabel = rate.value === null ? 'Log-linear rate' : 'Exploratory log-linear rate';
   return (
     <div className="space-y-2">
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="growth-suggestion-result">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="growth-suggestion-result">
         <Fact term="Series">{seriesLabel(suggestion)}</Fact>
         <Fact term="Window">
           {rounded(window.start_hours)} to {rounded(window.end_hours)} h
@@ -108,8 +108,16 @@ function Outcome({ suggestion }: { suggestion: GrowthSuggestion }): React.ReactE
           {rate.doubling_time_hours === null ? '--' : `${rounded(rate.doubling_time_hours)} h`}
         </Fact>
         <Fact term="R²">{rate.r_squared === null ? '--' : rounded(rate.r_squared)}</Fact>
+        <Fact term="Standard error">
+          {rate.standard_error === null ? '--' : `${rounded(rate.standard_error)} 1/h`}
+        </Fact>
         <Fact term="n">{rate.n}</Fact>
       </dl>
+      {window.starts_at_first_reading && (
+        <p className="text-sm text-muted-foreground">
+          Window starts at the first reading and may include lag.
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">
         Feed dilution makes a concentration rate read low, and evaporation makes it read high.
       </p>
