@@ -23,7 +23,7 @@ from app.models.domain import (
 )
 from app.schemas.experiment_design import TreatmentFactorValue, TreatmentKind, TreatmentRead
 from app.services.experiment_conditions import current_condition_assignment
-from app.services.prepared_matrix_values import TreatmentLevel, treatment_level
+from app.services.prepared_matrix_values import FactorLevel, treatment_level
 
 type _RunRow = Row[UUID, str, UUID | None, bool, UUID | None, bool]
 
@@ -77,25 +77,23 @@ def _runs(
     rows = db.execute(query.where(Run.id.in_(run_ids))).all()
     if len(rows) != len(set(run_ids)):
         raise NotVisible()
-    if any(
-        home != experiment_id and (home is not None or not is_reference)
-        for _, _, home, is_reference, *_ in rows
-    ):
+    if any(home != experiment_id and not is_reference for _, _, home, is_reference, *_ in rows):
         raise Refusal(
             RefusalKind.INVALID,
             "comparison_treatment_experiments",
-            message="Each run must have this experiment as its home or be an unhomed reference.",
+            message="Each run must be a home or current reference run of the experiment.",
         )
     return rows
 
 
 def _planned_values(
     db: Session, workspace_id: UUID, experiment_id: UUID, unit_ids: set[UUID]
-) -> tuple[int, dict[UUID, list[TreatmentFactorValue]]]:
+) -> tuple[dict[UUID, str], dict[UUID, list[TreatmentFactorValue]]]:
     factor, assignment, version = FactorDefinition, ConditionAssignment, FactorDefinitionVersion
     query = (
         select(
             factor.id,
+            factor.name,
             assignment.unit_id,
             version.id,
             version.name,
@@ -124,26 +122,27 @@ def _planned_values(
         )
         .order_by(factor.position, factor.id)
     )
-    factor_ids = set()
+    factor_names: dict[UUID, str] = {}
     values: dict[UUID, list[TreatmentFactorValue]] = defaultdict(list)
     for (
         factor_id,
+        current_name,
         unit_id,
         version_id,
-        name,
+        pinned_name,
         numeric,
         category,
         measure_id,
         symbol,
         dim,
     ) in db.execute(query):
-        factor_ids.add(factor_id)
+        factor_names[factor_id] = current_name
         if unit_id is not None:
             values[unit_id].append(
                 TreatmentFactorValue(
                     factor_id=factor_id,
                     factor_version_id=version_id,
-                    factor_name=name,
+                    factor_name=pinned_name,
                     value_numeric=study_level_label(numeric) if numeric is not None else None,
                     value_categorical=category,
                     unit_id=measure_id,
@@ -151,14 +150,14 @@ def _planned_values(
                     dimensionless=dim,
                 )
             )
-    return len(factor_ids), values
+    return factor_names, values
 
 
-def _factor_label(value: TreatmentFactorValue) -> str:
+def _factor_label(name: str, value: TreatmentFactorValue) -> str:
     return " ".join(
         part
         for part in (
-            value.factor_name,
+            name,
             value.value_numeric,
             value.value_categorical,
             value.unit_symbol,
@@ -178,16 +177,16 @@ def resolve_treatments(
 
     Raises:
         NotVisible: A selected run is missing from the workspace.
-        Refusal: A selected run is outside the home cohort and unhomed references.
+        Refusal: A selected run is outside the home and current reference cohort.
     """
     rows = _runs(db, workspace_id, experiment_id, run_ids)
-    factor_count, values_by_unit = _planned_values(
+    factor_names, values_by_unit = _planned_values(
         db,
         workspace_id,
         experiment_id,
         {unit_id for _, _, _, _, unit_id, _ in rows if unit_id is not None},
     )
-    groups: dict[UUID | tuple[TreatmentLevel, ...], TreatmentRead] = {}
+    groups: dict[UUID | tuple[FactorLevel, ...], TreatmentRead] = {}
     for run_id, name, _, is_reference, unit_id, retired in rows:
         values = values_by_unit.get(unit_id, []) if unit_id is not None else []
         kind: TreatmentKind
@@ -197,16 +196,20 @@ def resolve_treatments(
             kind = "retired_unit"
         elif unit_id is None:
             kind = "no_binding"
-        elif not values or len(values) != factor_count:
+        elif not values or len(values) != len(factor_names):
             kind = "incomplete_planned_values"
         else:
             kind = "planned"
 
         if kind == "planned":
-            levels = tuple(treatment_level(value) for value in values)
-            key: UUID | tuple[TreatmentLevel, ...] = levels
-            identity = {"planned": [level.key() for level in levels]}
-            label = " · ".join(map(_factor_label, values))
+            levels = tuple(
+                treatment_level(value).level for value in sorted(values, key=lambda v: v.factor_id)
+            )
+            key: UUID | tuple[FactorLevel, ...] = levels
+            identity = {"planned": [level._asdict() for level in levels]}
+            label = " · ".join(
+                _factor_label(factor_names[value.factor_id], value) for value in values
+            )
         else:
             key, identity, label = run_id, {"run_id": run_id}, name
         if key not in groups:

@@ -211,6 +211,108 @@ def test_current_planned_values_pool_equal_decimals_and_exclude_recorded_values(
     assert entry["run_ids"] == run_ids
 
 
+def test_equal_assignments_pool_after_a_factor_edit(planning):
+    client, engine, _ = planning
+    experiment, (ph, feed), units = _design_seed(client)
+    run_ids = _execution_rows(engine, statuses=("completed",) * 3)
+
+    assignments = [
+        {"factor_id": ph["id"], "kind": "planned", "value_numeric": "7"},
+        {"factor_id": feed["id"], "kind": "planned", "value_categorical": "A"},
+    ]
+    initial = _design_edit(
+        client,
+        experiment,
+        "conditions",
+        {
+            "assignments": [
+                dict(value, unit_id=unit["id"]) for unit in units for value in assignments
+            ]
+        },
+    )
+    assert initial.status_code == 200, initial.text
+    _bind(client, experiment, units, run_ids[:2])
+    path = f"/api/experiments/{experiment}/treatments"
+    [before] = client.get(path).json()["treatments"]
+    assert before["label"] == "pH 7 · Feed A"
+
+    edited = _design_edit(
+        client,
+        experiment,
+        "factors",
+        {"factors": [{"id": feed["id"], "name": "Feed strategy", "levels": ["A", "B", "C"]}]},
+    )
+    assert edited.status_code == 200, edited.text
+    authored = _design_edit(
+        client,
+        experiment,
+        "design-units",
+        {"units": [{"position": 3, "sample_role": "treatment"}]},
+    )
+    assert authored.status_code == 200, authored.text
+    third_unit = client.get(f"/api/experiments/{experiment}/design-units").json()["units"][2]
+    assigned = _design_edit(
+        client,
+        experiment,
+        "conditions",
+        {"assignments": [dict(value, unit_id=third_unit["id"]) for value in assignments]},
+    )
+    assert assigned.status_code == 200, assigned.text
+    _bind(client, experiment, [third_unit], run_ids[2:])
+
+    [entry] = client.get(path).json()["treatments"]
+    assert entry["label"] == "pH 7 · Feed strategy A"
+    assert entry["run_ids"] == run_ids
+    assert entry["id"] == before["id"]
+
+
+def test_reordering_factors_keeps_treatment_ids(planning):
+    client, engine, _ = planning
+    experiment, (ph, feed), units = _design_seed(client)
+    run_ids = _execution_rows(engine, statuses=("completed", "completed"))
+    assigned = _design_edit(
+        client,
+        experiment,
+        "conditions",
+        {
+            "assignments": [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": ph["id"],
+                    "kind": "planned",
+                    "value_numeric": value,
+                }
+                for unit, value in zip(units, ("7", "8"), strict=True)
+            ]
+            + [
+                {
+                    "unit_id": unit["id"],
+                    "factor_id": feed["id"],
+                    "kind": "planned",
+                    "value_categorical": "A",
+                }
+                for unit in units
+            ]
+        },
+    )
+    assert assigned.status_code == 200, assigned.text
+    _bind(client, experiment, units, run_ids)
+    path = f"/api/experiments/{experiment}/treatments"
+    before = client.get(path).json()["treatments"]
+    assert [entry["label"] for entry in before] == ["pH 7 · Feed A", "pH 8 · Feed A"]
+
+    edited = _design_edit(
+        client,
+        experiment,
+        "factors",
+        {"factors": [{"id": ph["id"], "position": 2}, {"id": feed["id"], "position": 1}]},
+    )
+    assert edited.status_code == 200, edited.text
+    after = client.get(path).json()["treatments"]
+    assert [entry["label"] for entry in after] == ["Feed A · pH 7", "Feed A · pH 8"]
+    assert [entry["id"] for entry in after] == [entry["id"] for entry in before]
+
+
 def test_unpooled_runs_keep_their_names_reasons_and_available_planned_values(planning):
     client, engine, _ = planning
     experiment, (ph, _), units = _design_seed(client)
@@ -249,18 +351,8 @@ def test_unpooled_runs_keep_their_names_reasons_and_available_planned_values(pla
     )
     assert retired_unit.status_code == 200, retired_unit.text
     (unbound,) = _execution_rows(engine, experiment_id=experiment)
-    other = _create(client, key="other-home").json()["result"]["id"]
-    reference, unrelated = _execution_rows(
-        engine, statuses=("completed", "completed"), experiment_id=other
-    )
     with Session(engine) as db, db.begin():
         db.execute(update(Run).where(Run.id == retired).values(experiment_id=experiment))
-    reference_post = client.post(
-        f"/api/experiments/{experiment}/reference-runs",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": retired_unit.headers["ETag"]},
-        json={"run_id": reference, "label": "Reference label", "position": 1},
-    )
-    assert reference_post.status_code == 200, reference_post.text
 
     response = client.get(f"/api/experiments/{experiment}/treatments")
     assert response.status_code == 200, response.text
@@ -276,19 +368,45 @@ def test_unpooled_runs_keep_their_names_reasons_and_available_planned_values(pla
         (retired,): ("Execution 1", "retired_unit", ["7"]),
         (empty,): ("Execution 2", "incomplete_planned_values", []),
         (unbound,): ("Execution 0", "no_binding", []),
-        (reference,): ("Execution 0", "reference_run", []),
     }
+
+
+def test_a_current_reference_with_another_home_can_be_selected(planning):
+    client, engine, _ = planning
+    created = _create(client)
+    experiment = created.json()["result"]["id"]
+    other = _create(client, key="other-home").json()["result"]["id"]
+    reference, unrelated = _execution_rows(
+        engine, statuses=("completed", "completed"), experiment_id=other
+    )
+    reference_post = client.post(
+        f"/api/experiments/{experiment}/reference-runs",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": created.headers["ETag"]},
+        json={"run_id": reference, "label": "Reference label", "position": 1},
+    )
+    assert reference_post.status_code == 200, reference_post.text
+
+    response = client.get(f"/api/experiments/{experiment}/treatments")
+    assert response.status_code == 200, response.text
+    [entry] = response.json()["treatments"]
+    assert entry["kind"] == "reference_run"
+    assert entry["run_ids"] == [reference]
+    assert entry["label"] == "Execution 0"
+
     with Session(engine) as db:
-        for foreign_run in (reference, unrelated):
-            with pytest.raises(Refusal) as outside:
-                resolve_treatments(
-                    db, UUID(experiment), [UUID(foreign_run)], workspace_id=DEVELOPMENT_SANDBOX_ID
-                )
-            assert outside.value.status == 422
-            assert outside.value.detail == {
-                "code": "comparison_treatment_experiments",
-                "message": "Each run must have this experiment as its home or be an unhomed reference.",
-            }
+        [selected] = resolve_treatments(
+            db, UUID(experiment), [UUID(reference)], workspace_id=DEVELOPMENT_SANDBOX_ID
+        )
+        assert selected.model_dump(mode="json") == entry
+        with pytest.raises(Refusal) as outside:
+            resolve_treatments(
+                db, UUID(experiment), [UUID(unrelated)], workspace_id=DEVELOPMENT_SANDBOX_ID
+            )
+        assert outside.value.status == 422
+        assert outside.value.detail == {
+            "code": "comparison_treatment_experiments",
+            "message": "Each run must be a home or current reference run of the experiment.",
+        }
         with pytest.raises(NotVisible):
             resolve_treatments(db, UUID(experiment), [uuid4()], workspace_id=DEVELOPMENT_SANDBOX_ID)
 
