@@ -118,6 +118,9 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const command = useArtifactCommand(artifactId);
   const requests = useArtifactRequests(artifactId, true);
   const [tab, setTab] = useState('results');
+  const [queuedRefresh, setQueuedRefresh] = useState<{ id: string; baseRevision: number } | null>(
+    null
+  );
 
   const { refetch: reload } = query;
   const refetch = useCallback(() => {
@@ -125,28 +128,33 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   }, [reload]);
 
   const detail = query.data?.data;
-  const revision = useReviewedRevision(query.data?.etag ?? null);
-  const etag = revision.etag;
   const materialization = detail?.head_materialization ?? null;
-  const hasJobs = (requests.data?.items.length ?? 0) > 0;
-  const jobsOpen = (requests.data?.items ?? []).some(isOpenRequest);
+  const jobs = requests.data?.items ?? [];
+  const hasJobs = jobs.length > 0;
+  const jobsOpen = jobs.some(isOpenRequest);
+  const publishedRefresh = jobs.find(
+    (job) => job.id === queuedRefresh?.id && job.state === 'succeeded'
+  );
+  const publishedRefreshId = publishedRefresh?.id;
+  const ownsLiveRevision =
+    queuedRefresh !== null &&
+    detail !== undefined &&
+    publishedRefresh?.materialization_id != null &&
+    detail.artifact.head_materialization_id === publishedRefresh.materialization_id &&
+    detail.artifact.record_revision === queuedRefresh.baseRevision + 1;
+  const revision = useReviewedRevision(query.data?.etag ?? null, ownsLiveRevision);
+  const etag = revision.etag;
   const jobsWereOpen = useRef(false);
+  const lastPublishedRefresh = useRef<string | undefined>(undefined);
 
-  // A finished job advances the head version, materialization and title together.
   useEffect(() => {
-    if (jobsWereOpen.current && !jobsOpen) refetch();
+    const refreshJustPublished =
+      publishedRefreshId !== undefined && publishedRefreshId !== lastPublishedRefresh.current;
+    if (refreshJustPublished || (jobsWereOpen.current && !jobsOpen)) refetch();
+    lastPublishedRefresh.current = publishedRefreshId;
     jobsWereOpen.current = jobsOpen;
-  }, [refetch, jobsOpen]);
+  }, [refetch, jobsOpen, publishedRefreshId]);
   usePublishBreadcrumbTitle(detail?.artifact.title);
-
-  // A command the reader ran themselves moves the revision; the next read is adopted
-  // without a second review, because they made the change.
-  const run = async (send: () => ReturnType<typeof command.refresh>, done: string) => {
-    const receipt = await send();
-    if (!receipt) return;
-    revision.review();
-    toast.success(receipt.result.kind === 'artifact_request' ? 'Data update queued' : done);
-  };
 
   if (query.isPending) {
     return (
@@ -175,6 +183,18 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const kind = ArtifactKindNameSchema.safeParse(artifact.kind);
   const spec = ArtifactSpecSchema.safeParse(detail.head_version?.spec);
   const readOnly = artifact.state !== 'active';
+
+  const run = async (send: () => ReturnType<typeof command.refresh>, done: string) => {
+    const receipt = await send();
+    if (!receipt) return;
+    if (receipt.result.kind === 'artifact_request') {
+      setQueuedRefresh({ id: receipt.result.id, baseRevision: artifact.record_revision });
+      toast.success('Data update queued');
+      return;
+    }
+    revision.review();
+    toast.success(done);
+  };
 
   return (
     <PageContainer>

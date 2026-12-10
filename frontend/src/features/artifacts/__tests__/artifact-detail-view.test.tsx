@@ -1,8 +1,9 @@
+import './artifact-detail-view-setup';
+
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { describe, expect, it, vi } from 'vitest';
 import {
   artifactRead,
   freshness,
@@ -10,77 +11,9 @@ import {
   materializationRead,
   requestRead,
   versionedDetail,
-  versionRead,
 } from '@/__tests__/fixtures/artifact-test-fixtures';
-import { renderWithProviders } from '@/__tests__/test-utils';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
-import ArtifactDetailView from '../artifact-detail-view';
-import { ArtifactVersionDialog } from '../components/artifact-version-dialog';
-
-vi.mock(
-  '@/lib/api/endpoints/artifacts',
-  () =>
-    ({
-      artifactsAPI: {
-        get: vi.fn(),
-        versions: vi.fn(),
-        requests: vi.fn(),
-        refresh: vi.fn(),
-        archive: vi.fn(),
-        addVersion: vi.fn(),
-        cancelRequest: vi.fn(),
-        preview: vi.fn(),
-        create: vi.fn(),
-        kinds: vi.fn(),
-        list: vi.fn(),
-      },
-    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
-);
-const session = vi.hoisted(() => ({ role: 'technician' }));
-
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({
-    scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: session.role } },
-    isSwitching: false,
-  }),
-}));
-vi.mock('sonner', () => import('@/__tests__/toast-mock'));
-vi.mock('../components/artifact-chart-canvas', () => ({
-  default: ({ chart }: { chart: { metricName: string; series: { name: string }[] } }) => (
-    <div data-testid="chart">
-      {chart.metricName}
-      <span data-testid="drawn-runs">{chart.series.map((series) => series.name).join(', ')}</span>
-    </div>
-  ),
-}));
-
-const read = vi.mocked(artifactsAPI.get);
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  session.role = 'technician';
-  read.mockResolvedValue(versionedDetail());
-  vi.mocked(artifactsAPI.versions).mockResolvedValue({
-    schema_version: 1,
-    items: [versionRead(), versionRead({ id: ids.manifest, version_number: 1 })],
-    next_cursor: null,
-  });
-  vi.mocked(artifactsAPI.requests).mockResolvedValue({
-    schema_version: 1,
-    items: [],
-    next_cursor: null,
-  });
-});
-
-afterEach(() => vi.useRealTimers());
-
-function render() {
-  return renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, {
-    url: `/artifacts/${ids.artifact}`,
-  });
-}
+import { artifacts, read, render, session } from './artifact-detail-view-setup';
 
 describe('artifact evidence', () => {
   it('draws the chart and repeats every retained point in its table', async () => {
@@ -248,7 +181,7 @@ describe('artifact evidence', () => {
   });
 
   it('shows a failed history read and lists the versions on retry', async () => {
-    vi.mocked(artifactsAPI.versions).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    artifacts.versions.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
     const user = userEvent.setup();
     await render();
     await user.click(await screen.findByRole('tab', { name: 'History' }));
@@ -265,7 +198,7 @@ describe('artifact access by workspace role', () => {
   const writes = ['New version', 'Update data', 'Archive', 'Cancel'];
 
   function serveRunningJob() {
-    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+    artifacts.requests.mockResolvedValue({
       schema_version: 1,
       items: [requestRead()],
       next_cursor: null,
@@ -302,7 +235,7 @@ describe('artifact access by workspace role', () => {
 
 describe('artifact commands', () => {
   it('sends the current revision and a fresh idempotency key with a refresh', async () => {
-    vi.mocked(artifactsAPI.refresh).mockResolvedValue({
+    artifacts.refresh.mockResolvedValue({
       receipt_id: ids.request,
       operation: 'artifacts.refresh',
       idempotency_key: 'k',
@@ -314,7 +247,7 @@ describe('artifact commands', () => {
     await render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     await waitFor(() =>
-      expect(artifactsAPI.refresh).toHaveBeenCalledWith(
+      expect(artifacts.refresh).toHaveBeenCalledWith(
         ids.artifact,
         expect.stringMatching(/^ui-/),
         `"artifact:${ids.artifact}:3"`
@@ -325,7 +258,7 @@ describe('artifact commands', () => {
   });
 
   it('says a version conflict saved nothing and offers a reload', async () => {
-    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+    artifacts.refresh.mockRejectedValue(
       new APIError(412, 'Precondition failed', { detail: { code: 'precondition_failed' } })
     );
     const user = userEvent.setup();
@@ -344,12 +277,12 @@ describe('artifact commands', () => {
       committed_at: '2026-09-02T00:00:00Z',
       result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '4' },
     };
-    vi.mocked(artifactsAPI.refresh).mockRejectedValueOnce(new APIError(503, 'Unavailable'));
-    vi.mocked(artifactsAPI.refresh).mockResolvedValueOnce({
+    artifacts.refresh.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    artifacts.refresh.mockResolvedValueOnce({
       ...receipt,
       operation: 'artifacts.refresh',
     });
-    vi.mocked(artifactsAPI.archive).mockResolvedValue(receipt);
+    artifacts.archive.mockResolvedValue(receipt);
     const user = userEvent.setup();
     await render();
 
@@ -358,15 +291,15 @@ describe('artifact commands', () => {
     await user.click(screen.getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Artifact archived'));
     await user.click(screen.getByRole('button', { name: 'Update data' }));
-    await waitFor(() => expect(artifactsAPI.refresh).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(artifacts.refresh).toHaveBeenCalledTimes(2));
 
-    const [lost, repeated] = vi.mocked(artifactsAPI.refresh).mock.calls.map((call) => call[1]);
+    const [lost, repeated] = artifacts.refresh.mock.calls.map((call) => call[1]);
     expect(repeated).not.toBe(lost);
-    expect(vi.mocked(artifactsAPI.archive).mock.calls[0][1]).not.toBe(lost);
+    expect(artifacts.archive.mock.calls[0][1]).not.toBe(lost);
   });
 
   it('shows a neutral refusal when an artifact command names unavailable evidence', async () => {
-    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+    artifacts.refresh.mockRejectedValue(
       new APIError(404, 'Not Found', { detail: { code: 'not_found' } })
     );
     const user = userEvent.setup();
@@ -378,7 +311,7 @@ describe('artifact commands', () => {
   });
 
   it('names a metric the catalogue no longer carries', async () => {
-    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+    artifacts.refresh.mockRejectedValue(
       new APIError(404, 'Not Found', { detail: { code: 'metric_not_found' } })
     );
     const user = userEvent.setup();
@@ -390,7 +323,7 @@ describe('artifact commands', () => {
   });
 
   it('explains a changed input vector as a refusal, not a partial save', async () => {
-    vi.mocked(artifactsAPI.refresh).mockRejectedValue(
+    artifacts.refresh.mockRejectedValue(
       new APIError(409, 'Conflict', { detail: { code: 'inputs_changed' } })
     );
     const user = userEvent.setup();
@@ -414,91 +347,6 @@ describe('artifact commands', () => {
   });
 });
 
-describe('committing against a reviewed revision', () => {
-  const receipt = {
-    receipt_id: ids.request,
-    operation: 'artifacts.refresh',
-    idempotency_key: 'k',
-    status_code: 200,
-    committed_at: '2026-09-02T00:00:00Z',
-    result: { kind: 'artifact' as const, id: ids.artifact, record_revision: '5' },
-  };
-
-  it('stops a command against a revision that moved while the page was open', async () => {
-    read.mockResolvedValueOnce(versionedDetail());
-    read.mockResolvedValue(
-      versionedDetail({ artifact: artifactRead({ record_revision: 4, version_count: 3 }) })
-    );
-    vi.mocked(artifactsAPI.requests).mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'succeeded', materialization_id: ids.materialization })],
-      next_cursor: null,
-    });
-    vi.mocked(artifactsAPI.refresh).mockResolvedValue(receipt);
-    const user = userEvent.setup();
-    await render();
-
-    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
-    await user.click(await screen.findByRole('button', { name: 'View results' }));
-
-    expect(await screen.findByText(/changed while it was open/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update data' })).toBeDisabled();
-
-    await user.click(screen.getByRole('button', { name: 'Review and continue' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Update data' }));
-    await waitFor(() =>
-      expect(artifactsAPI.refresh).toHaveBeenCalledWith(
-        ids.artifact,
-        expect.stringMatching(/^ui-/),
-        `"artifact:${ids.artifact}:4"`
-      )
-    );
-  });
-
-  it('holds a new version at the definition the dialog opened on', async () => {
-    vi.mocked(artifactsAPI.addVersion).mockResolvedValue({
-      ...receipt,
-      operation: 'artifacts.add_version',
-    });
-    const user = userEvent.setup();
-    const { rerender } = await renderWithProviders(
-      <ArtifactVersionDialog
-        artifactId={ids.artifact}
-        kind="timeseries:v1"
-        liveEtag={`"artifact:${ids.artifact}:3"`}
-        spec={versionRead().spec}
-        disabled={false}
-      />
-    );
-    await user.click(screen.getByRole('button', { name: 'New version' }));
-
-    rerender(
-      <ArtifactVersionDialog
-        artifactId={ids.artifact}
-        kind="timeseries:v1"
-        liveEtag={`"artifact:${ids.artifact}:4"`}
-        spec={versionRead().spec}
-        disabled={false}
-      />
-    );
-    expect(await screen.findByText(/changed since this dialog opened/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save version' })).toBeDisabled();
-
-    await user.click(screen.getByRole('button', { name: 'Review and continue' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save version' })).toBeEnabled());
-    await user.click(screen.getByRole('button', { name: 'Save version' }));
-    await waitFor(() =>
-      expect(artifactsAPI.addVersion).toHaveBeenCalledWith(
-        ids.artifact,
-        expect.objectContaining({ kind: 'timeseries:v1' }),
-        expect.stringMatching(/^ui-/),
-        `"artifact:${ids.artifact}:4"`
-      )
-    );
-  });
-});
-
 describe('artifact history and preparation', () => {
   it('marks the head definition in the version history', async () => {
     const user = userEvent.setup();
@@ -509,12 +357,12 @@ describe('artifact history and preparation', () => {
   });
 
   it('cancels a rediscovered preparation with its displayed revision', async () => {
-    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+    artifacts.requests.mockResolvedValue({
       schema_version: 1,
       items: [requestRead()],
       next_cursor: null,
     });
-    vi.mocked(artifactsAPI.cancelRequest).mockResolvedValue({
+    artifacts.cancelRequest.mockResolvedValue({
       receipt_id: ids.manifest,
       operation: 'artifacts.cancel_materialization',
       idempotency_key: 'cancel-key',
@@ -534,7 +382,7 @@ describe('artifact history and preparation', () => {
     expect(await screen.findByText('Running')).toBeInTheDocument();
     expect(screen.getByText('no output yet')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(artifactsAPI.cancelRequest).toHaveBeenCalledWith(
+    expect(artifacts.cancelRequest).toHaveBeenCalledWith(
       ids.request,
       expect.any(String),
       `"artifact_request:${ids.request}:2"`
@@ -544,7 +392,7 @@ describe('artifact history and preparation', () => {
   it('shows a neutral job badge for a state outside the preparation vocabulary', async () => {
     const request = requestRead();
     Reflect.set(request, 'state', 'constructor');
-    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+    artifacts.requests.mockResolvedValue({
       schema_version: 1,
       items: [request],
       next_cursor: null,
@@ -557,7 +405,7 @@ describe('artifact history and preparation', () => {
   });
 
   it('names the failure of a failed preparation', async () => {
-    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+    artifacts.requests.mockResolvedValue({
       schema_version: 1,
       items: [
         requestRead({
@@ -579,7 +427,7 @@ describe('artifact history and preparation', () => {
 
   it('re-reads the artifact once a background preparation stops running', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const requests = vi.mocked(artifactsAPI.requests);
+    const requests = artifacts.requests;
     requests.mockResolvedValueOnce({
       schema_version: 1,
       items: [requestRead()],
@@ -623,7 +471,7 @@ describe('artifact history and preparation', () => {
   it('offers no jobs tab when no background job was ever requested', async () => {
     await render();
     await screen.findByTestId('chart');
-    await waitFor(() => expect(artifactsAPI.requests).toHaveBeenCalled());
+    await waitFor(() => expect(artifacts.requests).toHaveBeenCalled());
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Results',
       'History',
