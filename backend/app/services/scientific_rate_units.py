@@ -13,7 +13,7 @@ from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, R
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import CatalogueTooLarge, _chain_identity, _ratio
+from app.services.catalogue_validation import CatalogueTooLarge, chain_identity, conversion_ratio
 
 
 def load_rate_units(db: Session) -> list[ScientificRateUnit]:
@@ -54,21 +54,21 @@ def validate_rate_units(
         output = units.get(row.output_unit_id)
         if output is None or output.base_unit_id is not None:
             raise ValueError("Rate output must be an existing root unit")
-        _chain_identity(output.id, units)
+        chain_identity(output.id, units)
         if row.numerator_unit_id is not None:
             if row.numerator_unit_id in outputs:
                 raise ValueError("A rate numerator cannot itself be a rate")
-            _chain_identity(row.numerator_unit_id, units)
+            chain_identity(row.numerator_unit_id, units)
 
 
 def log_chain_compatible(unit_id: UUID, units: dict[UUID, Unit]) -> bool:
     """Require positive factors at every edge and zero composed offset to the root."""
-    _, factor, offset = _chain_identity(unit_id, units)
+    _, factor, offset = chain_identity(unit_id, units)
     if factor <= 0 or offset != 0:
         return False
     current = units[unit_id]
     while current.base_unit_id is not None:
-        step_factor = _ratio(current, "factor")
+        step_factor = conversion_ratio(current, "factor")
         if step_factor is None or step_factor <= 0:
             return False
         current = units[current.base_unit_id]
@@ -85,8 +85,8 @@ def rate_approval_error(
     if basis_unit_id is None or basis.dimensionless or basis_unit_id not in approved_units:
         return "rate_input_basis_not_approved"
     if (
-        _chain_identity(basis_unit_id, units)[0]
-        != _chain_identity(approval.canonical_unit_id, units)[0]
+        chain_identity(basis_unit_id, units)[0]
+        != chain_identity(approval.canonical_unit_id, units)[0]
     ):
         return "rate_input_basis_not_approved"
     numerator = basis_unit_id if rate.fit == "linear" else None

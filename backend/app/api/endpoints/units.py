@@ -28,7 +28,7 @@ from app.schemas.auth import Principal
 from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
+from app.services.catalogue_validation import CatalogueTooLarge, InvalidChain
 from app.services.gas_flow_check import validate_gas_catalog
 from app.services.global_commands import run_global_command
 from app.services.scientific_rate_units import (
@@ -74,7 +74,7 @@ def _serialize_unit_detail(unit: Unit) -> UnitDetailResponse:
 def _rate_refusal(exc: ValueError) -> Refusal:
     if isinstance(exc, CatalogueTooLarge):
         return Refusal(RefusalKind.INVALID, "rate_catalogue_too_large", message=str(exc))
-    if isinstance(exc, _InvalidChain):
+    if isinstance(exc, InvalidChain):
         issue = exc.issue
         return Refusal(
             RefusalKind.INVALID,

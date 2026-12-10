@@ -1,9 +1,7 @@
 """Pilot catalogue validation without changing definitions or historical observations."""
 
-import math
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 from uuid import UUID
@@ -21,14 +19,12 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan, RateUnitPin
+from app.services import catalogue_validation
+from app.services.scientific_rate_units import rate_approval_error, validate_rate_units
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import symbol_lookup_key
 
 MAX_CATALOGUE_BYTES = 5 * 1024**2
-
-
-class CatalogueTooLarge(ValueError):
-    """The serialized catalogue exceeds the bound every reviewer and writer materializes."""
 
 
 def load_bounded_catalogue(
@@ -37,7 +33,7 @@ def load_bounded_catalogue(
     """Load the complete catalogue only after its serialized size passes the bound.
 
     Raises:
-        CatalogueTooLarge: The database representation exceeds ``limit_bytes``.
+        catalogue_validation.CatalogueTooLarge: The database representation exceeds ``limit_bytes``.
     """
     models = (MeasurementType, Unit, UnitAlias, Species, SpeciesPart)
     total = 0
@@ -55,7 +51,9 @@ def load_bounded_catalogue(
             )
         ).scalar_one()
         if total > limit_bytes:
-            raise CatalogueTooLarge(f"catalog exceeds {limit_bytes} serialized bytes")
+            raise catalogue_validation.CatalogueTooLarge(
+                f"catalog exceeds {limit_bytes} serialized bytes"
+            )
     metrics, units, aliases, species, parts = [
         list(
             db.scalars(
@@ -97,64 +95,6 @@ def catalogue_snapshot(
     }
 
 
-@dataclass(frozen=True)
-class CatalogueIssue:
-    """One concrete reason an approved pilot catalogue cannot be admitted."""
-
-    code: str
-    reference: str
-    detail: str
-
-
-class _InvalidChain(ValueError):
-    """A malformed unit chain with a stable readiness diagnostic."""
-
-    def __init__(self, code: str, unit_id: UUID, detail: str) -> None:
-        self.issue = CatalogueIssue(code, str(unit_id), detail)
-
-
-def _ratio(unit: Unit, kind: str) -> Fraction | None:
-    numerator = getattr(unit, f"conversion_{kind}_numerator")
-    denominator = getattr(unit, f"conversion_{kind}_denominator")
-    if numerator is None and denominator is None:
-        return None
-    if (
-        type(numerator) is not int
-        or type(denominator) is not int
-        or denominator <= 0
-        or math.gcd(numerator, denominator) != 1
-    ):
-        raise _InvalidChain("invalid_ratio", unit.id, f"Invalid reduced {kind} ratio")
-    return Fraction(numerator, denominator)
-
-
-def _chain_identity(unit_id: UUID, units: dict[UUID, Unit]) -> tuple[UUID, Fraction, Fraction]:
-    seen: set[UUID] = set()
-    factor, offset = Fraction(1), Fraction(0)
-    current_id = unit_id
-    while True:
-        if current_id in seen:
-            raise _InvalidChain("unit_cycle", current_id, "The base-unit chain contains a cycle")
-        seen.add(current_id)
-        unit = units.get(current_id)
-        if unit is None:
-            raise _InvalidChain("unit_missing", current_id, "The unit or its parent is missing")
-        step_factor, step_offset = _ratio(unit, "factor"), _ratio(unit, "offset")
-        if unit.base_unit_id is None:
-            if step_factor not in (None, 1) or step_offset not in (None, 0):
-                raise _InvalidChain(
-                    "root_transform", unit.id, "A root unit must describe the identity transform"
-                )
-            return unit.id, factor, offset
-        if step_factor in (None, 0):
-            raise _InvalidChain(
-                "unit_factor_missing", unit.id, "A derived unit needs a nonzero factor"
-            )
-        factor *= step_factor
-        offset = offset * step_factor + (step_offset or 0)
-        current_id = unit.base_unit_id
-
-
 def validate_pilot_catalogue(
     plan: PilotCataloguePlan,
     metrics: Sequence[MeasurementType],
@@ -171,10 +111,10 @@ def validate_pilot_catalogue(
     A passing report does not repair or approve historical observation provenance.
     """
     snapshot = catalogue_snapshot(metrics, units, aliases, species, parts)
-    issues: list[CatalogueIssue] = []
+    issues: list[catalogue_validation.CatalogueIssue] = []
     if plan.expected_catalogue_digest != snapshot["catalogue_digest"]:
         issues.append(
-            CatalogueIssue(
+            catalogue_validation.CatalogueIssue(
                 "catalogue_changed",
                 "catalogue",
                 "Inspect and review the changed catalog before admission",
@@ -192,7 +132,7 @@ def validate_pilot_catalogue(
 
     def identity(unit_id: UUID) -> tuple[UUID, Fraction, Fraction]:
         if unit_id not in identities:
-            identities[unit_id] = _chain_identity(unit_id, by_unit)
+            identities[unit_id] = catalogue_validation.chain_identity(unit_id, by_unit)
         return identities[unit_id]
 
     checked_conversions = 0
@@ -201,12 +141,14 @@ def validate_pilot_catalogue(
         metric = by_metric.get(approved.metric_id)
         if metric is None:
             issues.append(
-                CatalogueIssue("metric_missing", reference, "The approved metric is absent")
+                catalogue_validation.CatalogueIssue(
+                    "metric_missing", reference, "The approved metric is absent"
+                )
             )
             continue
         if not metric.is_active or not metric.is_reviewed or metric.data_type != "numeric":
             issues.append(
-                CatalogueIssue(
+                catalogue_validation.CatalogueIssue(
                     "metric_unavailable",
                     reference,
                     "The metric must be active, reviewed and numeric",
@@ -214,7 +156,7 @@ def validate_pilot_catalogue(
             )
         if metric.default_unit_id != approved.canonical_unit_id:
             issues.append(
-                CatalogueIssue(
+                catalogue_validation.CatalogueIssue(
                     "canonical_target_mismatch",
                     reference,
                     "The current canonical target differs from the approval",
@@ -227,7 +169,7 @@ def validate_pilot_catalogue(
                 unit_identity = identity(unit_id)
                 if unit_identity[0] != identity(approved.canonical_unit_id)[0]:
                     issues.append(
-                        CatalogueIssue(
+                        catalogue_validation.CatalogueIssue(
                             "incompatible_source_unit",
                             str(unit_id),
                             "The source and target have different base roots",
@@ -241,14 +183,14 @@ def validate_pilot_catalogue(
                         identity(candidate) != unit_identity for candidate in candidates
                     ):
                         issues.append(
-                            CatalogueIssue(
+                            catalogue_validation.CatalogueIssue(
                                 "ambiguous_unit_symbol",
                                 key,
                                 "Normalized symbols or aliases claim different exact meanings",
                             )
                         )
                         invalid = True
-            except _InvalidChain as exc:
+            except catalogue_validation.InvalidChain as exc:
                 issues.append(exc.issue)
                 invalid = True
         if invalid:
@@ -261,14 +203,12 @@ def validate_pilot_catalogue(
             checked_conversions += 1
             if actual != expected:
                 issues.append(
-                    CatalogueIssue(
+                    catalogue_validation.CatalogueIssue(
                         "conversion_fixture_mismatch",
                         reference,
                         f"Conversion from {source.symbol} to {target.symbol} did not match",
                     )
                 )
-    from app.services.scientific_rate_units import rate_approval_error, validate_rate_units
-
     try:
         validate_rate_units(rate_units, by_unit)
         actual = {row.output_unit_id: row.numerator_unit_id for row in rate_units}
@@ -278,7 +218,7 @@ def validate_pilot_catalogue(
                 or actual[pin.output_unit_id] != pin.numerator_unit_id
             ):
                 issues.append(
-                    CatalogueIssue(
+                    catalogue_validation.CatalogueIssue(
                         "rate_unit_changed",
                         str(pin.output_unit_id),
                         "The reviewed rate relationship differs",
@@ -290,16 +230,18 @@ def validate_pilot_catalogue(
                 error = rate_approval_error(rate, approved, pins[rate.output_unit_id], by_unit)
                 if error is not None:
                     issues.append(
-                        CatalogueIssue(
+                        catalogue_validation.CatalogueIssue(
                             error,
                             str(approved.metric_id),
                             "The reviewed rate tuple is incompatible",
                         )
                     )
-    except _InvalidChain as exc:
+    except catalogue_validation.InvalidChain as exc:
         issues.append(exc.issue)
     except ValueError as exc:
-        issues.append(CatalogueIssue("rate_unit_invalid", "rate_units", str(exc)))
+        issues.append(
+            catalogue_validation.CatalogueIssue("rate_unit_invalid", "rate_units", str(exc))
+        )
     unique_issues = sorted(set(issues), key=lambda item: (item.code, item.reference, item.detail))
     return {
         "schema_version": 1,
