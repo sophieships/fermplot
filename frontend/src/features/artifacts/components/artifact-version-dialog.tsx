@@ -23,6 +23,7 @@ export function ArtifactVersionDialog({
   liveEtag,
   spec,
   disabled,
+  disabledReasonId,
   onReceipt,
 }: {
   artifactId: string;
@@ -30,6 +31,7 @@ export function ArtifactVersionDialog({
   liveEtag: string | null;
   spec: ArtifactSpec | null;
   disabled: boolean;
+  disabledReasonId?: string;
   onReceipt?: (receipt: ArtifactCommandReceipt) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,7 +41,7 @@ export function ArtifactVersionDialog({
   const revision = useReviewedRevision(liveEtag);
 
   async function save() {
-    if (revision.etag === null || revision.diverged) return;
+    if (disabled || revision.etag === null || revision.diverged) return;
     const built = buildArtifactSpec(draft);
     if (!built.valid) {
       setErrors(built.errors);
@@ -62,7 +64,11 @@ export function ArtifactVersionDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" disabled={disabled || liveEtag === null}>
+        <Button
+          variant="outline"
+          aria-describedby={disabledReasonId}
+          disabled={disabled || liveEtag === null}
+        >
           New version
         </Button>
       </DialogTrigger>
@@ -116,7 +122,7 @@ export function ArtifactVersionDialog({
             <Button
               type="button"
               onClick={() => void save()}
-              disabled={command.busy || revision.diverged || revision.etag === null}
+              disabled={disabled || command.busy || revision.diverged || revision.etag === null}
             >
               {command.busy ? 'Saving…' : 'Save version'}
             </Button>

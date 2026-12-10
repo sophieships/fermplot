@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { usePublishBreadcrumbTitle } from '@/components/breadcrumb-title-provider';
 import { LoadError } from '@/components/load-error';
@@ -135,6 +135,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const jobs = requests.data?.items ?? [];
   const hasJobs = jobs.length > 0;
   const jobsOpen = jobs.some(isOpenRequest);
+  const preparationReasonId = useId();
   const publishedRequest = jobs.find(
     (job) => job.id === queuedCommand?.id && job.state === 'succeeded'
   );
@@ -231,14 +232,18 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                     artifactId={artifactId}
                     kind={kind.data}
                     liveEtag={query.data?.etag ?? null}
-                    disabled={readOnly}
+                    disabled={readOnly || jobsOpen || command.busy}
+                    disabledReasonId={jobsOpen ? preparationReasonId : undefined}
                     spec={spec.data ?? null}
                     onReceipt={reviewVersionReceipt}
                   />
                 )}
                 <Button
                   variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
-                  disabled={readOnly || etag === null || revision.diverged || command.busy}
+                  aria-describedby={jobsOpen ? preparationReasonId : undefined}
+                  disabled={
+                    readOnly || jobsOpen || etag === null || revision.diverged || command.busy
+                  }
                   onClick={() =>
                     etag && void run(() => command.refresh(artifactId, etag), 'Data updated')
                   }
@@ -254,6 +259,19 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
                 >
                   Archive
                 </Button>
+                {jobsOpen ? (
+                  <div className="basis-full">
+                    <h2 className="sr-only">Artifact preparation</h2>
+                    {/* eslint-disable-next-line fermplot/no-helper-text -- Explains why New version and Update data are disabled. */}
+                    <p
+                      id={preparationReasonId}
+                      className="text-muted-foreground text-sm"
+                      role="status"
+                    >
+                      Waiting for the queued preparation.
+                    </p>
+                  </div>
+                ) : null}
               </div>
             ) : undefined
           }

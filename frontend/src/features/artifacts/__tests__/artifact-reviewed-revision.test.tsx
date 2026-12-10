@@ -45,6 +45,8 @@ describe('committing against a reviewed revision', () => {
     await user.click(updateData);
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
+    expect(updateData).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
     await user.click(screen.getByRole('tab', { name: 'Results' }));
 
     const materialization = materializationRead({
@@ -72,6 +74,7 @@ describe('committing against a reviewed revision', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
     expect(updateData).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'New version' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled();
   });
 
@@ -115,7 +118,9 @@ describe('committing against a reviewed revision', () => {
     await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
     await screen.findByText('Running');
     expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Update data' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'New version' })).toBeDisabled();
+    expect(screen.getByText('Waiting for the queued preparation.')).toBeInTheDocument();
 
     read.mockResolvedValue(
       versionedDetail({
@@ -142,6 +147,8 @@ describe('committing against a reviewed revision', () => {
     expect(await screen.findByRole('heading', { name: 'Revised titer' })).toBeInTheDocument();
     expect(screen.queryByText(/changed while it was open/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update data' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'New version' })).toBeEnabled();
+    expect(screen.queryByText('Waiting for the queued preparation.')).not.toBeInTheDocument();
   });
 
   it('adopts the revision published by its inline new version', async () => {
