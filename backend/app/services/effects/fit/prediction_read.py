@@ -130,13 +130,24 @@ def named_prediction(
     try:
         with np.errstate(over="raise", invalid="raise"):
             result = predictor.predict(coded, block=block)
+        support = result["support"]
+        numbers = (
+            result["estimate"],
+            *result["confidence"],
+            *result["prediction"],
+            *result["one_sided"],
+            support["leverage"],
+            support["max_leverage"],
+        )
+        if not all(map(math.isfinite, numbers)):
+            raise FloatingPointError("Nonfinite named prediction")
     except (FloatingPointError, OverflowError) as exc:
         raise Refusal(
             RefusalKind.INVALID,
             "prediction_out_of_bounds",
             message="The prediction exceeds the numeric range.",
         ) from exc
-    result["support"]["message"] = _support_message(result["support"])
+    support["message"] = _support_message(support)
     return EffectsPredictionRead(
         response_id=response.response_id,
         inputs_digest=response.inputs_digest,

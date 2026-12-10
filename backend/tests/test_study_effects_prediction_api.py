@@ -1,5 +1,6 @@
 """Scientific reference predictions and scoped refusals through the Effects API."""
 
+import math
 from decimal import Decimal
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from app.db.seeds.workspaces import (
     COMPANY_SCIENTIST_USER_ID,
     DEVELOPMENT_SANDBOX_ID,
 )
+from app.services.effects.fit.predictions import EffectsPredictor
 from tests.analysis_plan_fixtures import add_other_response, refresh_effects_reference
 from tests.analysis_plan_fixtures import study as study
 from tests.delegated_fixtures import VIEWER_USER_ID
@@ -161,7 +163,12 @@ def test_prediction_read_is_private_and_checks_the_named_setting(
     result = viewer.get(path, params={"response_id": response_id, "setting": [dose, feed]})
     assert result.status_code == 200, result.text
     assert result.headers["Cache-Control"] == "private, no-store"
-    assert result.json()["prediction"]["coded"] == {"Dose": 0, "Feed": "low:light"}
+    prediction = result.json()["prediction"]
+    assert prediction["coded"] == {"Dose": 0, "Feed": "low:light"}
+    assert prediction["estimate"] == pytest.approx(3.0)
+    for bounds in ("confidence", "prediction", "one_sided"):
+        assert prediction[bounds] == pytest.approx([3.0, 3.0])
+    assert prediction["support"]["leverage"] == pytest.approx(0.5)
     for code, query in (
         ("setting_incomplete", {"setting": [dose]}),
         ("setting_incomplete", {"setting": [dose, dose, feed]}),
@@ -190,6 +197,33 @@ def test_prediction_read_is_private_and_checks_the_named_setting(
         assert hidden.status_code == 404, hidden.text
         assert hidden.json() == {"detail": {"code": "not_found"}}
         assert hidden.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("study", ["mixed"], indirect=True)
+@pytest.mark.parametrize("field", ["prediction", "leverage"])
+def test_named_prediction_refuses_nonfinite_output(study, monkeypatch, field):
+    study.refresh(study.run_ids)
+    effects = _effects(study)
+    predict = EffectsPredictor.predict
+
+    def predict_nonfinite(self, *args, **kwargs):
+        result = predict(self, *args, **kwargs)
+        if field == "prediction":
+            result["prediction"] = (math.nan, 3.0)
+        else:
+            result["support"]["leverage"] = math.inf
+        return result
+
+    monkeypatch.setattr(EffectsPredictor, "predict", predict_nonfinite)
+    result = study.client.get(
+        study.root + "/effects/prediction",
+        params={
+            "response_id": effects["responses"][0]["response_id"],
+            "setting": _settings(effects, {"Dose": "6", "Feed": "low:light"}),
+        },
+    )
+    assert result.status_code == 422, result.text
+    assert result.json()["detail"]["code"] == "prediction_out_of_bounds"
 
 
 @pytest.mark.parametrize(
