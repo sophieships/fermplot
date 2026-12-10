@@ -33848,6 +33848,18 @@
             "title": "Series Id",
             "type": "string"
           },
+          "source_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Uploaded filename and worksheet name, when available, of the source clock.",
+            "title": "Source Display Name"
+          },
           "source_time_hours": {
             "items": {
               "type": "number"

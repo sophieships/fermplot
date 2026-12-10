@@ -4,11 +4,11 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import ConfigDict, Field, computed_field, model_validator
 
 from app.core.quality import MeasurementQuality
 from app.schemas.choice_coverage import NotAChoice
-from app.schemas.common import FiniteFloat, ResponseModel
+from app.schemas.common import FiniteFloat, ResponseModel, allow_omitted_response_fields
 from app.schemas.ph_calibration import ReadingNotes
 from app.schemas.series import (
     ObservationOrigin,
@@ -105,6 +105,15 @@ class RunDataVariable(DescribedSeries):
 class RunComparisonSeries(DescribedSeries):
     """Sparse measurements for one run and one metric, in a single coordinate frame."""
 
+    model_config = ConfigDict(
+        json_schema_extra=allow_omitted_response_fields("source_display_name")
+    )
+
+    source_display_name: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Uploaded filename and worksheet name, when available, of the source clock.",
+    )
     run_id: str
     variable_name: str
     variable_display_name: str

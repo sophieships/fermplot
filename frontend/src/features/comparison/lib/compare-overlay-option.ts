@@ -442,6 +442,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       axisLabel: {
         ...labelStyle,
         hideOverlap: true,
+        ...(!clockAxis && { showMinLabel: true, alignMinLabel: 'left' as const }),
         showMaxLabel: false,
         formatter: xAxisFormatter,
       },

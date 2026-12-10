@@ -254,6 +254,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
                 "series_id",
                 "acquisition_id",
                 "observation_origins",
+                "source_display_name",
             }
         }
         expected_variable = {
