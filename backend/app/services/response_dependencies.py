@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Row, RowMapping, Select, and_, case, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
@@ -81,7 +82,7 @@ def matching_response_jobs(
             subject.experiment_id == experiment_id,
             subject.dependency_digest.in_(digests),
         )
-        .distinct(subject.dependency_digest)
+        .ext(distinct_on(subject.dependency_digest))
         .order_by(
             subject.dependency_digest,
             JOB_TERMINAL.sql(Job.state),
@@ -208,7 +209,7 @@ def prepared_refresh_dependencies(
     specs: dict[UUID, PreparedSpec],
     epoch: int,
     plan: PilotCatalogueRegistration | None,
-    references: dict[UUID, Row[tuple[UUID, str, datetime | None]]],
+    references: dict[UUID, Row[UUID, str, datetime | None]],
 ) -> dict[tuple[UUID, UUID], ResponseDependencies]:
     """Identify the refresh jobs a prepared cohort can admit for the active plan."""
     if (
@@ -468,7 +469,7 @@ class PublishedResult:
 
 
 def published_response_dependencies() -> Select[
-    tuple[ExperimentResponseResult, str | None, str | None, str | None]
+    ExperimentResponseResult, str | None, str | None, str | None
 ]:
     """Select pointers with the resolver and content identities of their result."""
     pointer, manifest = ExperimentResponseResult, ScientificInputManifest

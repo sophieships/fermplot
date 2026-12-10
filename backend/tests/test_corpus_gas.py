@@ -62,9 +62,7 @@ def loaded_gas(gas_corpus, scalar_fixture, api_client, monkeypatch):
         runs = dict(
             db.execute(
                 select(Run.name, Run.id).where(Run.run_metadata["synthetic"].astext == "true")
-            )
-            .tuples()
-            .all()
+            ).all()
         )
     return SimpleNamespace(fixture=fixture, client=client, runs=runs, run=runs["KOM510-OPT03-U03"])
 

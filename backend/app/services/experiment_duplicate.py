@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from pydantic import JsonValue
 from sqlalchemy import func, null, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found
@@ -134,7 +135,7 @@ def duplicate_experiment(db: Session, context: CommandContext, source_id: UUID) 
     latest = (
         select(FactorDefinitionVersion.id)
         .where(FactorDefinitionVersion.factor_id.in_([row.id for row in factors]))
-        .distinct(FactorDefinitionVersion.factor_id)
+        .ext(distinct_on(FactorDefinitionVersion.factor_id))
         .order_by(FactorDefinitionVersion.factor_id, FactorDefinitionVersion.version.desc())
     )
     versions = _bounded_rows(

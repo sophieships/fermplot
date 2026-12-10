@@ -218,11 +218,11 @@ class AssayInputs:
             ),
         )
 
-    def acquisition_ids(self) -> Select[tuple[UUID | None]]:
+    def acquisition_ids(self) -> Select[UUID | None]:
         """Select the acquisitions the results belong to."""
         return self._identities("acquisition_id")
 
-    def _identities(self, key: str) -> Select[tuple[UUID | None]]:
+    def _identities(self, key: str) -> Select[UUID | None]:
         column = self._base.c[key]
         selected = select(column).where(column.is_not(None))
         if self._partner is None:
@@ -283,8 +283,8 @@ class AssayInputs:
         return count, sole
 
     def _partner_statement(
-        self, statement: Select[tuple[object, ...]], context: RecordContext
-    ) -> Select[tuple[object, ...]]:
+        self, statement: Select[*tuple[object, ...]], context: RecordContext
+    ) -> Select[*tuple[object, ...]]:
         if self._partner is None or self._partner_symbol is None:
             return statement
         partner, approval = self._partner
@@ -317,7 +317,7 @@ class AssayInputs:
         return statement.join(evidence, literal(True)).add_columns(*evidence.c)
 
     def _partner_evidence(
-        self, row: Row[tuple[object, ...]], context: RecordContext
+        self, row: Row[*tuple[object, ...]], context: RecordContext
     ) -> TiterPartner | None:
         if self._partner_symbol is None:
             return None

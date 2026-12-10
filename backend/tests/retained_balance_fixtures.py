@@ -38,7 +38,7 @@ def lab(scalar_fixture, api_client, monkeypatch):
         run = db.get_one(Run, run_id)
         run.origin_kind = "declared"
         run.origin_ts_utc = datetime(2026, 1, 1, tzinfo=UTC)
-        units = dict(db.execute(select(Unit.symbol, Unit.id)).tuples().all())
+        units = dict(db.execute(select(Unit.symbol, Unit.id)).all())
         metrics = {}
         for code, unit in [
             ("glucose", "g/L"),

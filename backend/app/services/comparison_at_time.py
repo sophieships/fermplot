@@ -242,19 +242,17 @@ class ComparisonAtTimes:
 def _eligible_assays(
     db: Session, run_ids: list[str]
 ) -> Select[
-    tuple[
-        UUID,
-        UUID | None,
-        int | None,
-        UUID | None,
-        float | None,
-        str,
-        str | None,
-        str,
-        str,
-        float | None,
-        datetime | None,
-    ]
+    UUID,
+    UUID | None,
+    int | None,
+    UUID | None,
+    float | None,
+    str,
+    str,
+    str,
+    str,
+    float | None,
+    *tuple[object, ...],
 ]:
     return (
         select(

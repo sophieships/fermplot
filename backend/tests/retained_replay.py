@@ -156,9 +156,7 @@ def _load_retained_graph(db, workspace_id, manifest_id):
                     ScientificManifestAcquisition.input_key,
                     ScientificManifestAcquisition.acquisition_id,
                 ).where(ScientificManifestAcquisition.manifest_id == manifest.id)
-            )
-            .tuples()
-            .all()
+            ).all()
         )
         if pins != {
             key: info.acquisition.id for key, info in context.inputs.items() if info.acquisition

@@ -366,7 +366,7 @@ def _latest_default_quality_hours(session: Session, run: Run) -> float | None:
     return best
 
 
-def _is_settled(end: Row[tuple[UUID, float, str, bool, bool]]) -> bool:
+def _is_settled(end: Row[UUID, float, str, bool, bool]) -> bool:
     return end.settled and not math.isnan(end.last_time_hours)
 
 

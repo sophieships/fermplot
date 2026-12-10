@@ -28,7 +28,7 @@ def assay_projection() -> ColumnElement[bool]:
 
 def assay_result_query(
     db: Session,
-) -> Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]]:
+) -> Query[Row[AssayResult, MeasurementType, Unit | None, Unit | None]]:
     """Read assay results with their metric, reported unit, and canonical unit."""
     CanonicalUnit = aliased(Unit)
     query = (
@@ -37,7 +37,7 @@ def assay_result_query(
         .outerjoin(Unit, AssayResult.unit_id == Unit.id)
         .outerjoin(CanonicalUnit, AssayResult.canonical_unit_id == CanonicalUnit.id)
     )
-    return cast(Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]], query)
+    return cast(Query[Row[AssayResult, MeasurementType, Unit | None, Unit | None]], query)
 
 
 def sample_read(sample: Sample) -> SampleRead:

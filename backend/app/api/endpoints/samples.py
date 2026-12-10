@@ -121,7 +121,7 @@ def _get_scoped_observation[Observation: (Sample, AssayResult)](
 
 
 def _assay_results_response(
-    query: OrmQuery[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]],
+    query: OrmQuery[Row[AssayResult, MeasurementType, Unit | None, Unit | None]],
     *,
     limit: int,
     offset: int,

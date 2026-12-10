@@ -77,7 +77,7 @@ class WorkspaceRetirement:
         ]
 
 
-def _count(db: Session, statement: Select[tuple[UUID]]) -> int:
+def _count(db: Session, statement: Select[UUID]) -> int:
     return db.scalar(select(func.count()).select_from(statement.subquery())) or 0
 
 

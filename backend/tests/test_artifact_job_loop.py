@@ -101,7 +101,11 @@ def _moves(engine, request_id) -> list[tuple]:
             )
             .order_by(AuditLog.id)
         ).all()
-    return [(after["state"], after["attempt_outcome"]) for _, after in rows]
+    moves = []
+    for _, after in rows:
+        assert after is not None
+        moves.append((after["state"], after["attempt_outcome"]))
+    return moves
 
 
 def _lapse(backdate_row, request_id):
@@ -172,9 +176,10 @@ def test_each_audit_row_of_a_job_names_the_principal_and_receipt_that_queued_it(
             .where(AuditLog.request_id == f"worker:{request_id}")
             .order_by(AuditLog.id)
         ).all()
-    assert [(after["state"], principal, receipt) for after, principal, receipt in rows] == [
-        (state, *queued_by)
-    ]
+    assert len(rows) == 1
+    ((after, principal, receipt),) = rows
+    assert after is not None
+    assert (after["state"], principal, receipt) == (state, *queued_by)
 
 
 def test_a_cancelled_queued_request_is_never_run(series_study):

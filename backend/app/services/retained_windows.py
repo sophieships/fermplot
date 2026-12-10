@@ -22,7 +22,7 @@ def window_row(
     selector: PhaseSelector | EventSelector,
     run_id: UUID,
     label: Literal["phase", "event"],
-) -> tuple[Row[tuple[object, ...]], None] | tuple[None, ReasonCode]:
+) -> tuple[Row[*tuple[object, ...]], None] | tuple[None, ReasonCode]:
     """Find the one phase or event a window selector names on a run, or why there is none."""
     event_model = cast(type[RunEvent], model)
     phase_model = cast(type[ProcessPhase], model)

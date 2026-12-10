@@ -74,7 +74,7 @@ def create_vessel(db: Session, ctx: CommandContext, fields: VesselFields) -> Com
     return _result(row, 201)
 
 
-def _assigned_runs(row: Vessel) -> Select[tuple[UUID]]:
+def _assigned_runs(row: Vessel) -> Select[UUID]:
     return select(Run.id).where(Run.workspace_id == row.workspace_id, Run.vessel_id == row.id)
 
 

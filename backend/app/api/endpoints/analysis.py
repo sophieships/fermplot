@@ -162,12 +162,12 @@ def _response_history_query(
 @overload
 def _response_history_query(
     query: DbQuery[AnalysisRun], older_than: None
-) -> DbQuery[Row[tuple[AnalysisRun, int]]]: ...
+) -> DbQuery[Row[AnalysisRun, int]]: ...
 
 
 def _response_history_query(
     query: DbQuery[AnalysisRun], older_than: UUID | None
-) -> DbQuery[AnalysisRun] | DbQuery[Row[tuple[AnalysisRun, int]]]:
+) -> DbQuery[AnalysisRun] | DbQuery[Row[AnalysisRun, int]]:
     partition = (AnalysisRun.run_id, ResponseJob.response_id)
     ranked = (
         query.outerjoin(ResponseJob, _RESPONSE_EXECUTION)

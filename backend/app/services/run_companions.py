@@ -38,7 +38,7 @@ from app.services.scientific_eligibility import RESULT_CENSORED, run_assay_ineli
 COMPANION_ROW_LIMIT = 5000
 
 
-type _AssayQuery = Query[Row[tuple[AssayResult, MeasurementType, Unit | None, Unit | None]]]
+type _AssayQuery = Query[Row[AssayResult, MeasurementType, Unit | None, Unit | None]]
 
 
 class AssaySelection(NamedTuple):
@@ -279,7 +279,7 @@ def _assay_effective_unit() -> ColumnElement[UUID | None]:
 def assay_eligibility_rows(
     independent: _AssayQuery,
     reason: ColumnElement[str | None],
-) -> list[Row[tuple[UUID, UUID | None, UUID, str, UUID | None, str | None, int]]]:
+) -> list[Row[UUID, UUID | None, UUID, str, UUID | None, str | None, int]]:
     """Count ineligible independent assays by run, acquisition, metric, unit and reason."""
     exclusion_columns = (
         AssayResult.run_id,
@@ -301,9 +301,7 @@ def assay_quality_rows(
     independent: _AssayQuery,
     reason: ColumnElement[str | None],
     qualities: Sequence[str],
-) -> list[
-    Row[tuple[Acquisition, MeasurementType, UUID | None, str | None, int | None, str, int, UUID]]
-]:
+) -> list[Row[Acquisition, MeasurementType, UUID | None, str | None, int | None, str, int, UUID]]:
     """Count eligible independent assays outside the selected qualities by run and series."""
     effective_unit = _assay_effective_unit()
     method = cast(
@@ -471,7 +469,7 @@ def read_run_companions(
             row_run_id,
         ) in quality_groups
     ]
-    eligibility_exclusions = [
+    eligibility_exclusions: list[dict[str, object]] = [
         dict(row._mapping, unit=units.get(row.unit_id)) for row in eligibility_groups
     ]
     companions: _RunCompanions = {

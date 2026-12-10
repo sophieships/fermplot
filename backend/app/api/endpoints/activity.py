@@ -25,7 +25,7 @@ SCAN_BATCH = 500
 
 def _bursts[RunIdT: UUID | None](
     kind: Literal["runs", "analyses"],
-    rows: Iterable[Row[tuple[RunIdT, str, datetime]]],
+    rows: Iterable[Row[RunIdT, str, datetime]],
     limit: int,
 ) -> list[ActivityEvent]:
     """Group rows (newest first) whose neighbours are at most BURST_GAP apart.

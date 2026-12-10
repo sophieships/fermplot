@@ -57,7 +57,7 @@ def read_artifact_choices(
             select(manifest.id, manifest.context["choices"].astext).where(
                 manifest.workspace_id == workspace_id, manifest.id.in_(pins.values())
             )
-        ).tuples()
+        )
         records_by_manifest = {
             manifest_id: CHOICE_RECORDS.validate_json(choices)
             for manifest_id, choices in rows

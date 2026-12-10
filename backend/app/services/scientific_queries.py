@@ -388,9 +388,7 @@ def _read_prepared_and_cohort(
                         factor.workspace_id == workspace_id,
                         factor.experiment_id == query.experiment_id,
                     )
-                )
-                .tuples()
-                .all()
+                ).all()
             )
         matrix = project_matrix(cohort, factor_positions=positions)
         return (matrix if whole_cohort else page_matrix(matrix)), cohort

@@ -178,7 +178,6 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             ExperimentDesignUnit.experiment_id.in_(parents),
         )
         .group_by(ExperimentDesignUnit.experiment_id)
-        .tuples()
         .all()
     )
     next_position = {key: (positions.get(row.id) or 0) + 1 for key, row in parents.items()}
@@ -358,7 +357,6 @@ def _check_capacity(
             ExperimentDesignUnit.retired_at.is_(None),
         )
         .group_by(ExperimentDesignUnit.experiment_id)
-        .tuples()
         .all()
     )
     home_counts = dict(
@@ -369,7 +367,6 @@ def _check_capacity(
             Run.status != ARCHIVED_RUN_STATUS,
         )
         .group_by(Run.experiment_id)
-        .tuples()
         .all()
     )
     for parent in parents.values():

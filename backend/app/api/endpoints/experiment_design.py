@@ -270,13 +270,15 @@ def get_factors(
     )
     return FactorListResponse(
         factors=[
-            FactorRead(
-                id=row.id,
-                name=row.name,
-                kind=row.kind,
-                position=row.position,
-                retired_at=row.retired_at,
-                active_version=FactorVersionRead.model_validate(version),
+            FactorRead.model_validate(
+                dict(
+                    id=row.id,
+                    name=row.name,
+                    kind=row.kind,
+                    position=row.position,
+                    retired_at=row.retired_at,
+                    active_version=FactorVersionRead.model_validate(version),
+                )
             )
             for row, version in rows
         ],
@@ -393,22 +395,24 @@ def get_conditions(
     )
     return ConditionListResponse(
         assignments=[
-            ConditionRead(
-                id=row.id,
-                unit_id=row.unit_id,
-                binding_id=row.binding_id,
-                factor_id=row.factor_id,
-                kind=row.kind,
-                value_numeric=(
-                    format(row.value_numeric, "f") if row.value_numeric is not None else None
-                ),
-                value_categorical=row.value_categorical,
-                provenance=row.provenance,
-                reason=row.reason,
-                actor=row.actor_name,
-                actor_principal_id=row.actor_principal_id,
-                created_at=row.created_at,
-                factor_version=FactorVersionRead.model_validate(version),
+            ConditionRead.model_validate(
+                dict(
+                    id=row.id,
+                    unit_id=row.unit_id,
+                    binding_id=row.binding_id,
+                    factor_id=row.factor_id,
+                    kind=row.kind,
+                    value_numeric=(
+                        format(row.value_numeric, "f") if row.value_numeric is not None else None
+                    ),
+                    value_categorical=row.value_categorical,
+                    provenance=row.provenance,
+                    reason=row.reason,
+                    actor=row.actor_name,
+                    actor_principal_id=row.actor_principal_id,
+                    created_at=row.created_at,
+                    factor_version=FactorVersionRead.model_validate(version),
+                )
             )
             for row, version in rows
         ],

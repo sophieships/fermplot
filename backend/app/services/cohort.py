@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import Select, and_, case, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 
@@ -18,25 +19,19 @@ def resolve_cohort(
     db: Session, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
 ) -> tuple[
     Select[
-        tuple[
-            UUID,
-            str,
-            int,
-            bool,
-            str,
-            UUID | None,
-            str | None,
-            int | None,
-            str | None,
-            str | None,
-            str | None,
-            str | None,
-            str | None,
-            str | None,
-            str | None,
-        ]
+        UUID,
+        str,
+        int,
+        bool,
+        str,
+        UUID,
+        str | None,
+        int,
+        str,
+        str,
+        *tuple[object, ...],
     ],
-    dict[UUID, Row[tuple[UUID, str, datetime | None]]],
+    dict[UUID, Row[UUID, str, datetime | None]],
 ]:
     """Resolve the selected runs and their cohort roles."""
     references = db.execute(
@@ -50,7 +45,7 @@ def resolve_cohort(
             ExperimentReferenceRun.experiment_id == experiment_id,
             ExperimentReferenceRun.run_id.in_(selection.reference_run_ids),
         )
-        .distinct(ExperimentReferenceRun.run_id)
+        .ext(distinct_on(ExperimentReferenceRun.run_id))
         .order_by(
             ExperimentReferenceRun.run_id,
             ExperimentReferenceRun.added_at.desc(),

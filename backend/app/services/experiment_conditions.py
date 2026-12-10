@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 from sqlalchemy import ColumnElement, and_, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -80,7 +81,7 @@ def carry_recorded_conditions(
             binding.unbound_at.is_not(None),
             tuple_(binding.experiment_id, binding.run_id).in_(destinations),
         )
-        .distinct(binding.experiment_id, binding.run_id)
+        .ext(distinct_on(binding.experiment_id, binding.run_id))
         # A move's pending close change is newer than any published revision.
         .order_by(
             binding.experiment_id,

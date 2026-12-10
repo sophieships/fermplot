@@ -430,7 +430,7 @@ def _evidence(
                 ScientificManifestSource.workspace_id == workspace_id,
                 ScientificManifestSource.role == "original_upload",
             )
-        ).tuples():
+        ):
             sources[data_source_id] = sha256
     source_pins = []
     unverified = []

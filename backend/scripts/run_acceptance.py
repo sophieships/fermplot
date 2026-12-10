@@ -250,7 +250,7 @@ def _database_baseline(database_url: str) -> DatabaseBaseline:
                         ORDER BY sequencename
                         """
                     )
-                ).tuples()
+                )
             )
         return DatabaseBaseline(
             revision=revision,

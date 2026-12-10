@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.core.authorization import scope_workspace_query
@@ -32,7 +33,7 @@ def _canonical_job_step_details(
         )
         .join(DataSource, IngestionJob.data_source_id == DataSource.id)
         .filter(DataSource.run_id == run_id, IngestionJob.status == "completed")
-        .distinct(IngestionJob.data_source_id)
+        .ext(distinct_on(IngestionJob.data_source_id))
         .order_by(
             IngestionJob.data_source_id,
             IngestionJob.created_at.desc(),

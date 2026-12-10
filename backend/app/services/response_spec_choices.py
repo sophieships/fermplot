@@ -23,11 +23,14 @@ from app.schemas.balance_specs import ScientificSpecV2, spec_inputs
 
 
 def _balance_choices(spec: dict[str, Any]) -> dict[ChoiceKey, tuple[JsonValue, bool]]:
-    inputs = {
-        key: given.model_dump(mode="json")
-        for key, given in spec_inputs(ScientificSpecV2.model_validate(spec)).items()
-    }
-    acquisitions = {key: given.pop("acquisition_selection") for key, given in inputs.items()}
+    inputs: dict[str, JsonValue] = {}
+    acquisition_policies = []
+    acquisitions: dict[str, JsonValue] = {}
+    for key, given in spec_inputs(ScientificSpecV2.model_validate(spec)).items():
+        record: dict[str, JsonValue] = given.model_dump(mode="json")
+        acquisitions[key] = record.pop("acquisition_selection")
+        inputs[key] = record
+        acquisition_policies.append(given.acquisition_selection.policy)
     calculation, selection = spec["calculation"], spec["selection"]
     parameters = dict(calculation["parameters"])
     direction = parameters.pop("direction", None)
@@ -36,10 +39,7 @@ def _balance_choices(spec: dict[str, Any]) -> dict[ChoiceKey, tuple[JsonValue, b
         "response_method": (calculation["method"], False),
         "response_acquisition": (
             acquisitions,
-            all(
-                given["policy"] == "unique_eligible_acquisition:v1"
-                for given in acquisitions.values()
-            ),
+            all(policy == "unique_eligible_acquisition:v1" for policy in acquisition_policies),
         ),
         "response_qualities": (selection["quality"], selection["quality"] == ["good"]),
         "response_window": (selection["window"], selection["window"]["kind"] == "all"),

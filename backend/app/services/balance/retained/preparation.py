@@ -52,7 +52,7 @@ def _pinned_spec(
     pins = select(pin.input_key, pin.metric_id).where(
         pin.spec_version_id == version_id, pin.workspace_id == workspace_id
     )
-    pinned = dict(db.execute(pins).tuples().all())
+    pinned = dict(db.execute(pins).all())
     if pinned != {key: given.metric_id for key, given in spec_inputs(spec).items()}:
         raise RetainedStorageError("retained_balance_metric_pins")
     return spec, version

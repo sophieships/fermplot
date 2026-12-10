@@ -45,13 +45,13 @@ def decode_cursor(scope: str, cursor: str) -> tuple[datetime, UUID]:
         raise CursorInvalid() from exc
 
 
-def after_cursor[RowT: tuple[object, ...]](
-    statement: Select[RowT],
+def after_cursor[*Columns](
+    statement: Select[*Columns],
     scope: str,
     cursor: str | None,
     moment: InstrumentedAttribute[datetime],
     identity: InstrumentedAttribute[UUID],
-) -> Select[RowT]:
+) -> Select[*Columns]:
     """Keep rows strictly older than the cursor's key and order them newest first.
 
     Raises:
@@ -65,7 +65,7 @@ def after_cursor[RowT: tuple[object, ...]](
 
 def keyset_page[RowT](
     db: Session,
-    statement: Select[tuple[RowT]],
+    statement: Select[RowT],
     *,
     scope: str,
     cursor: str | None,
@@ -92,9 +92,9 @@ def escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search_keyset[RowT: tuple[object, ...]](
-    statement: Select[RowT], scope: str, column: InstrumentedAttribute[str], search: str | None
-) -> tuple[Select[RowT], str]:
+def search_keyset[*Columns](
+    statement: Select[*Columns], scope: str, column: InstrumentedAttribute[str], search: str | None
+) -> tuple[Select[*Columns], str]:
     """Filter a listing by literal substring and bind its cursor to the search text."""
     if search is None:
         return statement, scope

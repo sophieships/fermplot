@@ -91,7 +91,7 @@ def _discovery_channels(
     acquisition_ids: Sequence[UUID] | None,
     start_hours: float | None,
     end_hours: float | None,
-) -> Sequence[Row[tuple[MeasurementChannel, str, str | None, int, bool]]]:
+) -> Sequence[Row[MeasurementChannel, str, str | None, int, bool]]:
     """Read the constants of every channel row the selection can hold, without its points.
 
     Each row comes with its metric code, its unit, its count of points that hold a number
@@ -137,7 +137,7 @@ def _discovery_channels(
         .where(*filters)
         .options(load_only(*_DISCOVERY_CONSTANTS, raiseload=True))
     ).all()
-    return type_cast(Sequence[Row[tuple[MeasurementChannel, str, str | None, int, bool]]], rows)
+    return type_cast(Sequence[Row[MeasurementChannel, str, str | None, int, bool]], rows)
 
 
 def count_discovered_series(

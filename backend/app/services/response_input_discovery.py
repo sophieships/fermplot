@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Sequence
-from typing import Literal, TypedDict
+from typing import Literal, TypedDict, Unpack
 from typing import cast as type_cast
 from uuid import UUID
 
@@ -80,7 +80,7 @@ def _study(db: Session, workspace_id: UUID, experiment_id: UUID) -> ResponseInpu
 type _RunColumns = tuple[UUID, str, str, str, str, UUID | None, str | None]
 
 
-def _run_query(workspace_id: UUID, experiment_id: UUID) -> Select[_RunColumns]:
+def _run_query(workspace_id: UUID, experiment_id: UUID) -> Select[Unpack[_RunColumns]]:
     reference = ExperimentReferenceRun
     query = (
         select(
@@ -105,7 +105,7 @@ def _run_query(workspace_id: UUID, experiment_id: UUID) -> Select[_RunColumns]:
         )
         .where(Run.workspace_id == workspace_id)
     )
-    return type_cast(Select[_RunColumns], query)
+    return type_cast(Select[Unpack[_RunColumns]], query)
 
 
 def _context(
@@ -127,9 +127,9 @@ def _context(
     return ResponseInputContext(study=study, run=ResponseInputRun.model_validate(dict(row)))
 
 
-def _bounded_records[Columns: tuple[object, ...]](
+def _bounded_records[*Columns](
     db: Session,
-    statement: Select[Columns],
+    statement: Select[*Columns],
     *,
     overhead: int,
     expected_count: int | None = None,
@@ -160,9 +160,9 @@ class _PageFields(TypedDict):
     selection_mode: Literal["page", "explicit"]
 
 
-def _page[Columns: tuple[object, ...]](
+def _page[*Columns](
     db: Session,
-    query: Select[Columns],
+    query: Select[*Columns],
     identity: SQLColumnExpression[UUID],
     selection: DiscoverySelection,
     envelope: dict[str, JsonValue],
@@ -201,11 +201,11 @@ def _finish[Model: BaseModel](payload: Model) -> Model:
     return payload
 
 
-def _search[Columns: tuple[object, ...]](
-    query: Select[Columns],
+def _search[*Columns](
+    query: Select[*Columns],
     value: str | None,
     columns: Sequence[SQLColumnExpression[str | None]],
-) -> Select[Columns]:
+) -> Select[*Columns]:
     if value is None:
         return query
     pattern = f"%{escape_like(value)}%"
@@ -251,7 +251,7 @@ def _acquisitions(
     run_id: UUID,
     source_kind: str | None,
     search: str | None,
-) -> Select[tuple[UUID, UUID, str, str, JsonValue, str | None, str | None, str | None]]:
+) -> Select[UUID, UUID, str, str, JsonValue, str | None, str | None, str | None]:
     native = Acquisition.native_origin
     common = ("schema_version", native["schema_version"], "kind", native["kind"])
     origin = case(

@@ -348,6 +348,7 @@ def seed_run(points: int, root: str) -> PreviewSeed:
                 .where(Measurement.run_id == run.id)
                 .limit(1)
             ).one()
+            assert job_id is not None and segment_id is not None
             _extend(db, job_id, points)
             channel_rows = _write_channels(db, job_id, segment_id, points)
             source_bytes = _write_source(db, run.id, job_id, path)

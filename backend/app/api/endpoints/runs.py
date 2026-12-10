@@ -204,7 +204,7 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-def _run_list_item_from_row(row: Row[tuple[object, ...]]) -> RunListItem:
+def _run_list_item_from_row[*Columns](row: Row[*Columns]) -> RunListItem:
     return RunListItem(
         id=str(row.id),
         name=row.name,

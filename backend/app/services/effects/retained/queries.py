@@ -57,9 +57,7 @@ def planned_unit_symbols(
         return {}
     return {
         identity: symbol
-        for identity, symbol in db.execute(
-            select(Unit.id, Unit.symbol).where(Unit.id.in_(ids))
-        ).tuples()
+        for identity, symbol in db.execute(select(Unit.id, Unit.symbol).where(Unit.id.in_(ids)))
     }
 
 

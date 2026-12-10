@@ -234,9 +234,7 @@ def prepare_timeseries(
             select(Run.id, Run.name).where(
                 Run.id.in_(plotted_runs), Run.workspace_id == workspace_id
             )
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     conditions = read_series_conditions(db, workspace_id, plotted_runs)
     payload = SeriesPayload(

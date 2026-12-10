@@ -69,11 +69,11 @@ class ChannelInputs:
             )
         )
 
-    def acquisition_ids(self) -> Select[tuple[UUID]]:
+    def acquisition_ids(self) -> Select[UUID]:
         """Select the acquisitions the points belong to."""
         return select(MeasurementChannel.acquisition_id).where(*self._scope).distinct()
 
-    def mapping_ids(self) -> Select[tuple[UUID | None]]:
+    def mapping_ids(self) -> Select[UUID | None]:
         """Select the metric mappings the points were normalized by."""
         return select(MeasurementChannel.metric_mapping_id).where(
             *self._scope, MeasurementChannel.metric_mapping_id.is_not(None)

@@ -136,11 +136,17 @@ def _formation(
             .where(Sample.run_id == run_id)
             .order_by(Sample.sample_time_hours)
         ).all()
+        points = []
+        origins = {}
+        for time, grams, assay_id in assays:
+            assert time is not None and grams is not None
+            points.append((time, grams))
+            origins[time] = str(assay_id)
         record = apply_run_facts(
             ReactorRecord(
                 volume=None,
                 concentrations_g_per_l={
-                    species: Series.from_points((time, grams) for time, grams, _ in assays),
+                    species: Series.from_points(points),
                 },
                 delivered_g={species: delivered},
                 charges_g={species: charges},
@@ -150,7 +156,7 @@ def _formation(
             channels
             if channels is not None
             else {volume_id: Series([1, 1.5, 31, 32], [2.0, 2.1, 2.4, 3.0])},
-            assay_origins={species: {time: str(assay_id) for time, _, assay_id in assays}},
+            assay_origins={species: origins},
             gas_totals=gas_totals,
             max_bracket_gap_hours=31,
         )

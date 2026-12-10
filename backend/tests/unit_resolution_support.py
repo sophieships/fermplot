@@ -343,7 +343,11 @@ def stored_unit_values(run_id: str, code: str) -> tuple[set[str], list[float]]:
             .where(Measurement.run_id == UUID(run_id), MeasurementType.code == code)
             .order_by(Measurement.time_hours)
         ).all()
-    return {symbol for symbol, _ in rows}, [number for _, number in rows]
+    values = []
+    for _, number in rows:
+        assert number is not None
+        values.append(number)
+    return {symbol for symbol, _ in rows}, values
 
 
 def prepare_ingest_env(monkeypatch, tmp_path) -> str:
