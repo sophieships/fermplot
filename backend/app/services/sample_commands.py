@@ -8,8 +8,7 @@ from pydantic import MISSING
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import assert_record_revision
-from app.core.authorization import workspace_not_found
+from app.auth import assert_record_revision, workspace_not_found
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT, canonical_bytes
 from app.core.elapsed import project_instant

@@ -29,7 +29,7 @@ from app.api.upload_sources import (
     queue_ingestion,
     stage_upload_audits,
 )
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.layout_profile import LayoutProfile
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation

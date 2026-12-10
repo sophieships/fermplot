@@ -25,8 +25,8 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.auth import assert_live_workspace_authority
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import assert_live_workspace_authority
 from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.job_status import JobRefusal, JobState

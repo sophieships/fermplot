@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.core.clock import transaction_time
 from app.core.digests import sha256_hex
 from app.core.experiment_status import (

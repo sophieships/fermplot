@@ -8,11 +8,11 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import no_store_route
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
+from app.auth import active_workspace, require_workspace_technician
 from app.core.ambr.catalog import ChannelDefinition
 from app.core.ambr.options import StationChannel, station_channels
 from app.core.ambr.package import StationPackage
 from app.core.ambr.refusal import AmbrRefusal
-from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import NotVisible

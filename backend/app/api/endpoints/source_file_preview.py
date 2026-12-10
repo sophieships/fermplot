@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, no_store_route
 from app.api.refusals import INTEGER, TEXT, coded_refusal, refusal_responses, validation_responses
-from app.core.authorization import active_workspace, require_workspace_technician
+from app.auth import active_workspace, require_workspace_technician
 from app.core.layout_profile import (
     LAYOUT_HEADER_ROW_OUT_OF_RANGE,
     LAYOUT_SHEET_NOT_FOUND,

@@ -9,7 +9,7 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Query as DbQuery
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     require_workspace_viewer,
     scope_workspace_query,
     workspace_not_found,

@@ -24,12 +24,10 @@ from app.api.refusals import (
     validation_responses,
 )
 from app.auth import (
-    optional_idempotency_key,
-    require_idempotency_key,
-)
-from app.core.authorization import (
     active_workspace,
     get_authorization_context,
+    optional_idempotency_key,
+    require_idempotency_key,
     require_workspace_scientist,
     require_workspace_viewer,
 )

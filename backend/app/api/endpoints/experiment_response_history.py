@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     get_authorization_context,
     require_workspace_viewer,

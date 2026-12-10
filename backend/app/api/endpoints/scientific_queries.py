@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import no_store_route
 from app.api.refusals import coded_refusal, refusal_responses
-from app.core.authorization import require_workspace_viewer
+from app.auth import require_workspace_viewer
 from app.core.delegated_credentials import assert_workspace_resource_mode
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db

@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session
 
 from app.api.admission import PreparationSlot, admitted_preparation
 from app.api.command_routes import BodyLimit, no_store_route
-from app.core.attempt_policies import PREVIEW_POLICY
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     get_authorization_context,
     require_workspace_scientist,
 )
+from app.core.attempt_policies import PREVIEW_POLICY
 from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db

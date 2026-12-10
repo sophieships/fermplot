@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.clock import transaction_now
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, Run, RunSolution, RunSolutionAddition, TargetType

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.study_limits import PREPARED_BYTES
 from app.models.domain import FactorDefinition
 from app.schemas.experiment_design import ConditionKindInput

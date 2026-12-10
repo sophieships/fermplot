@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Query, Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.profiled_table import profiled_channel_header
 from app.core.quantity_kinds import GAS_FLOW_KINDS
 from app.kernel.refusals import Refusal, RefusalKind

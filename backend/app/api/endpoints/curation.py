@@ -15,9 +15,10 @@ from app.api.curation_responses import action_response, mutation_response, repla
 from app.api.endpoints.data import visible_run
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
 from app.api.refusals import TEXT, coded_refusal, coded_validation_responses, refusal_responses
-from app.auth import apply_receipt_headers, require_idempotency_key
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
+    apply_receipt_headers,
+    require_idempotency_key,
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,

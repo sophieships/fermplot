@@ -7,7 +7,7 @@ import numpy as np
 from sqlalchemy import SmallInteger, cast, func, literal, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, scope_workspace_query
+from app.auth import active_workspace, scope_workspace_query
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,

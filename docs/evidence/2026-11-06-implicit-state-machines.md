@@ -265,7 +265,7 @@ off), expired, revoked. The stored row moves only to revoked.
   back on; `docs/contracts/delegated-credentials.md:8-11` defines authority as the
   intersection with live membership and says nothing about revival.
 - Read: liveness is decided at `auth/delegated_policy.py::_assert_live_workspace`,
-  `core/authorization.py:160-178, :260-274` and `services/delegated_credentials.py:49-54,
+  `auth/authorization.py:160-178, :260-274` and `services/delegated_credentials.py:49-54,
   :98-124`; `assert_command_credential_current` uses the application clock.
 
 **Initiating authority** (`services/initiating_authority.py:13-38`): a snapshot of

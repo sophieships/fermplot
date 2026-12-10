@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.authorization import scope_workspace_query
+from app.auth import scope_workspace_query
 from app.models.domain import DataSource, MeasurementChannel, MetricMapping
 from app.schemas.auth import Principal
 from app.services.audit_snapshots import AnalysisWarningCode, JsonValue, analysis_warning_snapshot

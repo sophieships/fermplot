@@ -13,8 +13,8 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app.api.endpoints import runs
+from app.auth import get_authorization_context
 from app.core import auth
-from app.core.authorization import get_authorization_context
 from app.db.database import get_db, get_scientific_db
 from app.main import app
 

@@ -19,8 +19,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.auth import assert_record_revision
-from app.core.authorization import active_workspace, workspace_not_found
+from app.auth import active_workspace, assert_record_revision, workspace_not_found
 from app.core.clock import transaction_now
 from app.core.digests import ARTIFACT_V1, canonical_bytes
 from app.core.listing import keyset_page, search_keyset

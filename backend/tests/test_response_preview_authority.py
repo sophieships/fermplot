@@ -7,7 +7,7 @@ import pytest
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
-from app.core.authorization import require_workspace_role, require_workspace_scientist
+from app.auth import require_workspace_role, require_workspace_scientist
 from app.core.clock import utc_now
 from app.db.seeds.workspaces import DEVELOPER_USER_ID
 from app.models.domain import (

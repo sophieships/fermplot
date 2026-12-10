@@ -34,8 +34,7 @@ from app.api.upload_sources import (
     refuse_reinterpreted_source,
     stage_upload_audits,
 )
-from app.auth import apply_receipt_headers
-from app.core.authorization import active_workspace, workspace_not_found
+from app.auth import active_workspace, apply_receipt_headers, workspace_not_found
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
 from app.schemas.auth import Principal

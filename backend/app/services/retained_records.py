@@ -14,7 +14,7 @@ from pydantic import JsonValue
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.models.domain import Acquisition, CurationAction, DataSource, MetricMapping, UploadedFile
 from app.schemas.retained_inputs import (

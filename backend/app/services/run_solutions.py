@@ -8,7 +8,7 @@ from pydantic import JsonValue
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.clock import transaction_now
 from app.core.feed_rates import FEED_RATES, MASS_CHANNELS, VOLUME_CHANNELS, rate_basis_problem
 from app.kernel.refusals import Refusal, RefusalKind

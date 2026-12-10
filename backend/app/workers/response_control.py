@@ -13,10 +13,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.authorization import (
+from app.auth import (
     assert_live_response_authority,
 )
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.env import env_int
 from app.core.job_status import JobRefusal, JobState

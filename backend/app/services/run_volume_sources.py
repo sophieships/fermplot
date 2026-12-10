@@ -7,8 +7,7 @@ from pydantic import JsonValue
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import assert_record_revision
-from app.core.authorization import workspace_not_found
+from app.auth import assert_record_revision, workspace_not_found
 from app.core.clock import transaction_now
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementType, Run, RunVolumeSource, TargetType

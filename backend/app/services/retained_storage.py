@@ -19,7 +19,7 @@ from sqlalchemy import Connection, Engine, exists, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace, assert_live_response_authority
+from app.auth import active_workspace, assert_live_response_authority
 from app.core.clock import clock_time, transaction_time
 from app.core.digests import sha256_hex
 from app.db.transaction_budget import transaction_budget

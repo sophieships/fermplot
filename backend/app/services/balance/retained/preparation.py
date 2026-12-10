@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_live_response_authority,
     workspace_not_found,

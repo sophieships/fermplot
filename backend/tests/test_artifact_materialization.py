@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.db.seeds.workspaces import (
     DEVELOPER_USER_ID,
     DEVELOPMENT_SANDBOX_ID,

@@ -7,7 +7,7 @@ from hypothesis import given
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 from app.models.domain import Run
 from tests.contract_conformance._harness import (
     authorized_headers,

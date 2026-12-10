@@ -13,7 +13,7 @@ the function that performs the write and shows how the runner handles a retry.
       runsAPI.update(id, body, key)   lib/api/endpoints/runs.ts      Idempotency-Key header
         apiClient                     lib/api/client.ts              retries only keyed writes
 PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run -> run_command
-  require_workspace_scientist        core/authorization.py         request admission
+  require_workspace_scientist        auth/authorization.py         request admission
   run_scoped_command                  api/command_routes.py
     _execute_command                  services/command_receipts.py
       pg_advisory_xact_lock           (workspace, principal, operation, key)

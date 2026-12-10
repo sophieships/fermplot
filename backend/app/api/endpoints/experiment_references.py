@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import batch_validation_route
 from app.api.experiment_commands import experiment_command_response, experiment_read_headers
-from app.auth import optional_idempotency_key
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     get_authorization_context,
+    optional_idempotency_key,
     require_workspace_scientist,
     require_workspace_viewer,
 )

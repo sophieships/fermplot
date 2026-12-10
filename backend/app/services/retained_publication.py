@@ -11,7 +11,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, null, select
 from sqlalchemy.orm import Session, SessionTransaction
 
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_live_response_authority,
     workspace_not_found,

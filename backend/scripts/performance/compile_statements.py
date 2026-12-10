@@ -27,7 +27,7 @@ PLACEHOLDER_DSN = "postgresql+psycopg://compile-only@127.0.0.1:1/compile-only"
 os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 
 # The imports below need the DSN above at import time.
-from app.core.authorization import scope_workspace_query  # noqa: E402
+from app.auth import scope_workspace_query  # noqa: E402
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
 from app.schemas.runs import RunSortField  # noqa: E402

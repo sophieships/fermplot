@@ -16,10 +16,11 @@ from app.api.refusals import (
     coded_validation_responses,
     validation_responses,
 )
-from app.auth import optional_idempotency_key, require_idempotency_key
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     get_authorization_context,
+    optional_idempotency_key,
+    require_idempotency_key,
     require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,

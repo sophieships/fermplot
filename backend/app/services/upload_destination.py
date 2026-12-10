@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, true
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     assert_live_workspace_authority,
     workspace_not_found,
 )

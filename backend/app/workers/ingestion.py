@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.auth import active_workspace
 from app.core.attempt_policies import (
     FAILURE_POLICIES,
     FAMILY_POLICIES,
@@ -21,7 +22,6 @@ from app.core.attempt_policies import (
     UNCLASSIFIED_FAILURE_CODE,
     policy_for,
 )
-from app.core.authorization import active_workspace
 from app.core.clock import database_now
 from app.core.env import env_int
 from app.core.ingestion_status import (

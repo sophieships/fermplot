@@ -6,8 +6,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import workspace_not_found
 from app.core.analysis_event_choices import event_value_tolerance_by_source
-from app.core.authorization import workspace_not_found
 from app.core.choice_records import person_origin
 from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest

@@ -12,7 +12,7 @@ from sqlalchemy import cast
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
-from app.core.authorization import scope_workspace_query
+from app.auth import scope_workspace_query
 from app.core.ph_calibration import outside_calibrated_span, ph_span
 from app.core.quality import MeasurementQuality
 from app.kernel.refusals import Refusal, RefusalKind

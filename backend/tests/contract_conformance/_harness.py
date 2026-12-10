@@ -25,7 +25,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
 from schemathesis.specs.openapi import checks as openapi_checks
 
-from app.core.authorization import active_workspace
+from app.auth import active_workspace
 
 ROOT = Path(__file__).resolve().parents[3]
 GOLDEN = ROOT / "docs/contracts/fixtures/golden/openapi.json"

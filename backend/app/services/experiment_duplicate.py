@@ -9,7 +9,7 @@ from sqlalchemy import func, null, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Query, Session
 
-from app.core.authorization import workspace_not_found
+from app.auth import workspace_not_found
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
     ConditionAssignment,

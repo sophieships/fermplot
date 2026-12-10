@@ -7,8 +7,7 @@ from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
-from app.auth import apply_receipt_headers
-from app.core.authorization import active_workspace
+from app.auth import active_workspace, apply_receipt_headers
 from app.kernel.wire import NO_STORE, versioned_etag
 from app.schemas.auth import Principal
 from app.schemas.experiments import CommandReceiptRead, CommandResultRead

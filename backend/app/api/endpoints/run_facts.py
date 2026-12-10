@@ -9,9 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
 from app.api.refusals import TEXT, coded_refusal, refusal_responses, validation_responses
-from app.auth import require_idempotency_key
+from app.auth import parse_id_or_not_found, require_idempotency_key, require_workspace_scientist
 from app.core.auth import require_auth
-from app.core.authorization import parse_id_or_not_found, require_workspace_scientist
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.run_events import EventKind, OperationMode

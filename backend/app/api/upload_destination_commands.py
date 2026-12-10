@@ -16,8 +16,7 @@ from app.api.upload_files import (
     publish_uploaded_file,
 )
 from app.api.upload_sources import create_run_and_datasource, queue_ingestion
-from app.auth import apply_receipt_headers
-from app.core.authorization import active_workspace
+from app.auth import active_workspace, apply_receipt_headers
 from app.models.domain import (
     AuditAction,
     DataSource,

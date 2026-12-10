@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Engine, select, text
 from sqlalchemy.orm import Session
 
-from app.core.authorization import (
+from app.auth import (
     active_workspace,
     assert_live_response_authority,
     assert_live_workspace_authority,

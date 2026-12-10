@@ -10,8 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session
 
+from app.auth import active_workspace
 from app.core.artifact_vocabulary import EffectsCaptureCause
-from app.core.authorization import active_workspace
 from app.core.digests import sha256_hex
 from app.core.response_objective import ResponseObjective
 from app.db.database import scientific_read_session
